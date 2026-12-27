@@ -44,6 +44,20 @@ public sealed class ReviewCoverageTests
         covering.ShouldBe([review]);
     }
 
+    [Theory]
+    [InlineData("reviewer", 8, Reviewed, ReviewerStatus.Passed)]
+    [InlineData("reviewer", 8, Changed, ReviewerStatus.ChangedSinceReview)]
+    [InlineData("someone", 8, Reviewed, ReviewerStatus.NotReviewed)]
+    public void Each_check_says_whether_its_reviewer_is_the_projects_own_agent(string agent, long finished, string tree, ReviewerStatus status)
+    {
+        ReviewRequirement own = new(agent, ReviewRuleView.DefaultCondition, FromProject: true);
+
+        ReviewerCheck check = ReviewCoverage.Check([own], Workflow(Review(5, finished, agentRoot: "project")), tree).Check.Reviewers.Single();
+
+        (check.Status, check.FromProject).ShouldBe((status, true));
+        ReviewCoverage.Check([own with { FromProject = false }], Workflow(Review(5, finished)), tree).Check.Reviewers.Single().FromProject.ShouldBeFalse();
+    }
+
     [Fact]
     public void Pass_with_comments_meets_the_default_rule() =>
         ReviewCoverage.Check(DefaultRule, Workflow(Review(5, 8, "pass_with_comments")), Reviewed).Check.Met.ShouldBeTrue();

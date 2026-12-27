@@ -95,6 +95,22 @@ public sealed class PullRequestPanelTests : IDisposable
         await _harness.Ui.Until(() => _panel.HasArrived && !_panel.IsDrafting && !_panel.IsDraftingPullRequest);
     }
 
+    /// <summary>ADR 0075, amendment 8: "Push without hooks" says push and no more, whatever the switch under it.</summary>
+    [Fact]
+    public async Task Push_without_hooks_opens_no_pull_request_though_the_switch_is_on()
+    {
+        await ShowAsync(NothingToCommit(OnGitHub with { On = true }, somethingToPush: true));
+        _harness.World.Commits.NextPushRefusal = new PushRefused(PushRefusal.HooksChanged) { OffersWithoutHooks = true };
+        await _harness.Ui.RunAsync(() => _panel.PushCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.WithoutHooksText.Length > 0 && _panel.CanGoWithoutHooks);
+        _harness.Time.Advance(Saffron.UI.Threads.CardPointerGuard.Length);
+
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.PushedLine.Length > 0);
+
+        _harness.World.Commits.Pushes.Select(push => (push.WithoutHooks, Opens: push.PullRequest is not null)).ShouldBe([(false, true), (true, false)]);
+    }
+
     /// <summary>Infosec over feature 0037's stream C, L-3: the pull request's text is drafted from the diff too, so it is held as the message is.</summary>
     [Theory]
     [InlineData(true)]
@@ -156,7 +172,7 @@ public sealed class PullRequestPanelTests : IDisposable
         await ShowAsync(WithChanges(OnGitHub));
 
         _harness.Ui.Run(() => (_panel.ShowsPullRequestToggle, _panel.PullRequestOn, _panel.PullRequestCaption))
-            .ShouldBe((true, false, "In octo-org/hello.world on github.com: you check the title and body first"));
+            .ShouldBe((true, false, "In octo-org/hello.world on GitHub"));
     }
 
     [Fact]
@@ -164,7 +180,7 @@ public sealed class PullRequestPanelTests : IDisposable
     {
         await ShowAsync(WithChanges(OnGitHub with { Repository = "octo-org/hello\u202E.world" }));
 
-        _harness.Ui.Run(() => _panel.PullRequestCaption).ShouldBe("In octo-org/hello\uFFFD.world on github.com: you check the title and body first");
+        _harness.Ui.Run(() => _panel.PullRequestCaption).ShouldBe("In octo-org/hello\uFFFD.world on GitHub");
     }
 
     [Fact]
@@ -180,22 +196,22 @@ public sealed class PullRequestPanelTests : IDisposable
     [InlineData(PullRequestUnavailable.SeveralPushUrls, "This remote pushes to several places, so Saffron won't open a pull request")]
     [InlineData(PullRequestUnavailable.LocalFolder, "This remote is a folder on this computer, which has no pull requests")]
     [InlineData(PullRequestUnavailable.NoRepository, "Saffron can't tell which repository this remote is")]
-    public async Task Without_a_repository_on_github_the_pr_switch_is_drawn_off_and_says_why(PullRequestUnavailable why, string caption)
+    public async Task Without_a_repository_on_github_no_pr_switch_is_drawn_and_the_row_says_why(PullRequestUnavailable why, string caption)
     {
         await ShowAsync(WithChanges(new PullRequestFacts(why)));
 
-        _harness.Ui.Run(() => (_panel.ShowsPullRequestToggle, _panel.ShowsPullRequestOffToggle, _panel.PullRequestCaption)).ShouldBe((false, true, caption));
+        _harness.Ui.Run(() => (_panel.ShowsPullRequestRow, _panel.ShowsPullRequestToggle, _panel.PullRequestCaption)).ShouldBe((true, false, caption));
     }
 
     [Fact]
-    public async Task With_no_push_destination_the_pr_switch_gives_the_push_switchs_reason()
+    public async Task With_no_push_destination_the_pr_row_does_not_repeat_the_push_switchs_reason()
     {
         await ShowAsync(WithChanges(new PullRequestFacts(PullRequestUnavailable.NoPushDestination)) with
         {
             Push = new PushFacts(PushUnavailable.NoRemote, null, null, null, null, SomethingToPush: false, UpstreamSet: false),
         });
 
-        _harness.Ui.Run(() => _panel.PullRequestCaption).ShouldBe("No remote to push to");
+        _harness.Ui.Run(() => _panel.PullRequestCaption).ShouldBe("Nothing to push to yet");
     }
 
     [Fact]
@@ -230,7 +246,7 @@ public sealed class PullRequestPanelTests : IDisposable
     {
         await ShowAsync(WithChanges(OnGitHub with { On = true }));
 
-        _harness.Ui.Run(() => _panel.PullRequestSwitchName).ShouldBe("Open a pull request, on. In octo-org/hello.world on github.com: you check the title and body first");
+        _harness.Ui.Run(() => _panel.PullRequestSwitchName).ShouldBe("Open a pull request, on. In octo-org/hello.world on GitHub");
     }
 
     // AC-7 (DQ-252): the primary button's words.
@@ -458,7 +474,7 @@ public sealed class PullRequestPanelTests : IDisposable
         await ShowAsync(WithChanges(OnGitHub with { On = true }));
         await _harness.Ui.Until(() => _panel.PullRequestTitle.Length > 0);
 
-        _harness.Ui.Run(() => _panel.PullRequestHint).ShouldBe("Drafted from the commit message + 42 lines (1,900 characters) from developer.pr_draft. Nothing is sent until you press the button.");
+        _harness.Ui.Run(() => _panel.PullRequestHint).ShouldBe("Drafted from the commit message and 42 lines (1,900 characters) from developer. Nothing is sent until you press the button.");
     }
 
     [Fact]
@@ -695,14 +711,36 @@ public sealed class PullRequestPanelTests : IDisposable
             _harness.Dialogs.SetFieldText("github_pat_refused");
             _harness.Dialogs.Choose(1);
         });
-        await _harness.Ui.Until(() => _harness.Dialogs.Current is { Warnings.Count: > 0 });
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is { Field.Problem: not null });
         DialogRequest again = _harness.Ui.Run(() => _harness.Dialogs.Current!);
         _harness.Ui.Post(() => _harness.Dialogs.Choose(0));
         await open.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
 
-        string shown = string.Join("\n", again.Body.Concat(again.Warnings.SelectMany(warning => warning)).Select(run => run.Text));
-        (shown.Contains("GitHub didn't accept that token. Nothing was saved.", StringComparison.Ordinal), shown.Contains("github_pat_refused", StringComparison.Ordinal), _harness.Dialogs.FieldIsEmpty)
+        string shown = string.Join("\n", again.Body.Select(run => run.Text).Append(again.Field?.Problem));
+        (again.Field?.Problem == "GitHub didn't accept that token. Nothing was saved.", shown.Contains("github_pat_refused", StringComparison.Ordinal), _harness.Dialogs.FieldIsEmpty)
             .ShouldBe((true, false, true));
+    }
+
+    // Feature 0047, round B (DQ-253): what the token has to allow as a list, not in a sentence.
+    [Fact]
+    public async Task The_token_dialog_lists_what_the_token_has_to_allow()
+    {
+        await ShowAsync(NothingToCommit(OnGitHub, somethingToPush: false));
+        await _harness.Ui.Until(() => _panel.PullRequestTitle.Length > 0);
+        _harness.World.PullRequests.NextOpen = new PullRequestRefused(PullRequestRefusal.TokenRefused);
+
+        Task open = _harness.Ui.RunAsync(() => _panel.OpenPullRequestCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+        DialogRequest asked = _harness.Ui.Run(() => _harness.Dialogs.Current!);
+        _harness.Ui.Post(() => _harness.Dialogs.Choose(0));
+        await open.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        (asked.Width, string.Join("; ", asked.Facts!.Rows.Select(row => $"{row.What}: {row.Allows}")), asked.Facts.Note, asked.Field!.Hint, asked.Field.Problem).ShouldBe((
+            DialogWidth.Medium,
+            "Pull requests: read and write; Checks: read; Commit statuses: read; Metadata: read",
+            "An expiry of 90 days or less is a good choice.",
+            "Saffron keeps it only in your keychain, and never shows it again.",
+            "GitHub didn't accept the token Saffron had."));
     }
 
     [Theory]
@@ -830,12 +868,12 @@ public sealed class PullRequestPanelTests : IDisposable
     }
 
     [Fact]
-    public async Task A_my_checkout_thread_draws_the_remove_switch_off_and_says_why()
+    public async Task A_my_checkout_thread_has_no_remove_switch_and_the_row_says_why()
     {
         await ShowAsync(WithChanges(OnGitHub with { RemoveWhenMergedOffered = false }));
 
-        _harness.Ui.Run(() => (_panel.ShowsRemoveToggle, _panel.ShowsRemoveOffToggle, _panel.RemoveCaption))
-            .ShouldBe((false, true, "A My checkout thread has no worktree to remove"));
+        _harness.Ui.Run(() => (_panel.ShowsRemoveRow, _panel.ShowsRemoveToggle, _panel.RemoveCaption))
+            .ShouldBe((true, false, "A My checkout thread has no worktree to remove"));
     }
 
     [Fact]
@@ -867,7 +905,7 @@ public sealed class PullRequestPanelTests : IDisposable
     {
         await ShowAsync(NothingToCommit(OnGitHub with { Opened = Open12 with { Watch = new MergeWatchLine(status), RemoveWhenMerged = true } }, somethingToPush: false));
 
-        _harness.Ui.Run(() => (_panel.ShowsMergeWatchLine, _panel.MergeWatchText)).ShouldBe((true, text));
+        _harness.Ui.Run(() => (_panel.MergeWatchText, _panel.ShowsMergeWatchLine || _panel.RemoveCaption == text)).ShouldBe((text, true));
     }
 
     [Fact]
@@ -897,8 +935,8 @@ public sealed class PullRequestPanelTests : IDisposable
     {
         await ShowAsync(WithChanges(OnGitHub with { TouchesActions = true }));
 
-        _harness.Ui.Run(() => (_panel.ActionsWarning, _panel.ShowsStatus))
-            .ShouldBe(("These changes include GitHub Actions files. Once pushed, they run on GitHub with the repository's secrets.", true));
+        _harness.Ui.Run(() => (_panel.ActionsWarning, _panel.ShowsWarnings))
+            .ShouldBe(("GitHub Actions files changed: once pushed, they run on GitHub with the repository's secrets.", true));
     }
 
     [Fact]
@@ -918,7 +956,7 @@ public sealed class PullRequestPanelTests : IDisposable
 
         _harness.Ui.Post(() => _panel.ShowPullRequest(Open12 with { Checks = new ChecksLine(ChecksStatus.Passed, 2, 2, 0, 0, []) }));
 
-        _harness.Ui.Run(() => (_panel.ChecksText, _panel.ChecksPassed)).ShouldBe(("All 2 checks passed", true));
+        _harness.Ui.Run(() => (_panel.ChecksText, _panel.ChecksMark)).ShouldBe(("All 2 checks passed", StatusMarkKind.Done));
     }
 
     // --- Issue #53, code review: what a change, a read and a switch say, when they cross.

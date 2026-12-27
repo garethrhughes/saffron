@@ -1079,7 +1079,7 @@ public sealed class PullRequestTests : IAsyncDisposable
         await KeptAsync(thread, MergeWatchStatus.KeptHooksReachTree);
         DeletionPrompt prompt = await Fixture.Engine.Threads.DescribeDeletionAsync(thread, Token);
 
-        (prompt.HasWorktree, prompt.RemovalRefused).ShouldBe((true, true));
+        (prompt.HasWorktree, prompt.RemovalRefused, prompt.RefusedSetting).ShouldBe((true, true, "hook.tx.command"));
         (Directory.Exists(folder), LocalTip(pushed.Branch)).ShouldBe((true, pushed.Commit));
     }
 

@@ -24,7 +24,7 @@ For every `<id>.<field>` in `with:`, `show:`, `if:` and `until:`, open the step'
 its `returns:`; any agent may also return `blocked`. A gate returns only `decision` and `feedback`; a `report` only
 `path`; a `run` step only `exit_code`, `summary`, `output`, `failures` and `failures_known`, and with a `baseline:` also
 `baseline_failures`, `new_failures` and `new_exit_code`; a `publish` step only `committed`, `commit`, `pushed`, `remote`,
-`branch`, `opened` and `pull_request` (its `number` and `url`). Saffron checks this only for a `publish` step's
+`branch`, `without_hooks`, `opened` and `pull_request` (its `number` and `url`). Saffron checks this only for a `publish` step's
 `body_from` and a report's `headline`: anywhere else a field no step returns reads as none, and a condition on it never
 holds, so a loop on it never ends and an `if` on it never runs. The one exception is `== null`, which does hold for a
 field that is none: a condition written that way passes, whatever the agent returns.

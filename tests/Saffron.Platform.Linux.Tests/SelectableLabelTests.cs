@@ -274,6 +274,39 @@ public sealed class SelectableLabelTests
         handler.PlatformView.GetCanFocus().ShouldBeFalse();
     }
 
+    /// <summary>Feature 0047, round B: each key typed in the Commit panel's message sent the whole panel back to its top.</summary>
+    [Fact]
+    public void Only_a_scroller_around_an_editor_alone_is_put_back_at_its_top()
+    {
+        Gtk.TextView alone = Gtk.TextView.New();
+        Gtk.ScrolledWindow own = Gtk.ScrolledWindow.New();
+        own.SetChild(alone);
+        Gtk.TextView inPage = Gtk.TextView.New();
+        Gtk.Box page = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
+        page.Append(inPage);
+        Gtk.ScrolledWindow around = Gtk.ScrolledWindow.New();
+        around.SetChild(page);
+
+        EditorDoesNotGrowWithItsText.OwnScroller(alone).ShouldBeSameAs(own);
+        EditorDoesNotGrowWithItsText.OwnScroller(inPage).ShouldBeNull();
+    }
+
+    /// <summary>A card's ring is round it; the Commit panel's strips reach the window's edge, where a ring round them was cut.</summary>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(Input.ContainersAreNotKeyboardStops.RingInsideClass, false)]
+    public void The_ring_of_a_part_that_is_read_is_outside_it_unless_it_reaches_the_edge(string? styleClass, bool outside)
+    {
+        Input.ContainersAreNotKeyboardStops.Register(_ => true);
+        Border part = new() { StyleClass = styleClass is null ? [] : [styleClass] };
+        Microsoft.Maui.Platforms.Linux.Gtk4.Handlers.BorderHandler handler = new();
+        handler.SetMauiContext(new NoServices());
+        part.Handler = handler;
+
+        ((Gtk.Widget)handler.PlatformView!).HasCssClass(Input.ContainersAreNotKeyboardStops.RingOutsideClass).ShouldBe(outside);
+        ((Gtk.Widget)handler.PlatformView!).HasCssClass(Input.ContainersAreNotKeyboardStops.CssClass).ShouldBeTrue();
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

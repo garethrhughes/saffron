@@ -526,9 +526,8 @@ public sealed partial class TranscriptRowTemplate
             _committed.Text = row?.Committed ?? string.Empty;
             _firstLine.Text = row?.FirstLine ?? string.Empty;
             _branch.Text = row?.Branch ?? string.Empty;
-            string marks = row is null ? string.Empty : string.Join(" · ", new[] { row.WithoutReview, row.ChangedByHooks }.Where(mark => mark.Length > 0));
-            _marks.Text = marks;
-            _marks.IsVisible = marks.Length > 0;
+            _marks.Text = row?.Marks ?? string.Empty;
+            _marks.IsVisible = _marks.Text.Length > 0;
             _time.Text = row?.Time ?? string.Empty;
             _steps.Text = row?.Steps ?? string.Empty;
             _steps.IsVisible = _steps.Text.Length > 0;
@@ -542,6 +541,7 @@ public sealed partial class TranscriptRowTemplate
     {
         private readonly Label _pushed = DividerWords("Color.TitleInk");
         private readonly Label _commit = new() { VerticalOptions = LayoutOptions.Center };
+        private readonly Label _marks = DividerWords("Color.Warn");
         private readonly Label _time = new() { VerticalOptions = LayoutOptions.Center };
 
         public PushRowView()
@@ -559,14 +559,16 @@ public sealed partial class TranscriptRowTemplate
             // The sentence takes the room the rest leave and is cut at its end, as the commit row's first line is.
             Grid line = new() { ColumnSpacing = Metrics.RetriedRow.Gap };
             View[] parts = [icon, _pushed, _commit, _time];
+            _marks.Margin = new Thickness(Metrics.RetriedRow.NoteIndent, Metrics.RetriedRow.NoteGap, 0, 0);
             foreach (View part in parts)
             {
                 line.ColumnDefinitions.Add(new ColumnDefinition(part == _pushed ? GridLength.Star : GridLength.Auto));
                 line.Add(part, line.ColumnDefinitions.Count - 1, 0);
             }
 
-            Content = line;
+            Content = new VerticalStackLayout { Children = { line, _marks } };
             DesignId.SetId(line, "div:push row");
+            DesignId.SetId(_marks, "span:push marks");
         }
 
         protected override void OnBindingContextChanged()
@@ -575,6 +577,8 @@ public sealed partial class TranscriptRowTemplate
             PushRow? row = BindingContext as PushRow;
             _pushed.Text = row?.Pushed ?? string.Empty;
             _commit.Text = row?.Commit ?? string.Empty;
+            _marks.Text = row?.WithoutHooks ?? string.Empty;
+            _marks.IsVisible = _marks.Text.Length > 0;
             _time.Text = row?.Time ?? string.Empty;
             SemanticProperties.SetDescription(this, row?.AccessibleName);
         }

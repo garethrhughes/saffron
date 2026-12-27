@@ -130,5 +130,5 @@ public sealed class PullRequestInThreadTests
     [Fact]
     public void A_thread_whose_worktree_was_removed_says_it_can_be_read_but_not_sent_more() =>
         RunSentences.ForBlock(SendBlock.WorktreeRemoved, ProviderWords.Unknown)
-            .ShouldBe("This thread's worktree was removed when its pull request merged. You can read it, but not send it more.");
+            .ShouldBe("This thread's worktree was removed after the merge. Start a new thread to go on.");
 }

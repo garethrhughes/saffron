@@ -333,8 +333,8 @@ commit, a push or "Finish without publishing" ends the step and the workflow goe
 stop where it is. When there is nothing to commit and nothing to push (or no remote), the step is passed over and the
 workflow goes on; Stages says `skipped, nothing to publish`.
 
-The step returns `committed`, `pushed` and `opened` (booleans), `commit`, `remote` and `branch` (text; none when nothing
-was committed or pushed), and `pull_request` (none when no pull request was opened): `pull_request.number` (a number) and
+The step returns `committed`, `pushed`, `opened` and `without_hooks` (booleans; the last is true when the user pressed Commit without hooks or
+Push without hooks at this stop; false doesn't say that hooks ran: the project may skip them, or have none), `commit`, `remote` and `branch` (text; none when nothing was committed or pushed), and `pull_request` (none when no pull request was opened): `pull_request.number` (a number) and
 `pull_request.url` (text, the pull request's page). The remote is its name, such as `origin`, never its address. Put it
 before a `report` so the report says what was published, or test `pr.opened == true` in an `if`.
 

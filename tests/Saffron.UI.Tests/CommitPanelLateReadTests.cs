@@ -220,36 +220,46 @@ public sealed class CommitPanelLateReadTests : IDisposable
         _harness.Ui.Run(() => _panel.ShowsTokenLine).ShouldBeFalse();
     }
 
+    private async Task<ReviewRuleEditor> EditRuleAsync()
+    {
+        await WithinAsync(_harness.Ui.RunAsync(() => _panel.EditRuleCommand.ExecuteAsync(null)));
+        ReviewRuleEditor editor = _harness.Ui.Run(() => _panel.RuleEditor).ShouldNotBeNull();
+        await WithinAsync(_harness.Ui.RunAsync(() => editor.Checking));
+        return editor;
+    }
+
     [Fact]
     public async Task A_read_that_ends_after_a_rule_is_refused_keeps_the_reason_and_the_box()
     {
         await ShowAsync(State());
-        await WithinAsync(_harness.Ui.RunAsync(() => _panel.EditRuleCommand.ExecuteAsync(null)));
+        ReviewRuleEditor editor = await EditRuleAsync();
         TaskCompletionSource end = Hold();
         _harness.World.ReviewRules.ReadHold = end;
         Task read = _harness.Ui.RunAsync(_panel.RefreshAsync);
         await WithinAsync(_harness.World.ReviewRules.ReadHeld.Task);
         _harness.World.ReviewRules.RefuseNextSet = "Mine is not an agent's name.";
-        _harness.Ui.Post(() => _panel.RuleDraft = "Mine: ok == true");
 
-        await WithinAsync(_harness.Ui.RunAsync(() => _panel.SaveRuleCommand.ExecuteAsync(null)));
+        await WithinAsync(_harness.Ui.RunAsync(() => editor.SaveCommand.ExecuteAsync(null)));
         end.SetResult();
         await WithinAsync(read);
 
-        _harness.Ui.Run(() => (_panel.RuleProblem, _panel.IsEditingRule, _panel.RuleDraft)).ShouldBe(("Mine is not an agent's name.", true, "Mine: ok == true"));
+        _harness.Ui.Run(() => (editor.Problem, ReferenceEquals(_panel.RuleEditor, editor))).ShouldBe(("Mine is not an agent's name.", true));
     }
 
     [Fact]
     public async Task A_read_that_ends_after_a_rule_is_set_does_not_show_the_old_rule()
     {
         await ShowAsync(State());
+        ReviewRuleEditor editor = await EditRuleAsync();
+        _harness.Ui.Post(() => editor.Rows[0].Take("infosec", fromProject: false));
+        _harness.Ui.Run(() => editor.Rows[0].Condition = "verdict == \"approved\"");
+        await WithinAsync(_harness.Ui.RunAsync(() => editor.Checking));
         TaskCompletionSource end = Hold();
         _harness.World.ReviewRules.ReadHold = end;
         Task read = _harness.Ui.RunAsync(_panel.RefreshAsync);
         await WithinAsync(_harness.World.ReviewRules.ReadHeld.Task);
-        _harness.Ui.Post(() => _panel.RuleDraft = "infosec: verdict == \"approved\"");
 
-        await WithinAsync(_harness.Ui.RunAsync(() => _panel.SaveRuleCommand.ExecuteAsync(null)));
+        await WithinAsync(_harness.Ui.RunAsync(() => editor.SaveCommand.ExecuteAsync(null)));
         string set = _harness.Ui.Run(() => _panel.RuleSummary);
         end.SetResult();
         await WithinAsync(read);
@@ -573,27 +583,29 @@ public sealed class CommitPanelLateReadTests : IDisposable
     public async Task A_read_that_begins_after_a_rule_is_refused_keeps_the_reason_while_the_box_is_open()
     {
         await ShowAsync(State());
-        await WithinAsync(_harness.Ui.RunAsync(() => _panel.EditRuleCommand.ExecuteAsync(null)));
+        ReviewRuleEditor editor = await EditRuleAsync();
         _harness.World.ReviewRules.RefuseNextSet = "Mine is not an agent's name.";
-        _harness.Ui.Post(() => _panel.RuleDraft = "Mine: ok == true");
-        await WithinAsync(_harness.Ui.RunAsync(() => _panel.SaveRuleCommand.ExecuteAsync(null)));
+        await WithinAsync(_harness.Ui.RunAsync(() => editor.SaveCommand.ExecuteAsync(null)));
 
         await RefreshAsync();
 
-        _harness.Ui.Run(() => (_panel.RuleProblem, _panel.IsEditingRule)).ShouldBe(("Mine is not an agent's name.", true));
+        _harness.Ui.Run(() => (editor.Problem, ReferenceEquals(_panel.RuleEditor, editor))).ShouldBe(("Mine is not an agent's name.", true));
     }
 
     [Fact]
     public async Task An_older_read_does_not_show_the_old_rule_when_the_read_after_the_save_failed()
     {
         await ShowAsync(State());
+        ReviewRuleEditor editor = await EditRuleAsync();
+        _harness.Ui.Post(() => editor.Rows[0].Take("infosec", fromProject: false));
+        _harness.Ui.Run(() => editor.Rows[0].Condition = "verdict == \"approved\"");
+        await WithinAsync(_harness.Ui.RunAsync(() => editor.Checking));
         TaskCompletionSource end = Hold();
         _harness.World.ReviewRules.ReadHold = end;
         Task read = _harness.Ui.RunAsync(_panel.RefreshAsync);
         await WithinAsync(_harness.World.ReviewRules.ReadHeld.Task);
-        _harness.Ui.Post(() => _panel.RuleDraft = "infosec: verdict == \"approved\"");
         _harness.World.Commits.ReadFailure = new IOException("The fake was told to fail.");
-        await WithinAsync(_harness.Ui.RunAsync(() => _panel.SaveRuleCommand.ExecuteAsync(null)));
+        await WithinAsync(_harness.Ui.RunAsync(() => editor.SaveCommand.ExecuteAsync(null)));
 
         end.SetResult();
         await WithinAsync(read);
@@ -782,7 +794,7 @@ public sealed class CommitPanelLateReadTests : IDisposable
         await WithinAsync(_harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null)));
         end.SetResult();
         await WithinAsync(older);
-        _harness.Ui.Run(() => (_panel.CanCommit, _panel.ReadFailedLine)).ShouldBe((false, CommitSentences.ReadAfterCommitFailed));
+        _harness.Ui.Run(() => (_panel.CanCommit, _panel.ReadFailedLine)).ShouldBe((false, CommitSentences.ReadAfterCommitFailed.Line));
         _harness.World.Commits.ReadFailure = null;
         _harness.World.Commits.Set(State("tree-2") with { PushOn = false });
         int reads = _harness.World.Commits.Reads;

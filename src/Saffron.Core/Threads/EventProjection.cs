@@ -168,6 +168,7 @@ public static class EventProjection
             payload.WithoutReview == true, payload.ChangedByHooks == true, at)
         {
             Steps = [.. (payload.Steps ?? []).Select(step => new StepRan(HiddenCharacters.Replace(step.Name), step.Status))],
+            WithoutHooks = payload.WithoutHooks == true,
         };
     }
 
@@ -179,7 +180,10 @@ public static class EventProjection
         // The names are the repository's: drawn with each hidden character as U+FFFD, as a commit's branch is.
         return new PushItem(
             seq, HiddenCharacters.Replace(payload.Remote), HiddenCharacters.Replace(payload.Branch), HiddenCharacters.Replace(payload.Destination), shortCommit,
-            payload.HooksRan, payload.SetUpstream, at);
+            payload.HooksRan, payload.SetUpstream, at)
+        {
+            WithoutHooks = payload.WithoutHooks == true,
+        };
     }
 
     /// <summary>A pull request's row (feature 0036, AC-8; DQ-255): its host and number, as the event holds them.</summary>

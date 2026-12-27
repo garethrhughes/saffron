@@ -82,7 +82,7 @@ public sealed class CommitPanelTests : IDisposable
         [
             "reviewer passed these changes",
             "infosec hasn't reviewed these changes",
-            "checker passed an earlier version; the files changed since",
+            "checker passed an earlier version, and the files changed since",
             "mine reviewed them, but from this project, not trusted",
             "strict didn't pass these changes",
         ]);
@@ -181,7 +181,7 @@ public sealed class CommitPanelTests : IDisposable
     {
         await ShowAsync(State(met: false, new ReviewerCheck("reviewer", ReviewRuleView.DefaultCondition, ReviewerStatus.NotReviewed, null)));
 
-        _harness.Ui.Run(() => (_panel.CanCommit, _panel.CanCommitWithoutReview, _panel.RuleLine)).ShouldBe((false, true, CommitSentences.RuleNotMet));
+        _harness.Ui.Run(() => (_panel.CanCommit, _panel.CanCommitWithoutReview, _panel.RuleLine)).ShouldBe((false, true, "Waiting for reviewer to pass these changes."));
     }
 
     [Fact]
@@ -218,7 +218,7 @@ public sealed class CommitPanelTests : IDisposable
         _harness.Ui.Post(() => _harness.Dialogs.Choose(0));
         await commit;
 
-        (asked.Title, string.Concat(asked.Body.Select(run => run.Text))).ShouldBe((CommitSentences.WithoutReviewTitle, CommitSentences.WithoutReviewBody));
+        (asked.Title, string.Concat(asked.Body.Select(run => run.Text)), asked.Width).ShouldBe((CommitSentences.WithoutReviewTitle, CommitSentences.WithoutReviewBody, DialogWidth.Review));
         _harness.World.Commits.Requests.ShouldBeEmpty();
     }
 
@@ -246,7 +246,7 @@ public sealed class CommitPanelTests : IDisposable
         _harness.Ui.Post(() => _harness.Dialogs.Choose(0));
         await commit;
 
-        asked.Warnings.Select(warning => string.Concat(warning.Select(run => run.Text))).ShouldBe([CommitSentences.HooksRunOutsideSandbox]);
+        asked.Warnings.Select(warning => string.Concat(warning.Select(run => run.Text))).ShouldBe([CommitWarnings.HooksRun]);
     }
 
     [Fact]
@@ -271,23 +271,33 @@ public sealed class CommitPanelTests : IDisposable
     {
         await ShowAsync(State(met: true) with { HooksWillRun = true, Hooks = HooksAnswer.Run });
 
-        _harness.Ui.Run(() => _panel.HooksLine).ShouldBe(CommitSentences.HooksRunOutsideSandbox);
+        _harness.Ui.Run(() => _panel.HooksLine).ShouldBe(CommitWarnings.HooksRun);
     }
+
+    /// <summary>The designer's words as infosec settled them (2026-12-28).</summary>
+    [Fact]
+    public void Each_warning_says_what_can_run_and_where() =>
+        new[] { CommitWarnings.HooksRun, CommitWarnings.HooksOrAttributes, CommitWarnings.ProjectCommands, CommitWarnings.Actions }.ShouldBe([
+            "Your git hooks run on this commit, outside the sandbox.",
+            "A git hook or .gitattributes changed: what git runs because of it, now or later, runs outside the sandbox.",
+            ".saffron/commands.yml changed: it says what agents can be allowed to run for a whole thread.",
+            "GitHub Actions files changed: once pushed, they run on GitHub with the repository's secrets.",
+        ]);
 
     [Fact]
     public async Task Changes_to_hooks_or_attributes_are_flagged()
     {
         await ShowAsync(State(met: true) with { TouchesHooksOrAttributes = true });
 
-        _harness.Ui.Run(() => _panel.AttributesWarning).ShouldBe(CommitSentences.TouchesHooksOrAttributes);
+        _harness.Ui.Run(() => _panel.AttributesWarning).ShouldBe(CommitWarnings.HooksOrAttributes);
     }
 
     [Theory]
     [InlineData(CommitRefusal.TreeChanged, null, "The files changed since you looked. Check them, then commit again.")]
     [InlineData(CommitRefusal.AnotherThreadWorking, null, "Another thread is working in this folder. Commit when it has finished.")]
-    [InlineData(CommitRefusal.HooksChanged, null, "The repository's hooks changed since this thread started, so Saffron won't run them. Nothing was committed. Start a new thread, or commit from a terminal.")]
-    [InlineData(CommitRefusal.ProgramLeftOut, "cannot run gpg: No such file or directory", "Git couldn't find a program it runs, and Saffron had left folders of your PATH out: those that are relative or in this project, where an agent could put a program of that name. Install it outside the project, or give the full path of one that is. Nothing was committed. Git: cannot run gpg: No such file or directory")]
-    [InlineData(CommitRefusal.ConfigurationInTree, null, "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, or is named in a way Saffron can't follow (such as ~name/). So Saffron won't commit. If the file is outside the project, write its path in full. If the project is your home folder, open a folder inside it that has its own repository instead. If ~/.gitconfig is a link into the project, make it a real file outside. Or commit from a terminal.")]
+    [InlineData(CommitRefusal.HooksChanged, null, "Nothing was committed: the repository's hooks changed since this thread started. Saffron won't run them. Look at what changed, then start a new thread or commit from a terminal, where they run.")]
+    [InlineData(CommitRefusal.ProgramLeftOut, "cannot run gpg: No such file or directory", "Nothing was committed: git couldn't find a program it runs. Install it outside the project, or give the full path of one that is outside in your git settings.")]
+    [InlineData(CommitRefusal.ConfigurationInTree, null, "Nothing was committed: an agent could change your git settings. Move the settings file, or the file it includes, out of this project, or commit from a terminal. If it is outside already, or this project is your home folder, open Why.")]
     [InlineData(CommitRefusal.NoIdentity, null, "Git has no name or email for you. Set user.name and user.email, then commit again.")]
     [InlineData(CommitRefusal.Failed, "pre-commit: lint failed", "Git didn't commit: pre-commit: lint failed")]
     public async Task A_refused_commit_says_why_in_one_line(CommitRefusal reason, string? gitReason, string line)
@@ -301,17 +311,178 @@ public sealed class CommitPanelTests : IDisposable
         _harness.Ui.Run(() => _panel.RefusalLine).ShouldBe(line);
     }
 
+    // ADR 0075, amendment 8 (issue #72).
+
+    private async Task RefuseForHooksAsync(bool offers = true)
+    {
+        _harness.World.Commits.NextRefusal = new CommitRefused(CommitRefusal.HooksChanged) { OffersWithoutHooks = offers };
+        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.ShowsRefusal && !_panel.IsBusy);
+    }
+
+    /// <summary>Infosec, L-1: "your hooks run" beside "Saffron won't run them" contradicts it. The lines come back, and are said again, once the refusal is over.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task While_changed_hooks_are_refused_no_line_says_that_hooks_run(bool offers)
+    {
+        PushFacts push = PushFacts.None with { Unavailable = PushUnavailable.None, Remote = "origin", DestinationBranch = "b", Commit = "c1", SomethingToPush = true, PrePushHookWillRun = true };
+        await ShowAsync(State(met: true) with { Hooks = HooksAnswer.Run, HooksWillRun = true, PushOn = true, Push = push });
+        string[] before = _harness.Ui.Run(() => new[] { _panel.HooksLine, _panel.PrePushLine });
+        before.ShouldAllBe(line => line.Length > 0);
+
+        await RefuseForHooksAsync(offers);
+
+        _harness.Ui.Run(() => (_panel.HooksLine, _panel.PrePushLine, _panel.ShowsWarnings)).ShouldBe((string.Empty, string.Empty, false));
+        List<string> said = [];
+        _panel.Announced += said.Add;
+        _harness.World.Commits.NextRefusal = new CommitRefused(CommitRefusal.IndexLocked);
+        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.ShowsRefusal && _panel.HooksLine.Length > 0);
+
+        _harness.Ui.Run(() => new[] { _panel.HooksLine, _panel.PrePushLine }).ShouldBe(before);
+        _harness.Ui.Run(() => said.ToArray()).ShouldBe([_panel.RefusalLine, .. before]);
+    }
+
+    [Fact]
+    public async Task A_commit_made_without_hooks_is_never_said_to_run_them()
+    {
+        await ShowAsync(State(met: true) with { Hooks = HooksAnswer.Run, HooksWillRun = true });
+        await RefuseForHooksAsync();
+        List<string> said = [];
+        _panel.Announced += said.Add;
+        _harness.Time.Advance(CardPointerGuard.Length);
+
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.CommittedLine.Length > 0 && !_panel.IsBusy);
+
+        _harness.Ui.Run(() => said.ToArray()).ShouldNotContain(CommitWarnings.HooksRun);
+    }
+
+    [Fact]
+    public async Task Commit_without_hooks_sends_the_refused_commit_once_more_without_them_and_the_next_with_them()
+    {
+        await ShowAsync(State(met: true) with { Hooks = HooksAnswer.Run, HooksWillRun = true, PushOn = true, Push = PushFacts.None with { Unavailable = PushUnavailable.None, Remote = "origin" } });
+        await RefuseForHooksAsync();
+        _harness.Ui.Run(() => _panel.WithoutHooksText).ShouldBe("Commit without hooks");
+        _harness.Time.Advance(CardPointerGuard.Length);
+
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.CommittedLine.Length > 0);
+
+        _harness.World.Commits.Requests.Select(asked => (asked.Request.Tree, asked.Request.WithoutHooks, asked.Request.PullRequest)).ShouldBe([(Tree, false, null), (Tree, true, null)]);
+        (_harness.World.Commits.Pushes.Count, _harness.Dialogs.Current).ShouldBe((0, null));
+        (await _harness.World.Commits.ReadStateAsync(Thread, CancellationToken.None)).Hooks.ShouldBe(HooksAnswer.Run);
+        _harness.Ui.Run(() => (_panel.WithoutHooksText, _panel.Refusal)).ShouldBe((string.Empty, null));
+
+        await ShowAsync(State(met: true) with { Tree = "tree-2", Hooks = HooksAnswer.Run });
+        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null));
+        _harness.World.Commits.Requests[^1].Request.WithoutHooks.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Commit_without_hooks_of_a_refused_commit_without_review_is_without_review_too_and_asks_nothing_more()
+    {
+        await ShowAsync(State(met: false, new ReviewerCheck("reviewer", ReviewRuleView.DefaultCondition, ReviewerStatus.NotReviewed, null)));
+        _harness.World.Commits.NextRefusal = new CommitRefused(CommitRefusal.HooksChanged) { OffersWithoutHooks = true };
+        Task commit = _harness.Ui.RunAsync(() => _panel.CommitWithoutReviewCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+        _harness.Ui.Post(() => _harness.Dialogs.Choose(1));
+        await commit;
+        await _harness.Ui.Until(() => _panel.WithoutHooksText.Length > 0 && !_panel.IsBusy);
+        _harness.Time.Advance(CardPointerGuard.Length);
+
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+
+        _harness.World.Commits.Requests.Select(asked => (asked.WithoutReview, asked.Request.WithoutHooks)).ShouldBe([(true, false), (true, true)]);
+        _harness.Dialogs.Current.ShouldBeNull();
+    }
+
+    /// <summary>The changes the panel shows by then are others: the engine is asked for the ones that were refused, and says so when the folder holds no such tree now.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Commit_without_hooks_asks_for_the_tree_that_was_refused_and_not_for_the_one_read_since(bool withoutReview)
+    {
+        CommitState state = State(met: !withoutReview, new ReviewerCheck("reviewer", ReviewRuleView.DefaultCondition, withoutReview ? ReviewerStatus.NotReviewed : ReviewerStatus.Passed, null));
+        await ShowAsync(state);
+        _harness.World.Commits.NextRefusal = new CommitRefused(CommitRefusal.HooksChanged) { OffersWithoutHooks = true };
+        Task commit = _harness.Ui.RunAsync(() => (withoutReview ? _panel.CommitWithoutReviewCommand : _panel.CommitCommand).ExecuteAsync(null));
+        if (withoutReview)
+        {
+            await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+            _harness.Ui.Post(() => _harness.Dialogs.Choose(1));
+        }
+
+        await commit;
+        await ShowAsync(state with { Tree = "tree-read-since" });
+        _harness.Time.Advance(CardPointerGuard.Length);
+
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+
+        _harness.World.Commits.Requests.Select(asked => (asked.WithoutReview, asked.Request.WithoutHooks, asked.Request.Tree)).ShouldBe([(withoutReview, false, Tree), (withoutReview, true, Tree)]);
+        await _harness.Ui.Until(() => _panel.RefusalLine.StartsWith("The files changed", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Without_hooks_is_offered_by_no_other_refusal_nor_where_a_hook_cannot_be_left_out()
+    {
+        await ShowAsync(State(met: true));
+        await RefuseForHooksAsync(offers: false);
+        _harness.Ui.Run(() => _panel.WithoutHooksText).ShouldBeEmpty();
+        foreach (CommitRefusal reason in Enum.GetValues<CommitRefusal>().Where(reason => reason != CommitRefusal.HooksChanged))
+        {
+            await RefuseForHooksAsync();
+            _harness.World.Commits.NextRefusal = new CommitRefused(reason) { OffersWithoutHooks = true };
+            await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null));
+            await _harness.Ui.Until(() => _panel.ShowsRefusal && !_panel.IsBusy);
+
+            _harness.Ui.Run(() => _panel.WithoutHooksText).ShouldBeEmpty(reason.ToString());
+        }
+    }
+
+    [Fact]
+    public async Task The_offer_goes_with_its_refusal_and_takes_no_press_begun_before_it_was_drawn()
+    {
+        await ShowAsync(State(met: true));
+        await RefuseForHooksAsync();
+
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+        _harness.World.Commits.Requests.Count.ShouldBe(1);
+
+        _harness.Time.Advance(CardPointerGuard.Length);
+        _harness.Ui.Post(_panel.Withdraw);
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+        (_harness.World.Commits.Requests.Count, _harness.Ui.Run(() => _panel.WithoutHooksText)).ShouldBe((1, string.Empty));
+    }
+
+    [Fact]
+    public async Task Read_them_again_reads_the_changes_the_read_after_a_commit_could_not()
+    {
+        await ShowAsync(State(met: true));
+        _harness.World.Commits.ReadFailure = new IOException("The fake was told to fail.");
+        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.ShowsReadFailed);
+        _harness.World.Commits.ReadFailure = null;
+        _harness.World.Commits.Set(State(met: true) with { Tree = "tree-2" });
+
+        await _harness.Ui.RunAsync(() => _panel.ReadChangesAgainCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.CanCommit);
+
+        _harness.Ui.Run(() => _panel.ReadFailed).ShouldBeNull();
+    }
+
     [Fact]
     public void A_refusal_for_a_program_names_its_setting_and_the_way_out()
     {
-        const string Sentence = "A program your git configuration runs (filter.x.clean) is in a folder an agent can change, or takes its code or a file from there, so Saffron won't {}. Use a script outside the project instead; for sed, a delimiter other than /.";
+        const string Sentence = "Nothing was {}: an agent could change what git would run. filter.x.clean Use a script outside the project instead. For sed, use a delimiter other than /.";
 
-        CommitSentences.Refusal(new CommitRefused(CommitRefusal.ProgramInTree) { Setting = "filter.x.clean" }).ShouldBe(Sentence.Replace("{}", "commit", StringComparison.Ordinal));
-        CommitSentences.RefusedPush(new PushRefused(PushRefusal.ProgramInTree) { Setting = "filter.x.clean" }).ShouldBe(Sentence.Replace("{}", "push", StringComparison.Ordinal));
+        CommitSentences.Refusal(new CommitRefused(CommitRefusal.ProgramInTree) { Setting = "filter.x.clean" }).ShouldBe(Sentence.Replace("{}", "committed", StringComparison.Ordinal));
+        CommitSentences.RefusedPush(new PushRefused(PushRefusal.ProgramInTree) { Setting = "filter.x.clean" }).ShouldBe(Sentence.Replace("{}", "pushed", StringComparison.Ordinal));
         CommitSentences.PushCaption(PushFacts.None with { Unavailable = PushUnavailable.ProgramInTree, Setting = "filter.x.clean" })
             .ShouldBe("A program your git configuration runs (filter.x.clean) is in a folder an agent can change, or takes its code or a file from there. Use a script outside the project instead; for sed, a delimiter other than /.");
         CommitSentences.RefusedPush(new PushRefused(PushRefusal.Unavailable, Unavailable: PushUnavailable.ProgramInTree) { Setting = "filter.x.clean" })
-            .ShouldBe("Nothing was pushed: a program your git configuration runs (filter.x.clean) is in a folder an agent can change, or takes its code or a file from there. Use a script outside the project instead; for sed, a delimiter other than /.");
+            .ShouldBe(Sentence.Replace("{}", "pushed", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -319,9 +490,9 @@ public sealed class CommitPanelTests : IDisposable
     [InlineData(ProgramCause.QuotedFileName, "Remove the quotes around %f.")]
     public void A_refused_program_is_told_what_works_by_its_cause(ProgramCause cause, string wayOut)
     {
-        CommitSentences.Refusal(new CommitRefused(CommitRefusal.ProgramInTree) { Setting = "filter.x.clean", Cause = cause }).ShouldEndWith("so Saffron won't commit. " + wayOut);
-        CommitSentences.RefusedPush(new PushRefused(PushRefusal.ProgramInTree) { Setting = "filter.x.clean", Cause = cause }).ShouldEndWith("so Saffron won't push. " + wayOut);
-        CommitSentences.RefusedPush(new PushRefused(PushRefusal.Unavailable, Unavailable: PushUnavailable.ProgramInTree) { Setting = "filter.x.clean", Cause = cause }).ShouldEndWith("from there. " + wayOut);
+        CommitSentences.Refusal(new CommitRefused(CommitRefusal.ProgramInTree) { Setting = "filter.x.clean", Cause = cause }).ShouldEndWith("what git would run. filter.x.clean " + wayOut);
+        CommitSentences.RefusedPush(new PushRefused(PushRefusal.ProgramInTree) { Setting = "filter.x.clean", Cause = cause }).ShouldEndWith("what git would run. filter.x.clean " + wayOut);
+        CommitSentences.RefusedPush(new PushRefused(PushRefusal.Unavailable, Unavailable: PushUnavailable.ProgramInTree) { Setting = "filter.x.clean", Cause = cause }).ShouldEndWith("what git would run. filter.x.clean " + wayOut);
         CommitSentences.PushCaption(PushFacts.None with { Unavailable = PushUnavailable.ProgramInTree, Setting = "filter.x.clean", Cause = cause }).ShouldEndWith("from there. " + wayOut);
     }
 
@@ -527,68 +698,66 @@ public sealed class CommitPanelTests : IDisposable
     // The rule section (AC-1, DQ-218).
 
     [Fact]
-    public async Task Change_puts_the_rule_in_the_box_as_text()
+    public async Task Change_shows_the_rule_in_rows()
     {
         CommitViewModel panel = WithRules();
         await _harness.World.ReviewRules.SetAsync(Project, [new("reviewer", "verdict == \"pass\""), new("mine", "ok == true", FromProject: true)], CancellationToken.None);
-        await ShowAsync(panel, State(met: true));
 
-        await _harness.Ui.RunAsync(() => panel.EditRuleCommand.ExecuteAsync(null));
-        await _harness.Ui.Until(() => panel.IsEditingRule);
+        ReviewRuleEditor editor = await EditRuleAsync(panel);
 
-        _harness.Ui.Run(() => panel.RuleDraft).ShouldBe("reviewer: verdict == \"pass\"\nproject mine: ok == true");
+        _harness.Ui.Run(() => editor.Rows.Select(row => (row.Agent, row.Condition, row.FromProject)).ToArray())
+            .ShouldBe([("reviewer", "verdict == \"pass\"", false), ("mine", "ok == true", true)]);
     }
 
     [Fact]
-    public async Task Save_rule_sets_the_rule_the_box_says()
+    public async Task Save_sets_the_rule_the_rows_say_and_closes_them()
     {
         CommitViewModel panel = WithRules();
-        await ShowAsync(panel, State(met: true));
-        _harness.Ui.Post(() => panel.RuleDraft = "infosec: verdict == \"approved\"\nproject mine: ok == true\n");
+        ReviewRuleEditor editor = await EditRuleAsync(panel);
+        _harness.Ui.Run(() => editor.Rows[0].Condition = "verdict == \"approved\"");
+        await CheckedAsync(editor);
 
-        await _harness.Ui.RunAsync(() => panel.SaveRuleCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => editor.SaveCommand.ExecuteAsync(null));
 
-        (await _harness.World.ReviewRules.ReadAsync(Project, CancellationToken.None)).Reviewers
-            .ShouldBe([new("infosec", "verdict == \"approved\""), new("mine", "ok == true", FromProject: true)]);
+        (await _harness.World.ReviewRules.ReadAsync(Project, CancellationToken.None)).Reviewers.ShouldBe([new("reviewer", "verdict == \"approved\"")]);
+        _harness.Ui.Run(() => panel.IsEditingRule).ShouldBeFalse();
     }
 
     [Fact]
-    public async Task A_rule_box_with_a_line_that_is_not_a_reviewer_says_how_to_write_one_and_sets_nothing()
+    public async Task Cancel_closes_the_rows_and_sets_nothing()
     {
         CommitViewModel panel = WithRules();
-        await ShowAsync(panel, State(met: true));
-        _harness.Ui.Post(() => panel.RuleDraft = "infosec approved");
+        ReviewRuleEditor editor = await EditRuleAsync(panel);
+        _harness.Ui.Run(() => editor.Rows[0].Condition = "ok == true");
 
-        await _harness.Ui.RunAsync(() => panel.SaveRuleCommand.ExecuteAsync(null));
+        _harness.Ui.Post(() => editor.CancelCommand.Execute(null));
 
-        _harness.Ui.Run(() => panel.RuleProblem).ShouldBe(CommitSentences.RuleHint);
+        _harness.Ui.Run(() => panel.IsEditingRule).ShouldBeFalse();
         (await _harness.World.ReviewRules.ReadAsync(Project, CancellationToken.None)).IsDefault.ShouldBeTrue();
     }
 
     [Fact]
-    public async Task A_rule_the_engine_refuses_keeps_the_box_open_with_its_reason()
+    public async Task A_rule_the_engine_refuses_keeps_the_rows_open_with_its_reason()
     {
         CommitViewModel panel = WithRules();
-        await ShowAsync(panel, State(met: true));
-        await _harness.Ui.RunAsync(() => panel.EditRuleCommand.ExecuteAsync(null));
-        await _harness.Ui.Until(() => panel.IsEditingRule);
+        ReviewRuleEditor editor = await EditRuleAsync(panel);
         _harness.World.ReviewRules.RefuseNextSet = "Mine is not an agent's name.";
-        _harness.Ui.Post(() => panel.RuleDraft = "Mine: ok == true");
 
-        await _harness.Ui.RunAsync(() => panel.SaveRuleCommand.ExecuteAsync(null));
-        await _harness.Ui.Until(() => panel.RuleProblem.Length > 0);
+        await _harness.Ui.RunAsync(() => editor.SaveCommand.ExecuteAsync(null));
 
-        _harness.Ui.Run(() => (panel.RuleProblem, panel.IsEditingRule)).ShouldBe(("Mine is not an agent's name.", true));
+        _harness.Ui.Run(() => (editor.Problem, ReferenceEquals(panel.RuleEditor, editor), panel.RuleProblem)).ShouldBe(("Mine is not an agent's name.", true, string.Empty));
     }
 
-    [Fact]
-    public void The_rule_box_is_read_one_reviewer_a_line_with_the_project_mark() =>
-        CommitSentences.ParseRule(" reviewer : verdict == \"pass\" \n\nproject mine: ok == true").ShouldBe(
-            [new ReviewRequirement("reviewer", "verdict == \"pass\""), new ReviewRequirement("mine", "ok == true", FromProject: true)]);
+    private async Task<ReviewRuleEditor> EditRuleAsync(CommitViewModel panel)
+    {
+        await ShowAsync(panel, State(met: true));
+        await _harness.Ui.RunAsync(() => panel.EditRuleCommand.ExecuteAsync(null));
+        ReviewRuleEditor editor = _harness.Ui.Run(() => panel.RuleEditor).ShouldNotBeNull();
+        await CheckedAsync(editor);
+        return editor;
+    }
 
-    [Fact]
-    public void A_rule_line_with_no_agent_is_not_read() =>
-        CommitSentences.ParseRule("reviewer: ok\n: ok == true").ShouldBeNull();
+    private Task CheckedAsync(ReviewRuleEditor editor) => _harness.Ui.RunAsync(() => editor.Checking);
 
     [Fact]
     public async Task The_suggestion_says_each_reviewer_with_its_condition_and_accepting_adds_them()
@@ -596,7 +765,8 @@ public sealed class CommitPanelTests : IDisposable
         CommitViewModel panel = WithRules();
         _harness.World.ReviewRules.Suggest(Project, new RuleSuggestion("s1", [new("infosec", "verdict == \"approved\"")], Problem: null));
         await ShowAsync(panel, State(met: true));
-        _harness.Ui.Run(() => panel.SuggestionLine).ShouldBe("The repository suggests adding infosec: verdict == \"approved\".");
+        _harness.Ui.Run(() => (string.Concat(panel.SuggestionLine.Select(run => run.Text)), panel.SuggestedConditions))
+            .ShouldBe(("This repository suggests adding infosec to the review rule.", "verdict == \"approved\""));
 
         await _harness.Ui.RunAsync(() => panel.AcceptSuggestionCommand.ExecuteAsync(null));
         await _harness.Ui.Until(() => !panel.ShowsSuggestion);
@@ -617,10 +787,66 @@ public sealed class CommitPanelTests : IDisposable
         (await _harness.World.ReviewRules.ReadAsync(Project, CancellationToken.None)).IsDefault.ShouldBeTrue();
     }
 
+    /// <summary>Code review, minor: the rows the user has not saved are never dropped by another press on the same section.</summary>
+    [Fact]
+    public async Task Change_pressed_again_keeps_the_rows_as_they_are()
+    {
+        CommitViewModel panel = WithRules();
+        ReviewRuleEditor editor = await EditRuleAsync(panel);
+        _harness.Ui.Run(() => editor.Rows[0].Condition = "mine == true");
+        int brought = 0;
+        panel.PropertyChanged += (_, changed) => brought += changed.PropertyName == nameof(CommitViewModel.RuleEditor) ? 1 : 0;
+
+        await _harness.Ui.RunAsync(() => panel.EditRuleCommand.ExecuteAsync(null));
+
+        _harness.Ui.Run(() => (ReferenceEquals(panel.RuleEditor, editor), editor.Rows[0].Condition, brought)).ShouldBe((true, "mine == true", 1));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Answering_the_suggestion_keeps_the_rows_and_Add_it_adds_its_reviewers_to_them(bool accept)
+    {
+        CommitViewModel panel = WithRules();
+        _harness.World.ReviewRules.Suggest(Project, new RuleSuggestion("s1", [new("infosec", "verdict == \"approved\"")], Problem: null));
+        ReviewRuleEditor editor = await EditRuleAsync(panel);
+        _harness.Ui.Run(() => editor.Rows[0].Condition = "mine == true");
+
+        await _harness.Ui.RunAsync(() => (accept ? panel.AcceptSuggestionCommand : panel.RefuseSuggestionCommand).ExecuteAsync(null));
+        await _harness.Ui.Until(() => !panel.ShowsSuggestion);
+
+        _harness.Ui.Run(() => (ReferenceEquals(panel.RuleEditor, editor), string.Join(", ", editor.Rows.Select(row => row.Agent + ": " + row.Condition))))
+            .ShouldBe((true, accept ? "reviewer: mine == true, infosec: verdict == \"approved\"" : "reviewer: mine == true"));
+        await CheckedAsync(editor);
+        await _harness.Ui.RunAsync(() => editor.SaveCommand.ExecuteAsync(null));
+        _harness.Ui.Run(() => panel.IsEditingRule).ShouldBeFalse();
+        (await _harness.World.ReviewRules.ReadAsync(Project, CancellationToken.None)).Reviewers.Count.ShouldBe(accept ? 2 : 1);
+    }
+
     [Fact]
     public void A_suggestion_draws_a_hidden_character_as_a_replacement() =>
-        CommitSentences.Suggestion(new RuleSuggestion("s1", [new("infosec", "verdict == \"a\u202Eb\"")], Problem: null))
-            .ShouldBe("The repository suggests adding infosec: verdict == \"a\uFFFDb\".");
+        CommitSentences.SuggestedConditions(new RuleSuggestion("s1", [new("infosec", "verdict == \"a\u202Eb\"")], Problem: null)).ShouldBe("verdict == \"a\uFFFDb\"");
+
+    [Fact]
+    public void Two_suggested_reviewers_are_named_and_each_condition_says_whose_it_is()
+    {
+        RuleSuggestion suggestion = new("s1", [new("infosec", "ok == true"), new("triage", "findings == 0")], Problem: null);
+
+        CommitSentences.Suggestion(suggestion).ShouldBe(
+            [new("This repository suggests adding "), new("infosec", DialogRunStyle.Strong), new(" and "), new("triage", DialogRunStyle.Strong), new(" to the review rule.")]);
+        CommitSentences.SuggestedConditions(suggestion).ShouldBe("infosec: ok == true\ntriage: findings == 0");
+    }
+
+    [Fact]
+    public async Task A_suggestion_that_cannot_be_read_says_why_and_offers_nothing()
+    {
+        CommitViewModel panel = WithRules();
+        _harness.World.ReviewRules.Suggest(Project, new RuleSuggestion("s1", [], Problem: "It has no reviewers."));
+        await ShowAsync(panel, State(met: true));
+
+        _harness.Ui.Run(() => (string.Concat(panel.SuggestionLine.Select(run => run.Text)), panel.SuggestedConditions, panel.CanAcceptSuggestion))
+            .ShouldBe(("The repository's review suggestion can't be read: It has no reviewers.", string.Empty, false));
+    }
 
     // Saving the workflow's report (AC-13).
 
@@ -699,7 +925,7 @@ public sealed class CommitPanelTests : IDisposable
     {
         await ShowAsync(State(met: true) with { HooksWillRun = true, Hooks = HooksAnswer.Skip });
 
-        _harness.Ui.Run(() => (_panel.ShowsRuleLine, _panel.ShowsHooksLine, _panel.ShowsStatus)).ShouldBe((false, true, true));
+        _harness.Ui.Run(() => (_panel.ShowsRuleLine, _panel.ShowsHooksLine, _panel.ShowsWarnings)).ShouldBe((false, true, true));
     }
 
     [Fact]
@@ -707,7 +933,7 @@ public sealed class CommitPanelTests : IDisposable
     {
         await ShowAsync(State(met: true) with { TouchesHooksOrAttributes = true });
 
-        _harness.Ui.Run(() => _panel.ShowsStatus).ShouldBeTrue();
+        _harness.Ui.Run(() => _panel.ShowsWarnings).ShouldBeTrue();
     }
 
     // --- Feature 0034, AC-10: a change to the project's .saffron/commands.yml is called out beside the hooks warning (DQ-240)
@@ -717,7 +943,7 @@ public sealed class CommitPanelTests : IDisposable
     {
         await ShowAsync(State(met: true) with { TouchesProjectCommands = true });
 
-        _harness.Ui.Run(() => (_panel.CommandsWarning, _panel.ShowsCommandsWarning)).ShouldBe((CommitSentences.TouchesProjectCommands, true));
+        _harness.Ui.Run(() => (_panel.CommandsWarning, _panel.ShowsCommandsWarning)).ShouldBe((CommitWarnings.ProjectCommands, true));
     }
 
     [Fact]
@@ -733,7 +959,7 @@ public sealed class CommitPanelTests : IDisposable
     {
         await ShowAsync(State(met: true) with { TouchesProjectCommands = true });
 
-        _harness.Ui.Run(() => (_panel.ShowsRuleLine, _panel.ShowsHooksLine, _panel.ShowsAttributesWarning, _panel.ShowsStatus)).ShouldBe((false, false, false, true));
+        _harness.Ui.Run(() => (_panel.ShowsRuleLine, _panel.ShowsHooksLine, _panel.ShowsAttributesWarning, _panel.ShowsWarnings)).ShouldBe((false, false, false, true));
     }
 
     private const string Project = "project-1";

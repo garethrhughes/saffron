@@ -18,7 +18,11 @@ public sealed record CommitFileRow(string Mark, string Path, bool IsAdded)
 }
 
 /// <summary>One reviewer of the rule and where it stands, in plain words (AC-3).</summary>
-public sealed record ReviewerLine(string Text, bool Passed);
+public sealed record ReviewerLine(string Text, bool Passed)
+{
+    /// <summary>The ok tick once it passed these very changes, the warn triangle until then.</summary>
+    public StatusMarkKind Mark => Passed ? StatusMarkKind.Done : StatusMarkKind.Caution;
+}
 
 /// <summary>
 /// The Commit panel of one thread (feature 0020, AC-3 to AC-5, AC-12 and AC-13; frame WsDone): what a commit takes, where the
@@ -146,16 +150,12 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial bool ShowsPullRequestToggle { get; private set; }
 
-    /// <summary>The PR switch drawn off, its caption saying why (DQ-249).</summary>
-    [ObservableProperty]
-    public partial bool ShowsPullRequestOffToggle { get; private set; }
-
     /// <summary>The PR switch, as the project last left it, or on at a publish step that asks for one (AC-7, AC-9).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PullRequestSwitchName))]
     public partial bool PullRequestOn { get; private set; }
 
-    /// <summary>"In owner/repo on github.com: you check the title and body first", or why there is no PR switch (DQ-249).</summary>
+    /// <summary>"In owner/repo on GitHub", or why there is no PR switch (DQ-249).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PullRequestSwitchName))]
     public partial string PullRequestCaption { get; private set; } = string.Empty;
@@ -221,13 +221,12 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>"Opened pull request #12", or "A pull request is already open: #12", once an opening from this panel succeeded (DQ-255).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsOpenedLine), nameof(ShowsStatus), nameof(ShowsAlreadyOpenLine))]
+    [NotifyPropertyChangedFor(nameof(ShowsAlreadyOpenLine))]
     public partial string OpenedLine { get; private set; } = string.Empty;
 
-    public bool ShowsOpenedLine => OpenedLine.Length > 0;
-
-    /// <summary>The thread has a pull request: its link, checks and merge watch show over the footer (AC-8, AC-10, AC-11).</summary>
+    /// <summary>The thread has a pull request: its link, checks and merge watch show in the list of what was done (AC-8, AC-10, AC-11).</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsBranchList))]
     public partial bool HasPullRequest { get; private set; }
 
     /// <summary>"#12 on GitHub" (DQ-255).</summary>
@@ -255,11 +254,9 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     public bool ShowsChecksLine => HasPullRequest;
 
+    /// <summary>Where the checks stand as a mark (DQ-256).</summary>
     [ObservableProperty]
-    public partial bool ChecksPassed { get; private set; }
-
-    [ObservableProperty]
-    public partial bool ChecksFailed { get; private set; }
+    public partial StatusMarkKind ChecksMark { get; private set; }
 
     /// <summary>"Wait again": Saffron stopped waiting after 60 minutes (AC-10).</summary>
     [ObservableProperty]
@@ -271,9 +268,6 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     public partial bool ShowsRemoveToggle { get; private set; }
-
-    [ObservableProperty]
-    public partial bool ShowsRemoveOffToggle { get; private set; }
 
     /// <summary>WsDone's "The thread and its history stay", or why the switch is not offered (DQ-257).</summary>
     [ObservableProperty]
@@ -289,18 +283,28 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>The merge watch's line (DQ-257); empty when nothing is watched.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsMergeWatchLine))]
+    [NotifyPropertyChangedFor(nameof(MergeWatchLineText))]
     public partial string MergeWatchText { get; private set; } = string.Empty;
 
-    public bool ShowsMergeWatchLine => MergeWatchText.Length > 0;
-
-    /// <summary>The watch ended and kept the worktree, or could not check: the line is drawn as a warning.</summary>
+    /// <summary>How the merge ended, or that it could not be checked, has a line of its own; while it is watched for, the switch's caption says so.</summary>
     [ObservableProperty]
-    public partial bool MergeWatchKept { get; private set; }
+    [NotifyPropertyChangedFor(nameof(MergeWatchLineText))]
+    public partial bool ShowsMergeWatchLine { get; private set; }
+
+    public string MergeWatchLineText => ShowsMergeWatchLine && MergeKept is null ? MergeWatchText : string.Empty;
+
+    /// <summary>A worktree kept for the user's git settings, with the reason behind Why (DQ-285); null when <see cref="MergeWatchLineText"/> says it.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MergeWatchLineText))]
+    public partial RefusalText? MergeKept { get; private set; }
+
+    /// <summary>DQ-257: ok when the worktree was removed, warn when it was kept after a merge, the open ring when closed or timed out.</summary>
+    [ObservableProperty]
+    public partial StatusMarkKind MergeWatchMark { get; private set; }
 
     /// <summary>The changes touch GitHub Actions files (AC-17; DQ-258).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsActionsWarning), nameof(ShowsStatus))]
+    [NotifyPropertyChangedFor(nameof(ShowsActionsWarning), nameof(ShowsWarnings), nameof(ShowsStrips))]
     public partial string ActionsWarning { get; private set; } = string.Empty;
 
     public bool ShowsActionsWarning => ActionsWarning.Length > 0;
@@ -308,6 +312,12 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// <summary>A pasted token is saved for the host, and the pull request part shows: its line, Replace and Remove (DQ-253).</summary>
     [ObservableProperty]
     public partial bool ShowsTokenLine { get; private set; }
+
+    /// <summary>With nothing to commit and nothing to send the line stands in the footer, which is then free (CommitPanel, "Everything is committed").</summary>
+    public bool ShowsTokenInFooter => ShowsTokenLine && !HasChanges && !CanOfferPush && !CanOfferOpen && !IsPushing;
+
+    /// <summary>Otherwise it stands under the pull request's fields.</summary>
+    public bool ShowsTokenInBody => ShowsTokenLine && !ShowsTokenInFooter;
 
     /// <summary>Cancel's accessible name: the push's, or the opening's (DQ-252).</summary>
     [ObservableProperty]
@@ -366,8 +376,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>There is something to commit.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsOffered), nameof(CanCommit), nameof(CanCommitWithoutReview), nameof(ShowsNothingToCommit), nameof(ShowsRuleLine), nameof(ShowsStatus), nameof(CommitButtonText),
-        nameof(ShowsPushRow), nameof(ShowsPushToggle), nameof(ShowsPushOffToggle))]
+    [NotifyPropertyChangedFor(nameof(IsOffered), nameof(CanCommit), nameof(CanCommitWithoutReview), nameof(ShowsNothingToCommit), nameof(ShowsRuleLine), nameof(ShowsStrips), nameof(CommitButtonText),
+        nameof(ShowsPushRow), nameof(ShowsPushToggle), nameof(ShowsCommitButton), nameof(ShowsRuleOverSwitches), nameof(ShowsRuleUnderSwitches))]
     public partial bool HasChanges { get; private set; }
 
     /// <summary>The file name of the report the workflow wrote, in the thread's reports folder; set by the thread. Null: none.</summary>
@@ -386,7 +396,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     public bool IsOffered => HasChanges || CommittedLine.Length > 0 || HasReport || IsPublishStop || CanOfferPush || PushedLine.Length > 0
         || CanOfferOpen || HasPullRequest || OpenedLine.Length > 0;
 
-    public bool ShowsNothingToCommit => !HasChanges;
+    public bool ShowsNothingToCommit => !HasChanges && !IsPushing;
 
     [ObservableProperty]
     public partial IReadOnlyList<CommitFileRow> FileRows { get; private set; } = [];
@@ -411,19 +421,32 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     public partial string RuleLine { get; private set; } = string.Empty;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanCommit), nameof(CanCommitWithoutReview), nameof(ShowsRuleLine), nameof(ShowsStatus))]
+    [NotifyPropertyChangedFor(nameof(CanCommit), nameof(CanCommitWithoutReview), nameof(ShowsRuleLine), nameof(ShowsStrips), nameof(ShowsRuleOverSwitches), nameof(ShowsRuleUnderSwitches))]
     public partial bool RuleMet { get; private set; }
 
     /// <summary>The waiting sentence shows while there is something to commit and the rule is not met (DQ-211).</summary>
     public bool ShowsRuleLine => HasChanges && !RuleMet;
 
-    /// <summary>The strip over the footer has something to say.</summary>
-    public bool ShowsStatus => ShowsRuleLine || ShowsHooksLine || ShowsPrePushLine || ShowsAttributesWarning || ShowsCommandsWarning || ShowsRefusal
-        || ShowsRefusalDetail || ShowsCommitted || ShowsReadFailed || ShowsPushed || IsPushing || ShowsActionsWarning || ShowsOpenedLine || HasPullRequest;
+    /// <summary>
+    /// The review rule's section stands over the switches while a review is what the commit waits for (CommitPanel, "Waiting for a review"), and under them once the rule is
+    /// met (WsDone, "Ready, with a pull request"). It is about a commit: with nothing to commit it is not drawn.
+    /// </summary>
+    public bool ShowsRuleOverSwitches => HasChanges && HasRule && !RuleMet;
+
+    public bool ShowsRuleUnderSwitches => HasChanges && HasRule && RuleMet;
+
+    /// <summary>The strip of warnings over the footer has something to say.</summary>
+    public bool ShowsWarnings => ShowsHooksLine || ShowsPrePushLine || ShowsAttributesWarning || ShowsCommandsWarning || ShowsActionsWarning;
+
+    /// <summary>The strip with why the last thing asked for was not done, or what can't be read.</summary>
+    public bool ShowsRefusals => ShowsRefusal || ShowsRefusalDetail || ShowsReadFailed;
+
+    /// <summary>Any of the strips that scroll together over the footer; a publish step's answers stand under them.</summary>
+    public bool ShowsStrips => ShowsWarnings || ShowsRuleLine || ShowsRefusals;
 
     /// <summary>The message box. What the user types is never replaced by a draft.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanCommit), nameof(CanCommitWithoutReview))]
+    [NotifyPropertyChangedFor(nameof(CanCommit), nameof(CanCommitWithoutReview), nameof(CanGoWithoutHooks))]
     public partial string Message { get; set; } = string.Empty;
 
     partial void OnMessageChanged(string value)
@@ -439,6 +462,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             {
                 DraftLine = CommitSentences.OwnMessage;
             }
+
+            MessageTyped?.Invoke();
 
             // Review of stream C (UI): a keystroke asks for no new draft, which would turn the primary button off and on as the user
             // types. What was typed is drafted from when the box loses the keyboard or the editor takes it (MessageBoxLeft,
@@ -467,53 +492,115 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     private void DraftMessage() => AllowDrafts();
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsHooksLine), nameof(ShowsStatus))]
+    [NotifyPropertyChangedFor(nameof(ShowsHooksLine), nameof(ShowsWarnings), nameof(ShowsStrips))]
     public partial string HooksLine { get; private set; } = string.Empty;
 
     public bool ShowsHooksLine => HooksLine.Length > 0;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsAttributesWarning), nameof(ShowsStatus))]
+    [NotifyPropertyChangedFor(nameof(ShowsAttributesWarning), nameof(ShowsWarnings), nameof(ShowsStrips))]
     public partial string AttributesWarning { get; private set; } = string.Empty;
 
     public bool ShowsAttributesWarning => AttributesWarning.Length > 0;
 
     /// <summary>Feature 0034, AC-10 (DQ-240): the project's <c>.saffron/commands.yml</c> is among the changes.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsCommandsWarning), nameof(ShowsStatus))]
+    [NotifyPropertyChangedFor(nameof(ShowsCommandsWarning), nameof(ShowsWarnings), nameof(ShowsStrips))]
     public partial string CommandsWarning { get; private set; } = string.Empty;
 
     public bool ShowsCommandsWarning => CommandsWarning.Length > 0;
 
+    /// <summary>Why the last thing asked for was not done, in its parts (DQ-277); null: nothing to say.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsRefusal), nameof(ShowsStatus))]
-    public partial string RefusalLine { get; private set; } = string.Empty;
+    [NotifyPropertyChangedFor(nameof(RefusalLine), nameof(ShowsRefusal), nameof(ShowsRefusals), nameof(ShowsStrips))]
+    public partial RefusalText? Refusal { get; private set; }
 
-    public bool ShowsRefusal => RefusalLine.Length > 0;
+    /// <summary><see cref="Refusal"/> as it is said to a screen reader; empty: nothing to say.</summary>
+    public string RefusalLine => Refusal?.Line ?? string.Empty;
+
+    public bool ShowsRefusal => Refusal is not null;
+
+    /// <summary>
+    /// The commit or push refused for hooks that changed, which the user may press through without them (ADR 0075, amendment 8). It lives as long as its refusal does and is
+    /// kept nowhere else: whatever is asked for next is judged afresh.
+    /// </summary>
+    private sealed record Refused(string Tree, bool WithoutReview, string? PushHead);
+
+    private Refused? _refusedForHooks;
+
+    partial void OnRefusalChanged(RefusalText? value)
+    {
+        OfferWithoutHooks(null);
+        FollowRefusedHooks();
+    }
+
+    // The refusal shown when it says that Saffron won't run hooks that changed; and whether the lines that say hooks run are held back for it.
+    private RefusalText? _hooksRefusal;
+    private bool _holdsHookLines;
+
+    /// <summary>
+    /// "Your git hooks will run" is not said beside "Saffron won't run them" (infosec, L-1). Once the refusal is another or none the lines come back and are said again, but
+    /// not while something is under way or its state not read yet: that may be the very commit that leaves the hooks out.
+    /// </summary>
+    private void FollowRefusedHooks()
+    {
+        bool holds = Refusal is { } refusal && ReferenceEquals(refusal, _hooksRefusal);
+        if (holds == _holdsHookLines || (!holds && (IsBusy || _awaitsRead)))
+        {
+            return;
+        }
+
+        _holdsHookLines = holds;
+        ShowHooksLine();
+        ShowPrePushLine();
+        foreach (string line in new[] { _state?.HasChanges == true ? HooksLine : string.Empty, PrePushLine }.Where(line => line.Length > 0))
+        {
+            Announced?.Invoke(line);
+        }
+    }
+
+    partial void OnIsBusyChanged(bool value) => FollowRefusedHooks();
+
+    private void OfferWithoutHooks(Refused? refused)
+    {
+        _refusedForHooks = refused;
+        WithoutHooksText = refused is null ? string.Empty : refused.PushHead is null ? CommitRefusals.CommitWithoutHooks : CommitRefusals.PushWithoutHooks;
+        if (refused is not null)
+        {
+            // It takes the place of something else over the footer: a press begun before it was drawn is not for it.
+            WatchPrimary(isNew: true);
+        }
+    }
+
+    /// <summary>"Commit without hooks" or "Push without hooks", on the refusal that offers it and no other; empty: not offered.</summary>
+    [ObservableProperty]
+    public partial string WithoutHooksText { get; private set; } = string.Empty;
+
+    /// <summary>It takes a press: nothing under way, a commit has a message and a state to go by, and a push something to push, as the state was read last.</summary>
+    public bool CanGoWithoutHooks => !IsBusy && !IsPushing
+        && (_refusedForHooks is { PushHead: not null } ? _state?.Push.CanPush == true : HasMessage && !_awaitsRead && _state?.Tree is not null);
 
     /// <summary>
     /// Git's own reason for a refused push, under its sentence (DQ-246): already stripped of any URL's user name and password and at
     /// most 300 characters by the engine. Shown, never logged.
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsRefusalDetail), nameof(ShowsStatus))]
+    [NotifyPropertyChangedFor(nameof(ShowsRefusalDetail), nameof(ShowsRefusals), nameof(ShowsStrips))]
     public partial string RefusalDetail { get; private set; } = string.Empty;
 
     public bool ShowsRefusalDetail => RefusalDetail.Length > 0;
 
     /// <summary>"Pushed to origin as saffron/…." once a push is made (DQ-245).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsPushed), nameof(ShowsStatus), nameof(IsOffered))]
+    [NotifyPropertyChangedFor(nameof(IsOffered))]
     public partial string PushedLine { get; private set; } = string.Empty;
-
-    public bool ShowsPushed => PushedLine.Length > 0;
 
     /// <summary>The branch has a push destination (AC-5): the push switch works. Otherwise its caption says why.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsPushOffSwitch), nameof(CommitButtonText), nameof(ShowsPushToggle), nameof(ShowsPushOffToggle))]
+    [NotifyPropertyChangedFor(nameof(ShowsPushOffSwitch), nameof(CommitButtonText), nameof(ShowsPushToggle))]
     public partial bool ShowsPushSwitch { get; private set; }
 
-    /// <summary>No destination: the switch is drawn off and takes no press, as the other two (DQ-244).</summary>
+    /// <summary>No destination: no switch is drawn, and the caption says why (DQ-244).</summary>
     public bool ShowsPushOffSwitch => !ShowsPushSwitch;
 
     /// <summary>
@@ -525,9 +612,6 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// <summary>The working switch: only with something to commit, as it chooses Commit or Commit and push.</summary>
     public bool ShowsPushToggle => HasChanges && ShowsPushSwitch;
 
-    /// <summary>The off switch, with the reason in its caption: something to commit and nowhere to push.</summary>
-    public bool ShowsPushOffToggle => HasChanges && !ShowsPushSwitch;
-
     /// <summary>The push switch, as the user last left it in this project (AC-9); off the first time.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CommitButtonText), nameof(PushSwitchName))]
@@ -537,8 +621,10 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>"To origin, as saffron/…", or why there is nowhere to push (DQ-244).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(PushSwitchName))]
+    [NotifyPropertyChangedFor(nameof(PushSwitchName), nameof(PushCaptionRuns))]
     public partial string PushCaption { get; private set; } = string.Empty;
+
+    public IReadOnlyList<DialogRun> PushCaptionRuns => CommitSentences.CaptionRuns(PushCaption);
 
     /// <summary>The push switch's accessible name: its words, whether it is on, and its caption.</summary>
     public string PushSwitchName => CommitSentences.PushSwitchName(PushOn && ShowsPushSwitch, PushCaption);
@@ -552,20 +638,32 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>Nothing to commit, but commits the remote has not got (AC-10): the panel offers Push, at a publish stop or not.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsPushOffer), nameof(ShowsCommitButton), nameof(IsOffered), nameof(ShowsPushRow))]
+    [NotifyPropertyChangedFor(nameof(ShowsPushOffer), nameof(IsOffered), nameof(ShowsPushRow))]
     public partial bool CanOfferPush { get; private set; }
 
     /// <summary>The Push button is drawn: offered and no push under way.</summary>
     public bool ShowsPushOffer => CanOfferPush && !IsPushing;
 
-    /// <summary>The Commit button is drawn: always, but where Push takes its place or a push is under way.</summary>
-    public bool ShowsCommitButton => !CanOfferPush && !CanOfferOpen && !IsPushing;
+    /// <summary>The Commit button is drawn: with something to commit, and no push under way.</summary>
+    public bool ShowsCommitButton => HasChanges && !IsPushing;
+
+    /// <summary>"Commit without review" is drawn left of Commit, only while the rule isn't met (DQ-213).</summary>
+    public bool ShowsCommitWithoutReview => HasChanges && !RuleMet && !IsPushing;
+
+    /// <summary>"Saffron runs git here, not the agent": the footer's line, which makes room for whatever else the footer has to hold.</summary>
+    public bool ShowsGitLine => !ShowsCommitWithoutReview && !IsPushing && !ShowsTokenInFooter;
 
     /// <summary>
     /// Asked before a pointer press on the footer's primary button. Commit, Push and Open a pull request take turns there, so the second click of one would press the next,
     /// which sends the branch off the computer. A key is never held back.
     /// </summary>
     public bool AcceptsPrimaryPress() => _primary.AcceptsPointerPress();
+
+    /// <summary>As <see cref="AcceptsPrimaryPress"/>, for Space or Enter on the button of a refusal: a key held since it was pressed on something else never counts (infosec of 0047 round B, L-3).</summary>
+    public bool AcceptsRefusalKey() => _primary.AcceptsKeyPress();
+
+    /// <summary>The keyboard came to the button of a refusal without the user moving it there: the wait starts again, as a key may have been typed ahead.</summary>
+    public void RefusalFocusGiven() => _primary.Restart();
 
     /// <summary>What the primary button does, as it is drawn; a change of it is another button in the same place.</summary>
     private (int Kind, string Text) Primary =>
@@ -577,6 +675,14 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         if (e.PropertyName is nameof(ShowsPushOffer) or nameof(ShowsOpenOffer) or nameof(ShowsCommitButton) or nameof(PushButtonText) or nameof(CommitButtonText))
         {
             WatchPrimary();
+        }
+
+        if (e.PropertyName is nameof(HasChanges) or nameof(RuleMet) or nameof(IsPushing) or nameof(CanOfferPush) or nameof(CanOfferOpen) or nameof(ShowsTokenLine))
+        {
+            OnPropertyChanged(nameof(ShowsCommitWithoutReview));
+            OnPropertyChanged(nameof(ShowsTokenInFooter));
+            OnPropertyChanged(nameof(ShowsTokenInBody));
+            OnPropertyChanged(nameof(ShowsGitLine));
         }
     }
 
@@ -593,7 +699,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>A push is under way: the footer shows its progress and Cancel (DQ-246).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsPushOffer), nameof(ShowsCommitButton), nameof(ShowsStatus), nameof(CanAnswerPublish), nameof(ShowsOpenOffer))]
+    [NotifyPropertyChangedFor(nameof(ShowsPushOffer), nameof(ShowsCommitButton), nameof(ShowsNothingToCommit), nameof(CanAnswerPublish), nameof(ShowsOpenOffer), nameof(CanGoWithoutHooks))]
     [NotifyCanExecuteChangedFor(nameof(CancelPushCommand))]
     public partial bool IsPushing { get; private set; }
 
@@ -603,7 +709,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>When the user's pre-push hook will run on a push, and whether it runs (AC-8, DQ-247).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsPrePushLine), nameof(ShowsStatus))]
+    [NotifyPropertyChangedFor(nameof(ShowsPrePushLine), nameof(ShowsWarnings), nameof(ShowsStrips))]
     public partial string PrePushLine { get; private set; } = string.Empty;
 
     public bool ShowsPrePushLine => PrePushLine.Length > 0;
@@ -618,28 +724,65 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// <summary>Raised on the UI thread when a push starts: the view moves the keyboard to Cancel (review of stream C, minor 10).</summary>
     public event Action? CancelPushFocusRequested;
 
+    /// <summary>The user changed the message, not a draft: the view keeps its box in view.</summary>
+    public event Action? MessageTyped;
+
     /// <summary>The thread is held at a workflow's <c>publish</c> step (AC-1): Finish without publishing and Stop are offered (DQ-248).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsOffered), nameof(CanAnswerPublish))]
     public partial bool IsPublishStop { get; private set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsCommitted), nameof(IsOffered), nameof(ShowsStatus))]
+    [NotifyPropertyChangedFor(nameof(IsOffered))]
     public partial string CommittedLine { get; private set; } = string.Empty;
 
-    public bool ShowsCommitted => CommittedLine.Length > 0;
+    /// <summary>The thread's last commit in the list under "This branch" (DQ-205); empty: it has none.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsBranchList))]
+    public partial IReadOnlyList<DialogRun> CommittedRuns { get; private set; } = [];
+
+    /// <summary>"Pushed to origin as …" in that list, once the remote has the branch as it is; empty: it hasn't.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsBranchList))]
+    public partial IReadOnlyList<DialogRun> PushedRuns { get; private set; } = [];
+
+    /// <summary>What was done, oldest first: committed, pushed, the pull request. It stays, under the files and the message, when something changes again.</summary>
+    public bool ShowsBranchList => CommittedRuns.Count > 0 || PushedRuns.Count > 0 || HasPullRequest;
+
+    // The commit and the push just made, until a state read after them says so itself.
+    private CommitMade? _committed;
+    private PushMade? _pushed;
+
+    private void ShowBranchList()
+    {
+        CommitMade? made = _committed ?? _state?.LastCommit;
+        CommittedRuns = made is null ? [] : CommitSentences.CommittedRuns(made);
+        PushedRuns = PushedLine.Length > 0 && _pushed is { } push ? CommitSentences.PushedRuns(push.Remote, push.DestinationBranch, push.WithoutHooks)
+            : made is not null && _state is { Unavailable: CommitUnavailable.None, Push: { Unavailable: PushUnavailable.None, SomethingToPush: false, Remote: { } remote, DestinationBranch: { } branch } }
+                ? CommitSentences.PushedRuns(remote, branch, _state.PushedWithoutHooks) : [];
+    }
 
     /// <summary>Why nothing can be committed after a commit: the read that would say what is left failed (issue #65). Empty otherwise.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsReadFailed), nameof(ShowsStatus))]
-    public partial string ReadFailedLine { get; private set; } = string.Empty;
+    [NotifyPropertyChangedFor(nameof(ReadFailedLine), nameof(ShowsReadFailed), nameof(ShowsRefusals), nameof(ShowsStrips))]
+    public partial RefusalText? ReadFailed { get; private set; }
 
-    public bool ShowsReadFailed => ReadFailedLine.Length > 0;
+    public string ReadFailedLine => ReadFailed?.Line ?? string.Empty;
+
+    public bool ShowsReadFailed => ReadFailed is not null;
+
+    /// <summary>"Read them again" (DQ-288): the read that failed after a commit, once more.</summary>
+    [RelayCommand]
+    private Task ReadChangesAgainAsync()
+    {
+        AllowDrafts();
+        return RefreshAsync();
+    }
 
     private void FollowReadFailed()
     {
         bool before = ShowsReadFailed;
-        ReadFailedLine = _readFailed && _awaitsRead && HasChanges ? CommitSentences.ReadAfterCommitFailed : string.Empty;
+        ReadFailed = _readFailed && _awaitsRead && HasChanges ? CommitSentences.ReadAfterCommitFailed : null;
         if (ShowsReadFailed && !before)
         {
             Announced?.Invoke(ReadFailedLine);
@@ -647,7 +790,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanCommit), nameof(CanCommitWithoutReview), nameof(CanAnswerPublish))]
+    [NotifyPropertyChangedFor(nameof(CanCommit), nameof(CanCommitWithoutReview), nameof(CanAnswerPublish), nameof(CanGoWithoutHooks))]
     public partial bool IsBusy { get; private set; }
 
     /// <summary>Commit: the rule met for this very tree and a message to commit with (AC-3).</summary>
@@ -660,16 +803,17 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     private bool HasMessage => Message.Trim().Length > 0;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasRule))]
+    [NotifyPropertyChangedFor(nameof(HasRule), nameof(ShowsRuleOverSwitches), nameof(ShowsRuleUnderSwitches))]
     public partial string RuleSummary { get; private set; } = string.Empty;
 
     public bool HasRule => RuleSummary.Length > 0;
 
+    /// <summary>The rule's rows while it is being changed (DQ-218); null otherwise.</summary>
     [ObservableProperty]
-    public partial bool IsEditingRule { get; private set; }
+    [NotifyPropertyChangedFor(nameof(IsEditingRule))]
+    public partial ReviewRuleEditor? RuleEditor { get; private set; }
 
-    [ObservableProperty]
-    public partial string RuleDraft { get; set; } = string.Empty;
+    public bool IsEditingRule => RuleEditor is not null;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsRuleProblem))]
@@ -679,9 +823,13 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsSuggestion))]
-    public partial string SuggestionLine { get; private set; } = string.Empty;
+    public partial IReadOnlyList<DialogRun> SuggestionLine { get; private set; } = [];
 
-    public bool ShowsSuggestion => SuggestionLine.Length > 0;
+    public bool ShowsSuggestion => SuggestionLine.Count > 0;
+
+    /// <summary>What the reviewers it adds must return; empty with nothing to add.</summary>
+    [ObservableProperty]
+    public partial string SuggestedConditions { get; private set; } = string.Empty;
 
     [ObservableProperty]
     public partial bool CanAcceptSuggestion { get; private set; }
@@ -891,7 +1039,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     {
         _outdatedRead = Volatile.Read(ref _reads);
         CommittedLine = string.Empty;
-        RefusalLine = string.Empty;
+        _committed = null;
+        Refusal = null;
         RefusalDetail = string.Empty;
         PushedLine = string.Empty;
         OpenedLine = string.Empty;
@@ -1002,20 +1151,18 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         Reviewers = [.. state.Review.Reviewers.Select(check => new ReviewerLine(CommitSentences.Reviewer(check), check.Status == ReviewerStatus.Passed))];
         RuleMet = state.Review.Met;
         StepsLine = CommitSentences.StepsRan(state.Steps);
-        RuleLine = state.Review.RuleProblem ?? (state.Review.Met ? CommitSentences.RuleMet : CommitSentences.RuleNotMet);
-        HooksLine = !state.HooksWillRun ? string.Empty : state.Hooks switch
-        {
-            HooksAnswer.Run => CommitSentences.HooksRunOutsideSandbox,
-            HooksAnswer.Skip => CommitSentences.HooksSkipped,
-            _ => string.Empty,
-        };
-        AttributesWarning = state.TouchesHooksOrAttributes ? CommitSentences.TouchesHooksOrAttributes : string.Empty;
-        CommandsWarning = state.TouchesProjectCommands ? CommitSentences.TouchesProjectCommands : string.Empty;
+        RuleLine = state.Review.RuleProblem ?? (state.Review.Met ? CommitSentences.RuleMet : CommitSentences.WaitingFor(state.Review.Reviewers));
+        ShowHooksLine();
+        AttributesWarning = state.TouchesHooksOrAttributes ? CommitWarnings.HooksOrAttributes : string.Empty;
+        CommandsWarning = state.TouchesProjectCommands ? CommitWarnings.ProjectCommands : string.Empty;
         ApplyPush(state);
         HasChanges = state.HasChanges;
         ApplyPullRequest(state.PullRequest);
+        ShowBranchList();
         OnPropertyChanged(nameof(HasReport));
         OnPropertyChanged(nameof(IsOffered));
+        OnPropertyChanged(nameof(CanGoWithoutHooks));
+        FollowRefusedHooks();
         if (offered != IsOffered)
         {
             OfferChanged?.Invoke();
@@ -1039,13 +1186,20 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         ShowPrePushLine();
     }
 
+    private void ShowHooksLine() => HooksLine = _holdsHookLines || _state is not { HooksWillRun: true } state ? string.Empty : state.Hooks switch
+    {
+        HooksAnswer.Run => CommitWarnings.HooksRun,
+        HooksAnswer.Skip => CommitSentences.HooksSkipped,
+        _ => string.Empty,
+    };
+
     /// <summary>
     /// The pre-push line, only when a push would happen: the switch on with something to commit, or the Push offer (review of
     /// stream C, suggestion).
     /// </summary>
     private void ShowPrePushLine()
     {
-        if (_state is not { } state || !ShowsPushSwitch || !state.Push.PrePushHookWillRun || !((PushOn && state.HasChanges) || CanOfferPush))
+        if (_holdsHookLines || _state is not { } state || !ShowsPushSwitch || !state.Push.PrePushHookWillRun || !((PushOn && state.HasChanges) || CanOfferPush))
         {
             PrePushLine = string.Empty;
             return;
@@ -1073,7 +1227,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         }
 
         _suggestionId = rule.Suggestion?.Id;
-        SuggestionLine = rule.Suggestion is { } suggestion ? CommitSentences.Suggestion(suggestion) : string.Empty;
+        SuggestionLine = rule.Suggestion is { } suggestion ? CommitSentences.Suggestion(suggestion) : [];
+        SuggestedConditions = rule.Suggestion is { Problem: null } readable ? CommitSentences.SuggestedConditions(readable) : string.Empty;
         CanAcceptSuggestion = rule.Suggestion is { Problem: null, Adds.Count: > 0 };
     }
 
@@ -1081,14 +1236,23 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// The engine's answer to the user's Save, Accept or Refuse (on the UI thread): a rule with no problem closes the box, and one with a
     /// problem says so in it. A read of the rule does neither, as the user may be writing in the box (issue #64).
     /// </summary>
-    private void ApplyRuleAnswer(ReviewRuleView rule)
+    /// <param name="keepsRows">The rows are open and it was not they that were saved: they stay, with whoever the user accepted added to them.</param>
+    private void ApplyRuleAnswer(ReviewRuleView rule, bool keepsRows = false)
     {
         _ruleChanges.Changed();
         ApplyRule(rule);
-        RuleProblem = rule.Problem ?? string.Empty;
-        if (rule.Problem is null)
+        RuleProblem = !IsEditingRule ? rule.Problem ?? string.Empty : string.Empty;
+        if (rule.Problem is null && keepsRows)
         {
-            IsEditingRule = false;
+            RuleEditor?.TakeIn(rule.Reviewers);
+        }
+        else if (rule.Problem is null)
+        {
+            RuleEditor = null;
+        }
+        else
+        {
+            RuleEditor?.Refuse(rule.Problem);
         }
     }
 
@@ -1139,6 +1303,19 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         return CommitCoreAsync(withoutReview: false);
     }
 
+    /// <summary>
+    /// "Commit without hooks" or "Push without hooks" (ADR 0075, amendment 8; issue #72): what was refused, once more and as it was, for this press alone. Without another
+    /// question: the refusal is the question, and it runs less. A commit is not pushed and a push opens nothing: neither says so on its button, and each is offered next.
+    /// </summary>
+    [RelayCommand]
+    private Task GoWithoutHooksAsync()
+    {
+        AllowDrafts();
+        return _refusedForHooks is not { } refused || !CanGoWithoutHooks || !_primary.AcceptsPointerPress() ? Task.CompletedTask
+            : refused.PushHead is { } head ? PushCoreAsync(head, withoutHooks: true)
+            : CommitCoreAsync(refused.WithoutReview, refused);
+    }
+
     /// <summary>"Commit without review" (AC-5): asks first, in the window's dialog, and says the thread records it.</summary>
     [RelayCommand]
     private Task CommitWithoutReviewAsync()
@@ -1147,7 +1324,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         return CommitCoreAsync(withoutReview: true);
     }
 
-    private async Task CommitCoreAsync(bool withoutReview)
+    private async Task CommitCoreAsync(bool withoutReview, Refused? withoutHooks = null)
     {
         if (_commits is null || _state is not { Tree: { } tree } state || IsBusy || _awaitsRead)
         {
@@ -1156,12 +1333,15 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
         PullRequestRefused? refused = null;
 
+        // Only the tree that was refused goes without hooks: the engine refuses it when the folder holds another by now.
+        tree = withoutHooks?.Tree ?? tree;
         string message = Message;
         // Decided on record (review of stream C, Major 2): Commit without review never pushes; the Push offer follows the commit.
         bool push = !withoutReview && PushOn && ShowsPushSwitch;
+        bool pushesNow = push && withoutHooks is null;
 
         // Feature 0036, AC-7: so it never opens a pull request either. What is opened is exactly the editor's text (AC-5).
-        PullRequestEdit? pullRequest = push && WantsPullRequest ? EditorText() : null;
+        PullRequestEdit? pullRequest = pushesNow && WantsPullRequest ? EditorText() : null;
         PushShown? shown = push ? state.Push.Shown : null;
         IsBusy = true;
         ClearOutcome();
@@ -1174,22 +1354,22 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             }
 
             state = answered;
-            if (withoutReview && await _dialogs.ShowFromAnyThreadAsync(_ui, WithoutReviewDialog(state)).ConfigureAwait(false) != 1)
+            if (withoutReview && withoutHooks is null && await _dialogs.ShowFromAnyThreadAsync(_ui, WithoutReviewDialog(state)).ConfigureAwait(false) != 1)
             {
                 return;
             }
 
             // Commit and push (AC-9): the push's progress and Cancel show from the start, as the call is one; Cancel kills git.
-            cancel = push ? StartPushing(state.Push.Remote, opens: pullRequest is not null) : null;
+            cancel = pushesNow ? StartPushing(state.Push.Remote, opens: pullRequest is not null) : null;
             CancellationToken token = cancel?.Token ?? CancellationToken.None;
-            CommitRequest request = new(_thread, tree, message) { Push = push, PushShown = shown, PullRequest = pullRequest };
+            CommitRequest request = new(_thread, tree, message) { Push = push, PushShown = shown, PullRequest = pullRequest, WithoutHooks = withoutHooks is not null };
             CommitResult result = await Task.Run(() => withoutReview
                 ? _commits.CommitWithoutReviewAsync(request, token)
                 : _commits.CommitAsync(request, token)).ConfigureAwait(false);
 
             // Counted here and not in the post, which may run after the read that follows has begun.
             int begun = Volatile.Read(ref _reads);
-            _ui.Post(() => ApplyResult(result, begun));
+            _ui.Post(() => ApplyResult(result, begun, tree, withoutReview));
             refused = (result as Committed)?.PullRequest as PullRequestRefused;
         }
         finally
@@ -1236,7 +1416,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// <summary>Clears the last action's lines before another (on the UI thread).</summary>
     private void ClearOutcome()
     {
-        RefusalLine = string.Empty;
+        Refusal = null;
         RefusalDetail = string.Empty;
         PushedLine = string.Empty;
         OpenedLine = string.Empty;
@@ -1411,7 +1591,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     private void ShowSwitchProblem(string sentence)
     {
-        RefusalLine = sentence;
+        Refusal = CommitRefusals.Switch(sentence);
         RefusalDetail = string.Empty;
         Announced?.Invoke(sentence);
     }
@@ -1419,9 +1599,9 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// <summary>A switch is turned again: the line of a save that failed goes; another refusal's stays.</summary>
     private void ClearSwitchProblem()
     {
-        if (RefusalLine is CommitSentences.SwitchNotSaved or CommitSentences.SwitchNotSavedOff)
+        if (Refusal?.What is CommitSentences.SwitchNotSaved or CommitSentences.SwitchNotSavedOff)
         {
-            RefusalLine = string.Empty;
+            Refusal = null;
         }
     }
 
@@ -1437,21 +1617,21 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// pre-push hook would run and the project has not answered. Cancel cancels the call's token, which kills git.
     /// </summary>
     [RelayCommand]
-    private async Task PushAsync()
+    private Task PushAsync()
     {
         AllowDrafts();
-        if (_commits is null || _state is not { Push: { CanPush: true, Commit: { } head } } state || IsBusy || IsPushing)
-        {
-            return;
-        }
+        return _state?.Push.Commit is { } head && CanSendPullRequest ? PushCoreAsync(head, withoutHooks: false) : Task.CompletedTask;
+    }
 
-        if (!CanSendPullRequest)
+    private async Task PushCoreAsync(string head, bool withoutHooks)
+    {
+        if (_commits is null || _state is not { Push.CanPush: true } state || IsBusy || IsPushing)
         {
             return;
         }
 
         // Feature 0036, AC-7: "Push and open PR" opens from exactly the editor's text once pushed.
-        PullRequestEdit? pullRequest = WantsPullRequest ? EditorText() : null;
+        PullRequestEdit? pullRequest = WantsPullRequest && !withoutHooks ? EditorText() : null;
         PushShown shown = state.Push.Shown;
         PullRequestRefused? refused = null;
         IsBusy = true;
@@ -1466,9 +1646,9 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
             cancel = StartPushing(state.Push.Remote, opens: pullRequest is not null);
             CancellationToken token = cancel.Token;
-            PushRequest request = new(_thread, head) { Shown = shown, PullRequest = pullRequest };
+            PushRequest request = new(_thread, head) { Shown = shown, PullRequest = pullRequest, WithoutHooks = withoutHooks };
             PushResult result = await Task.Run(() => _commits.PushAsync(request, token)).ConfigureAwait(false);
-            _ui.Post(() => ApplyPushResult(result));
+            _ui.Post(() => ApplyPushResult(result, head));
             refused = (result as BranchPushed)?.PullRequest as PullRequestRefused;
         }
         finally
@@ -1531,7 +1711,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 IsBusy = false;
                 if (block != SendBlock.None)
                 {
-                    RefusalLine = CommitSentences.PublishAnswerRefused(block);
+                    Refusal = new RefusalText(CommitSentences.PublishAnswerRefused(block));
                     Announced?.Invoke(RefusalLine);
                 }
             });
@@ -1544,14 +1724,16 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void ApplyPushResult(PushResult result)
+    private void ApplyPushResult(PushResult result, string head)
     {
         switch (result)
         {
             case BranchPushed pushed:
-                RefusalLine = string.Empty;
+                Refusal = null;
                 RefusalDetail = string.Empty;
+                _pushed = pushed.Push;
                 PushedLine = CommitSentences.Pushed(pushed.Push);
+                ShowBranchList();
                 Announced?.Invoke(PushedLine);
                 if (pushed.PullRequest is { } pullRequest)
                 {
@@ -1561,7 +1743,14 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
                 break;
             case PushRefused refused:
-                RefusalLine = CommitSentences.RefusedPush(refused);
+                Refusal = CommitRefusals.Of(refused);
+                _hooksRefusal = refused.Reason == PushRefusal.HooksChanged ? Refusal : null;
+                FollowRefusedHooks();
+                if (refused is { Reason: PushRefusal.HooksChanged, OffersWithoutHooks: true })
+                {
+                    OfferWithoutHooks(new Refused(string.Empty, WithoutReview: false, head));
+                }
+
                 RefusalDetail = refused.GitReason ?? string.Empty;
                 Announced?.Invoke(RefusalLine);
                 break;
@@ -1571,13 +1760,15 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>What a commit came to (on the UI thread); <paramref name="begun"/>: the reads begun before it was known, which may not know of it.</summary>
-    private void ApplyResult(CommitResult result, int begun)
+    private void ApplyResult(CommitResult result, int begun, string tree, bool withoutReview)
     {
         switch (result)
         {
             case Committed committed:
-                RefusalLine = string.Empty;
+                Refusal = null;
                 CommittedLine = CommitSentences.Committed(committed.Commit);
+                _committed = committed.Commit;
+                ShowBranchList();
                 Announced?.Invoke(CommittedLine);
                 _outdatedRead = Math.Max(_outdatedRead, begun);
                 _awaitsRead = true;
@@ -1588,7 +1779,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 if (committed.Push is { } push)
                 {
                     // A push refused after the commit leaves the commit made: both lines show (AC-9).
-                    ApplyPushResult(push);
+                    ApplyPushResult(push, committed.Commit.Commit);
                 }
 
                 if (committed.PullRequest is { } pullRequest)
@@ -1599,7 +1790,14 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
                 break;
             case CommitRefused refused:
-                RefusalLine = CommitSentences.Refusal(refused);
+                Refusal = CommitRefusals.Of(refused);
+                _hooksRefusal = refused.Reason == CommitRefusal.HooksChanged ? Refusal : null;
+                FollowRefusedHooks();
+                if (refused is { Reason: CommitRefusal.HooksChanged, OffersWithoutHooks: true })
+                {
+                    OfferWithoutHooks(new Refused(tree, withoutReview, PushHead: null));
+                }
+
                 Announced?.Invoke(RefusalLine);
                 break;
             default:
@@ -1626,7 +1824,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             RemoveOn = facts.Opened?.RemoveWhenMerged ?? facts.RemoveWhenMerged;
         }
 
-        ActionsWarning = facts.TouchesActions ? CommitSentences.TouchesActions : string.Empty;
+        ActionsWarning = facts.TouchesActions ? CommitWarnings.Actions : string.Empty;
         ShowPullRequestPart();
     }
 
@@ -1649,7 +1847,6 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             && (pushed.LastCommit is not null || facts.StepAsks);
         ShowsPullRequestRow = reachable && (HasChanges || CanOfferPush) && opened is null;
         ShowsPullRequestToggle = ShowsPullRequestRow && available;
-        ShowsPullRequestOffToggle = ShowsPullRequestRow && !available;
         PullRequestCaption = !reachable ? string.Empty : available ? CommitSentences.PullRequestCaption(facts.Host ?? string.Empty, facts.Repository) : reason;
         WantsPullRequest = available && opened is null
             && ((PullRequestOn && ((HasChanges && PushOn && ShowsPushSwitch) || CanOfferPush)) || CanOfferOpen);
@@ -1658,10 +1855,21 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         bool ended = opened?.Watch.Status is MergeWatchStatus.Removed or MergeWatchStatus.KeptBranchMoved or MergeWatchStatus.KeptWorkTreeChanged
             or MergeWatchStatus.KeptClosedUnmerged or MergeWatchStatus.KeptWatchExpired or MergeWatchStatus.KeptRemovalFailed
             or MergeWatchStatus.KeptHooksReachTree or MergeWatchStatus.KeptFiltersReachTree or MergeWatchStatus.KeptSettingsInProject;
-        ShowsRemoveRow = reachable && (ShowsPullRequestRow || CanOfferOpen || opened is not null) && !ended;
+        // With nowhere to push, the push's own row says why, once (DQ-249; CommitPanel, "No push here").
+        bool nowhere = PullRequests is not null && opened is null && facts.Unavailable == PullRequestUnavailable.NoPushDestination;
+        ShowsRemoveRow = reachable && (ShowsPullRequestRow || CanOfferOpen || opened is not null) && !ended && !nowhere;
         ShowsRemoveToggle = ShowsRemoveRow && facts.RemoveWhenMergedOffered && (available || opened is not null);
-        ShowsRemoveOffToggle = ShowsRemoveRow && !ShowsRemoveToggle;
-        RemoveCaption = ShowsRemoveToggle ? CommitSentences.RemoveCaption : !facts.RemoveWhenMergedOffered && PullRequests is not null ? CommitSentences.RemoveNotOffered : reason;
+        MergeWatchStatus watch = opened?.Watch.Status ?? MergeWatchStatus.Off;
+        MergeWatchText = opened is null ? string.Empty : CommitSentences.MergeWatch(opened.Watch);
+        ShowsMergeWatchLine = ended || watch == MergeWatchStatus.CouldNotCheck;
+        MergeKept = WorktreeRefusals.KeptAfterMerge(watch);
+        MergeWatchMark = watch switch
+        {
+            MergeWatchStatus.Removed => StatusMarkKind.Done,
+            MergeWatchStatus.KeptClosedUnmerged or MergeWatchStatus.KeptWatchExpired => StatusMarkKind.Waiting,
+            _ => StatusMarkKind.Caution,
+        };
+        RemoveCaption = ShowsRemoveToggle ? (MergeWatchText.Length > 0 && !ShowsMergeWatchLine ? MergeWatchText : CommitSentences.RemoveCaption) : !facts.RemoveWhenMergedOffered && PullRequests is not null ? CommitSentences.RemoveNotOffered : reason;
         ShowsTokenLine = _tokenSaved && (WantsPullRequest || opened is not null);
 
         PullRequestLinkText = opened is null ? string.Empty : CommitSentences.PullRequestLink(opened.Number, opened.Host);
@@ -1669,13 +1877,15 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         IsDraftPullRequest = opened?.Draft == true;
         AlreadyOpenLine = opened is { AlreadyOpen: true } found ? CommitSentences.AlreadyOpen(found.Number) : string.Empty;
         ChecksText = opened is null ? string.Empty : CommitSentences.Checks(opened.Checks);
-        ChecksPassed = opened?.Checks.Status == ChecksStatus.Passed;
-        ChecksFailed = opened?.Checks.Status == ChecksStatus.Failed;
+        ChecksMark = opened?.Checks.Status switch
+        {
+            ChecksStatus.Passed => StatusMarkKind.Done,
+            ChecksStatus.Failed => StatusMarkKind.Stopped,
+            ChecksStatus.NoChecks or ChecksStatus.StoppedWaiting => StatusMarkKind.Waiting,
+            ChecksStatus.CouldNotCheck => StatusMarkKind.Caution,
+            _ => StatusMarkKind.Working,
+        };
         CanWaitAgain = opened?.Checks.Status == ChecksStatus.StoppedWaiting;
-        MergeWatchText = opened is null ? string.Empty : CommitSentences.MergeWatch(opened.Watch);
-        MergeWatchKept = opened?.Watch.Status is not (null or MergeWatchStatus.Off or MergeWatchStatus.Watching or MergeWatchStatus.WaitsForShell or MergeWatchStatus.WaitsForProgram
-            or MergeWatchStatus.Removed);
-
         OnPropertyChanged(nameof(ShowsPullRequestEditor));
         OnPropertyChanged(nameof(ShowsDraftRow));
         OnPropertyChanged(nameof(ShowsChecksLine));
@@ -1685,11 +1895,9 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanSendPullRequest));
         OnPropertyChanged(nameof(CanCommit));
         OnPropertyChanged(nameof(CanCommitWithoutReview));
-        OnPropertyChanged(nameof(ShowsCommitButton));
         OnPropertyChanged(nameof(ShowsOpenOffer));
         OnPropertyChanged(nameof(PullRequestSwitchName));
         OnPropertyChanged(nameof(RemoveSwitchName));
-        OnPropertyChanged(nameof(ShowsStatus));
         OnPropertyChanged(nameof(IsOffered));
         StartPullRequestDraftIfWanted();
     }
@@ -1819,7 +2027,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 Announced?.Invoke(OpenedLine);
                 break;
             case PullRequestRefused refused:
-                RefusalLine = CommitSentences.RefusedPullRequest(refused, _state?.Push.Unavailable ?? PushUnavailable.None);
+                Refusal = CommitRefusals.Of(refused, _state?.Push.Unavailable ?? PushUnavailable.None);
                 Announced?.Invoke(RefusalLine);
                 break;
             default:
@@ -1969,7 +2177,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         {
             _ui.Post(() =>
             {
-                RefusalLine = CommitSentences.LinkNotOpened;
+                Refusal = new RefusalText(CommitSentences.LinkNotOpened);
                 Announced?.Invoke(RefusalLine);
             });
         }
@@ -1995,7 +2203,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     private Task ReplaceTokenAsync()
     {
         AllowDrafts();
-        return AskForTokenAsync(CommitSentences.ReplaceTokenTitle, []);
+        return AskForTokenAsync(CommitSentences.ReplaceTokenTitle, null);
     }
 
     /// <summary>The saved token's Remove (AC-3).</summary>
@@ -2020,7 +2228,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             }
             else
             {
-                RefusalLine = CommitSentences.TokenNotSaved(result);
+                Refusal = new RefusalText(CommitSentences.TokenNotSaved(result));
                 Announced?.Invoke(RefusalLine);
             }
         });
@@ -2028,21 +2236,21 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>An opening refused for want of a token (AC-3): the paste is asked for, saying first when the host refused the one Saffron had.</summary>
     private Task AskForTokenIfNeededAsync(PullRequestRefused? refused) => refused is { NeedsToken: true }
-        ? AskForTokenAsync(CommitSentences.TokenTitle, refused.Reason == PullRequestRefusal.TokenRefused ? [CommitSentences.TokenAskedAgain] : [])
+        ? AskForTokenAsync(CommitSentences.TokenTitle, refused.Reason == PullRequestRefusal.TokenRefused ? CommitSentences.TokenAskedAgain : null)
         : Task.CompletedTask;
 
     /// <summary>
     /// The token dialog (AC-3; DQ-253): a password field, Save and Cancel. A token not kept asks again with the reason, the field empty;
     /// the token is never shown back, and is handed only to the engine.
     /// </summary>
-    private async Task AskForTokenAsync(string title, IReadOnlyList<string> warnings)
+    private async Task AskForTokenAsync(string title, string? problem)
     {
         if (PullRequests is not { } pullRequests)
         {
             return;
         }
 
-        IReadOnlyList<string> said = warnings;
+        string? said = problem;
         while (!_disposed)
         {
             DialogAnswer answer = await _dialogs.AskFromAnyThreadAsync(_ui, TokenDialog(title, said)).ConfigureAwait(false);
@@ -2064,21 +2272,22 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            said = [CommitSentences.TokenNotSaved(result)];
+            said = CommitSentences.TokenNotSaved(result);
         }
     }
 
     private const int TokenSaveButton = 1;
 
-    private static DialogRequest TokenDialog(string title, IReadOnlyList<string> warnings) => new(
+    private static DialogRequest TokenDialog(string title, string? problem) => new(
         title,
         [new DialogRun(CommitSentences.TokenBody)],
-        [.. warnings.Select(warning => (IReadOnlyList<DialogRun>)[new DialogRun(warning)])],
+        [],
         [new DialogButton(CommitSentences.Cancel, DialogButtonKind.Ghost), new DialogButton(CommitSentences.SaveToken, DialogButtonKind.Filled)],
         FocusedButton: 0,
         CancelButton: 0,
-        DialogWidth.Wide,
-        Field: new DialogField(CommitSentences.TokenField, IsPassword: true, SubmitButton: TokenSaveButton));
+        DialogWidth.Medium,
+        Field: new DialogField(CommitSentences.TokenField, IsPassword: true, SubmitButton: TokenSaveButton, CommitSentences.TokenHint, problem),
+        Facts: CommitSentences.TokenAllows);
 
     private static DialogRequest HooksDialog() => new(
         CommitSentences.HooksQuestion,
@@ -2096,55 +2305,63 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     private static DialogRequest WithoutReviewDialog(CommitState state) => new(
         CommitSentences.WithoutReviewTitle,
         [new DialogRun(CommitSentences.WithoutReviewBody)],
-        state.HooksWillRun && state.Hooks == HooksAnswer.Run ? [[new DialogRun(CommitSentences.HooksRunOutsideSandbox)]] : [],
+        state.HooksWillRun && state.Hooks == HooksAnswer.Run ? [[new DialogRun(CommitWarnings.HooksRun)]] : [],
         [new DialogButton(CommitSentences.Cancel, DialogButtonKind.Ghost), new DialogButton(CommitSentences.CommitWithoutReview, DialogButtonKind.Danger)],
         FocusedButton: 0,
-        CancelButton: 0);
+        CancelButton: 0,
+        DialogWidth.Review);
 
-    /// <summary>The rule section's Change: the box holds the rule as text (DQ-218).</summary>
+    /// <summary>The agents of a project, for the rule's list of them (DQ-218); null: only those the rule names.</summary>
+    public Func<string, CancellationToken, Task<IReadOnlyList<AgentChoice>>>? Agents { get; init; }
+
+    /// <summary>The rule section's Change: the rule in rows (DQ-218).</summary>
     [RelayCommand]
     private async Task EditRuleAsync()
     {
         AllowDrafts();
-        if (Rules is null || _state?.ProjectId is not { } project)
+        if (BringRowsOpen() || Rules is not { } rules || _state?.ProjectId is not { } project)
         {
             return;
         }
 
-        ReviewRuleView view = await Task.Run(() => Rules.ReadAsync(project, CancellationToken.None)).ConfigureAwait(false);
+        ReviewRuleView view = await Task.Run(() => rules.ReadAsync(project, CancellationToken.None)).ConfigureAwait(false);
         _ui.Post(() =>
         {
-            RuleDraft = CommitSentences.RuleText(view.Reviewers);
+            if (BringRowsOpen())
+            {
+                return;
+            }
+
             RuleProblem = string.Empty;
-            IsEditingRule = true;
+            RuleEditor = new ReviewRuleEditor(
+                rules, _ui, view.Reviewers, stop => Agents?.Invoke(project, stop) ?? Task.FromResult<IReadOnlyList<AgentChoice>>([]),
+                reviewers => SaveRuleAsync(rules, project, reviewers), CancelRule, AllowDrafts);
         });
     }
 
-    [RelayCommand]
+    /// <summary>The rows are open already: they may hold what the user has not saved, so they stay and come into view.</summary>
+    private bool BringRowsOpen()
+    {
+        if (IsEditingRule)
+        {
+            OnPropertyChanged(nameof(RuleEditor));
+        }
+
+        return IsEditingRule;
+    }
+
     private void CancelRule()
     {
         AllowDrafts();
-        IsEditingRule = false;
+        RuleEditor = null;
         RuleProblem = string.Empty;
     }
 
-    /// <summary>Sets the rule from the box; a refusal leaves the box open with the engine's reason.</summary>
-    [RelayCommand]
-    private async Task SaveRuleAsync()
+    /// <summary>Sets the rule from the rows; a refusal leaves them open with the engine's reason.</summary>
+    private async Task SaveRuleAsync(IReviewRules rules, string project, IReadOnlyList<ReviewRequirement> reviewers)
     {
         AllowDrafts();
-        if (Rules is null || _state?.ProjectId is not { } project)
-        {
-            return;
-        }
-
-        if (CommitSentences.ParseRule(RuleDraft) is not { Count: > 0 } reviewers)
-        {
-            RuleProblem = CommitSentences.RuleHint;
-            return;
-        }
-
-        ReviewRuleView view = await Task.Run(() => Rules.SetAsync(project, reviewers, CancellationToken.None)).ConfigureAwait(false);
+        ReviewRuleView view = await Task.Run(() => rules.SetAsync(project, reviewers, CancellationToken.None)).ConfigureAwait(false);
         _ui.Post(() => ApplyRuleAnswer(view));
         if (view.Problem is null)
         {
@@ -2176,7 +2393,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         ReviewRuleView view = await Task.Run(() => accept
             ? Rules.AcceptSuggestionAsync(project, id, CancellationToken.None)
             : Rules.RefuseSuggestionAsync(project, id, CancellationToken.None)).ConfigureAwait(false);
-        _ui.Post(() => ApplyRuleAnswer(view));
+        _ui.Post(() => ApplyRuleAnswer(view, keepsRows: true));
         await RefreshAsync().ConfigureAwait(false);
     }
 

@@ -72,6 +72,17 @@ public sealed partial class GitTool
 
         ConfigFacts config = scanned!;
         AgentTrees trees = found!;
+        if (options is { RunHooks: true, WithoutChangedHooks: true })
+        {
+            // ADR 0075, amendment 8: only hooks that changed are left out, on the user's press; all of them, for this commit alone.
+            if (await Task.Run(() => HooksRefused(config.HooksPath, place, trees, runHooks: true, options.HooksBaseline), cancellationToken).ConfigureAwait(false) is null)
+            {
+                return Refused(CommitCodes.HooksNotChanged);
+            }
+
+            options = options with { RunHooks = false };
+        }
+
         if (ConfigHooksRefused(config, options.RunHooks, trees))
         {
             return Refused(CommitCodes.RepositoryUnsupported);
@@ -79,7 +90,7 @@ public sealed partial class GitTool
 
         if (await Task.Run(() => HooksRefused(config.HooksPath, place, trees, options.RunHooks, options.HooksBaseline), cancellationToken).ConfigureAwait(false) is string hooksRefused)
         {
-            return Refused(hooksRefused);
+            return Refused(hooksRefused) with { CanLeaveHooksOut = CanLeaveOut(hooksRefused, config) };
         }
 
         GitRun branch = await _runner.RunAsync(git, "commit_branch", GitCommands.CurrentBranch(place.GitDirectory, place.WorkTree), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);

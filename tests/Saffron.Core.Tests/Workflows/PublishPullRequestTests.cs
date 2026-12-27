@@ -25,13 +25,24 @@ public sealed class PublishPullRequestTests
         JsonElement output = PublishOutput.Of(committed: true, "c1", pushed: true, "origin", "saffron/t", new PublishedPullRequest(12, "https://github.com/o/r/pull/12"));
 
         output.GetRawText().ShouldBe(
-            """{"committed":true,"commit":"c1","pushed":true,"remote":"origin","branch":"saffron/t","opened":true,"pull_request":{"number":12,"url":"https://github.com/o/r/pull/12"}}""");
+            """{"committed":true,"commit":"c1","pushed":true,"remote":"origin","branch":"saffron/t","without_hooks":false,"opened":true,"pull_request":{"number":12,"url":"https://github.com/o/r/pull/12"}}""");
     }
 
     [Fact]
     public void With_no_pull_request_the_output_says_none_was_opened()
     {
-        PublishOutput.Nothing.GetRawText().ShouldBe("""{"committed":false,"commit":null,"pushed":false,"remote":null,"branch":null,"opened":false,"pull_request":null}""");
+        PublishOutput.Nothing.GetRawText().ShouldBe("""{"committed":false,"commit":null,"pushed":false,"remote":null,"branch":null,"without_hooks":false,"opened":false,"pull_request":null}""");
+    }
+
+    [Fact]
+    public void The_output_says_that_the_hooks_were_left_out()
+    {
+        // ADR 0075, amendment 8: a report, and a condition, can tell it from a commit whose hooks passed.
+        JsonElement output = PublishOutput.Of(committed: true, "c1", pushed: true, "origin", "saffron/t", withoutHooks: true);
+
+        (output.GetProperty("without_hooks").GetBoolean(), PublishOutput.Types["without_hooks"]).ShouldBe((true, "boolean"));
+        WorkflowReport.Compose("Ship", new DateOnly(2026, 12, 28), [new ReportExecution("publish", "publish", null, "completed", output)])
+            .ShouldContain("without_hooks");
     }
 
     [Fact]

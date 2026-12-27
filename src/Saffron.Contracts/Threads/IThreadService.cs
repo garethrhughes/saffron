@@ -5,7 +5,11 @@ public abstract record StartThreadResult;
 public sealed record ThreadStarted(ThreadId Id) : StartThreadResult;
 
 /// <summary>Nothing was created; the draft is kept.</summary>
-public sealed record ThreadRefused(SendBlock Reason) : StartThreadResult;
+public sealed record ThreadRefused(SendBlock Reason) : StartThreadResult
+{
+    /// <summary>The git setting a refused worktree is about, by its name and never by what it says: for the user's eyes, never logged; null when none is known.</summary>
+    public string? Setting { get; init; }
+}
 
 /// <summary>
 /// The start was cancelled before the thread was written (DQ-54): nothing was created, and a worktree made for it was
@@ -32,6 +36,9 @@ public sealed record DeletionPrompt(bool HasWorktree, string? Branch, int Uncomm
 {
     /// <summary>The user's git settings file is in the project (owner, 2026-12-23): Remove deletes the worktree's folder without git, and the branch stays.</summary>
     public bool SettingsInProject { get; init; }
+
+    /// <summary>With <see cref="RemovalRefused"/>, the hook's setting, as <see cref="ThreadRefused.Setting"/>.</summary>
+    public string? RefusedSetting { get; init; }
 }
 
 /// <summary>What a deletion left (feature 0045, AC-5a). The thread is gone whatever it says.</summary>

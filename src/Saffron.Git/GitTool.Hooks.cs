@@ -113,6 +113,12 @@ public sealed partial class GitTool
             : null;
     }
 
+    /// <summary>
+    /// Whether the user can be offered the commit or push without the hooks that changed (ADR 0075, amendment 8): for that refusal alone, and not
+    /// with a hook in the configuration, which <see cref="ConfigHooksRefused"/> would refuse once hooks are skipped.
+    /// </summary>
+    private static bool CanLeaveOut(string hooksRefused, ConfigFacts config) => hooksRefused == CommitCodes.HooksChanged && !config.HasConfigHooks;
+
     private static string HooksFolder(string? hooksPath, CommitPlace place) =>
         GitConfigScan.EffectiveHooksFolder(hooksPath, place.WorkTree) ?? Path.Combine(place.CommonDirectory, DefaultHooksFolder);
 
