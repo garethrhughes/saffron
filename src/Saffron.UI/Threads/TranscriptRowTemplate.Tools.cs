@@ -77,7 +77,7 @@ public sealed partial class TranscriptRowTemplate
             ScrollsSideways = true,
         };
         private readonly Grid _tailBlock;
-        private readonly Label _name = ToolText("Color.Ok", LineBreakMode.NoWrap);
+        private readonly Label _name = ToolText("Color.Ok", LineBreakMode.TailTruncation);
         private readonly Label _target = ToolText("Color.TextPrimary", LineBreakMode.HeadTruncation);
 
         // Feature 0024, AC-6 (DQ-231, PLACEHOLDER look): beside the command, in the status word's Geist Mono and secondary ink.
@@ -236,7 +236,8 @@ public sealed partial class TranscriptRowTemplate
 
             _name.Text = _row.ShownTool;
             _lines.ColumnDefinitions[0].Width = _row.NameWidth;
-            if (_row.ShownTool == _row.Tool)
+            // Whole here whenever it may be cut: by the row, or by the label for characters wider than Geist Mono's.
+            if (_row.ShownTool == _row.Tool && System.Text.Ascii.IsValid(_row.Tool))
             {
                 _name.ClearValue(ToolTipProperties.TextProperty);
             }

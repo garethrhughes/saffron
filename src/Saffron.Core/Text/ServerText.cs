@@ -48,7 +48,7 @@ internal static partial class ServerText
     }
 
     /// <summary>The name of a call's tool as a row and the event log show it: a tool there is none of has the name the agent wrote. Nothing is decided by it.</summary>
-    public static string ToolName(string name) => CommandRules.Cut(OnOneLine(name), LongestToolName);
+    public static string ToolName(string name) => Contracts.Threads.CodedText.Cut(OnOneLine(name), LongestToolName);
 
     /// <summary>A tool's schema, laid out in lines unless that would make it far longer than it is.</summary>
     public static string Schema(JsonElement schema)

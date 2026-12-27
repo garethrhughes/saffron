@@ -265,6 +265,9 @@ public sealed class ToolRowViewTests
     [InlineData("NotebookEdit", "NotebookEdit", 420)]
     [InlineData("a_name_the_agent_made_up", "a_name_the_…", 1136)]
     [InlineData("a_name_the_agent_made_up", "a_name_the_…", 420)]
+    [InlineData("一二三四五六七八九十一二", "一二三四五六七八九十一二", 1136)]
+    [InlineData("abcdefghij😀zzz", "abcdefghij…", 1136)]
+    [InlineData(@"no_such\u{A}tool", "no_such…", 1136)]
     public void A_tools_name_never_runs_over_what_the_call_was_for(string tool, string drawn, double rowWidth)
     {
         ToolCallRow row = new(new ToolCallItem(1, tool, ToolKind.Other, "notes.md", ToolCallStatus.Denied, null), GroupPosition.Only);
@@ -280,7 +283,10 @@ public sealed class ToolRowViewTests
         double wide = drawn.Length * Metrics.ToolBox.TargetFontSize * Metrics.ToolBox.MonoAdvanceEm;
         (LaidOut.RightIn(target, view) - target.Frame.Width - (LaidOut.RightIn(name, view) - name.Frame.Width)).ShouldBeGreaterThanOrEqualTo(wide + Metrics.ToolBox.ColumnGap);
         target.Frame.Width.ShouldBeGreaterThan(0);
-        ToolTipProperties.GetText(name).ShouldBe(drawn == tool ? null : tool);
+
+        // The column counts characters as narrow ones: wider ones are cut by the label.
+        name.LineBreakMode.ShouldBe(LineBreakMode.TailTruncation);
+        ToolTipProperties.GetText(name).ShouldBe(drawn == tool && System.Text.Ascii.IsValid(tool) ? null : tool);
         SemanticProperties.GetDescription(view).ShouldBe(tool + " notes.md, denied");
 
         // A name that fits has the frames' column, also in a view that had a longer one.

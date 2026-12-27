@@ -156,30 +156,7 @@ public static partial class CommandRules
             return null;
         }
 
-        return Cut(ForDisplay(LineBreaks().Replace(reason.Trim(), " ")), LongestReason);
-    }
-
-    /// <summary>What was drawn by <see cref="ForDisplay(string)"/> in at most <paramref name="most"/> characters, the ellipsis included, never cut inside a drawn code or a surrogate pair.</summary>
-    internal static string Cut(string shown, int most)
-    {
-        if (shown.Length <= most)
-        {
-            return shown;
-        }
-
-        int cut = most - 1;
-        // A drawn code is "\\u{" and up to six digits and "}": one that starts before the cut and ends at or after it goes whole.
-        int code = shown.AsSpan(0, Math.Min(shown.Length, cut + 3)).LastIndexOf("\\u{", StringComparison.Ordinal);
-        if (code >= 0 && code < cut && shown.IndexOf('}', code) >= cut)
-        {
-            cut = code;
-        }
-        else if (char.IsHighSurrogate(shown[cut - 1]))
-        {
-            cut--;
-        }
-
-        return shown[..cut] + "\u2026";
+        return Contracts.Threads.CodedText.Cut(ForDisplay(LineBreaks().Replace(reason.Trim(), " ")), LongestReason);
     }
 
     /// <summary>Every line break, and every run of them with the spaces between: CR, LF, NEL and the Unicode line and paragraph separators.</summary>

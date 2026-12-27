@@ -78,7 +78,7 @@ public static partial class Fixtures
             new("opened", [Loaded([asked, .. tails])], [4]) { Press = 5 },
             new("closed", [], [4]) { Press = 5 },
             new("hidden", [Loaded(asked, words, EightCalls[0], ToolCall(4, "Grep", ToolKind.File, @"first line\u{A}second line\u{A}third line"), ToolCall(5, "Read", ToolKind.File, @"notes/\u{202E}fdp.exe"), EightCalls[3])], [4]),
-            new("names", [Loaded(asked, words, ToolCall(3, "Read", ToolKind.File, "AGENTS.md"), ToolCall(4, "WebFetch", ToolKind.Other, "https://example.org/a"), ToolCall(5, @"no_such\u{A}tool\u{202E}" + new string('x', 39) + "…", ToolKind.Other, "notes.md", ToolCallStatus.Denied), ToolCall(6, "Read", ToolKind.File, "README.md"))], [4]),
+            new("names", [Loaded(asked, words, ToolCall(3, "Read", ToolKind.File, "AGENTS.md"), ToolCall(4, "WebFetch", ToolKind.Other, "https://example.org/a"), ToolCall(5, @"no_such\u{A}tool\u{202E}" + new string('x', 39) + "…", ToolKind.Other, "notes.md", ToolCallStatus.Denied), ToolCall(6, "一二三四五六七八九十一二", ToolKind.Other, "README.md", ToolCallStatus.Denied), ToolCall(7, "Read", ToolKind.File, "README.md"))], [5]),
             new("scrolled", [Loaded([.. Enumerable.Range(0, ToolRowsAbove).Select(index => new UserMessageItem(index - ToolRowsAbove, "Look again.")), asked, words, .. EightCalls])], [8]) { ScrollsAway = true },
         ];
     }

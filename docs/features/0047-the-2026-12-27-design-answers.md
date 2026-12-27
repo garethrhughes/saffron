@@ -107,7 +107,8 @@ A fault in what is built, from the owner's screenshot of 2026-12-27: consecutive
   the longest of the CLI's own; past that it is cut, whole in its tooltip. "WebFetch" ran over its target before.
 - **A hidden row at the very top (code review of 8b530fac).** With the call above it gone, a model line to be drawn got no view: rows of no height lie above the first row of the range.
   `VirtualListLayout.Range` now begins at the first of them that is to be measured. `ToolRunRandomTests` changes rows at random from fixed seeds and compares them with a plain walk.
-- **For the designer:** no frame has a name of over 5 characters: is a wider column in that row alone right?
+- **For the designer:** no frame has a name of over 5 characters: is a wider column in that row alone right? Under such a name the tail and the opened output still start at 52, not
+  under the target.
 - **For the designer:** 16 are under a box, as the delta's table says, but 14 stay above one, the transcript's own gap; the frames that draw a box have 14 on both sides.
 
 ## Privacy screening

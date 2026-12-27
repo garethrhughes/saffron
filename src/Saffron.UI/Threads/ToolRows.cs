@@ -123,9 +123,9 @@ public sealed partial class ToolCallRow : TranscriptRow
     public string Tool { get; }
 
     /// <summary>The name as its column draws it.</summary>
-    public string ShownTool => Tool.Length <= Metrics.ToolBox.LongestName ? Tool : string.Concat(Tool.AsSpan(0, Metrics.ToolBox.LongestName - 1), "…");
+    public string ShownTool => CodedText.Cut(Tool, Metrics.ToolBox.LongestName);
 
-    /// <summary>The name's column, as <see cref="StatusWidth"/> is reckoned: the frames', or as wide as a longer name, so it never runs over the target.</summary>
+    /// <summary>The name's column, as <see cref="StatusWidth"/> is reckoned: the frames', or as wide as a longer name. The label cuts one whose characters are wider than Geist Mono's, so none runs over the target.</summary>
     public double NameWidth => Math.Max(Metrics.ToolBox.NameColumn, Math.Ceiling(ShownTool.Length * Metrics.ToolBox.TargetFontSize * Metrics.ToolBox.MonoAdvanceEm) + 1);
 
     public ToolKind Kind { get; }
