@@ -584,6 +584,108 @@ public sealed class CardSeenWholeTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Feature 0048, infosec L-1: the thread stays where it is as a dialog or the menu gives the keyboard back, so a button can have it with nobody seeing it. A key on it
+    /// then only shows the card, and the wait begins again.
+    /// </summary>
+    [Theory]
+    [InlineData("short", "Allow once", true)]
+    [InlineData("short", "Allow once", false)]
+    [InlineData("short", "Always allow this exact command", true)]
+    [InlineData("call", "Allow this tool in this thread", true)]
+    [InlineData("commands", "Accept", true)]
+    [InlineData("commands", "Accept", false)]
+    [InlineData("sign-off", "Approve", true)]
+    [InlineData("rounds", "One more round", true)]
+    [InlineData("rounds", "Accept as it is", true)]
+    public void A_key_on_a_button_out_of_view_shows_the_card_and_answers_nothing(string card, string button, bool began)
+    {
+        ScrolledAway(card, button);
+        double away = _harness.Ui.Run(() => _list.ScrollY);
+        Under(() => _list.IsCovered = true, () => _list.IsCovered = false);
+        Under(() => _list.HasMenu = true, () => _list.HasMenu = false);
+        _harness.Ui.Run(() => _list.ScrollY).ShouldBe(away);
+
+        PressByKey(button, began).ShouldBeFalse();
+        Lay();
+
+        _harness.Ui.Run(() => _list.ScrollY).ShouldBeGreaterThan(CardTop() - _height, "the card is shown");
+        PressByKey(button, began).ShouldBeFalse("its wait begins again");
+        Settle();
+        PressByKey(button, began).ShouldBeTrue();
+    }
+
+    /// <summary>A button of the same card in view doesn't stand for the one that has the keyboard.</summary>
+    [Fact]
+    public void A_button_out_of_view_beside_one_in_view_takes_no_key()
+    {
+        _width = 200;
+        Opened("call", notes: 30);
+        _height = High;
+        _harness.Ui.Run(() => { Arrange(); return true; });
+        Settle();
+        SeeAll();
+        _height = 60;
+        _harness.Ui.Run(() => { Arrange(); return true; });
+        Settle();
+        Focus("Allow once");
+        double shown = _harness.Ui.Run(() => _list.Extent - _list.Height);
+        ScrollTo(shown);
+        Settle();
+        (double first, double last) = _harness.Ui.Run(() => (SeenOf("Allow once"), SeenOf("Deny")));
+        (first, last > 0).ShouldBe((0, true));
+
+        PressByKey("Allow once", began: true).ShouldBeFalse();
+        PressByKey("Deny", began: true).ShouldBeTrue();
+    }
+
+    /// <summary>What refuses lets nothing happen, so it answers from anywhere.</summary>
+    [Theory]
+    [InlineData("short", "Deny")]
+    [InlineData("commands", "Not now")]
+    [InlineData("sign-off", "Stop")]
+    [InlineData("rounds", "Stop")]
+    public void A_key_on_a_button_that_refuses_answers_also_out_of_view(string card, string button)
+    {
+        ScrolledAway(card, button);
+
+        PressByKey(button, began: true).ShouldBeTrue();
+    }
+
+    // The card was seen whole, a button of it has the keyboard, and the user has scrolled up to where nothing of the card shows.
+    private void ScrolledAway(string card, string button)
+    {
+        Opened(card, notes: 30);
+        Settle();
+        SeeAll();
+        Focus(button);
+        ScrollTo(0);
+        Settle();
+        Line().ShouldBeNull();
+    }
+
+    private void Focus(string button) => _harness.Ui.Run(() =>
+    {
+        Button(button).SetKeyboardFocus(true);
+        return true;
+    });
+
+    private void Under(Action open, Action close)
+    {
+        foreach (Action step in new[] { open, close })
+        {
+            _harness.Ui.Run(() => { step(); return true; });
+            Settle();
+        }
+    }
+
+    private double SeenOf(string button)
+    {
+        ApprovalCardRow row = (ApprovalCardRow)_thread.Rows.Rows[^1];
+        ContentButton[] shown = [.. Descendants().OfType<ContentButton>().Where(each => each.IsVisible && each.Parent is WrapRow)];
+        return row.Sight.Places![Array.IndexOf(shown, Button(button))].Seen;
+    }
+
     /// <summary>Infosec L-4: an opened output above is closed, and other buttons of the card are under the pointer.</summary>
     [Theory]
     [InlineData("short", "Deny")]
@@ -887,10 +989,10 @@ public sealed class CardSeenWholeTests : IDisposable
         _ => new RoundsCardChanged(new RoundsCard(50, 3, "reviewer")),
     };
 
-    private void Opened(string card)
+    private void Opened(string card, int notes = 3)
     {
         ThreadHeader header = new(Id, "Long thread", new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.NeedsYou, ThreadStateReason.Approval, CanPause: true);
-        ThreadItem[] items = [.. Enumerable.Range(1, 3).Select(seq => new UserMessageItem(seq, "Note " + seq))];
+        ThreadItem[] items = [.. Enumerable.Range(1, notes).Select(seq => new UserMessageItem(seq, "Note " + seq))];
         _harness.Ui.Run(() =>
         {
             LaidOut.Attach(_list);

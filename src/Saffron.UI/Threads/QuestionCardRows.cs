@@ -67,6 +67,9 @@ public abstract partial class QuestionCardRow : TranscriptRow
     /// <summary>Whether <paramref name="button"/> allows what <see cref="OutOfView"/> is about.</summary>
     internal bool Allows(QuestionButton button) => OutOfView is not null && button.Word == GateAnswers.Accept;
 
+    /// <summary>Whether something goes on with <paramref name="button"/>: every answer but Stop and Not now. Taking over in the terminal is none.</summary>
+    internal static bool GoesOn(QuestionButton button) => button.Word is not (GateAnswers.Stop or GateAnswers.NotNow or nameof(RoundsAnswer.Stop) or RoundsCardRow.TakeOverWord);
+
     public abstract string Title { get; }
 
     /// <summary>The engine's request this card answers: a new one is brought into view once (feature 0027).</summary>

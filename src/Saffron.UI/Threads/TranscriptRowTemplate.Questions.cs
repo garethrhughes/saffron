@@ -154,10 +154,16 @@ public sealed partial class TranscriptRowTemplate
             _fieldsBox.IsVisible = row.Fields.Count > 0;
             foreach (QuestionButton button in row.Buttons)
             {
-                (View view, ActivityIndicator spinner) = Draw(button);
-                ((ContentButton)view).AcceptsPointerPress = row.Allows(button) ? row.AllowsPointerPress : row.AcceptsPointerPress;
-                ((ContentButton)view).AcceptsKeyPress = row.Allows(button) ? row.AllowsKeyPress : row.AcceptsKeyPress;
-                ((ContentButton)view).FocusGiven = row.Restart;
+                (ContentButton view, ActivityIndicator spinner) = Draw(button);
+                view.AcceptsPointerPress = row.Allows(button) ? row.AllowsPointerPress : row.AcceptsPointerPress;
+                view.AcceptsKeyPress = row.Allows(button) ? row.AllowsKeyPress : row.AcceptsKeyPress;
+                if (QuestionCardRow.GoesOn(button))
+                {
+                    view.AcceptsKeyPress = _watch.InView(view, view.AcceptsKeyPress);
+                    _watch.ShowsCard(view);
+                }
+
+                view.FocusGiven = row.Restart;
                 _drawn.Add((button, view, spinner));
                 _buttons.Children.Add(view);
             }
@@ -205,7 +211,7 @@ public sealed partial class TranscriptRowTemplate
             row.HeightChanged?.Invoke();
         }
 
-        private static (View View, ActivityIndicator Spinner) Draw(QuestionButton button)
+        private static (ContentButton View, ActivityIndicator Spinner) Draw(QuestionButton button)
         {
             ActivityIndicator spinner = Spinner();
             ContentButton drawn = button.Look switch
