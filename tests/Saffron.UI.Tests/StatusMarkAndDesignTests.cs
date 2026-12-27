@@ -43,10 +43,13 @@ public sealed class StatusMarkTests
     public void A_thread_the_user_stopped_has_a_hollow_square_in_secondary_text()
     {
         // ManyThreads.dc.html, DQ-261: 8 px, a line of 1.5 and corners of 1, nothing inside.
-        Border square = new StatusMark { Kind = StatusMarkKind.StoppedByUser }.Content.ShouldBeOfType<Border>();
+        StatusMark mark = new() { Kind = StatusMarkKind.StoppedByUser };
+        Border square = mark.Content.ShouldBeOfType<Border>();
+        mark.Resources["Color.TextSecondary"] = Colors.Navy;
 
         (square.WidthRequest, square.HeightRequest, square.StrokeThickness).ShouldBe((8, 8, 1.5));
         square.StrokeShape.ShouldBeOfType<Microsoft.Maui.Controls.Shapes.RoundRectangle>().CornerRadius.ShouldBe(new CornerRadius(1));
+        square.Stroke.ShouldBeAssignableTo<SolidColorBrush>()!.Color.ShouldBe(Colors.Navy);
         square.BackgroundColor.ShouldBeNull();
     }
 

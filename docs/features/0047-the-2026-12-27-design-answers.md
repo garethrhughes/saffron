@@ -12,7 +12,7 @@
 | C, the terminal | [DELTA-2026-12-27-terminal-answers](../design/DELTA-2026-12-27-terminal-answers.md) | DQ-391 to DQ-411 and the unnumbered items of 0044 and 0045 | In build since 2026-12-27 |
 | D, commands, the sandbox and the network | [DELTA-2026-12-27-commands-answers](../design/DELTA-2026-12-27-commands-answers.md) | DQ-226 to DQ-234, DQ-237 to DQ-239, DQ-241, DQ-242, DQ-270, DQ-272 to DQ-276, DQ-282, DQ-286 | Queued: starts when feature 0048 is merged |
 | E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Queued: starts when feature 0048 is merged |
-| F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Built 2026-12-27, not yet reviewed: see "As built" below |
+| F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of c892495e: see "As built" below |
 | G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Queued: starts when feature 0048 is merged |
 | Tool rows | [DELTA-2026-12-27-tool-rows](../design/DELTA-2026-12-27-tool-rows.md) | none: a fault from the owner's screenshot | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, their points fixed: see "As built" below |
 
@@ -117,7 +117,8 @@
 - [x] "Settings, General" in the footer as a link; the group is Notifications (DQ-267).
 - [x] "Not drafted yet." and Draft a message (DQ-268).
 - [x] The answers marked "As built" beside the sheet (DQ-260, DQ-262 to DQ-266).
-- [ ] Code review and infosec.
+- [x] Code review of c892495e: PASS WITH COMMENTS, its three points fixed (a message that couldn't be saved forgot who had stopped the thread; two tests that checked too little).
+- [x] Infosec over c892495e: APPROVED.
 
 - **Who stopped a thread is worked out, not stored (DQ-261).** The store has the same `stopped` for the user's Stop and for a thread Saffron couldn't take to its next step. The engine knows which as it happens, and
   when Saffron opens reads it from the thread's events: the user stops one that failed or that waits for an answer; Saffron stops one from work, or right after a handoff. Anything unclear counts as Saffron's and
@@ -127,7 +128,7 @@
 - **Resume has no warning to read first**, as before: it starts what the user queued themselves.
 - **A held draft is offered only while there is one to make (DQ-268)**: not once something is typed, with nothing to commit, or while the thread works. The line stands where the line that says who drafted the message comes.
 - **Guards:** `HeldDraft` and its Minimum are new; `AllThreadsPaused` has a thread the user stopped and was taken again, as its rows moved up. `WsAll` and `SettingsGeneral` are compared with the corrected frames.
-- **For infosec (AC-5):** the notification setting's line now begins "When a thread needs you, finishes or fails, while Saffron's window isn't focused." (built: "Only when Saffron's window isn't focused."). The sentence that carries
+- **Confirmed by infosec (AC-5):** the notification setting's line now begins "When a thread needs you, finishes or fails, while Saffron's window isn't focused." (built: "Only when Saffron's window isn't focused."). The sentence that carries
   the privacy fact, "It never includes what the agent said.", is unchanged. No other sentence of this kind changed.
 
 **Open questions for the designer** (not numbered yet; built as said here):
@@ -137,6 +138,7 @@
 - In a paused thread's own view the sheet draws Resume queue without an outline and before Start now; built are two outlined buttons, Start now first. DQ-269 says "as built", so nothing was changed. Which one is meant?
 - Any key or press in the window starts a held draft (as built), so with a mouse or the keyboard "Not drafted yet." goes at the first touch, before the link is reached. The link mostly serves accessibility tools. Is that what is wanted?
 - While the pull request's draft is held too, its title and body are empty and say nothing. Should they have the same line?
+- Threads that Saffron stopped or the user paused stand under Needs you but send no notification (ADR 0077, point 13). Is that right?
 
 ## Round G: replies as Markdown
 
