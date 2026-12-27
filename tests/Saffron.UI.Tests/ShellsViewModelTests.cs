@@ -1085,6 +1085,10 @@ public sealed class ShellsViewModelTests : IDisposable
         (line.Text, ((View)line.Parent).IsVisible).ShouldBe((ShellSentences.TakenOver, true));
         double[] tops = [.. buttons.Select(button => Top(button, view))];
         Top(line, view).ShouldBeGreaterThan(tops.Max());
+        int measured = 0;
+        card.HeightChanged = () => measured++;
+        _harness.Time.Advance(CardPointerGuard.Length);
+        card.AcceptsPointerPress().ShouldBeTrue();
 
         Ui(() => thread.Terminal.Shells.Tabs.ToList()).ForEach(tab => Shells.End(tab.Id));
         await _harness.Ui.Until(() => card.TakenOver is null);
@@ -1093,6 +1097,15 @@ public sealed class ShellsViewModelTests : IDisposable
         ((View)line.Parent).IsVisible.ShouldBeFalse();
         buttons.Select(button => Top(button, view)).ShouldBe(tops);
         card.AcceptsPointerPress().ShouldBeFalse();
+        measured.ShouldBe(1);
+        _harness.Time.Advance(CardPointerGuard.Length);
+        card.AcceptsPointerPress().ShouldBeTrue();
+
+        // And as it comes again.
+        Ui(() => TakeOver(card).Command.Execute(null));
+        await _harness.Ui.Until(() => card.TakenOver is not null);
+        card.AcceptsPointerPress().ShouldBeFalse();
+        measured.ShouldBe(2);
     }
 
     private static IEnumerable<Element> LaidDown(View view)
