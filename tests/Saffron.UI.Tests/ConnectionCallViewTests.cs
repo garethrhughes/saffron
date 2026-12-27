@@ -511,6 +511,28 @@ public sealed class ConnectionCallViewTests : IDisposable
         Laid(view).ShouldBe(closed);
     }
 
+    /// <summary>The next row's part of the box lies over this one's end: the ring of the box that has the keyboard has to end above it.</summary>
+    [Theory]
+    [InlineData(GroupPosition.First)]
+    [InlineData(GroupPosition.Middle)]
+    public void The_next_row_lies_over_no_part_of_a_boxs_ring(GroupPosition position)
+    {
+        ToolCallItem item = new(1, "mail__send", ToolKind.Connection, "mail \u00b7 send", ToolCallStatus.Succeeded, null);
+        ToolCallRow row = new(item, position, (_, show) => show(ToolCallRow.Kept(new ToolOutput(["two"], Truncated: false) { Input = [Input] })));
+        View view = Bound(row);
+        row.ToggleCommand.Execute(null);
+        double high = Laid(view);
+
+        ReadBox last = Tree(view).OfType<ReadBox>().Last();
+        double end = last.Height;
+        for (Element? at = last; at is VisualElement element && !ReferenceEquals(element, view); at = at.Parent)
+        {
+            end += element.Y;
+        }
+
+        (high - end).ShouldBeGreaterThanOrEqualTo(ButtonStates.FocusRingGap + ButtonStates.FocusRingWidth + Metrics.ToolBox.FillOverlap);
+    }
+
     /// <summary>Infosec L-1: the row's word leaves out who allowed a call that didn't end well; opened, it says so whatever came of it.</summary>
     [Theory]
     [InlineData(ToolCallDecision.AllowedOnce, "You allowed this call once.")]

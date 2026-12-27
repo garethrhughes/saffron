@@ -1042,6 +1042,9 @@ public static class Metrics
         public const double Overlap = 1;
         public const double FillOverlap = 2;
 
+        /// <summary>Under an opened call's boxes when another row follows: the ring of the last one, and what the next row lies over.</summary>
+        public const double GapUnderBoxes = ButtonStates.FocusRingGap + ButtonStates.FocusRingWidth + FillOverlap;
+
         /// <summary>12.5px at line height 1.6.</summary>
         public const double LineHeight = 20;
         public const double NameColumn = 40;

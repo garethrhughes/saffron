@@ -490,7 +490,7 @@ public sealed partial class TranscriptRowTemplate
             _box.Margin = new Thickness(0, top ? 0 : -Metrics.ToolBox.Overlap, 0, 0);
             _fill.StrokeShape = Corners(top ? inner : 0, bottom ? inner : 0);
             _fill.Margin = new Thickness(Metrics.ToolBox.Border, top ? Metrics.ToolBox.Border : -Metrics.ToolBox.FillOverlap, Metrics.ToolBox.Border, bottom ? Metrics.ToolBox.Border : 0);
-            _body.Padding = new Thickness(Metrics.ToolBox.SideInset, row.Top, Metrics.ToolBox.SideInset, row.IsMeasured ? row.Bottom - (bottom ? Metrics.ToolBox.GapUnder : 0) : 0);
+            _body.Padding = new Thickness(Metrics.ToolBox.SideInset, row.Top, Metrics.ToolBox.SideInset, !row.IsMeasured ? 0 : bottom ? row.Bottom - Metrics.ToolBox.GapUnder : Metrics.ToolBox.GapUnderBoxes);
             Padding = new Thickness(Metrics.Transcript.PaddingHorizontal, 0, Metrics.Transcript.PaddingHorizontal, bottom ? Metrics.ToolBox.GapUnder : 0);
             HeightRequest = row.IsMeasured ? -1 : row.Height;
         }
