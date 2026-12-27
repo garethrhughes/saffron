@@ -192,20 +192,30 @@ public sealed class PromptTests
         (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
     }
 
-    /// <summary>bash draws its prompt twice for one Ctrl+C, and the line after it is followed as any other.</summary>
+    /// <summary>
+    /// bash usually answers a Ctrl+C at its prompt with a new one. When it is busy it may only turn the marks on, and the old text is on its line still: the next key is put after it. Which of the two came
+    /// only that key shows, so this holds for both: the line isn't taken for empty with the old text on it. Both orders, as bash prints them, are tests with a process of its own.
+    /// </summary>
     [Fact]
-    public async Task After_an_interrupt_at_bashs_prompt_it_is_empty()
+    public async Task After_an_interrupt_bashs_line_is_not_empty_while_the_old_text_is_on_it()
     {
         await using RealShell shell = new("bash");
-        await shell.Place(null, Token);
+        (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
         shell.Terminal.SendText("half");
         await shell.Until("half", Token);
 
         shell.Terminal.SendKey(ShellKey.Of("c", ShellModifiers.Control));
-        (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+        await shell.Until(frame => frame.Cursor is { Column: 0 } or { Row: > 0 }, Token);
+        ShellPlaceOutcome outcome = await shell.PlaceNow(null, Token);
+        shell.Terminal.SendText(Mark);
+        ShellFrame after = await shell.Until(frame => TerminalHarness.Text(frame).Contains(Mark, StringComparison.Ordinal), Token);
 
-        shell.Enter("true");
-        (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+        if (TerminalHarness.Text(after).Contains("half" + Mark, StringComparison.Ordinal))
+        {
+            outcome.ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+        }
+
+        (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
     }
 
     /// <summary>The same texts run once the user presses Return, so what the test above saw is a prompt that holds them.</summary>

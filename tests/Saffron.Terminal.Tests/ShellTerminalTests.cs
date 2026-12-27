@@ -736,6 +736,68 @@ public sealed class ShellTerminalTests
         (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
     }
 
+    /// <summary>What bash 5.3 prints for a Ctrl+C at its prompt: the marks twice, then a new prompt. The line after it is followed as any other.</summary>
+    [Fact]
+    public async Task After_an_interrupt_that_brings_bashs_prompt_the_line_is_empty()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = await AtPrompt(process);
+        await InterruptsHalfALine(process, shell);
+
+        process.Print($"^C{E}[?2004l\r{E}[?2004h");
+        await shell.Settled(Token);
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.NotAtPrompt, "its prompt is still to come");
+        process.Print($"{E}[?2004l\r\r\n{E}[?2004h$ ");
+        await shell.Settled(Token);
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
+
+        await RunsALine(process, shell, "next");
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
+    }
+
+    /// <summary>
+    /// The other thing bash 5.3 does then, when it is busy: the marks are on and no prompt comes until the next key, or a new size, draws the old line again. Nothing says that the text is still there but
+    /// the screen, also with the cursor before it. The line that ends it isn't followed, the next one is.
+    /// </summary>
+    [Theory]
+    [InlineData("a key", "$ halfx")]
+    [InlineData("a key in the old text", "$ xhalf\b\b\b\b")]
+    [InlineData("a new size", "$ half")]
+    [InlineData("a new size, the cursor at the start", "$ half\b\b\b\b")]
+    public async Task After_an_interrupt_that_brings_no_prompt_the_old_text_is_still_on_bashs_line(string next, string drawn)
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = await AtPrompt(process);
+        await InterruptsHalfALine(process, shell);
+
+        process.Print($"^C{E}[?2004l\r{E}[?2004h");
+        await shell.Settled(Token);
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+
+        if (next.StartsWith("a key", StringComparison.Ordinal))
+        {
+            shell.Terminal.SendText("x");
+        }
+        else
+        {
+            shell.Terminal.Resize(new ShellSize(70, 24));
+        }
+
+        await shell.Settled(Token);
+        process.Print($"\r{E}[K{drawn}");
+        await shell.Settled(Token);
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+        await shell.Settled(Token);
+        process.Print($"{E}[?2004l\r\nnot found\r\n{E}[?2004h$ ");
+        await shell.Settled(Token);
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.NotAtPrompt, "nobody has said what that Return ran");
+
+        await RunsALine(process, shell, "next");
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
+    }
+
     /// <summary>
     /// fish 3 turns the marks off by a function it runs before a command, and it leaves that out for an empty line, and for the next line after a Ctrl+C that came while it was busy: then only the
     /// marks of the next prompt say that the Return was taken. CI met the second one (run 52020190996), and a user has either.
@@ -1940,6 +2002,17 @@ public sealed class ShellTerminalTests
         process.Prompt = process.Prompt with { ShellHasTerminal = false };
         process.Print($"sleep{E}[?2004l\r\nbusy\r\n");
         await shell.ScreenUntil("busy", Token);
+    }
+
+    /// <summary>At the prompt, a line that is begun and then a Ctrl+C, whose answer is still to come.</summary>
+    private static async Task InterruptsHalfALine(ScriptedProcess process, TerminalHarness shell)
+    {
+        shell.Terminal.SendText("half");
+        await shell.Settled(Token);
+        process.Print("half");
+        await shell.ScreenUntil("half", Token);
+        shell.Terminal.SendKey(ShellKey.Of("c", ShellModifiers.Control));
+        await shell.Settled(Token);
     }
 
     /// <summary>From the prompt, a command that prints <paramref name="says"/>, and the prompt after it.</summary>
