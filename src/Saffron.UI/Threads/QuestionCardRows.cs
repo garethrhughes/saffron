@@ -194,7 +194,8 @@ public sealed partial class RoundsCardRow : QuestionCardRow
             : [];
         SetButtons(
         [
-            (nameof(RoundsAnswer.OneMoreRound), NextRoundLabel, QuestionButtonLook.Primary),
+            // DQ-235, DQ-236: filled only when the rounds ran out. After a round that changed nothing, or a blocked agent, another is not what Saffron suggests.
+            (nameof(RoundsAnswer.OneMoreRound), NextRoundLabel, card.Reason == LoopEndReason.Rounds ? QuestionButtonLook.Primary : QuestionButtonLook.Raised),
             (nameof(RoundsAnswer.Accept), RunSentences.AcceptAsItIs, QuestionButtonLook.Raised),
             (nameof(RoundsAnswer.Stop), RunSentences.Stop, QuestionButtonLook.Raised),
         ]);

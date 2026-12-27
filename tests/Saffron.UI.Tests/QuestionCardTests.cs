@@ -191,6 +191,24 @@ public sealed class QuestionCardTests : IDisposable
         card.FillerText.ShouldBeEmpty();
     }
 
+    /// <summary>DQ-235, DQ-236: another round is not what Saffron suggests when the last one changed nothing, or an agent says it is blocked.</summary>
+    [Theory]
+    [InlineData(LoopEndReason.Unchanged, false, "One more round")]
+    [InlineData(LoopEndReason.Blocked, false, "One more round")]
+    [InlineData(LoopEndReason.Blocked, true, "Try again")]
+    public void No_button_is_filled_on_a_card_for_a_round_that_changed_nothing_or_a_blocked_agent(LoopEndReason reason, bool outsideLoop, string first)
+    {
+        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 2, "developer") { Reason = reason, OutsideLoop = outsideLoop })));
+
+        card.Buttons.Select(button => (button.Label, button.Look)).ShouldBe(
+        [
+            (first, QuestionButtonLook.Raised),
+            ("Accept as it is", QuestionButtonLook.Raised),
+            ("Take over in the terminal", QuestionButtonLook.Raised),
+            ("Stop", QuestionButtonLook.Raised),
+        ]);
+    }
+
     [Theory]
     [InlineData("One more round", RoundsAnswer.OneMoreRound)]
     [InlineData("Accept as it is", RoundsAnswer.Accept)]
