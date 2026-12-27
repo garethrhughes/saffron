@@ -116,14 +116,10 @@ public sealed class GitSandbox : IDisposable
     public (int Exit, string Output, string Error) PlainGitWith(IReadOnlyDictionary<string, string> variables, string folder, params string[] arguments)
     {
         ArgumentNullException.ThrowIfNull(variables);
-        ProcessStartInfo start = new("git") { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, UseShellExecute = false };
-        start.ArgumentList.Add("-C");
-        start.ArgumentList.Add(folder);
-        foreach (string argument in arguments)
-        {
-            start.ArgumentList.Add(argument);
-        }
-
+        ProcessStartInfo start = TestGit.Call(["-C", folder, .. arguments]);
+        start.RedirectStandardOutput = true;
+        start.RedirectStandardError = true;
+        start.RedirectStandardInput = true;
         start.Environment.Clear();
         start.Environment["PATH"] = PathValue;
         start.Environment["HOME"] = Home;

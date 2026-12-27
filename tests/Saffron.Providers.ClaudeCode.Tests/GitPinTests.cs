@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Saffron.Testing;
 using Shouldly;
 using Xunit;
 
@@ -63,12 +64,10 @@ public sealed class GitPinTests : IDisposable
     /// <summary>Plain git with an empty home; <paramref name="pinned"/>'s GIT_* variables only, when given.</summary>
     private string Git(Dictionary<string, string>? pinned, string folder, params string[] arguments)
     {
-        ProcessStartInfo start = new("git") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, WorkingDirectory = folder };
-        foreach (string argument in arguments)
-        {
-            start.ArgumentList.Add(argument);
-        }
-
+        ProcessStartInfo start = TestGit.Call(arguments);
+        start.WorkingDirectory = folder;
+        start.RedirectStandardOutput = true;
+        start.RedirectStandardError = true;
         start.Environment.Clear();
         start.Environment["PATH"] = Environment.GetEnvironmentVariable("PATH") ?? "/usr/bin:/bin";
         start.Environment["HOME"] = _root;

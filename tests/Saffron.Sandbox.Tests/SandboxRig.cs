@@ -163,12 +163,8 @@ internal sealed class SandboxRig : IDisposable
 
     public static void Git(string folder, params string[] arguments)
     {
-        ProcessStartInfo info = new("git") { UseShellExecute = false, WorkingDirectory = folder };
-        foreach (string argument in arguments)
-        {
-            info.ArgumentList.Add(argument);
-        }
-
+        ProcessStartInfo info = TestGit.Call(arguments);
+        info.WorkingDirectory = folder;
         using Process process = Process.Start(info)!;
         process.WaitForExit();
     }
