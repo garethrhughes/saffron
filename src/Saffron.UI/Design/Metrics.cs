@@ -616,7 +616,7 @@ public static class Metrics
         public const double DefaultHeight = 232;
         public const double MinHeight = 140;
 
-        /// <summary>In a drawer lower than this, "Send selection to thread" is in the foot's row: over it, the text would have under two lines left (PLACEHOLDER).</summary>
+        /// <summary>In a drawer lower than this, "Send selection to thread" is in the foot's row: over it, the text would have under two lines left.</summary>
         public const double RoomySelectionHeight = 178;
         public const double MostOfWindow = 0.6;
 
@@ -632,6 +632,9 @@ public static class Metrics
         /// <summary>How far one press of Up or Down moves the splitter.</summary>
         public const double SplitterStep = 16;
 
+        /// <summary>The bar without its line, and every control in it, whatever is there (TerminalDrawer, DQ-402).</summary>
+        public const double BarRowHeight = 36;
+        public const double BarControlHeight = 24;
         public const double BarGap = 4;
         public const double TabGap = 6;
         public const double TabRadius = 6;
@@ -650,7 +653,10 @@ public static class Metrics
         public const double TextPaddingVertical = 10;
         public const double TextPaddingHorizontal = 16;
 
-        /// <summary>The cursor of the user's shell as the frame draws it; as a line under or beside a character, and round one that hasn't the keys (PLACEHOLDER).</summary>
+        /// <summary>Over a shell's text in the lowest drawer, where there is nothing under it (TerminalDrawer, "At its lowest").</summary>
+        public const double LowTextTop = 4;
+
+        /// <summary>The cursor of the user's shell as the frame draws it; as a line under or beside a character, and round one that hasn't the keys (DQ-398).</summary>
         public const double ShellCursorWidth = 7;
         public const double ShellCursorHeight = 14;
         public const double ShellCursorLine = 2;
@@ -659,16 +665,26 @@ public static class Metrics
         /// <summary>The thickness of an underline in the user's shell.</summary>
         public const double ShellLine = 1;
 
-        /// <summary>The scroll bar of the user's shell (PLACEHOLDER: the frame has none): how far from the view's edge, and the least its thumb is.</summary>
+        /// <summary>The scroll bar of the user's shell (DQ-399): how far from the view's edge, and the least its thumb is.</summary>
         public const double ShellThumbMargin = 3;
         public const double ShellThumbLeast = 24;
         /// <summary>Split (WsTerminal): two tabs side by side, a line between them, and the accent over the one with the keys.</summary>
         public const double SplitGap = 1;
         public const double SplitAccent = 2;
 
-        /// <summary>A shell's × (PLACEHOLDER: the frame draws none): small enough for the space at the tab's right, so it never covers the shell's number.</summary>
-        public const double ShellTabClose = 7;
-        public const double ShellTabCloseHit = 14;
+        /// <summary>A shell's × in a box of its own, 8 after the name and 6 from the tab's right (TerminalDrawer, DQ-402).</summary>
+        public const double ShellTabClose = 11;
+        public const double ShellTabCloseStroke = 2.2;
+        public const double ShellTabCloseHit = 16;
+        public const double ShellTabCloseRight = 6;
+        public const double ShellTabCloseGap = 8;
+
+        /// <summary>"+" (TerminalDrawer): a 13 px cross in a box as wide as it is high.</summary>
+        public const double NewIcon = 13;
+        public const double NewStroke = 2;
+
+        /// <summary>"Waiting for you" (TerminalDrawer, DQ-393): the top bar's needs-you mark in a pill.</summary>
+        public const double WaitingGap = 6;
 
         /// <summary>A bar's height, for the size of the first shell, whose bar isn't there to measure.</summary>
         public const double BarHeight = 19;
@@ -678,7 +694,7 @@ public static class Metrics
         public const double ChipRadius = 8;
         public const double ChipGap = 8;
 
-        /// <summary>How many lines of the message's chips are drawn at once, the half to show that there are more (PLACEHOLDER: the frame has one chip).</summary>
+        /// <summary>How many lines of the message's chips are drawn at once, the half to show that there are more (the frame has one chip; the two and a half are the designer's, 2026-12-27).</summary>
         public const double ChipLines = 2.5;
 
         /// <summary>The space round a × in a tab, so it can be pressed: the lock's place, and as much again on each side.</summary>
@@ -693,22 +709,40 @@ public static class Metrics
 
         /// <summary>What it leaves at the edge for the scroll bar that comes over the text.</summary>
         public const double MoreMargin = 10;
-        public const double JumpMargin = 10;
+
+        /// <summary>Jump to the end (TerminalDrawer): a pill with an arrow, 18 from the right, clear of the scroll bar.</summary>
+        public const double JumpIcon = 11;
+        public const double JumpStroke = 2.4;
+        public const double JumpGap = 6;
+        public static readonly Thickness JumpMargin = new(0, 0, 18, 10);
+
+        /// <summary>A shell's menu (TerminalDrawer, DQ-400), whose rows have no mark and no icon.</summary>
+        public const double MenuWidth = 290;
         public const double ProblemGap = 6;
 
-        public static readonly Thickness BarPadding = new(12, 6);
-        public static readonly Thickness TabPadding = new(10, 4);
-        public static readonly Thickness MaximisePadding = new(9, 3);
-        public static readonly Thickness ClosePadding = new(6, 7.5);
-
-        /// <summary>"+" (WsTerminal): 14 px, 4 by 8.</summary>
-        public static readonly Thickness NewPadding = new(8, 4);
+        public static readonly Thickness BarPadding = new(12, 0);
+        public static readonly Thickness TabPadding = new(10, 0);
+        public static readonly Thickness ShellTabPadding = new(10, 0, ShellTabCloseGap + ShellTabCloseHit + ShellTabCloseRight, 0);
+        public static readonly Thickness ShellTabCloseMargin = new(0, 0, ShellTabCloseRight, 0);
+        public static readonly Thickness MaximisePadding = new(9, 0);
+        public static readonly Thickness WaitingPadding = new(11, 0);
+        public static readonly Thickness JumpPadding = new(11, 3);
+        public static readonly Thickness ClosePadding = new(6, 0);
 
         /// <summary>"Run again in my shell" on a command's bar (WsTerminal).</summary>
         public static readonly Thickness RunAgainPadding = new(8, 2);
 
-        /// <summary>What Saffron says of the shells, over the terminals (PLACEHOLDER).</summary>
-        public static readonly Thickness NoticePadding = new(16, 6);
+        /// <summary>What Saffron says of the shells: a row under the place's heading (TerminalDrawer, DQ-404).</summary>
+        public const double NoticeRadius = 8;
+        public const double NoticeGap = 8;
+        public const double NoticeMark = 13;
+        public const double NoticeMarkStroke = 2.2;
+        public static readonly Thickness NoticeMargin = new(12, 6, 12, 0);
+        public static readonly Thickness NoticePadding = new(10, 5, 8, 5);
+
+        /// <summary>The drawer with nothing in it (TerminalDrawer, DQ-392).</summary>
+        public const double EmptyGap = 12;
+        public static readonly Thickness OpenShellPadding = new(10, 5);
         public static readonly Thickness HeaderPadding = new(16, 6, 16, 0);
         public static readonly Thickness TextPadding = new(TextPaddingHorizontal, TextPaddingVertical);
         public static readonly Thickness SelectionPadding = new(16, 0, 16, 10);
@@ -719,7 +753,7 @@ public static class Metrics
         public static readonly Thickness ChipPadding = new(10, 4, 8, 4);
         public static readonly Thickness ChipRemovePadding = new(2, 0);
 
-        /// <summary>A sent message's chip has no ×, so its sides are alike (PLACEHOLDER, DQ-395).</summary>
+        /// <summary>A sent message's chip has no ×, so its sides are alike (DQ-395).</summary>
         public static readonly Thickness SentChipPadding = new(10, 4);
     }
 
@@ -1195,6 +1229,12 @@ public static class Metrics
         /// mark's 10px box is drawn in the frame's 7px slot, overhanging it by 1.5 each side.
         /// </summary>
         public static readonly Thickness GateMarkMargin = new(-SidePanel.DiamondOverhang, 0);
+
+        /// <summary>The line after "Take over in the terminal" (TerminalMessages, DQ-411): a 13px mark of stroke 2.2, 3 lower than the line, and 8 to its words.</summary>
+        public const double TakenOverGap = 8;
+        public const double TakenOverIconSize = 13;
+        public const double TakenOverIconStroke = 2.2;
+        public static readonly Thickness TakenOverIconMargin = new(0, 3, 0, 0);
     }
 
     /// <summary>
@@ -1968,6 +2008,14 @@ public static class Metrics
 
         public static readonly Thickness Padding = new(PaddingHorizontal, PaddingVertical);
         public static readonly Thickness ButtonsMargin = new(0, ButtonsTopMargin, 0, 0);
+
+        /// <summary>The spinner before what is under way (TerminalMessages, DQ-408).</summary>
+        public const double WorkingIconSize = 13;
+        public const double WorkingGap = 9;
+
+        /// <summary>A point of several (TerminalMessages, DQ-405): its words 18 in, its bullet before them.</summary>
+        public const double PointIndent = 18;
+        public static readonly Thickness PointMarkMargin = new(0, 0, 7, 0);
         public static readonly Thickness WarningIconMargin = new(0, WarningIconTop, 0, 0);
     }
 
@@ -2010,7 +2058,7 @@ public static class Metrics
         public static double TextHeight(double linesHeight, double windowHeight) => Math.Min(linesHeight, TextMaxHeight(windowHeight));
     }
 
-    /// <summary>A question with a text to read (feature 0045; PLACEHOLDER): the wide dialog, the text on term-bg as a link's address, at most fourteen lines high.</summary>
+    /// <summary>A question with a text to read (feature 0045; TerminalMessages): the wide dialog, the text on term-bg as a link's address, at most fourteen lines high.</summary>
     public static class TextDialog
     {
         public const double TextInset = 8;
@@ -2136,6 +2184,12 @@ public static class Metrics
         public static readonly Thickness ThreadMenuMargin = new(0, ThreadHeader.PaddingVertical + ThreadHeader.ContentMinHeight + AnchorGap, ThreadHeader.PaddingHorizontal, 0);
 
         public static readonly Thickness SeparatorMargin = new(0, SeparatorMarginVertical);
+
+        /// <summary>A menu of words and keys alone (TerminalDrawer, DQ-400).</summary>
+        public const double PlainGap = 24;
+        public static readonly Thickness PlainPadding = new(6);
+        public static readonly Thickness PlainRowPadding = new(10, 6);
+        public static readonly Thickness PlainSeparatorMargin = new(4, 5);
     }
 
     /// <summary>

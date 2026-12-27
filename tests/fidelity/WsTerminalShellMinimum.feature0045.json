@@ -1,6 +1,6 @@
 {
  "frame": "WsTerminalShellMinimum",
- "note": "Feature 0045, stream C. Regression guard measured from the app, not a designer frame: WsTerminal's shell beside the failed command at the smallest window. (PLACEHOLDER words and places, for the designer.)",
+ "note": "Feature 0045, stream C. Regression guard measured from the app, not a designer frame: WsTerminal's shell beside the failed command at the smallest window. (Answered 2026-12-27: TerminalDrawer and TerminalMessages.)",
  "elements": [
   {
    "id": "button:Shell 1"

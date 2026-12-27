@@ -17,11 +17,11 @@ public sealed class TokensCssParserTests
     }
 
     [Fact]
-    public void Reads_all_fifty_five_roles_of_every_theme()
+    public void Reads_all_fifty_six_roles_of_every_theme()
     {
         foreach (ThemeTokens theme in TokensCssParser.Parse(RealCss))
         {
-            theme.Roles.Count.ShouldBe(55, theme.CssName);
+            theme.Roles.Count.ShouldBe(56, theme.CssName);
         }
     }
 

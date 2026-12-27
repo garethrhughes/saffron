@@ -16,7 +16,7 @@ public sealed class TerminalDrawingTests
         [.. Enumerable.Range(0, 16).Select(index => index == 0 ? Ground : index == 4 ? Accent : index == 7 ? Ink : 0xc00000 + index)],
         Ink, Ground, 0xf8f8f8, Band, BandInk, 0x505050);
 
-    internal static readonly TerminalMetrics Metrics = new("Geist Mono", 12, 16, 10, 7.2, 20.4, row => Math.Round(row * 20.4), 7, 14, 2, 1, 1, 3);
+    internal static readonly TerminalMetrics Metrics = new("Geist Mono", 12, 16, 7.2, 20.4, row => Math.Round(row * 20.4), 7, 14, 2, 1, 1, 3);
 
     private static ShellRun Run(int column, string text, ShellStyle? style = null, int? cells = null) => new(column, cells ?? text.Length, text, style ?? ShellStyle.Plain);
 

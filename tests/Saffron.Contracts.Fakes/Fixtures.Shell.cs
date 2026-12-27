@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using Saffron.Contracts.Shells;
+using Saffron.Contracts.Threads;
 
 namespace Saffron.Contracts.Fakes;
 
@@ -52,6 +53,9 @@ public static partial class Fixtures
 
     /// <summary>What <see cref="ShellPageRunAgain"/> asks about: the command, with something of every reason.</summary>
     public const string ShellRunAgainText = "npm test -- providers\necho \"caf\u00e9\\u{00E9} done!\"";
+
+    /// <summary>Where its code is.</summary>
+    public static IReadOnlyList<TextMark> ShellRunAgainCodes { get; } = [new TextMark(ShellRunAgainText.IndexOf('\\', StringComparison.Ordinal), 8)];
 
     /// <summary>What the frame's shell shows (WsTerminal): two prompts with a command's three lines between them, and the cursor after the second.</summary>
     public static ShellFrame FramesShell(ShellSize size)

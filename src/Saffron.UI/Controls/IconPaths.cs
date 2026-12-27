@@ -96,6 +96,9 @@ public static class IconPaths
     public const string WindowMaximise = "M1.5 1.5h7v7h-7z";
     public const string WindowClose = "m1.5 1.5 7 7|m8.5 1.5-7 7";
 
+    /// <summary>Jump to the end (TerminalDrawer, "Scrolled back").</summary>
+    public const string ToEnd = "M12 5v14|m6 13 6 6 6-6";
+
     /// <summary>Terminal in the ⋯ menu (ThreadHeader, Details).</summary>
     public const string Terminal = "m5 8 4 4-4 4|M12 17h7";
 

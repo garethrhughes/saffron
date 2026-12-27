@@ -51,7 +51,8 @@ public sealed partial class Gtk4Shell
                 WhenOpenThread(workspace, thread => OpenTerminal(thread, () => OpenAShell(thread.Terminal, () =>
                 {
                     world.Shells.NextRunAgain = new RunAgainAsksText(
-                        "text", Fixtures.ShellRunAgainText, RunAgainReasons.SeveralLines | RunAgainReasons.NotAscii | RunAgainReasons.HistoryExpansion, thread.Terminal.Shells.Tabs[0].Id);
+                        "text", Fixtures.ShellRunAgainText, RunAgainReasons.SeveralLines | RunAgainReasons.NotAscii | RunAgainReasons.HistoryExpansion, thread.Terminal.Shells.Tabs[0].Id)
+                    { Codes = Fixtures.ShellRunAgainCodes };
                     thread.Terminal.RunAgainCommand.Execute(null);
                 })));
                 break;
@@ -102,7 +103,11 @@ public sealed partial class Gtk4Shell
         public override void SendKey(ShellId shell, ShellKey key)
         {
             Write(shell, key.Name == ShellKeyName.Character ? $"key {key.Text}" : $"key {key.Name}");
-            if (key.Name == ShellKeyName.Character)
+            if (key.Scrolls)
+            {
+                base.SendKey(shell, key);
+            }
+            else if (key.Name == ShellKeyName.Character)
             {
                 _typed += key.Text;
             }
@@ -136,7 +141,7 @@ public sealed partial class Gtk4Shell
                     Shells.NextPasteAsks = true;
                     break;
                 case "/again":
-                    Shells.NextRunAgain = new RunAgainAsksText("text", Fixtures.ShellRunAgainText, RunAgainReasons.SeveralLines, shell);
+                    Shells.NextRunAgain = new RunAgainAsksText("text", Fixtures.ShellRunAgainText, RunAgainReasons.SeveralLines, shell) { Codes = Fixtures.ShellRunAgainCodes };
                     break;
                 case "/folder":
                     Shells.NextOpen = new ShellFolderAsks(new ShellFolderQuestion("folder", ShellFolderFinding.Repository, "~/orchard", OffersHome: true));
@@ -149,6 +154,9 @@ public sealed partial class Gtk4Shell
                     break;
                 case "/blind":
                     Shells.LookTakes = new TaskCompletionSource().Task;
+                    break;
+                case "/long":
+                    Shells.Show(shell, frame => frame with { EndLine = frame.TopLine + 200, TopLine = frame.TopLine + 200 - frame.Size.Rows });
                     break;
                 case "/exit":
                     Shells.End(shell);

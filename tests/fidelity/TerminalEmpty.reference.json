@@ -1,6 +1,6 @@
 {
  "frame": "TerminalEmpty (no frame)",
- "title": "Feature 0044, slice 7a. Regression guard measured from the app, not a designer frame: the drawer of a thread where no command has run. (DQ-391 to DQ-397, provisional).",
+ "title": "Feature 0044, slice 7a. Regression guard measured from the app, not a designer frame: the drawer of a thread where no command has run. (DQ-391 to DQ-397, answered 2026-12-27.)",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -107,9 +107,9 @@
    "tag": "button",
    "label": "Maximise terminal",
    "x": 1327,
-   "y": 675.8,
+   "y": 675,
    "w": 73,
-   "h": 25
+   "h": 24
   },
   {
    "tag": "button",
@@ -117,7 +117,7 @@
    "x": 1404,
    "y": 675,
    "w": 24,
-   "h": 27
+   "h": 24
   },
   {
    "tag": "span",
@@ -141,15 +141,15 @@
    "x": 320,
    "y": 675,
    "w": 24,
-   "h": 28
+   "h": 24
   },
   {
    "tag": "button",
    "label": "Open a shell",
-   "x": 826.5,
-   "y": 789.98,
-   "w": 91,
-   "h": 25
+   "x": 826,
+   "y": 790.325,
+   "w": 92,
+   "h": 29
   }
  ]
 }

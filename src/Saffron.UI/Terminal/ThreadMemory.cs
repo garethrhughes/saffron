@@ -35,6 +35,9 @@ public sealed class ThreadMemory
     /// <summary>The commands that can be put on the prompt of the user's shell again (feature 0045, AC-15), as their rows said.</summary>
     public HashSet<long> RunnableAgain { get; } = [];
 
+    /// <summary>The rounds card whose "Take over in the terminal" was pressed last: the next card says nothing of it (DQ-411).</summary>
+    public long? TakenOverAt { get; set; }
+
     /// <summary>Where the thread's shells are in the drawer.</summary>
     public ShellPlaces Shells { get; } = new();
 

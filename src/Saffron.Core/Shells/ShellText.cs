@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Saffron.Contracts.Shells;
+using Saffron.Contracts.Threads;
 using Saffron.Core.Text;
 
 namespace Saffron.Core.Shells;
@@ -59,7 +60,8 @@ public static class ShellText
     }
 
     /// <summary>Exactly <paramref name="cleaned"/>, with each character outside printable ASCII followed by its code: <c>é\u{00E9}</c>. A line end is a line end.</summary>
-    public static string Draw(string cleaned)
+    /// <param name="codes">Gets the place of each code: the command can hold the same letters itself.</param>
+    public static string Draw(string cleaned, List<TextMark>? codes = null)
     {
         ArgumentNullException.ThrowIfNull(cleaned);
         StringBuilder drawn = new(cleaned.Length);
@@ -68,7 +70,9 @@ public static class ShellText
             drawn.Append(rune);
             if (rune.Value != '\n' && rune.Value is < ' ' or > '~')
             {
+                int from = drawn.Length;
                 drawn.Append("\\u{").Append(rune.Value.ToString("X4", CultureInfo.InvariantCulture)).Append('}');
+                codes?.Add(new TextMark(from, drawn.Length - from));
             }
         }
 

@@ -64,6 +64,7 @@ public sealed class ThemeDark : ResourceDictionary
         this["Color.WinCloseHover"] = SaffronPalette.Dark.WinCloseHover;
         this["Color.WinClosePress"] = SaffronPalette.Dark.WinClosePress;
         this["Color.WinCloseInk"] = SaffronPalette.Dark.WinCloseInk;
+        this["Color.TermDanger"] = SaffronPalette.Dark.TermDanger;
         this["Color.ScrollThumb"] = SaffronPalette.Dark.ScrollThumb;
         this["Color.ScrollThumbHover"] = SaffronPalette.Dark.ScrollThumbHover;
         this["Color.Scrim"] = SaffronPalette.Dark.Scrim;
@@ -81,8 +82,13 @@ public sealed class ThemeDark : ResourceDictionary
         this["Color.SurfaceAltClear"] = SaffronPalette.Dark.SurfaceAltClear;
         this["Color.RaisedHover"] = SaffronPalette.Dark.RaisedHover;
         this["Color.RaisedPress"] = SaffronPalette.Dark.RaisedPress;
-        this["Color.TermDanger"] = SaffronPalette.Dark.TermDanger;
         this["Color.WarnBorder"] = SaffronPalette.Dark.WarnBorder;
+        this["Color.TermDangerBright"] = SaffronPalette.Dark.TermDangerBright;
+        this["Color.OkBright"] = SaffronPalette.Dark.OkBright;
+        this["Color.WarnBright"] = SaffronPalette.Dark.WarnBright;
+        this["Color.AccentBright"] = SaffronPalette.Dark.AccentBright;
+        this["Color.Tag3Bright"] = SaffronPalette.Dark.Tag3Bright;
+        this["Color.Tag1Bright"] = SaffronPalette.Dark.Tag1Bright;
         this["Color.TopBarFieldBorder"] = SaffronPalette.Dark.TopBarFieldBorder;
         this["Color.TopBarFieldFill"] = SaffronPalette.Dark.TopBarFieldFill;
         this["Color.TopBarPillFill"] = SaffronPalette.Dark.TopBarPillFill;

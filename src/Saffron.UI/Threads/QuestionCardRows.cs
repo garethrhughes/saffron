@@ -177,7 +177,7 @@ public abstract partial class QuestionCardRow : TranscriptRow
 }
 
 /// <summary>The rounds card (feature 0016, section 4; WsRounds): One more round, Accept as it is, Stop.</summary>
-public sealed class RoundsCardRow : QuestionCardRow
+public sealed partial class RoundsCardRow : QuestionCardRow
 {
     /// <param name="takeOver">"Take over in the terminal" (feature 0045, AC-17; WsRounds): no answer, so the card waits on. Null where there are no shells: no button.</param>
     public RoundsCardRow(RoundsCard card, Func<QuestionCardRow, string, Task> answer, IPressTiming presses, TimeProvider? time = null, Action? takeOver = null)
@@ -205,6 +205,10 @@ public sealed class RoundsCardRow : QuestionCardRow
             })));
         }
     }
+
+    /// <summary>Under the buttons after "Take over in the terminal", while a shell of the thread runs (DQ-411); null when there is nothing to say.</summary>
+    [ObservableProperty]
+    public partial string? TakenOver { get; internal set; }
 
     /// <summary>The button that isn't an answer.</summary>
     public const string TakeOverWord = "TakeOver";

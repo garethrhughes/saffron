@@ -395,7 +395,8 @@ internal sealed class StyledOutput(int window, int mostLines = int.MaxValue)
                     22 => style with { Bold = false },
                     >= 31 and <= 36 => style with { Color = OutputColor.Red + (code - 31) },
                     >= 91 and <= 96 => style with { Color = OutputColor.BrightRed + (code - 91) },
-                    30 or 37 or 39 or 90 or 97 => style with { Color = OutputColor.Default },
+                    97 => style with { Color = OutputColor.BrightWhite },
+                    30 or 37 or 39 or 90 => style with { Color = OutputColor.Default },
                     _ => style,
                 };
             }

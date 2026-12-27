@@ -25,15 +25,20 @@ public static class ShellDialogs
             DialogText.Of(asks.Text));
     }
 
-    /// <summary>AC-16: exactly what would be on the prompt, and each reason it is shown.</summary>
+    /// <summary>AC-16: exactly what would be on the prompt, under each reason it is shown: one is a sentence, several are points (DQ-405).</summary>
     public static DialogRequest RunAgain(string shell, RunAgainAsksText asks)
     {
         ArgumentNullException.ThrowIfNull(asks);
+        IReadOnlyList<string> reasons = ShellSentences.Reasons(asks.Reasons, asks.Drawn);
         return Asked(
             ShellSentences.RunAgainTitle(shell),
-            string.Join(' ', [.. ShellSentences.Reasons(asks.Reasons, asks.Drawn), ShellSentences.RunAgainText]),
+            reasons.Count == 1 ? reasons[0] : null,
             [new DialogButton(Cancel, DialogButtonKind.Ghost), new DialogButton(ShellSentences.RunAgainPut, DialogButtonKind.Raised)],
-            DialogText.Of(asks.Drawn));
+            DialogText.Of(asks.Drawn, asks.Codes)) with
+        {
+            Points = reasons.Count > 1 ? reasons : [],
+            Closing = ShellSentences.RunAgainText,
+        };
     }
 
     /// <summary>AC-2a.</summary>
@@ -74,16 +79,28 @@ public static class ShellDialogs
         text,
         [new DialogButton(Cancel, DialogButtonKind.Ghost), new DialogButton(ShellSentences.QuitAnyway, DialogButtonKind.Danger)]);
 
+    /// <summary>Lines of the user's shell, to look through before they are sent or after (DQ-407).</summary>
+    /// <param name="reminder">Where they go when they are sent; null once they were.</param>
+    public static DialogRequest Lines(string text, int count, string? from, string? reminder) => new(
+        ShellSentences.AttachmentTitle, [], [], [new DialogButton(Threads.FileViewSentences.Close, DialogButtonKind.Raised)], FocusedButton: 0, CancelButton: 0, DialogWidth.Wide, Text: DialogText.Of(text))
+    {
+        Caption = from is null ? TerminalSentences.LineCount(count) : $"{from} \u00b7 {TerminalSentences.LineCount(count)}",
+        Reminder = reminder,
+    };
+
     /// <summary>AC-5: the window waits for what is ended. Closing this changes nothing of that.</summary>
     public static DialogRequest Ending() => new(
-        ShellSentences.EndingTitle, [new DialogRun(ShellSentences.EndingText)], [], [new DialogButton(ShellSentences.EndingHide, DialogButtonKind.Ghost)], FocusedButton: 0, CancelButton: 0);
+        ShellSentences.EndingTitle, [new DialogRun(ShellSentences.EndingText)], [], [new DialogButton(ShellSentences.EndingHide, DialogButtonKind.Ghost)], FocusedButton: 0, CancelButton: 0)
+    {
+        IsWorking = true,
+    };
 
     /// <summary>AC-5b, where there is no drawer to say it in: Saffron opens it by itself.</summary>
     public static DialogRequest StillRunning(string sentence, string title = ShellSentences.StillRunningTitle) => new(
         title, [new DialogRun(sentence)], [], [new DialogButton(Threads.FileViewSentences.Close, DialogButtonKind.Raised)], FocusedButton: 0, CancelButton: 0);
 
-    private static DialogRequest Asked(string title, string body, IReadOnlyList<DialogButton> buttons, DialogText? text = null, DialogWidth width = DialogWidth.Standard) => new(
-        title, [new DialogRun(body)], [], buttons, FocusedButton: 0, CancelButton: 0, text is null ? width : DialogWidth.Wide, Text: text)
+    private static DialogRequest Asked(string title, string? body, IReadOnlyList<DialogButton> buttons, DialogText? text = null, DialogWidth width = DialogWidth.Standard) => new(
+        title, body is null ? [] : [new DialogRun(body)], [], buttons, FocusedButton: 0, CancelButton: 0, text is null ? width : DialogWidth.Wide, Text: text)
     {
         IsAskedFor = true,
     };

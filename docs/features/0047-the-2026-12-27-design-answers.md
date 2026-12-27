@@ -8,8 +8,8 @@
 | Round | Delta | Questions | Status |
 |---|---|---|---|
 | A, connections | [DELTA-2026-12-27-connections-answers](../design/DELTA-2026-12-27-connections-answers.md) | DQ-289 to DQ-342, DQ-345 to DQ-353, DQ-372 to DQ-390 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of 0bdf1dd2: see "As built" below |
-| B, committing, pushing and pull requests | [DELTA-2026-12-27-commit-answers](../design/DELTA-2026-12-27-commit-answers.md) | DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to DQ-280, DQ-285, DQ-288 | Built 2026-12-27; code review BLOCK (three Majors) and infosec REQUIRES CHANGES (words), both of c4c4ba53, fixed 2026-12-28, not yet looked at again: see "Round B: as built" below |
-| C, the terminal | [DELTA-2026-12-27-terminal-answers](../design/DELTA-2026-12-27-terminal-answers.md) | DQ-391 to DQ-411 and the unnumbered items of 0044 and 0045 | In build since 2026-12-27 |
+| B, committing, pushing and pull requests | [DELTA-2026-12-27-commit-answers](../design/DELTA-2026-12-27-commit-answers.md) | DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to DQ-280, DQ-285, DQ-288 | Built 2026-12-27; code review BLOCK (three Majors) and infosec REQUIRES CHANGES (words), both of c4c4ba53, fixed; both again of f9d986f6, 2026-12-28: PASS WITH COMMENTS, APPROVED WITH COMMENTS, infosec's three points fixed: see "Round B: as built" below |
+| C, the terminal | [DELTA-2026-12-27-terminal-answers](../design/DELTA-2026-12-27-terminal-answers.md) | DQ-391 to DQ-411 and the unnumbered items of 0044 and 0045 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, both of 66cef7d1, their points fixed: see "As built" below |
 | D, commands, the sandbox and the network | [DELTA-2026-12-27-commands-answers](../design/DELTA-2026-12-27-commands-answers.md) | DQ-226 to DQ-234, DQ-237 to DQ-239, DQ-241, DQ-242, DQ-270, DQ-272 to DQ-276, DQ-282, DQ-286 | Queued: starts when feature 0048 is merged |
 | E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Queued: starts when feature 0048 is merged |
 | F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of c892495e: see "As built" below |
@@ -141,6 +141,45 @@ Behind Why: where the program or the file lies and that git would run it as the 
 - **C-3.** Infosec looks at the keys that no longer reach the shell (DQ-399, DQ-400) and at reasons drawn as points (DQ-405) before they are built. A full-screen program still gets the scroll keys.
 - **C-4.** Send selection to thread attaches and never sends. A code such as `\u{0430}` is coloured from positions Core gives, not by looking for it in the text.
 - **C-5.** No key, selection, clipboard text or shell output is logged.
+
+**As built** (2026-12-27). Done, each with its tests:
+
+- [x] C-1, the files and `term-danger` (now a role of `tokens.css`, the same values)
+- [x] 1 and 2, the bar 36 high and its line, so 37, and the × in its own box; Split's look when on, and dimmed with "Open a shell to split" (DQ-402, 403)
+- [x] 3, "Waiting for you" as a pill left of Split (DQ-393)
+- [x] 4, scrolling back by key, the thumb and Jump to the end in a shell (DQ-399)
+- [x] 5, the shell's menu by right click, the Menu key and Ctrl+Shift+M (DQ-400)
+- [x] 6, the bright colours (DQ-401)
+- [x] 7, "open in terminal" before the outcome (DQ-394), and 10, "… 2 more lines"
+- [x] 8, several reasons as points, and codes in `warn` (DQ-405, 406)
+- [x] 9, the line on the rounds card (DQ-411)
+- [x] the notice under its own shell's heading, and the lost shell's row without × (DQ-404, 410)
+- [x] Code review of 66cef7d1: PASS WITH COMMENTS, its eight points fixed. However the user comes back to the prompt, a Return waits as for a command just seen; with every entry of the menu dimmed the keys wait on the bar; the rest are tests that held too little, and the bar's height above.
+- [x] Infosec over 66cef7d1: APPROVED WITH COMMENTS, both points fixed. Select all in a shell is no longer on the primary selection (L-1), and a line of a dialog says nothing of its text by name (L-2). Closed on 9bbc6b1f. Then L-3 (Low), fixed: a Return between the arrival of the picture with the prompt and its painting is dropped too.
+- [ ] "In the terminal" in Settings › Keyboard: that page isn't built, so its three rows wait for it
+
+What the "as built" answers' frames had and the build lacked was added too: a spinner before "Ending what runs in your shells…" (DQ-408), "Selected in Shell 1" on a chip, and the reminder in the dialog of its lines (DQ-407).
+
+- **The keys that no longer reach a shell** are Shift with Page Up, Page Down, Home and End while its program uses the ordinary screen, Ctrl+Shift+M, and the Menu key. A full-screen program still gets the first four. The engine, which knows
+  the screen, decides at the moment the key is handled, not the view (infosec, IS-1).
+- **A code's place comes from what puts it there**: `ShellText` in Core, `SeenText` in the UI. The places go along with each insertion, line end and row cut. A place that holds no code colours nothing, and never costs a character (IS-8).
+- **In Run again only the command scrolls.** The reasons, "It runs only when you press Return there." and the buttons are in view at 960 by 640 with every reason and the longest text (IS-7).
+- **The rounds card's line** shows while a shell runs that the card's button opened or showed. It goes for good when the last one ends, and isn't on the next card (IS-11).
+- **"Selected in Shell 1" isn't sent or kept.** The agent is told what it was told before.
+- The words that carry a security fact are the build's, all of them (AC-5).
+
+**Open questions for the designer** (built as said here):
+
+- A control in the drawer's bar is 24 high in `TerminalDrawer` and 25.5 in `WsTerminal`; 24 is built.
+- "The oldest lines were let go: …" is long. It stands in the heading before the folder, and goes first where there is no room. Is a notice better?
+- The heading of an ended shell is its folder, then "Ended with code 1 at 14:02.". In a narrow place "you type here" goes first, then the state, never the folder. A screen reader always has all of it.
+- With Split on, one shell and no command, the other place offers to open a shell.
+- The foot has "shell: fish" in the sheet. No program's name is shown (feature 0045, AC-13a), so it isn't built.
+- The delta says that the lowest bright colour has 5.0 to 1; it is 5.8.
+- At 140 high only a shell's text gets less room above it. A command's tab is as it was.
+- "open in terminal" is 12.5 px in `TerminalMessages` and 11.5 in `ToolRows`; 11.5 is built.
+- Escape in the shell's menu puts the keys on the shell's heading, not in the shell (feature 0045, AC-13); a choice in the menu gives them back. The delta doesn't say.
+- The dialog of a sent shell's lines says "2 lines", as the shell's number isn't kept.
 
 ## Round D: commands, the sandbox and the network
 
