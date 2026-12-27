@@ -143,8 +143,8 @@ public sealed class WorkflowChoiceTests : IDisposable
 
         PopoverItem row = _harness.Ui.Run(() => Row(form, "Review loop"));
 
-        // DQ-124: listed with the icon, dimmed and unavailable, its reason as the second line and its tooltip; no step count.
-        (row.IsEnabled, row.IsDimmed, row.DetailIsWarning, row.Icon, row.Trailing).ShouldBe((false, true, false, IconPaths.Workflow, string.Empty));
+        // DQ-124 and DQ-208: listed with the icon, unavailable, its reason as the second line, after the triangle, and its tooltip; a file that was not read to its end has no step count.
+        (row.IsEnabled, row.IsDimmed, row.IsQuiet, row.DetailIsWarning, row.Icon, row.Trailing).ShouldBe((false, false, true, true, IconPaths.Workflow, string.Empty));
         row.Tooltip.ShouldBe("Uses a loop block, which this version of Saffron can't run yet.");
         row.AccessibleName.ShouldBe("Review loop, unavailable. Uses a loop block, which this version of Saffron can't run yet.");
     }

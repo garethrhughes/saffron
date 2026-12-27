@@ -879,6 +879,10 @@ public static class Metrics
         public const double WarnIconStroke = 2.2;
         public const double WarnIconTop = 2;
 
+        /// <summary>The triangle of a row that can't be chosen (LoopsAndStages, DQ-208): 12, and 6 to the reason.</summary>
+        public const double QuietWarnIconSize = 12;
+        public const double QuietDetailGap = 6;
+
         /// <summary>A row that can't be chosen: its words at 55% (WorkflowRows, DQ-124).</summary>
         public const double DimmedOpacity = 0.55;
 
