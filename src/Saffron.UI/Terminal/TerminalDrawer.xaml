@@ -12,7 +12,7 @@
              x:Class="Saffron.UI.Terminal.TerminalDrawer"
              x:DataType="r:TerminalViewModel"
              AutomationProperties.IsInAccessibleTree="True" SemanticProperties.Description="{x:Static r:TerminalSentences.Terminal}">
-    <Grid d:DesignId.Id="div:Terminal" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" RowSpacing="0" BackgroundColor="{DynamicResource Color.TermBg}">
+    <Grid d:DesignId.Id="div:Terminal" RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" RowSpacing="0" BackgroundColor="{DynamicResource Color.TermBg}">
         <BoxView Grid.Row="0" x:Name="TopLine" HeightRequest="{x:Static d:Metrics+Terminal.Border}" Color="{DynamicResource Color.BorderColor}" />
 
         <!-- "+" stands after the last tab, and stays in view when the tabs scroll: the code-behind gives the tabs their width. -->
@@ -112,38 +112,13 @@
         </Grid>
         <BoxView Grid.Row="2" HeightRequest="{x:Static d:Metrics+Terminal.Border}" Color="{DynamicResource Color.BorderColor}" />
 
-        <!-- What Saffron has to say of the shells (PLACEHOLDER): over the terminals, never in one, where a program could draw the same. -->
-        <Grid Grid.Row="3" x:Name="NoticeRow" Padding="{x:Static d:Metrics+Terminal.NoticePadding}" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{x:Static d:Metrics+Terminal.HeaderGap}"
-              IsVisible="{Binding Shells.HasNotice}" d:DesignId.Id="div:shell-notice">
-            <Label Text="{Binding Shells.Notice}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
-            <c:ContentButton Grid.Column="1" x:Name="CopyButton" Variant="Segment" d:DesignId.Id="button:Copy command" VerticalOptions="Center"
-                             SemanticProperties.Description="{x:Static r:ShellSentences.Copy}" IsVisible="{Binding Shells.OffersCopy}" Command="{Binding Shells.CopyRefusedCommand}">
-                <Border StrokeThickness="{x:Static d:Metrics+Terminal.Border}" Stroke="{DynamicResource Color.BorderColor}" Padding="{x:Static d:Metrics+Terminal.RunAgainPadding}">
-                    <Border.StrokeShape>
-                        <RoundRectangle CornerRadius="{x:Static d:Metrics+Terminal.SmallButtonRadius}" />
-                    </Border.StrokeShape>
-                    <Label Text="{x:Static r:ShellSentences.Copy}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TitleInk}" />
-                </Border>
-            </c:ContentButton>
-            <c:ContentButton Grid.Column="2" x:Name="DismissButton" Variant="Segment" d:DesignId.Id="button:Dismiss" VerticalOptions="Center"
-                             SemanticProperties.Description="{x:Static r:ShellSentences.Dismiss}" Command="{Binding Shells.DismissNoticeCommand}">
-                <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Terminal.DismissPadding}">
-                    <Border.StrokeShape>
-                        <RoundRectangle CornerRadius="{x:Static d:Metrics+Terminal.SmallButtonRadius}" />
-                    </Border.StrokeShape>
-                    <Path c:Icon.Data="{x:Static c:IconPaths.Cross}" c:Icon.Size="{x:Static d:Metrics+Terminal.TabMark}"
-                          c:Icon.StrokeWidth="{x:Static d:Metrics+Terminal.CloseStroke}" Stroke="{DynamicResource Color.TextSecondary}" />
-                </Border>
-            </c:ContentButton>
-        </Grid>
-
         <!-- The two places. Which show, and where, the code-behind says: alone one has the whole width. -->
-        <Grid Grid.Row="4" x:Name="Body" ColumnDefinitions="*,Auto,*" ColumnSpacing="0">
+        <Grid Grid.Row="3" x:Name="Body" ColumnDefinitions="*,Auto,*" ColumnSpacing="0">
             <r:ShellPane x:Name="LeftPane" IsVisible="False" />
             <BoxView Grid.Column="1" x:Name="Divider" WidthRequest="{x:Static d:Metrics+Terminal.SplitGap}" Color="{DynamicResource Color.BorderColor}" IsVisible="False" />
             <r:ShellPane Grid.Column="2" x:Name="RightPane" IsVisible="False" />
 
-            <Grid x:Name="CommandPane" Grid.ColumnSpan="3" RowDefinitions="Auto,*,Auto" RowSpacing="0">
+            <Grid x:Name="CommandPane" Grid.ColumnSpan="3" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="0">
                 <Grid Grid.Row="0" Padding="{x:Static d:Metrics+Terminal.HeaderPadding}" ColumnDefinitions="*,Auto,Auto"
                       ColumnSpacing="{x:Static d:Metrics+Terminal.HeaderGap}" IsVisible="{Binding HasTabs}">
                     <Label x:Name="RunByLabel" Style="{StaticResource Text.Eyebrow}" LineBreakMode="TailTruncation"
@@ -162,26 +137,26 @@
                 </Grid>
 
                 <!-- AC-4 of feature 0044 (DQ-392); with shells, AC-1 of 0045: the drawer says so and offers one. -->
-                <VerticalStackLayout Grid.Row="1" Spacing="{x:Static d:Metrics+Terminal.BarGap}" IsVisible="{Binding IsEmpty}" HorizontalOptions="Center" VerticalOptions="Center">
-                    <Label Text="{Binding EmptyText}" Style="{StaticResource Text.CaptionWrap}"
+                <VerticalStackLayout Grid.Row="2" Spacing="{x:Static d:Metrics+Terminal.EmptyGap}" IsVisible="{Binding IsEmpty}" HorizontalOptions="Center" VerticalOptions="Center">
+                    <Label Text="{Binding EmptyText}" Style="{StaticResource Text.BodyWrap}"
                            TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Center" HorizontalTextAlignment="Center" />
                     <c:ContentButton x:Name="OpenShellButton" Variant="Raised" d:DesignId.Id="button:Open a shell" HorizontalOptions="Center"
                                      SemanticProperties.Description="{x:Static r:ShellSentences.OpenShell}" IsVisible="{Binding Shells.IsSupported}" Command="{Binding Shells.OpenCommand}">
-                        <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Terminal.SendPadding}">
+                        <Border StrokeThickness="{x:Static d:Metrics+Terminal.Border}" Stroke="{DynamicResource Color.BorderColor}" Padding="{x:Static d:Metrics+Terminal.OpenShellPadding}">
                             <Border.StrokeShape>
                                 <RoundRectangle CornerRadius="{x:Static d:Metrics+ApprovalCard.RaisedRadius}" />
                             </Border.StrokeShape>
-                            <Label Text="{x:Static r:ShellSentences.OpenShell}" Style="{StaticResource Text.CaptionSemibold}" TextColor="{DynamicResource Color.TitleInk}" />
+                            <Label Text="{x:Static r:ShellSentences.OpenShell}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
                         </Border>
                     </c:ContentButton>
                 </VerticalStackLayout>
 
-                <ContentView Grid.Row="1" x:Name="TextStop" AutomationProperties.IsInAccessibleTree="True" IsVisible="{Binding HasTabs}" d:DesignId.Id="pre:output">
+                <ContentView Grid.Row="2" x:Name="TextStop" AutomationProperties.IsInAccessibleTree="True" IsVisible="{Binding HasTabs}" d:DesignId.Id="pre:output">
                     <!-- Its upper space is outside what scrolls: a line that is scrolled past would touch "Run by". -->
                     <c:VirtualList x:Name="Lines" ScrollsSideways="True" FinishesClampedScrolls="True" FixedRowHeight="{x:Static d:Metrics+Terminal.LineHeight}"
                                    Margin="{x:Static d:Metrics+Terminal.TextMargin}" BottomInset="{x:Static d:Metrics+Terminal.TextPaddingVertical}" />
                 </ContentView>
-                <HorizontalStackLayout Grid.Row="2" x:Name="SelectionRow" Padding="{x:Static d:Metrics+Terminal.SelectionPadding}" Spacing="{x:Static d:Metrics+Terminal.HeaderGap}" IsVisible="False">
+                <HorizontalStackLayout Grid.Row="3" x:Name="SelectionRow" Padding="{x:Static d:Metrics+Terminal.SelectionPadding}" Spacing="{x:Static d:Metrics+Terminal.HeaderGap}" IsVisible="False">
                     <c:ContentButton x:Name="SendButton" Variant="SmallPrimary" d:DesignId.Id="button:Send selection to thread" VerticalOptions="Center"
                                      SemanticProperties.Description="{x:Static r:TerminalSentences.SendSelection}" Command="{Binding SendSelectionCommand}">
                         <Border StrokeThickness="0" BackgroundColor="{DynamicResource Color.Primary}" Padding="{x:Static d:Metrics+Terminal.SendPadding}">
@@ -193,17 +168,17 @@
                     </c:ContentButton>
                     <Label Text="{Binding SelectionText}" d:DesignId.Id="span:lines-selected" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
                 </HorizontalStackLayout>
-                <BoxView x:Name="CommandAccent" Grid.RowSpan="3" HeightRequest="{x:Static d:Metrics+Terminal.SplitAccent}" VerticalOptions="Start" Color="{DynamicResource Color.Accent}"
+                <BoxView x:Name="CommandAccent" Grid.RowSpan="4" HeightRequest="{x:Static d:Metrics+Terminal.SplitAccent}" VerticalOptions="Start" Color="{DynamicResource Color.Accent}"
                          InputTransparent="True" IsVisible="False" />
             </Grid>
         </Grid>
 
-        <BoxView Grid.Row="5" HeightRequest="{x:Static d:Metrics+Terminal.Border}" Color="{DynamicResource Color.BorderColor}" />
-        <Grid Grid.Row="6" Padding="{x:Static d:Metrics+Terminal.FootPadding}">
+        <BoxView Grid.Row="4" HeightRequest="{x:Static d:Metrics+Terminal.Border}" Color="{DynamicResource Color.BorderColor}" />
+        <Grid Grid.Row="5" Padding="{x:Static d:Metrics+Terminal.FootPadding}">
             <Label x:Name="FootLabel" Text="{Binding Foot}" d:DesignId.Id="span:terminal-foot" Style="{StaticResource Text.Mono11}" LineBreakMode="TailTruncation" TextColor="{DynamicResource Color.TextSecondary}" />
         </Grid>
         <!-- In place of the branch (PLACEHOLDER): for a command's lines in a low drawer, and always for a shell's, whose terminal must not change its size because text was selected in it. -->
-        <HorizontalStackLayout Grid.Row="6" x:Name="FootSelectionRow" Padding="{x:Static d:Metrics+Terminal.FootSelectionPadding}" Spacing="{x:Static d:Metrics+Terminal.HeaderGap}" IsVisible="False" VerticalOptions="Center">
+        <HorizontalStackLayout Grid.Row="5" x:Name="FootSelectionRow" Padding="{x:Static d:Metrics+Terminal.FootSelectionPadding}" Spacing="{x:Static d:Metrics+Terminal.HeaderGap}" IsVisible="False" VerticalOptions="Center">
             <c:ContentButton x:Name="FootSendButton" Variant="SmallPrimary" d:DesignId.Id="button:Send selection to thread" VerticalOptions="Center"
                              SemanticProperties.Description="{x:Static r:TerminalSentences.SendSelection}">
                 <Border StrokeThickness="0" BackgroundColor="{DynamicResource Color.Primary}" Padding="{x:Static d:Metrics+Terminal.SendPadding}">
@@ -217,7 +192,7 @@
         </HorizontalStackLayout>
 
         <!-- DQ-9: 6 px to take hold of, over the top border; 2 px of accent while it is held. -->
-        <ContentView Grid.Row="0" Grid.RowSpan="7" x:Name="Splitter" d:DesignId.Id="separator:Terminal height" VerticalOptions="Start"
+        <ContentView Grid.Row="0" Grid.RowSpan="6" x:Name="Splitter" d:DesignId.Id="separator:Terminal height" VerticalOptions="Start"
                      HeightRequest="{x:Static d:Metrics+Terminal.SplitterHeight}"
                      AutomationProperties.IsInAccessibleTree="True" SemanticProperties.Description="{x:Static r:TerminalSentences.Splitter}">
             <BoxView x:Name="SplitterHeld" HeightRequest="{x:Static d:Metrics+Terminal.SplitterHeld}" VerticalOptions="Start"
@@ -225,12 +200,12 @@
         </ContentView>
 
         <!-- A shell's menu, over everything here; a press anywhere else closes it. -->
-        <Grid Grid.Row="0" Grid.RowSpan="7" x:Name="MenuCover" IsVisible="{Binding Shells.IsMenuOpen}">
+        <Grid Grid.Row="0" Grid.RowSpan="6" x:Name="MenuCover" IsVisible="{Binding Shells.IsMenuOpen}">
             <Grid.GestureRecognizers>
                 <TapGestureRecognizer Command="{Binding Shells.CloseMenuCommand}" />
             </Grid.GestureRecognizers>
         </Grid>
-        <c:PopupMenuView Grid.Row="0" Grid.RowSpan="7" x:Name="Menu" IsPlain="True" MenuWidth="{x:Static d:Metrics+Terminal.MenuWidth}" d:DesignId.Id="menu:Shell" Items="{Binding Shells.Menu}" IsVisible="{Binding Shells.IsMenuOpen}"
+        <c:PopupMenuView Grid.Row="0" Grid.RowSpan="6" x:Name="Menu" IsPlain="True" MenuWidth="{x:Static d:Metrics+Terminal.MenuWidth}" d:DesignId.Id="menu:Shell" Items="{Binding Shells.Menu}" IsVisible="{Binding Shells.IsMenuOpen}"
                          HorizontalOptions="Start" VerticalOptions="Start" />
     </Grid>
 </ContentView>

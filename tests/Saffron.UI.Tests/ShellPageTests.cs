@@ -186,7 +186,7 @@ public sealed class ShellPageTests : IDisposable
         Typing.ShouldBe(tab.Id);
         (Pane("LeftPane").IsVisible, Pane("RightPane").IsVisible, ((View)_drawer.FindByName("CommandPane")).IsVisible).ShouldBe((true, false, false));
         string[] bar = [.. ((IVisualTreeElement)Pane("LeftPane").Bar).GetVisualTreeDescendants().OfType<Label>().Select(label => label.Text)];
-        bar.ShouldBe(["YOUR SHELL", "~/project", ShellSentences.TypeHere]);
+        bar.ShouldBe(["YOUR SHELL", "~/project · you type here"]);
     }
 
     /// <summary>AC-10a: a tab that ends its life while the user types in it shows the next one, and what they type on goes nowhere.</summary>
@@ -1257,6 +1257,93 @@ public sealed class ShellPageTests : IDisposable
             row.BeginKeyboardPress();
             row.ActivateFromKeyboard();
         }
+    }
+
+    // ---- The heading and the notices (0047, round C; DQ-404, DQ-410, infosec IS-10) ----
+
+    private string Where(string pane = "LeftPane") => In<Label>(Pane(pane).Bar).Last().Text;
+
+    private static ShellNoticeView[] Said(View place) => [.. In<ShellNoticeView>(place).Where(notice => notice.IsVisible)];
+
+    private static (string Text, string Mark, int Buttons) Look(ShellNoticeView notice) =>
+        (In<Label>(notice).First().Text, Icon.GetData(In<Microsoft.Maui.Controls.Shapes.Path>(notice).First()) == IconPaths.Warn ? "warn" : "info", In<ContentButton>(notice).Count(button => button.IsVisible));
+
+    /// <summary>AC-13a: where there is little room "you type here" goes first, then the rest; the folder is always there.</summary>
+    [Fact]
+    public async Task The_heading_says_less_in_a_narrow_place_and_always_the_folder()
+    {
+        ShellTabItem tab = await OpenAsync();
+        Shells.Change(tab.Id, held => held with { AgentWorking = true });
+        await _harness.Ui.Until(() => tab.Tab.AgentWorking);
+        Turn();
+        List<string> said = [Where()];
+        foreach (double width in (double[])[480, 200])
+        {
+            _width = width;
+            Turn();
+            said.Add(Where());
+        }
+
+        _width = 1136;
+        Turn();
+        said.Add(Where());
+
+        const string all = "An agent is working in this folder · ~/project · you type here";
+        said.ShouldBe([all, "An agent is working in this folder · ~/project", "~/project", all]);
+        SemanticProperties.GetDescription(Pane("LeftPane").Bar).ShouldContain(ShellSentences.AgentWorking);
+    }
+
+    [Fact]
+    public async Task A_shell_that_cannot_be_shown_has_a_row_with_a_warning_and_no_close()
+    {
+        ManualDispatch.Begin();
+        ShellTabItem tab = await OpenAsync();
+        await TurnsUntil(() => Terminals().Single().Session?.Frame is not null);
+        Said(_drawer).ShouldBeEmpty();
+        Shells.FailFrames(tab.Id);
+        Ui(() => Terminals().Single().Drawn());
+        await TurnsUntil(() => tab.IsLost);
+
+        Look(Said(Pane("LeftPane")).ShouldHaveSingleItem()).ShouldBe((ShellSentences.Lost, "warn", 0));
+        Where().ShouldBe("~/project");
+    }
+
+    /// <summary>In Split it stands over the shell it is about, whichever place is active.</summary>
+    [Fact]
+    public async Task A_notice_stands_over_its_own_shell_and_its_close_gives_no_shell_the_keys()
+    {
+        KeyboardFocus.IsInPlatform = view => _keys is VisualElement held && (ReferenceEquals(view, held) || ((IVisualTreeElement)view).GetVisualTreeDescendants().Contains(held));
+        ShellTabItem left = await OpenAsync();
+        Ui(Tabs.Split);
+        Turn();
+        Ui(() => KeyboardStop.Focus((View)_drawer.FindByName("TextStop")));
+        Turn();
+        Ui(() => Tabs.PasteRefused(left.Id, ShellPasteRefusal.TooLong, droppedTyping: false));
+        Turn();
+
+        Said((View)_drawer.FindByName("CommandPane")).ShouldBeEmpty();
+        ShellNoticeView notice = Said(Pane("LeftPane")).ShouldHaveSingleItem();
+        Look(notice).ShouldBe((ShellSentences.Refused(ShellPasteRefusal.TooLong), "info", 1));
+        ContentButton close = (ContentButton)ById(notice, "button:Close this notice");
+        (close.Width, close.Height, SemanticProperties.GetDescription(close)).ShouldBe((16, 16, "Close this notice"));
+
+        Ui(() => { Give(close); close.Activate(); });
+        Turn();
+        (Said(_drawer).Length, Typing).ShouldBe((0, null));
+        _keys.ShouldBe(Pane("LeftPane").Bar);
+    }
+
+    [Fact]
+    public async Task A_notice_with_no_shell_stands_over_the_commands()
+    {
+        Shells.NextOpen = new ShellRefused(ShellRefusal.StartFailed);
+        Ui(Tabs.Open);
+        await _harness.Ui.Run(() => Tabs.Asked);
+        await _harness.Ui.Until(() => Tabs.HasNotice);
+        Turn();
+
+        Look(Said((View)_drawer.FindByName("CommandPane")).ShouldHaveSingleItem()).ShouldBe((ShellSentences.Refused(ShellRefusal.StartFailed), "warn", 1));
+        Said(_drawer).Length.ShouldBe(1);
     }
 
     // ---- The bar (0047, round C) ----

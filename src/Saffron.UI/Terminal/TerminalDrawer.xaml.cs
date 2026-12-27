@@ -16,6 +16,7 @@ namespace Saffron.UI.Terminal;
 public sealed partial class TerminalDrawer : ContentView
 {
     private readonly TerminalRowTemplate _rows;
+    private readonly ShellNoticeView _commandNotice;
 
     // For a command that runs while its end isn't followed (feature 0044, AC-11).
     internal ContentButton JumpButton { get; } = JumpToEndButton.Create();
@@ -66,7 +67,10 @@ public sealed partial class TerminalDrawer : ContentView
         JumpButton.SetBinding(IsVisibleProperty, BindingBase.Create(static (TerminalViewModel terminal) => terminal.ShowsJump));
         JumpButton.Clicked += (_, _) => JumpToEnd();
         CommandPane.Insert(CommandPane.IndexOf(SelectionRow), JumpButton);
-        Grid.SetRow(JumpButton, 1);
+        Grid.SetRow(JumpButton, 2);
+        _commandNotice = new ShellNoticeView(() => FocusAside(), () => _terminal?.Shells.CopyRefused(), () => _terminal?.Shells.DismissNotice());
+        CommandPane.Insert(0, _commandNotice);
+        Grid.SetRow(_commandNotice, 1);
 
         // IS-12: a key held since before the menu came chooses nothing in it.
         Menu.AcceptsKeyPress = () => _terminal?.Shells.IsKeyHeld != true;
@@ -193,7 +197,7 @@ public sealed partial class TerminalDrawer : ContentView
     {
         if (SelectedPane?.Terminal is { } shell)
         {
-            _terminal?.SendShellSelection(shell.ReadSelectionAsync);
+            _terminal?.SendShellSelection(shell.ReadSelectionAsync, shell.Shell);
         }
         else
         {
@@ -270,6 +274,7 @@ public sealed partial class TerminalDrawer : ContentView
         Grid.SetColumnSpan(LeftPane, split ? 1 : whole);
         Grid.SetColumn(CommandPane, split ? right : 0);
         Grid.SetColumnSpan(CommandPane, split ? 1 : whole);
+        ShowNotice();
         ShowRoom();
         ShowAccent();
         PlaceSelection();
@@ -326,10 +331,24 @@ public sealed partial class TerminalDrawer : ContentView
 
     private void OnShellsChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName == nameof(ShellsViewModel.Notice) && _terminal?.Shells.Notice is { Length: > 0 } notice)
+        if (args.PropertyName == nameof(ShellsViewModel.Said))
         {
-            ScreenReader.Announce(notice);
+            ShowNotice();
+            if (_terminal?.Shells.Notice is { Length: > 0 } notice)
+            {
+                ScreenReader.Announce(notice);
+            }
         }
+    }
+
+    // At the place of the shell it is about (IS-10).
+    private void ShowNotice()
+    {
+        ShellNotice? said = _terminal?.Shells.Said;
+        bool right = _terminal?.Shells.NoticePlace == DrawerPane.Right;
+        LeftPane.ShowNotice(right ? null : said);
+        RightPane.ShowNotice(right && RightPane.Tab is not null ? said : null);
+        _commandNotice.Show(right && RightPane.Tab is null ? said : null);
     }
 
     // ---- A shell's menu ----
@@ -363,7 +382,7 @@ public sealed partial class TerminalDrawer : ContentView
         void Send()
         {
             pane.FocusBar();
-            _terminal?.SendShellSelection(terminal.ReadSelectionAsync);
+            _terminal?.SendShellSelection(terminal.ReadSelectionAsync, terminal.Shell);
         }
     }
 

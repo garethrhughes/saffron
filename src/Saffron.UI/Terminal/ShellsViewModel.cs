@@ -119,19 +119,19 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     /// <summary>Where the keys are now, for the view to say: the shell or the message they are typed in, or null. What the user waited for doesn't take them from where they went on typing.</summary>
     public Func<object?>? KeysAreIn { get; set; }
 
-    /// <summary>What Saffron has to say of the shells, over the terminals; empty for nothing. Never a question, and it takes no keys.</summary>
+    /// <summary>What Saffron has to say of the shells; null for nothing. Never a question, and it takes no keys.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasNotice))]
-    public partial string Notice { get; private set; } = string.Empty;
+    public partial ShellNotice? Said { get; private set; }
 
-    public bool HasNotice => Notice.Length > 0;
+    public string Notice => Said?.Text ?? string.Empty;
 
-    /// <summary>The command that couldn't be put on a prompt, for Copy.</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(OffersCopy))]
-    private partial string? Uncopied { get; set; }
+    public bool HasNotice => Said is not null;
 
-    public bool OffersCopy => Uncopied is not null;
+    public bool OffersCopy => Said?.Copy is not null;
+
+    /// <summary>Where it stands: over the shell it is about, and with that one out of view at the place that is active.</summary>
+    public DrawerPane NoticePlace =>
+        Said?.Shell is not { } shell ? (ShowsCommands ? DrawerPane.Right : Active) : Left?.Id == shell ? DrawerPane.Left : Right?.Id == shell ? DrawerPane.Right : Active;
 
     /// <summary>A shell was opened in the thread since Saffron started.</summary>
     [ObservableProperty]
@@ -455,7 +455,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
                     if (await OnUiAsync(() => Find(asks.Shell) is { IsLost: true }).ConfigureAwait(false))
                     {
                         // Lost while the user read: nobody would see what is put there.
-                        Post(() => Say(ShellSentences.Lost));
+                        Post(() => Say(ShellSentences.Lost, warns: true, asks.Shell));
                         return;
                     }
 
@@ -475,7 +475,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
                 case RunAgainRefused refused:
                     Post(() =>
                     {
-                        Say(ShellSentences.Refused(refused), refused.Copy);
+                        Say(ShellSentences.Refused(refused), refused is { Reason: RunAgainRefusal.NoShell } && ShellSentences.Warns(refused.NoShell ?? ShellRefusal.StartFailed), refused.Opened, refused.Copy);
                         if (refused.Opened is { } opened)
                         {
                             ShowAsked(opened, givesKeys: false);
@@ -490,7 +490,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public void CopyRefused()
     {
-        if (Uncopied is { } text && _services.Clipboard is { } clipboard)
+        if (Said?.Copy is { } text && _services.Clipboard is { } clipboard)
         {
             clipboard.SetText(text);
             Say(string.Empty);
@@ -507,7 +507,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         ArgumentNullException.ThrowIfNull(yes);
         if (_services.Dialogs.Current is not null)
         {
-            Say(ShellSentences.PasteOverQuestion);
+            Say(ShellSentences.PasteOverQuestion, at: shell);
             return;
         }
 
@@ -526,14 +526,14 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Nothing was pasted, and why; null when the program that has the clipboard didn't answer.</summary>
-    public void PasteRefused(ShellPasteRefusal? reason, bool droppedTyping)
+    public void PasteRefused(ShellId shell, ShellPasteRefusal? reason, bool droppedTyping)
     {
         string why = reason is { } known ? ShellSentences.Refused(known) : ShellSentences.ClipboardSilent;
-        Say(!droppedTyping ? why : why.Length == 0 ? ShellSentences.TypingDropped : $"{why} {ShellSentences.TypingDropped}");
+        Say(!droppedTyping ? why : why.Length == 0 ? ShellSentences.TypingDropped : $"{why} {ShellSentences.TypingDropped}", at: shell);
     }
 
     /// <summary>The selection was no longer what the user saw.</summary>
-    internal void SelectionGone() => Say(ShellSentences.SelectionGone);
+    internal void SelectionGone(ShellId? shell) => Say(ShellSentences.SelectionGone, at: shell);
 
     private async Task OpenAsync(IUserShells shells)
     {
@@ -556,7 +556,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
                     break;
 
                 case ShellRefused refused:
-                    Post(() => Say(ShellSentences.Refused(refused.Reason)));
+                    Post(() => Say(ShellSentences.Refused(refused.Reason), ShellSentences.Warns(refused.Reason)));
                     return;
             }
         }
@@ -648,7 +648,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         catch (Exception)
 #pragma warning restore CA1031
         {
-            Post(() => Say(ShellSentences.Failed));
+            Post(() => Say(ShellSentences.Failed, warns: true));
         }
     });
 
@@ -661,7 +661,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         }
         else
         {
-            Say(sentence);
+            Say(sentence, warns: true);
         }
     });
 
@@ -680,11 +680,9 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         return done.Task;
     }
 
-    private void Say(string notice, string? copy = null)
-    {
-        Uncopied = copy;
-        Notice = notice;
-    }
+    /// <param name="at">The shell it is about; without one it is about what the user did in the place that is active, and stays there.</param>
+    private void Say(string notice, bool warns = false, ShellId? at = null, string? copy = null) =>
+        Said = notice.Length == 0 ? null : new ShellNotice(notice, warns, at ?? (Active == DrawerPane.Right ? Right : Left)?.Id, copy);
 
     private string NameOf(ShellId shell) => Find(shell)?.Label ?? ShellSentences.YourShell;
 

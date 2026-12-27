@@ -15,7 +15,7 @@ public static class ShellSentences
 
     public const string OpenShell = "Open a shell";
 
-    /// <summary>The frame's, at the bar's right.</summary>
+    /// <summary>The frame's, at the heading's right, after the folder.</summary>
     public const string TypeHere = "you type here";
 
     /// <summary>"+", for a screen reader and its tooltip (the frame's).</summary>
@@ -43,7 +43,8 @@ public static class ShellSentences
 
     public const string SelectAll = "Select all";
 
-    public const string Dismiss = "Dismiss";
+    /// <summary>A notice's × (TerminalDrawer).</summary>
+    public const string CloseNotice = "Close this notice";
 
     /// <summary>The composer's chip and a sent message's (AC-18).</summary>
     public const string FromYourShell = "from your shell";
@@ -66,13 +67,13 @@ public static class ShellSentences
 
     public const string Failed = "That didn't work. Try again.";
 
-    /// <summary>AC-21, in the bar.</summary>
+    /// <summary>AC-21, in the heading, before the folder.</summary>
     public const string AgentWorking = "An agent is working in this folder";
 
     /// <summary>AC-21, once in the Changes panel.</summary>
     public const string ChangesToo = "Changes you make in your shell are shown here too.";
 
-    /// <summary>In the bar; it hasn't ended.</summary>
+    /// <summary>A row under the heading, with no ×; the shell hasn't ended.</summary>
     public const string Lost = "Saffron can't show this shell any more. Close the tab to end it.";
 
     /// <summary>AC-7a: all shells together keep at most 512 MiB.</summary>
@@ -165,6 +166,10 @@ public static class ShellSentences
         ShellRefusal.EnvironmentUnreadable => "Saffron couldn't read the environment it was started with, which your shell needs.",
         _ => "The shell couldn't be started.",
     };
+
+    /// <summary>A shell can't be started where the user expects one; otherwise it is a limit, or Saffron or the thread is ending.</summary>
+    public static bool Warns(ShellRefusal reason) => reason is not (ShellRefusal.NotSupported or ShellRefusal.ThreadNotFound or ShellRefusal.ThreadEnding or ShellRefusal.SaffronClosing
+        or ShellRefusal.TooManyInThread or ShellRefusal.TooManyInAll);
 
     /// <summary>Why a command isn't on the prompt; Copy stands beside it when there is a text.</summary>
     public static string Refused(RunAgainRefused refused)

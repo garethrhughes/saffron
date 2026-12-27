@@ -18,10 +18,12 @@ namespace Saffron.UI.Terminal;
 /// </summary>
 public sealed class ShellPane : ContentView
 {
-    private readonly Grid _grid = new() { RowSpacing = 0, RowDefinitions = [new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star)] };
+    private readonly Grid _grid = new() { RowSpacing = 0, RowDefinitions = [new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star)] };
     private readonly ContentView _bar = new();
-    private readonly Label _folder = Word(TextStyles.Mono11);
-    private readonly Label _state = Word(TextStyles.Hint);
+    private readonly Label _whose = Word(TextStyles.Eyebrow);
+    private readonly Label _where = Word(TextStyles.Hint);
+    private readonly ShellNoticeView _notice;
+    private readonly ShellNoticeView _lost;
     private readonly BoxView _accent = new() { HeightRequest = Metrics.Terminal.SplitAccent, VerticalOptions = LayoutOptions.Start, InputTransparent = true, IsVisible = false };
     private readonly ContentButton _jump = JumpToEndButton.Create();
     private ShellsViewModel? _shells;
@@ -30,28 +32,32 @@ public sealed class ShellPane : ContentView
 
     public ShellPane()
     {
-        Label whose = Word(TextStyles.Eyebrow);
-        whose.Text = ShellSentences.YourShell.ToUpperInvariant();
-        SemanticProperties.SetDescription(whose, ShellSentences.YourShell);
-        _folder.LineBreakMode = LineBreakMode.MiddleTruncation;
+        _whose.Text = ShellSentences.YourShell.ToUpperInvariant();
+        SemanticProperties.SetDescription(_whose, ShellSentences.YourShell);
+        _where.LineBreakMode = LineBreakMode.MiddleTruncation;
+        _where.HorizontalOptions = LayoutOptions.End;
         Grid words = new()
         {
             Padding = Metrics.Terminal.HeaderPadding,
             ColumnSpacing = Metrics.Terminal.HeaderGap,
-            ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)],
         };
-        words.Add(whose);
-        words.Add(_folder, 1);
-        words.Add(_state, 2);
+        words.Add(_whose);
+        words.Add(_where, 1);
         _bar.Content = words;
         AutomationProperties.SetIsInAccessibleTree(_bar, true);
         DesignId.SetId(_bar, "div:shell-bar");
-        DesignId.SetId(_folder, "span:shell-folder");
-        DesignId.SetId(_state, "span:shell-state");
+        DesignId.SetId(_where, "span:shell-where");
+        _bar.SizeChanged += (_, _) => FitWords();
         KeyboardStop.SetKeys(_bar, BarKeys);
         _accent.SetDynamicResource(BoxView.ColorProperty, "Color.Accent");
         DesignId.SetId(_accent, "div:split-accent");
+        _notice = new ShellNoticeView(() => FocusBar(), () => _shells?.CopyRefused(), () => _shells?.DismissNotice());
+
+        // It stays while it is true: closing the tab is the way out.
+        _lost = new ShellNoticeView(() => FocusBar());
         _grid.Add(_bar);
+        _grid.Add(new VerticalStackLayout { Children = { _lost, _notice } }, 0, 1);
         _grid.Add(_accent);
         _jump.IsVisible = false;
         _jump.AcceptsPointerPress = () =>
@@ -62,8 +68,8 @@ public sealed class ShellPane : ContentView
         };
         _jump.PropertyChanged += (_, args) => _hadKeys &= args.PropertyName != nameof(ContentButton.PointerState) || _jump.PointerState != ButtonPointerState.Rest;
         _jump.Clicked += (_, _) => JumpToEnd();
-        _grid.Add(_jump, 0, 1);
-        Grid.SetRowSpan(_accent, 2);
+        _grid.Add(_jump, 0, 2);
+        Grid.SetRowSpan(_accent, 3);
         Content = _grid;
     }
 
@@ -107,6 +113,7 @@ public sealed class ShellPane : ContentView
         LetGo();
         if (tab is null || shells?.Screens is not { } screens)
         {
+            _lost.Show(null);
             return;
         }
 
@@ -120,7 +127,7 @@ public sealed class ShellPane : ContentView
         terminal.Painted += ShowJump;
         terminal.LeaveRequested += () => LeaveRequested?.Invoke();
         terminal.PasteAsked += question => shells.AskPaste(question.Shell, question.Asks, question.IsTypingDropped, mayTakeKeys => Pasted(terminal, question, mayTakeKeys));
-        terminal.PasteRefused += failure => shells.PasteRefused(failure.Reason, failure.IsTypingDropped);
+        terminal.PasteRefused += failure => shells.PasteRefused(failure.Shell, failure.Reason, failure.IsTypingDropped);
         terminal.WatchFailed += _ => tab.IsLost = true;
         terminal.KeysChanged += () =>
         {
@@ -132,14 +139,17 @@ public sealed class ShellPane : ContentView
             KeysChanged?.Invoke();
         };
         terminal.SelectionChanged += () => SelectionChanged?.Invoke();
-        terminal.MenuAsked += at => MenuAsked?.Invoke(new Point(at.X, at.Y + _bar.Height));
+        terminal.MenuAsked += at => MenuAsked?.Invoke(new Point(at.X, at.Y + terminal.Y));
         SemanticProperties.SetDescription(terminal, tab.AccessibleName);
         DesignId.SetId(terminal, "pre:shell");
         ShowWords(tab);
-        Grid.SetRow(terminal, 1);
+        Grid.SetRow(terminal, 2);
         _grid.Insert(0, terminal);
         (terminal.Screens, terminal.Shell) = (screens, tab.Id);
     }
+
+    /// <summary>What Saffron says at this place, or null.</summary>
+    internal void ShowNotice(ShellNotice? notice) => _notice.Show(notice);
 
     /// <summary>The user's press or key asked for it.</summary>
     public bool TakeKeys() => Terminal?.TakeKeys() == true || (Terminal is not null && FocusBar());
@@ -208,18 +218,48 @@ public sealed class ShellPane : ContentView
 
     private void OnTabChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName == nameof(ShellTabItem.State) && sender is ShellTabItem tab)
+        if (sender is not ShellTabItem tab)
+        {
+            return;
+        }
+
+        if (args.PropertyName == nameof(ShellTabItem.State))
         {
             ShowWords(tab);
             ShowJump();
+        }
+        else if (args.PropertyName == nameof(ShellTabItem.IsLost) && tab.IsLost)
+        {
+            ScreenReader.Announce(ShellSentences.Lost);
         }
     }
 
     private void ShowWords(ShellTabItem tab)
     {
-        _folder.Text = tab.Tab.Folder;
-        _state.Text = tab.State;
+        FitWords();
+        _lost.Show(tab is { IsLost: true, Tab.IsRunning: true } ? new ShellNotice(ShellSentences.Lost, warns: true) : null);
         SemanticProperties.SetDescription(_bar, $"{ShellSentences.YourShell}, {tab.Label}, {tab.Tab.Folder}, {tab.State}");
+    }
+
+    // The longest there is room for. "you type here" goes first; the folder never does (AC-13a).
+    private void FitWords()
+    {
+        if (Tab?.Headings is not { } headings)
+        {
+            return;
+        }
+
+        double room = _bar.Width - Metrics.Terminal.HeaderPadding.HorizontalThickness - WidthOf(_whose) - Metrics.Terminal.HeaderGap;
+        foreach (string heading in headings)
+        {
+            _where.Text = heading;
+            if (_bar.Width <= 0 || WidthOf(_where) <= room)
+            {
+                return;
+            }
+        }
+
+        static double WidthOf(Label words) => ((IView)words).Measure(double.PositiveInfinity, double.PositiveInfinity).Width;
     }
 
     private bool BarKeys(KeyChord chord)

@@ -1153,7 +1153,7 @@ public sealed class ShellsViewModelTests : IDisposable
         List<string> said = [];
         foreach ((ShellPasteRefusal? reason, bool dropped) in new (ShellPasteRefusal?, bool)[] { (null, false), (null, true), (ShellPasteRefusal.Empty, false), (ShellPasteRefusal.Empty, true), (ShellPasteRefusal.TooMuchWaiting, true) })
         {
-            Ui(() => thread.Terminal.Shells.PasteRefused(reason, dropped));
+            Ui(() => thread.Terminal.Shells.PasteRefused(default, reason, dropped));
             said.Add(thread.Terminal.Shells.Notice);
         }
 

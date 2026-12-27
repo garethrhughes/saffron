@@ -731,13 +731,21 @@ public static class Metrics
         public static readonly Thickness WaitingPadding = new(11, 0);
         public static readonly Thickness JumpPadding = new(11, 3);
         public static readonly Thickness ClosePadding = new(6, 0);
-        public static readonly Thickness DismissPadding = new(6, 7.5);
 
         /// <summary>"Run again in my shell" on a command's bar (WsTerminal).</summary>
         public static readonly Thickness RunAgainPadding = new(8, 2);
 
-        /// <summary>What Saffron says of the shells, over the terminals (PLACEHOLDER).</summary>
-        public static readonly Thickness NoticePadding = new(16, 6);
+        /// <summary>What Saffron says of the shells: a row under the place's heading (TerminalDrawer, DQ-404).</summary>
+        public const double NoticeRadius = 8;
+        public const double NoticeGap = 8;
+        public const double NoticeMark = 13;
+        public const double NoticeMarkStroke = 2.2;
+        public static readonly Thickness NoticeMargin = new(12, 6, 12, 0);
+        public static readonly Thickness NoticePadding = new(10, 5, 8, 5);
+
+        /// <summary>The drawer with nothing in it (TerminalDrawer, DQ-392).</summary>
+        public const double EmptyGap = 12;
+        public static readonly Thickness OpenShellPadding = new(10, 5);
         public static readonly Thickness HeaderPadding = new(16, 6, 16, 0);
         public static readonly Thickness TextPadding = new(TextPaddingHorizontal, TextPaddingVertical);
         public static readonly Thickness SelectionPadding = new(16, 0, 16, 10);
