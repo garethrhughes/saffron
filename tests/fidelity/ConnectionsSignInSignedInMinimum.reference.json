@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsSignInSignedInMinimum (no frame)",
- "title": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: signed in, with an older access that may still count. (DQ-378 to DQ-383, provisional).",
+ "title": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: signed in, with an older access that may still count. (DQ-378 to DQ-383, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 960,
   "h": 640
@@ -291,23 +291,39 @@
    "tag": "div",
    "label": "sign-in",
    "x": 648,
-   "y": 369.4,
+   "y": 370.4,
    "w": 288,
-   "h": 202
+   "h": 243
+  },
+  {
+   "tag": "div",
+   "label": "sign-in card",
+   "x": 648,
+   "y": 370.4,
+   "w": 288,
+   "h": 243
+  },
+  {
+   "tag": "span",
+   "label": "sign-in state",
+   "x": 852,
+   "y": 383.4,
+   "w": 69,
+   "h": 17
   },
   {
    "tag": "p",
    "label": "sign-in standing",
-   "x": 648,
-   "y": 394.8,
-   "w": 288,
-   "h": 35
+   "x": 663,
+   "y": 410.8,
+   "w": 258,
+   "h": 40
   },
   {
    "tag": "button",
    "label": "Sign out",
-   "x": 648,
-   "y": 541.8,
+   "x": 663,
+   "y": 570.8,
    "w": 69,
    "h": 30
   },
@@ -315,7 +331,7 @@
    "tag": "h3",
    "label": "Environment",
    "x": 648,
-   "y": 592.525,
+   "y": 634.525,
    "w": 223,
    "h": 15
   },
@@ -323,7 +339,7 @@
    "tag": "button",
    "label": "Add a value",
    "x": 881,
-   "y": 591.8,
+   "y": 633.8,
    "w": 55,
    "h": 17
   },
@@ -331,7 +347,7 @@
    "tag": "h3",
    "label": "Tools it offers",
    "x": 648,
-   "y": 663.2,
+   "y": 705.2,
    "w": 288,
    "h": 15
   },
@@ -339,7 +355,7 @@
    "tag": "div",
    "label": "tool search_docs",
    "x": 648,
-   "y": 763.15,
+   "y": 805.15,
    "w": 288,
    "h": 70
   },
@@ -347,7 +363,7 @@
    "tag": "group",
    "label": "search_docs",
    "x": 782,
-   "y": 771.15,
+   "y": 813.15,
    "w": 154,
    "h": 27
   },
@@ -355,7 +371,7 @@
    "tag": "div",
    "label": "tool read_page",
    "x": 648,
-   "y": 834.15,
+   "y": 876.15,
    "w": 288,
    "h": 53
   },
@@ -363,7 +379,7 @@
    "tag": "group",
    "label": "read_page",
    "x": 782,
-   "y": 842.15,
+   "y": 884.15,
    "w": 154,
    "h": 27
   },
@@ -371,7 +387,7 @@
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 907.15,
+   "y": 949.15,
    "w": 288,
    "h": 15
   },
@@ -379,7 +395,7 @@
    "tag": "span",
    "label": "architect",
    "x": 648,
-   "y": 931.1,
+   "y": 973.1,
    "w": 87,
    "h": 25
   },
@@ -387,7 +403,7 @@
    "tag": "button",
    "label": "Add",
    "x": 741,
-   "y": 931.1,
+   "y": 973.1,
    "w": 44,
    "h": 25
   }

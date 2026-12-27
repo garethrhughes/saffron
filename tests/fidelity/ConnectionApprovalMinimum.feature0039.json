@@ -1,58 +1,172 @@
 {
-  "frame": "The card for a connection's tool at the minimum window (no frame)",
-  "note": "Feature 0039, on the waiting-connection fixture: a REGRESSION GUARD written from the build as DQ-303 to DQ-310 stand provisionally, not a designer frame. The connection and the tool a line each under the title, then the input's box, the server's description and what the tool takes in boxes of their own, what each lasting answer gives, and the four buttons. The card doesn't fit here, so \"Part of this call is out of view.\" and Show it stand over the buttons (feature 0044, infosec M-4). Every y is judged from the names' top (anchor), as the transcript above sets the card's own y.",
-  "elements": [
-    {
-      "id": "span:card-connection",
-      "compare": [
-        "x",
-        "w",
-        "h"
-      ]
-    },
-    {
-      "id": "button:Allow once",
-      "anchor": "span:card-connection"
-    },
-    {
-      "id": "button:Allow from now on",
-      "anchor": "span:card-connection"
-    },
-    {
-      "id": "button:Allow this tool in this thread",
-      "anchor": "span:card-connection"
-    },
-    {
-      "id": "button:Deny",
-      "anchor": "span:card-connection"
-    },
-    {
-      "id": "span:card-out-of-view",
-      "anchor": "span:card-connection"
-    },
-    {
-      "id": "button:Show it",
-      "anchor": "span:card-connection"
-    },
-    {
-      "id": "span:card-allowance",
-      "anchor": "span:card-connection"
-    },
-    {
-      "id": "span:card-description-lead",
-      "anchor": "span:card-connection"
-    },
-    {
-      "id": "div:card-description",
-      "anchor": "span:card-connection"
-    },
-    {
-      "id": "span:card-takes-lead",
-      "anchor": "span:card-connection"
-    },
-    {
-      "id": "div:card-takes",
-      "anchor": "span:card-connection"
-    }
-  ]
+ "frame": "The card for a connection's tool at the minimum window (no frame)",
+ "note": "Features 0039 and 0047 (round A), on the waiting-connection fixture: a REGRESSION GUARD written from the build after the sheet ConnectionsUse.dc.html, not a designer frame. Who asks for what in the title, the tool, every line that warns, the server's texts and the input each in a box with Copy, what each button allows, and the buttons.",
+ "elements": [
+  {
+   "id": "header:top-bar"
+  },
+  {
+   "id": "button:Toggle side panel"
+  },
+  {
+   "id": "svg:Saffron mark"
+  },
+  {
+   "id": "text:Saffron"
+  },
+  {
+   "id": "button:Search threads, agents and commands"
+  },
+  {
+   "id": "span:fixture-banner"
+  },
+  {
+   "id": "span:status-pill"
+  },
+  {
+   "id": "div:Window controls"
+  },
+  {
+   "id": "button:Minimise"
+  },
+  {
+   "id": "button:Maximise"
+  },
+  {
+   "id": "button:Close"
+  },
+  {
+   "id": "nav:Destinations"
+  },
+  {
+   "id": "button:New thread"
+  },
+  {
+   "id": "button:Workspace"
+  },
+  {
+   "id": "button:Workflows"
+  },
+  {
+   "id": "button:Agents and skills"
+  },
+  {
+   "id": "button:Run history"
+  },
+  {
+   "id": "button:Settings"
+  },
+  {
+   "id": "aside:Projects and threads"
+  },
+  {
+   "id": "p:Workspace"
+  },
+  {
+   "id": "span:Working"
+  },
+  {
+   "id": "button:Open folder"
+  },
+  {
+   "id": "button:Provider footer"
+  },
+  {
+   "id": "span:Connected"
+  },
+  {
+   "id": "main",
+   "reference": "main:content"
+  },
+  {
+   "id": "header:thread"
+  },
+  {
+   "id": "h1:thread-title"
+  },
+  {
+   "id": "button:Pause"
+  },
+  {
+   "id": "button:Changes"
+  },
+  {
+   "id": "button:Terminal"
+  },
+  {
+   "id": "button:More"
+  },
+  {
+   "id": "list:transcript"
+  },
+  {
+   "id": "span:card-needs-you"
+  },
+  {
+   "id": "span:card-title"
+  },
+  {
+   "id": "span:card-tool"
+  },
+  {
+   "id": "p:card-cut-off"
+  },
+  {
+   "id": "p:card-changed"
+  },
+  {
+   "id": "div:card-description"
+  },
+  {
+   "id": "div:card-takes"
+  },
+  {
+   "id": "div:card-input"
+  },
+  {
+   "id": "p:card-server-length"
+  },
+  {
+   "id": "p:card-accept-gives"
+  },
+  {
+   "id": "p:card-thread-gives"
+  },
+  {
+   "id": "span:card-out-of-view"
+  },
+  {
+   "id": "button:Show it"
+  },
+  {
+   "id": "button:Allow once"
+  },
+  {
+   "id": "button:Allow from now on"
+  },
+  {
+   "id": "button:Allow this tool in this thread"
+  },
+  {
+   "id": "button:Deny"
+  },
+  {
+   "id": "box:tool-tail-rule"
+  },
+  {
+   "id": "input:#dr-msg"
+  },
+  {
+   "id": "button:developer"
+  },
+  {
+   "id": "button:sonnet"
+  },
+  {
+   "id": "button:Ask before edits"
+  },
+  {
+   "id": "button:Send"
+  }
+ ]
 }

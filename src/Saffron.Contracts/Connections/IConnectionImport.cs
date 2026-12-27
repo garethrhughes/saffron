@@ -97,6 +97,9 @@ public sealed record ImportForm
     /// <summary>For a web server: its whole address, the canonical one when it can be used. Null for a program.</summary>
     public ImportText? Address { get; init; }
 
+    /// <summary>The file says that its address is an SSE one, which Saffron doesn't connect to.</summary>
+    public bool IsSse { get; init; }
+
     /// <summary>For a web server that can be used: its host, and what else the address says of it.</summary>
     public ImportHost? Host { get; init; }
 

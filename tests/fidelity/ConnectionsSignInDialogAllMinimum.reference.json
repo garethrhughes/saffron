@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsSignInDialogAllMinimum (no frame)",
- "title": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the same for a project's connection, with all it can have to say. (DQ-378 to DQ-388, provisional).",
+ "title": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the same for a project's connection, with all it can have to say. (DQ-378 to DQ-388, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 960,
   "h": 640
@@ -301,21 +301,37 @@
    "x": 648,
    "y": 379.8,
    "w": 288,
-   "h": 124
+   "h": 159
+  },
+  {
+   "tag": "div",
+   "label": "sign-in card",
+   "x": 648,
+   "y": 379.8,
+   "w": 288,
+   "h": 159
+  },
+  {
+   "tag": "span",
+   "label": "sign-in state",
+   "x": 774,
+   "y": 392.8,
+   "w": 147,
+   "h": 17
   },
   {
    "tag": "p",
    "label": "sign-in standing",
-   "x": 648,
-   "y": 405.2,
-   "w": 288,
-   "h": 18
+   "x": 663,
+   "y": 420.2,
+   "w": 258,
+   "h": 20
   },
   {
    "tag": "button",
    "label": "Cancel sign-in",
-   "x": 648,
-   "y": 474.2,
+   "x": 663,
+   "y": 496.2,
    "w": 62,
    "h": 30
   },
@@ -323,7 +339,7 @@
    "tag": "h3",
    "label": "Environment",
    "x": 648,
-   "y": 524.2,
+   "y": 559.2,
    "w": 278,
    "h": 15
   },
@@ -331,7 +347,7 @@
    "tag": "h3",
    "label": "Tools it offers",
    "x": 648,
-   "y": 594.15,
+   "y": 629.15,
    "w": 288,
    "h": 15
   },
@@ -339,7 +355,7 @@
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 659.1,
+   "y": 694.1,
    "w": 288,
    "h": 15
   },
@@ -347,7 +363,7 @@
    "tag": "span",
    "label": "architect",
    "x": 648,
-   "y": 683.05,
+   "y": 718.05,
    "w": 87,
    "h": 25
   },
@@ -355,7 +371,7 @@
    "tag": "button",
    "label": "Add",
    "x": 741,
-   "y": 683.05,
+   "y": 718.05,
    "w": 44,
    "h": 25
   },
@@ -370,23 +386,23 @@
   {
    "tag": "div",
    "label": "dialog",
-   "x": 180,
+   "x": 220,
    "y": 16.125,
-   "w": 600,
+   "w": 520,
    "h": 607
   },
   {
    "tag": "div",
    "label": "dialog details",
-   "x": 201,
-   "y": 181.875,
-   "w": 558,
-   "h": 354
+   "x": 241,
+   "y": 200.875,
+   "w": 478,
+   "h": 335
   },
   {
    "tag": "button",
    "label": "dialog Cancel",
-   "x": 397,
+   "x": 357,
    "y": 571.875,
    "w": 69,
    "h": 33
@@ -394,7 +410,7 @@
   {
    "tag": "button",
    "label": "dialog Use my own client id",
-   "x": 474,
+   "x": 434,
    "y": 571.875,
    "w": 151,
    "h": 33
@@ -402,7 +418,7 @@
   {
    "tag": "button",
    "label": "dialog Open in browser",
-   "x": 633,
+   "x": 593,
    "y": 571.875,
    "w": 126,
    "h": 33

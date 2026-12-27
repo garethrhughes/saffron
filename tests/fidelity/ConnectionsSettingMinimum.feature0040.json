@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsSettingMinimum",
- "note": "Feature 0040, slice 6b, issue #86. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the Add form with a setting that was recognised and waits for an answer (DQ-345 to DQ-353, provisional).",
+ "note": "Feature 0040, slice 6b, issue #86. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the Add form with a setting that was recognised and waits for an answer (DQ-345 to DQ-353, answered 2026-12-27: feature 0047, round A).",
  "elements": [
   {
    "id": "header:top-bar"

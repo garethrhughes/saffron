@@ -41,6 +41,13 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         TakeCommand(row);
         AddressField.Take(row.Web);
         AddressField.Changed += OnAddressChanged;
+        AddressField.PropertyChanged += (_, changed) =>
+        {
+            if (changed.PropertyName == nameof(ConnectionAddressField.Warns))
+            {
+                OnPropertyChanged(nameof(FillsSaveAddress));
+            }
+        };
         Form.PropertyChanged += OnFormChanged;
         _addAgent = new ConnectionAddAgentChip(this);
         SignIn = new ConnectionSignInViewModel(this);
@@ -73,7 +80,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(
         nameof(Mark), nameof(StateMark), nameof(IsRunning), nameof(IsFailed), nameof(State), nameof(Reason), nameof(HasReason), nameof(StartText), nameof(StartName), nameof(CanStart), nameof(CanEditCommand), nameof(HoldsCommand), nameof(CommandLines),
-        nameof(IsCommandChanged), nameof(KeptForLines), nameof(OffersKeptValues), nameof(IsRefusedFolder), nameof(ShowsToolsNote), nameof(ToolsNote), nameof(ShowsFromOutside), nameof(HasAllowedFolders), nameof(HasFolders),
+        nameof(IsCommandChanged), nameof(KeptForLines), nameof(OffersKeptValues), nameof(IsRefusedFolder), nameof(ShowsToolsNote), nameof(ToolsNote), nameof(ShowsFromOutside), nameof(HasAllowedFolders),
         nameof(IsMissingProgram), nameof(IsMissingName), nameof(LookedForAfter), nameof(ShowsReason), nameof(HasUsualPlace), nameof(UsualPlace), nameof(UseProgramName), nameof(CanShowParts))]
     [NotifyCanExecuteChangedFor(nameof(StartCommand), nameof(SaveCommandCommand))]
     public partial ConnectionRow Row { get; private set; }
@@ -131,7 +138,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
                 SeenConnection asked = See();
                 _ = _page.AskAsync(
                     new DialogRequest(
-                        $"{(IsWeb ? ConnectionSentences.Reconnect : ConnectionSentences.Restart)} {Called}?",
+                        IsWeb ? $"{ConnectionSentences.Reconnect} {Called}?" : $"{ConnectionSentences.Restart} {Called} now?",
                         [new DialogRun(Called, DialogRunStyle.Strong), new DialogRun(IsWeb ? ConnectionSentences.ReconnectBody : ConnectionSentences.RestartBody)],
                         [],
                         [new DialogButton(ConnectionSentences.Cancel, DialogButtonKind.Ghost), new DialogButton(IsWeb ? ConnectionSentences.ReconnectAnyway : ConnectionSentences.RestartAnyway, DialogButtonKind.Danger)],
@@ -569,7 +576,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     public string LookedForAfter => IsMissingName ? ConnectionSentences.LookedForInPath : ".";
 
     /// <summary>Why it can't be used, where nothing else on the page says it.</summary>
-    public bool ShowsReason => HasReason && !IsMissingProgram;
+    public bool ShowsReason => HasReason && !IsMissingProgram && !IsRefusedFolder;
 
     public string UseProgramName => $"{ConnectionSentences.UseThisProgram} for {Called}: {UsualPlace}";
 
@@ -629,6 +636,18 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     public bool OffersKeptValues => Row.Values.Any(value => value.State == ConnectionValueState.ForAnotherCommand);
 
     public string UseKeptName => $"{UseKept} for {Called}";
+
+    /// <summary>The one value that waits, which the user can enter anew in place of using it; several each have their own button in their rows.</summary>
+    private ConnectionValueLine? HeldBack => Values.Where(line => line.IsHeldBack).ToArray() is [var one] ? one : null;
+
+    public bool OffersNewValue => HeldBack is not null;
+
+    public string EnterNewText => IsWeb ? ConnectionSentences.EnterKey : ConnectionSentences.Enter;
+
+    public string EnterNewName => HeldBack is { } line ? $"{EnterNewText} in the place of the kept one: {line.Shown}" : EnterNewText;
+
+    [RelayCommand]
+    private void EnterNew() => HeldBack?.EnterCommand.Execute(null);
 
     [RelayCommand]
     private void AddValue() => Enter(new ConnectionValueEntry(this, null, replaces: false));
@@ -733,7 +752,6 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
     public bool HasAllowedFolders => Row.AllowedFolders.Count > 0;
 
-    public bool HasFolders => IsRefusedFolder || HasAllowedFolders;
 
     private Task AllowFolderAsync(ConnectionFolder folder)
     {
@@ -1046,13 +1064,17 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     {
         Listed.Sync(Values, row.Values, (line, value) => line.Name == value.Name, value => new ConnectionValueLine(this, value), (line, value) => line.Show(value));
         ShowOldValue();
-        Listed.Sync(FoldersToAllow, row.FoldersToAllow, (line, folder) => line.Folder == folder, folder => new ConnectionFolderRow(this, folder, ConnectionSentences.Allow, AllowFolderAsync, ConnectionWords.FolderRisk));
+        Listed.Sync(FoldersToAllow, row.FoldersToAllow, (line, folder) => line.Folder == folder, folder => new ConnectionFolderRow(this, folder, ConnectionSentences.AllowFolder, AllowFolderAsync, ConnectionWords.FolderRisk));
         Listed.Sync(AllowedFolders, row.AllowedFolders, (line, folder) => line.Folder == folder, folder => new ConnectionFolderRow(this, folder, ConnectionSentences.TakeBack, TakeBackFolderAsync));
         ShowPlainSettings(row);
         ShowTools(Math.Max(Tools.Count, ToolsAtOnce));
         Listed.Sync(Agents, row.Agents, (chip, agent) => chip.Agent == agent, agent => new ConnectionAgentChip(this, agent));
         Listed.Sync<ConnectionChip, ConnectionChip>(AgentChips, [.. Agents, _addAgent], ReferenceEquals, chip => chip);
-        OnPropertyChanged(nameof(HasNoValues));
+        foreach (string changed in (string[])[nameof(HasNoValues), nameof(OffersNewValue), nameof(EnterNewText), nameof(EnterNewName)])
+        {
+            OnPropertyChanged(changed);
+        }
+
         OnPropertyChanged(nameof(HasNoAgents));
         OnPropertyChanged(nameof(HasProjectAgent));
         if (ValueEntry is { FixedName: string name } entry && row.Values.All(value => value.Name != name))

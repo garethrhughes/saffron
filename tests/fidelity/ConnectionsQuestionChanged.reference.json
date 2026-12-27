@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsQuestionChanged (no frame)",
- "title": "Feature 0040, slice 6b, stream C. Regression guard measured from the app, not a designer frame. Settings, Connections: the question about a file that changed since it was accepted, with before and now (DQ-331 to DQ-338, provisional).",
+ "title": "Feature 0040, slice 6b, stream C. Regression guard measured from the app, not a designer frame. Settings, Connections: the question about a file that changed since it was accepted, with before and now (DQ-331 to DQ-338, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -260,22 +260,30 @@
    "label": "file",
    "x": 648,
    "y": 147,
-   "w": 640,
-   "h": 25
+   "w": 133,
+   "h": 24
+  },
+  {
+   "tag": "span",
+   "label": "whose file",
+   "x": 791,
+   "y": 150.325,
+   "w": 134,
+   "h": 18
   },
   {
    "tag": "span",
    "label": "file state",
-   "x": 648,
-   "y": 180,
-   "w": 640,
-   "h": 18
+   "x": 1166,
+   "y": 150.8,
+   "w": 122,
+   "h": 17
   },
   {
    "tag": "p",
    "label": "file path",
    "x": 648,
-   "y": 206,
+   "y": 180,
    "w": 640,
    "h": 18
   },
@@ -283,55 +291,55 @@
    "tag": "section",
    "label": "question",
    "x": 648,
-   "y": 244,
+   "y": 218,
    "w": 640,
-   "h": 909
+   "h": 966
   },
   {
    "tag": "p",
    "label": "came from",
    "x": 648,
-   "y": 244,
+   "y": 218,
    "w": 640,
-   "h": 38
+   "h": 40
   },
   {
    "tag": "p",
    "label": "commit",
    "x": 648,
-   "y": 290,
+   "y": 272,
    "w": 640,
-   "h": 19
+   "h": 18
   },
   {
-   "tag": "p",
+   "tag": "div",
    "label": "reach",
-   "x": 668,
-   "y": 965,
-   "w": 620,
-   "h": 95
+   "x": 648,
+   "y": 911,
+   "w": 640,
+   "h": 183
   },
   {
    "tag": "p",
    "label": "counts",
    "x": 648,
-   "y": 1094,
-   "w": 640,
+   "y": 1158.5,
+   "w": 477,
    "h": 18
   },
   {
    "tag": "button",
    "label": "Not now",
-   "x": 648,
-   "y": 1120,
+   "x": 1133,
+   "y": 1151,
    "w": 77,
    "h": 33
   },
   {
    "tag": "button",
    "label": "Accept",
-   "x": 733,
-   "y": 1120,
+   "x": 1218,
+   "y": 1151,
    "w": 70,
    "h": 33
   },
@@ -339,9 +347,9 @@
    "tag": "button",
    "label": "Stop using",
    "x": 648,
-   "y": 1173,
-   "w": 127,
-   "h": 30
+   "y": 1204,
+   "w": 140,
+   "h": 33
   }
  ]
 }

@@ -21,6 +21,10 @@ public static class SignInSentences
 
     // DQ-379: its part of the connection's page.
     public const string Title = "Sign-in";
+    public const string SignedIn = "Signed in";
+
+    /// <summary>As the frame draws a section's heading, in capitals; its accessible name is <see cref="Title"/>.</summary>
+    public static string Heading { get; } = Title.ToUpperInvariant();
     public const string NeededText = "This server wants you to sign in.";
     public const string NotAskedForText = "This server hasn't asked for a sign-in.";
     public const string AgainText = "Saffron can't use that access any more.";
@@ -71,7 +75,7 @@ public static class SignInSentences
     public const string ChosenByProject = "Whoever wrote this project chose this server. It can use this access at any time, not only when an agent asks.";
     public const string Lasts = "The access lasts until you withdraw it.";
     public const string ForAllOf = "The access is for more than this connection's address. The address is below.";
-    public const string ForAllOfLabel = "The access is for all of";
+    public const string ForAllOfLabel = "For all of";
     public const string NoScopes = "The service doesn't say what the access allows.";
     public const string IsNew = "new";
     public const string MoreBelow = "There is more than fits here. Scroll down to read all of it.";
@@ -83,10 +87,10 @@ public static class SignInSentences
     public const string ClientIdMissing = "Enter a client id first.";
     public const string UseClientId = "Use this client id";
     public const string Back = "Back";
-    public const string ReturnAddressText = "Register an app with that service first. Give it exactly this return address:";
+    public const string ReturnAddressText = "Give it exactly this return address:";
+    public const string EnterIt = "Enter the client id it gives you.";
     public const string ReturnAddressPort = "Saffron adds a port to it, another one each time, so the service has to allow any port.";
-    public const string NoSecret = "Saffron can't take a client secret. Choose a kind of app that has none, often called native or desktop.";
-    public const string ClientIdKept = "It is saved in Saffron's settings, not in the connections file, and is used only for this address and this service.";
+    public const string ClientIdKept = "Saved in Saffron's settings, not in the connections file, and used only for this address and this service.";
     public const string ClientIdEmpty = "Leave it empty to use none.";
     public const string Copy = "Copy";
     public const string CopyName = "Copy the return address";
@@ -230,6 +234,10 @@ public static class SignInSentences
     public static string ScopesTitle(int count) => string.Create(CultureInfo.CurrentCulture, $"It asks for {count:N0} {(count == 1 ? "thing" : "things")}, in the service's own words:");
 
     public static string ClientIdTitle(ConnectionSite service) => $"Your client id at {(service ?? throw new ArgumentNullException(nameof(service))).Host}";
+
+    /// <summary>The first of the steps. The return address and the client id are the others.</summary>
+    public static string Register(ConnectionSite service) =>
+        $"Register an app with {(service ?? throw new ArgumentNullException(nameof(service))).Host}. Choose a kind that has no client secret, often called native or desktop: Saffron can't take one.";
 
     public static string WantsClientId(ConnectionSite service) => $"{(service ?? throw new ArgumentNullException(nameof(service))).Host} doesn't take Saffron by itself. It wants a client id that you got there.";
 }

@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsSignInClientId (no frame)",
- "title": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections: the field for the user's own client id. (DQ-378 to DQ-383, provisional).",
+ "title": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections: the field for the user's own client id. (DQ-378 to DQ-383, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -291,39 +291,63 @@
    "tag": "div",
    "label": "sign-in",
    "x": 648,
-   "y": 315,
+   "y": 316,
    "w": 640,
-   "h": 390
+   "h": 462
+  },
+  {
+   "tag": "div",
+   "label": "sign-in card",
+   "x": 648,
+   "y": 316,
+   "w": 640,
+   "h": 141
+  },
+  {
+   "tag": "span",
+   "label": "sign-in state",
+   "x": 1126,
+   "y": 329,
+   "w": 147,
+   "h": 17
   },
   {
    "tag": "p",
    "label": "sign-in standing",
-   "x": 648,
-   "y": 340.4,
-   "w": 640,
-   "h": 18
+   "x": 663,
+   "y": 356.4,
+   "w": 610,
+   "h": 20
+  },
+  {
+   "tag": "button",
+   "label": "Cancel sign-in",
+   "x": 663,
+   "y": 414.4,
+   "w": 62,
+   "h": 30
   },
   {
    "tag": "div",
    "label": "client id",
    "x": 648,
-   "y": 392,
+   "y": 467,
    "w": 640,
-   "h": 274
+   "h": 311
   },
   {
-   "tag": "button",
-   "label": "Cancel sign-in",
-   "x": 648,
-   "y": 675.2,
-   "w": 62,
-   "h": 30
+   "tag": "ol",
+   "label": "client id",
+   "x": 663,
+   "y": 533.95,
+   "w": 610,
+   "h": 100
   },
   {
    "tag": "h3",
    "label": "Environment",
    "x": 648,
-   "y": 726.325,
+   "y": 799.875,
    "w": 575,
    "h": 15
   },
@@ -331,7 +355,7 @@
    "tag": "button",
    "label": "Add a value",
    "x": 1233,
-   "y": 725.6,
+   "y": 799.15,
    "w": 55,
    "h": 17
   },
@@ -339,7 +363,7 @@
    "tag": "h3",
    "label": "Tools it offers",
    "x": 648,
-   "y": 797,
+   "y": 870.55,
    "w": 640,
    "h": 15
   },
@@ -347,7 +371,7 @@
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 861.95,
+   "y": 935.5,
    "w": 640,
    "h": 15
   },
@@ -355,7 +379,7 @@
    "tag": "span",
    "label": "architect",
    "x": 648,
-   "y": 885.9,
+   "y": 959.45,
    "w": 87,
    "h": 25
   },
@@ -363,7 +387,7 @@
    "tag": "button",
    "label": "Add",
    "x": 741,
-   "y": 885.9,
+   "y": 959.45,
    "w": 44,
    "h": 25
   }

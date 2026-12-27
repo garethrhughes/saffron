@@ -30,6 +30,7 @@ public sealed class DialogHost : ContentView
     private View? _address;
     private Label? _addressCount;
     private double _addressMost;
+    private Thickness _addressPadding;
     private Func<bool>? _restoreFocus;
     private KeyboardPlace? _focusPlace;
 
@@ -360,7 +361,7 @@ public sealed class DialogHost : ContentView
 
         AddWarnings(request);
         Border area = Scrolled(
-            Literal(link.Address, TextStyles.Mono12Wrap, "Color.TextPrimary"), string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{link.Address.Length:N0} characters"), Metrics.LinkDialog.AddressMost);
+            Literal(link.Address, TextStyles.Mono12Wrap, "Color.TextPrimary"), string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{link.Address.Length:N0} characters"), Metrics.LinkDialog.AddressMost, Metrics.LinkDialog.AddressPadding);
         VerticalStackLayout address = Named("Address", area);
         address.Add(_addressCount);
         _parts.Add(address);
@@ -379,11 +380,13 @@ public sealed class DialogHost : ContentView
     /// <summary>The one part of the dialog that scrolls (<see cref="FitAddress"/>).</summary>
     /// <param name="beside">What is said under it while it scrolls.</param>
     /// <param name="most">The highest it gets.</param>
-    private Border Scrolled(View content, string beside, double most)
+    /// <param name="padding">Round what scrolls.</param>
+    private Border Scrolled(View content, string beside, double most, Thickness padding)
     {
         _address = content;
         _addressMost = most;
-        AddressArea = new ScrollView { Orientation = ScrollOrientation.Vertical, Content = new Grid { Padding = Metrics.LinkDialog.AddressPadding, Children = { content } } };
+        _addressPadding = padding;
+        AddressArea = new ScrollView { Orientation = ScrollOrientation.Vertical, Content = new Grid { Padding = padding, Children = { content } } };
         Border area = new() { StrokeThickness = Metrics.LinkDialog.AddressBorder, StrokeShape = new RoundRectangle { CornerRadius = Metrics.LinkDialog.AddressRadius }, Content = AddressArea };
         area.SetDynamicResource(Border.StrokeProperty, "Color.BorderLight");
         area.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
@@ -404,35 +407,45 @@ public sealed class DialogHost : ContentView
         {
             lines.Add(detail.Kind switch
             {
-                DialogDetailKind.Text => Paragraph([new DialogRun(detail.Words)]),
-                DialogDetailKind.Warning => WarningRow([new DialogRun(detail.Words)]),
+                DialogDetailKind.Text => Sentence(detail.Words, "Color.TextSecondary"),
+                DialogDetailKind.Heading => Sentence(detail.Words, "Color.TitleInk"),
+                DialogDetailKind.Warning => WarningRow(Sentence(detail.Words, "Color.TitleInk")),
                 _ => LiteralRow(detail),
             });
         }
 
-        Border area = Scrolled(lines, details.MoreBelow, Metrics.SignInDialog.DetailsMost);
+        Border area = Scrolled(lines, details.MoreBelow, Metrics.SignInDialog.DetailsMost, Metrics.SignInDialog.DetailsPadding);
+        area.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
+        area.SetDynamicResource(BackgroundColorProperty, "Color.Surface");
         DesignId.SetId(area, DetailsId);
         VerticalStackLayout part = new() { Spacing = Metrics.LinkDialog.CaptionGap, Children = { area, _addressCount! } };
         _parts.Add(part);
     }
 
+    private static Label Sentence(string words, string colour)
+    {
+        Label sentence = new() { Text = words, TextType = TextType.Text, LineBreakMode = LineBreakMode.CharacterWrap, StyleClass = [ControlClasses.NoHyphens] };
+        sentence.SetDynamicResource(StyleProperty, TextStyles.CaptionLoose);
+        sentence.SetDynamicResource(Label.TextColorProperty, colour);
+        return sentence;
+    }
+
     private static View LiteralRow(DialogDetail detail)
     {
-        Label words = Literal(detail.Words, TextStyles.Mono12Wrap, "Color.TitleInk");
+        Label words = Literal(detail.Words, TextStyles.WordWrap, "Color.TitleInk");
         words.TextType = TextType.Text;
         if (detail.Label is { } label)
         {
-            return Named(label, words);
+            Label what = new() { Text = label };
+            what.SetDynamicResource(StyleProperty, TextStyles.WordLabel);
+            what.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            Grid fact = new() { ColumnSpacing = Metrics.SignInDialog.FactGap, ColumnDefinitions = [new ColumnDefinition(Metrics.SignInDialog.FactLabelWidth), new ColumnDefinition(GridLength.Star)] };
+            fact.Add(what, 0);
+            fact.Add(words, 1);
+            return fact;
         }
 
-        Grid row = new() { ColumnSpacing = Metrics.Dialog.WarningGap, ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)] };
-        row.Add(words, 0);
-        if (detail.Tag is { } tag)
-        {
-            row.Add(Caption(tag), 1);
-        }
-
-        return row;
+        return new WrapRow { Spacing = Metrics.Dialog.WarningGap, Children = { words, new TagPill { Text = detail.Tag ?? string.Empty } } };
     }
 
     private static VerticalStackLayout Named(string caption, View what)
@@ -481,7 +494,7 @@ public sealed class DialogHost : ContentView
         }
 
         double inner = _box.WidthRequest - Metrics.Dialog.Padding.HorizontalThickness - (2 * Metrics.Dialog.Border);
-        double needed = HeightOf(_address, inner - Metrics.LinkDialog.AddressPadding.HorizontalThickness - (2 * Metrics.LinkDialog.AddressBorder)) + Metrics.LinkDialog.AddressPadding.VerticalThickness;
+        double needed = HeightOf(_address, inner - _addressPadding.HorizontalThickness - (2 * Metrics.LinkDialog.AddressBorder)) + _addressPadding.VerticalThickness;
         count.IsVisible = true;
         area.HeightRequest = 0;
         double rest = _parts.Children.Sum(part => HeightOf(part, inner)) + (_parts.Spacing * (_parts.Count - 1)) + Metrics.Dialog.Padding.VerticalThickness + (2 * Metrics.Dialog.Border);
@@ -969,7 +982,9 @@ public sealed class DialogHost : ContentView
         return new CheckRow(button, box, tick, check.Text);
     }
 
-    private static Grid WarningRow(IReadOnlyList<DialogRun> runs)
+    private static Grid WarningRow(IReadOnlyList<DialogRun> runs) => WarningRow(Paragraph(runs));
+
+    private static Grid WarningRow(Label words)
     {
         Microsoft.Maui.Controls.Shapes.Path icon = new() { VerticalOptions = LayoutOptions.Start, Margin = Metrics.Dialog.WarningIconMargin };
         Icon.SetData(icon, IconPaths.Warn);
@@ -983,7 +998,7 @@ public sealed class DialogHost : ContentView
             ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)],
         };
         row.Add(icon, 0, 0);
-        row.Add(Paragraph(runs), 1, 0);
+        row.Add(words, 1, 0);
         return row;
     }
 

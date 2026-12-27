@@ -120,7 +120,7 @@ public sealed class SignInDialogViewTests
 
         Label page = Labels().Single(label => TextOf(label) == "login.example.net");
         TextOf(((Layout)page.Parent).Children.OfType<Label>().First()).ShouldBe("Page that opens");
-        string[] RowOf(string scope) => [.. ((Layout)Labels().Single(label => TextOf(label) == scope).Parent).Children.OfType<Label>().Select(TextOf)];
+        string[] RowOf(string scope) => [.. ((Layout)Labels().Single(label => TextOf(label) == scope).Parent).GetVisualTreeDescendants().OfType<Label>().Where(label => label.Parent is not Border { Parent: TagPill { IsVisible: false } }).Select(TextOf)];
         RowOf("everything\ufffd").ShouldBe(["everything\ufffd", "new"]);
         RowOf("docs.read").ShouldBe(["docs.read"]);
         bool IsWarning(string words) => ((Layout)Labels().Single(label => TextOf(label) == words).Parent).Children.OfType<Microsoft.Maui.Controls.Shapes.Path>().Any();

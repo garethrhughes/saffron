@@ -332,15 +332,36 @@ public static class Metrics
         public const double FieldLinkBottom = 8;
 
         /// <summary>The question about a project's file (DQ-331): what a text is stands in front of it, in a column of its own.</summary>
-        public const double WordLabelWidth = 68;
-        public const double WordGap = 10;
-        public const double QuestionLineGap = 6;
-        public const double QuestionNameMarginTop = 12;
+        public const double WordLabelWidth = 74;
+        public const double WordGap = 12;
+        public const double WordLineGap = 4;
+
+        /// <summary>The same column where there are only Before and Now (DQ-374).</summary>
+        public const double KeptLabelWidth = 60;
+
+        /// <summary>New, Changed, gone: a word in a pill after what it is about.</summary>
+        public const double TagRadius = 9;
+        public const double TagGap = 8;
+        public const double RiskPointGap = 1;
+
+        /// <summary>A server of an imported file (DQ-377): a block under a rule, with its tick at the left.</summary>
+        public const double ImportRowGap = 12;
+        public const double ImportLinesGap = 9;
+        public const double ImportNameMaxWidth = 260;
+        public const double HiddenRadius = 6;
+        public const double HiddenGap = 6;
+        public const double CannotOpacity = 0.4;
+        public const double LineTickEdge = 1.5;
 
         public static readonly Thickness LineMarkMargin = new(0, LineMarkTop, 0, 0);
         public static readonly Thickness PartPadding = new(PartPaddingHorizontal, PartPaddingVertical);
         public static readonly Thickness PartRuleMargin = new(0, 0, 0, PartRuleGap);
-        public static readonly Thickness QuestionNameMargin = new(0, QuestionNameMarginTop, 0, 0);
+        public static readonly Thickness TagPadding = new(7, 1);
+        public static readonly Thickness HiddenPadding = new(8, 1);
+        public static readonly Microsoft.Maui.Controls.DoubleCollection HiddenDashes = [3, 3];
+        public static readonly Thickness KeptMargin = new(0, PartGap - SectionLabelGap, 0, 0);
+        public static readonly Thickness WordLineMargin = new(0, WordLineGap, 0, 0);
+        public static readonly Thickness QuestionLineMargin = new(0, PartGap, 0, 0);
         public static readonly Thickness HeaderButtonPadding = new(12, 7);
         /// <summary>The frame's 320 holds its border: 1 more at the right.</summary>
         public static readonly Thickness ListPadding = new(ListPaddingHorizontal, ListPaddingVertical, ListPaddingHorizontal + ListBorder, ListPaddingVertical);
@@ -1926,13 +1947,16 @@ public static class Metrics
         public static readonly Thickness AddressPadding = new(AddressPaddingHorizontal, AddressPaddingVertical);
     }
 
-    /// <summary>The dialog before a sign-in opens the browser (feature 0043, DQ-380, provisional): as wide as a link's, with its details in a like area.</summary>
+    /// <summary>The dialog before a sign-in opens the browser (feature 0043; ConnectionsUse, DQ-380): 520 wide, with its details in a framed area of their own.</summary>
     public static class SignInDialog
     {
         public const double LineGap = 8;
 
         /// <summary>The details get the room the window has; this bounds them in a large one.</summary>
         public const double DetailsMost = 460;
+        public const double FactLabelWidth = 110;
+        public const double FactGap = 12;
+        public static readonly Thickness DetailsPadding = new(12, 10);
     }
 
     /// <summary>

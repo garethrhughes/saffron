@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsSignInDialog (no frame)",
- "title": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections: what is asked before the browser opens. (DQ-378 to DQ-383, provisional).",
+ "title": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections: what is asked before the browser opens. (DQ-378 to DQ-383, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -291,23 +291,39 @@
    "tag": "div",
    "label": "sign-in",
    "x": 648,
-   "y": 315.4,
+   "y": 316.4,
    "w": 640,
-   "h": 107
+   "h": 141
+  },
+  {
+   "tag": "div",
+   "label": "sign-in card",
+   "x": 648,
+   "y": 316.4,
+   "w": 640,
+   "h": 141
+  },
+  {
+   "tag": "span",
+   "label": "sign-in state",
+   "x": 1126,
+   "y": 329.4,
+   "w": 147,
+   "h": 17
   },
   {
    "tag": "p",
    "label": "sign-in standing",
-   "x": 648,
-   "y": 340.8,
-   "w": 640,
-   "h": 18
+   "x": 663,
+   "y": 356.8,
+   "w": 610,
+   "h": 20
   },
   {
    "tag": "button",
    "label": "Cancel sign-in",
-   "x": 648,
-   "y": 392.8,
+   "x": 663,
+   "y": 414.8,
    "w": 62,
    "h": 30
   },
@@ -315,7 +331,7 @@
    "tag": "h3",
    "label": "Environment",
    "x": 648,
-   "y": 443.525,
+   "y": 478.525,
    "w": 575,
    "h": 15
   },
@@ -323,7 +339,7 @@
    "tag": "button",
    "label": "Add a value",
    "x": 1233,
-   "y": 442.8,
+   "y": 477.8,
    "w": 55,
    "h": 17
   },
@@ -331,7 +347,7 @@
    "tag": "h3",
    "label": "Tools it offers",
    "x": 648,
-   "y": 514.2,
+   "y": 549.2,
    "w": 640,
    "h": 15
   },
@@ -339,7 +355,7 @@
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 579.15,
+   "y": 614.15,
    "w": 640,
    "h": 15
   },
@@ -347,7 +363,7 @@
    "tag": "span",
    "label": "architect",
    "x": 648,
-   "y": 603.1,
+   "y": 638.1,
    "w": 87,
    "h": 25
   },
@@ -355,7 +371,7 @@
    "tag": "button",
    "label": "Add",
    "x": 741,
-   "y": 603.1,
+   "y": 638.1,
    "w": 44,
    "h": 25
   },
@@ -370,40 +386,40 @@
   {
    "tag": "div",
    "label": "dialog",
-   "x": 420,
-   "y": 308.625,
-   "w": 600,
-   "h": 282
+   "x": 460,
+   "y": 277.625,
+   "w": 520,
+   "h": 344
   },
   {
    "tag": "div",
    "label": "dialog details",
-   "x": 441,
-   "y": 407.375,
-   "w": 558,
-   "h": 116
+   "x": 481,
+   "y": 376.375,
+   "w": 478,
+   "h": 178
   },
   {
    "tag": "button",
    "label": "dialog Cancel",
-   "x": 637,
-   "y": 539.375,
+   "x": 597,
+   "y": 570.375,
    "w": 69,
    "h": 33
   },
   {
    "tag": "button",
    "label": "dialog Use my own client id",
-   "x": 714,
-   "y": 539.375,
+   "x": 674,
+   "y": 570.375,
    "w": 151,
    "h": 33
   },
   {
    "tag": "button",
    "label": "dialog Open in browser",
-   "x": 873,
-   "y": 539.375,
+   "x": 833,
+   "y": 570.375,
    "w": 126,
    "h": 33
   }

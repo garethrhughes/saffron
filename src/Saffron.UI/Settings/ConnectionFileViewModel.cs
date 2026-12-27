@@ -37,7 +37,7 @@ public sealed partial class ConnectionFileViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(
-        nameof(State), nameof(Mark), nameof(IsWaiting), nameof(ShowsQuestion), nameof(ShowsStop), nameof(Explanation), nameof(HasExplanation), nameof(IsTooLong), nameof(TooLongText), nameof(CanAccept), nameof(Origin), nameof(HasPrograms), nameof(HasWeb), nameof(AcceptText), nameof(ShownPath),
+        nameof(State), nameof(Mark), nameof(IsFailed), nameof(IsWaiting), nameof(ShowsQuestion), nameof(ShowsStop), nameof(Explanation), nameof(HasExplanation), nameof(IsTooLong), nameof(TooLongText), nameof(CanAccept), nameof(Origin), nameof(HasPrograms), nameof(HasWeb), nameof(AcceptText), nameof(ShownPath),
         nameof(IsChanged), nameof(HasRemoved), nameof(RemovedText), nameof(IsNotCompared), nameof(Counts), nameof(ProblemLines), nameof(HasProblems))]
     public partial ConnectionGroup Group { get; private set; }
 
@@ -48,6 +48,9 @@ public sealed partial class ConnectionFileViewModel : ObservableObject
     /// <summary>The heading, with whose file it is.</summary>
     public string Title => ConnectionSentences.FileOf(Project);
 
+    /// <summary>The same as it is drawn: what it is, then whose.</summary>
+    public string Whose => ConnectionSentences.OfTheProject(Project);
+
     public string ShownPath => Group.ShownPath;
 
     private ProjectConnectionsFile File => Group.File!;
@@ -57,6 +60,8 @@ public sealed partial class ConnectionFileViewModel : ObservableObject
     public string State => ConnectionSentences.StateOf(File.State);
 
     public StatusMarkKind Mark => ConnectionSentences.MarkOf(File.State);
+
+    public bool IsFailed => File.State == ProjectFileState.HasProblem;
 
     public bool IsWaiting => Question is not null;
 
@@ -123,6 +128,9 @@ public sealed partial class ConnectionFileViewModel : ObservableObject
 
     /// <summary>What is drawn of the connections so far.</summary>
     public ObservableCollection<QuestionLine> Lines { get; } = [];
+
+    /// <summary>The same, a card for each connection.</summary>
+    public ObservableCollection<QuestionCard> Cards { get; } = [];
 
     /// <summary>The rest waits for a press: a file can have thousands of lines, and each holds the window for a moment.</summary>
     public bool HasMore => Left > 0;
@@ -212,9 +220,9 @@ public sealed partial class ConnectionFileViewModel : ObservableObject
         IProjectConnections files = _page.Services.Projects;
         DialogAnswer answer = await _page.Services.Dialogs.AskAsync(new DialogRequest(
             ConnectionSentences.StopUsingTitle,
-            [new DialogRun(Project, DialogRunStyle.Strong), new DialogRun(ConnectionSentences.StopUsingBody)],
+            [new DialogRun(ConnectionSentences.StopUsingBody(Project))],
             Group.Connections.Any(row => row.CallsRunning > 0) ? [[new DialogRun(ConnectionSentences.CutsOff)]] : [],
-            [new DialogButton(ConnectionSentences.Cancel, DialogButtonKind.Ghost), new DialogButton(ConnectionSentences.StopUsing, DialogButtonKind.Danger)],
+            [new DialogButton(ConnectionSentences.Cancel, DialogButtonKind.Ghost), new DialogButton(ConnectionSentences.StopUsingIt, DialogButtonKind.Danger)],
             FocusedButton: 0,
             CancelButton: 0,
             Check: new DialogCheck(ConnectionSentences.DeleteValuesToo, ConnectionSentences.DeleteValuesDetail, IsChecked: false))).ConfigureAwait(false);
@@ -311,6 +319,7 @@ public sealed partial class ConnectionFileViewModel : ObservableObject
         _lines = lines;
         _drawing++;
         Lines.Clear();
+        Cards.Clear();
         DrawMore();
         Redrawn?.Invoke();
     }
@@ -324,6 +333,14 @@ public sealed partial class ConnectionFileViewModel : ObservableObject
         foreach (QuestionLine line in _lines.Skip(Lines.Count).Take(Math.Min(LinesAtOnce, _most - Lines.Count)).ToList())
         {
             Lines.Add(line);
+            if (line.Kind == QuestionLineKind.Name)
+            {
+                Cards.Add(new QuestionCard(line));
+            }
+            else
+            {
+                Cards[^1].Add(line);
+            }
         }
 
         OnPropertyChanged(nameof(HasMore));

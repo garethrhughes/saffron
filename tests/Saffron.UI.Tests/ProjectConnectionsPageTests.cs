@@ -128,9 +128,9 @@ public sealed class ProjectConnectionsPageTests : IDisposable
     {
         await ShowAsync(With(Waiting(Asked("d1", ProposedWeb() with { Values = ["Authorization"] }))));
 
-        Words().ShouldBe([("Address", "https://docs.example.com/mcp", ""), ("Site", "docs.example.com", ""), ("Header", "Authorization", "")]);
-        Texts(QuestionLineKind.Warning).ShouldBeEmpty("nothing is said of a program: there is none");
-        Texts(QuestionLineKind.Note).ShouldBe([ConnectionSentences.KeysAsked]);
+        Words().ShouldBe([("Address", "https://docs.example.com/mcp", ""), ("Site", "docs.example.com", "")]);
+        Texts(QuestionLineKind.Warning).ShouldBe(["It asks for a key in Authorization. The one you enter is sent to this site."]);
+        Texts(QuestionLineKind.Note).ShouldBeEmpty();
         _ui.Run(() => (File.HasPrograms, File.HasWeb, File.Origin, File.AcceptText)).ShouldBe((false, true,
             "This file came with the project website, or an agent wrote it there. It asks Saffron to connect to the web server below.", ConnectionSentences.AcceptContactsNothing));
     }
@@ -211,7 +211,7 @@ public sealed class ProjectConnectionsPageTests : IDisposable
 
     private ConnectionDetailViewModel Detail => _ui.Run(() => _page.Detail!);
 
-    private string[] Texts(QuestionLineKind kind) => _ui.Run(() => _page.File!.Lines.Where(line => line.Kind == kind).Select(line => line.Text).ToArray());
+    private string[] Texts(QuestionLineKind kind) => _ui.Run(() => _page.File!.Lines.Where(line => line.Kind == kind).Select(line => line.Text + line.Literal + line.After).ToArray());
 
     private (string, string, string)[] Words() => _ui.Run(() => _page.File!.Lines.Where(line => line.Kind == QuestionLineKind.Word).Select(line => (line.Label, line.Text, line.Tag)).ToArray());
 
@@ -312,7 +312,7 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         },
         {
             new ConnectionCode { CannotTell = false, Fetches = true, Packages = ["good@1.2.3"], IsFixed = true },
-            ["It fetches this from the network when it starts, and runs it.", "This names version 1.2.3 of good. What that package fetches when it runs can still change."]
+            ["It fetches this from the network when it starts, and runs it: good, version 1.2.3. What that package fetches when it runs can still change."]
         },
         {
             new ConnectionCode { CannotTell = false, Fetches = true },
@@ -337,18 +337,18 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         await ShowAsync(With(Waiting(Asked(proposed: [Proposed() with { Code = code }]))));
 
         Texts(QuestionLineKind.Warning).ShouldBe(warnings);
-        Words().Where(word => word.Item1 == "Package").Select(word => word.Item2).ShouldBe(code.Packages);
+        Words().Where(word => word.Item1 == "Package").Select(word => word.Item2).ShouldBe(code.IsFixed ? [] : code.Packages);
     }
 
     [Theory]
-    [InlineData("good@1.2.3", "This names version 1.2.3 of good.")]
-    [InlineData("@org/good@1.2.3", "This names version 1.2.3 of @org/good.")]
-    [InlineData("good==1.2.3", "This names version 1.2.3 of good.")]
-    [InlineData("org/good@sha256:abc", "This names version sha256:abc of org/good.")]
-    [InlineData("@org/good", "This names one fixed version: @org/good.")]
-    [InlineData("good@", "This names one fixed version: good@.")]
+    [InlineData("good@1.2.3", "good, version 1.2.3")]
+    [InlineData("@org/good@1.2.3", "@org/good, version 1.2.3")]
+    [InlineData("good==1.2.3", "good, version 1.2.3")]
+    [InlineData("org/good@sha256:abc", "org/good, version sha256:abc")]
+    [InlineData("@org/good", "@org/good, one fixed version")]
+    [InlineData("good@", "good@, one fixed version")]
     public void A_fixed_version_is_named_and_nothing_more_is_promised(string package, string names) =>
-        ConnectionSentences.FixedVersion(package).ShouldBe(names + " What that package fetches when it runs can still change.");
+        string.Concat(ConnectionSentences.PartsOfFixed(package).Package, ConnectionSentences.PartsOfFixed(package).Version, ConnectionSentences.FixedVersionText).ShouldBe(names + ". What that package fetches when it runs can still change.");
 
     [Fact]
     public async Task A_name_only_says_where_it_was_found_or_that_it_was_not()
@@ -418,7 +418,7 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         ConnectionFileViewModel file = File;
         (file.IsChanged, file.RemovedText, file.ShowsStop).ShouldBe((true, "No longer in the file: files, mail.", true));
         _ui.Run(() => file.Lines.Where(line => line.Kind == QuestionLineKind.Name).Select(line => (line.Text, line.Tag)).ToArray()).ShouldBe([("same", "As you accepted it"), ("notes", "Changed"), ("web", "New")]);
-        Texts(QuestionLineKind.Heading).ShouldBe(["Now", "Before, as you accepted it"]);
+        Texts(QuestionLineKind.Heading).ShouldBe(["Before, as you accepted it"]);
         Words()[1..^1].ShouldBe(
         [
             ("Command", "/usr/bin/notes-mcp", ""), ("1", "--stdio", ""), ("2", "--all", "new"), ("3", "--last", ""), ("Name", "TOKEN", ""), ("Name", "URL", "new"),
@@ -1027,7 +1027,7 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         Task stopped = PressAsync(File.StopUsingCommand);
         DialogRequest asked = _ui.Run(() => _dialogs.Current!);
         (asked.Title, asked.FocusedButton, asked.CancelButton, asked.Check).ShouldBe(("Stop using this file?", 0, 0, new DialogCheck("Delete its kept values too", "Otherwise they stay in your keychain, are given to nothing, and are listed under Left over.", IsChecked: false)));
-        string.Concat(asked.Body.Select(run => run.Text)).ShouldBe("website: every connection of its file ends, with any call that runs in it. Saffron forgets that you accepted the file, and the tools, agents and folders you set for it.");
+        string.Concat(asked.Body.Select(run => run.Text)).ShouldBe("Every connection of website's file ends, with any call that runs in it. Saffron forgets that you accepted the file, and the tools, agents and folders you set for it.");
         asked.Warnings.Single()[0].Text.ShouldBe("A call is running in it now and is cut off.");
         _settings.Calls.ShouldBeEmpty();
         if (delete)

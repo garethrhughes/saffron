@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsImport (no frame)",
- "title": "Feature 0042, slice 6c. Regression guard measured from the app, not a designer frame. Settings, Connections: the list of a config's servers, from a file agents can write (DQ-372 to DQ-377, provisional).",
+ "title": "Feature 0042, slice 6c. Regression guard measured from the app, not a designer frame. Settings, Connections: the list of a config's servers, from a file agents can write (DQ-372 to DQ-377, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -245,7 +245,7 @@
    "x": 624,
    "y": 127,
    "w": 816,
-   "h": 3451
+   "h": 3435
   },
   {
    "tag": "div",
@@ -253,117 +253,141 @@
    "x": 648,
    "y": 147,
    "w": 640,
-   "h": 274
+   "h": 275
   },
   {
    "tag": "h2",
    "label": "import",
    "x": 648,
    "y": 147,
-   "w": 640,
-   "h": 25
+   "w": 97,
+   "h": 24
+  },
+  {
+   "tag": "span",
+   "label": "import file",
+   "x": 751,
+   "y": 148.325,
+   "w": 81,
+   "h": 22
   },
   {
    "tag": "div",
    "label": "agents could have",
    "x": 648,
-   "y": 180,
+   "y": 186,
    "w": 640,
    "h": 38
+  },
+  {
+   "tag": "ul",
+   "label": "import reach",
+   "x": 648,
+   "y": 344,
+   "w": 640,
+   "h": 78
   },
   {
    "tag": "div",
    "label": "import 0 Tasks",
    "x": 648,
-   "y": 441,
+   "y": 436,
    "w": 640,
-   "h": 382
+   "h": 350
   },
   {
    "tag": "div",
    "label": "import 1 store",
    "x": 648,
-   "y": 843,
+   "y": 800,
    "w": 640,
-   "h": 484
+   "h": 489
   },
   {
    "tag": "div",
    "label": "import 2 search",
    "x": 648,
-   "y": 1347,
+   "y": 1303,
    "w": 640,
-   "h": 430
+   "h": 458
   },
   {
    "tag": "div",
    "label": "import 3 docs",
    "x": 648,
-   "y": 1797,
+   "y": 1775,
    "w": 640,
-   "h": 193
+   "h": 178
   },
   {
    "tag": "div",
    "label": "import 4 calendar",
    "x": 648,
-   "y": 2010,
+   "y": 1967,
    "w": 640,
-   "h": 643
+   "h": 682
   },
   {
    "tag": "div",
    "label": "import 5 calendar",
    "x": 648,
-   "y": 2673,
+   "y": 2663,
    "w": 640,
-   "h": 409
+   "h": 422
   },
   {
    "tag": "div",
    "label": "import 6 metrics",
    "x": 648,
-   "y": 3102,
+   "y": 3099,
    "w": 640,
-   "h": 81
+   "h": 91
   },
   {
    "tag": "div",
    "label": "import 7 weather",
    "x": 648,
-   "y": 3203,
+   "y": 3204,
    "w": 640,
-   "h": 136
+   "h": 138
   },
   {
    "tag": "div",
    "label": "import 8 o\\u{200B}dd",
    "x": 648,
-   "y": 3359,
+   "y": 3356,
    "w": 640,
-   "h": 105
+   "h": 115
+  },
+  {
+   "tag": "p",
+   "label": "import risk",
+   "x": 648,
+   "y": 3500,
+   "w": 640,
+   "h": 19
   },
   {
    "tag": "p",
    "label": "chosen",
    "x": 648,
-   "y": 3493,
-   "w": 640,
-   "h": 18
-  },
-  {
-   "tag": "p",
-   "label": "room for",
-   "x": 648,
-   "y": 3519,
-   "w": 640,
+   "y": 3536.5,
+   "w": 427,
    "h": 18
   },
   {
    "tag": "button",
+   "label": "Cancel import",
+   "x": 1083,
+   "y": 3529,
+   "w": 69,
+   "h": 33
+  },
+  {
+   "tag": "button",
    "label": "Add chosen",
-   "x": 648,
-   "y": 3545,
+   "x": 1160,
+   "y": 3529,
    "w": 128,
    "h": 33
   }

@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsQuestionMinimum (no frame)",
- "title": "Feature 0040, slice 6b, stream C. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the question about a project's file, which fetches a package whose version isn't fixed (DQ-331 to DQ-338, provisional).",
+ "title": "Feature 0040, slice 6b, stream C. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the question about a project's file, which fetches a package whose version isn't fixed (DQ-331 to DQ-338, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 960,
   "h": 640
@@ -260,22 +260,30 @@
    "label": "file",
    "x": 648,
    "y": 166,
-   "w": 288,
-   "h": 50
+   "w": 133,
+   "h": 24
+  },
+  {
+   "tag": "span",
+   "label": "whose file",
+   "x": 648,
+   "y": 200.65,
+   "w": 134,
+   "h": 18
   },
   {
    "tag": "span",
    "label": "file state",
-   "x": 648,
-   "y": 224,
-   "w": 288,
-   "h": 18
+   "x": 814,
+   "y": 183.8,
+   "w": 122,
+   "h": 17
   },
   {
    "tag": "p",
    "label": "file path",
    "x": 648,
-   "y": 250,
+   "y": 227,
    "w": 288,
    "h": 18
   },
@@ -283,55 +291,55 @@
    "tag": "section",
    "label": "question",
    "x": 648,
-   "y": 288,
+   "y": 265,
    "w": 288,
-   "h": 861
+   "h": 979
   },
   {
    "tag": "p",
    "label": "came from",
    "x": 648,
-   "y": 288,
+   "y": 265,
    "w": 288,
-   "h": 57
+   "h": 59
   },
   {
    "tag": "p",
    "label": "commit",
    "x": 648,
-   "y": 353,
+   "y": 338,
    "w": 288,
-   "h": 57
+   "h": 36
   },
   {
-   "tag": "p",
+   "tag": "div",
    "label": "reach",
-   "x": 668,
-   "y": 850,
-   "w": 268,
-   "h": 189
+   "x": 648,
+   "y": 835,
+   "w": 288,
+   "h": 298
   },
   {
    "tag": "p",
    "label": "counts",
    "x": 648,
-   "y": 1090,
-   "w": 288,
-   "h": 18
+   "y": 1208,
+   "w": 125,
+   "h": 36
   },
   {
    "tag": "button",
    "label": "Not now",
-   "x": 648,
-   "y": 1116,
+   "x": 781,
+   "y": 1209.5,
    "w": 77,
    "h": 33
   },
   {
    "tag": "button",
    "label": "Accept",
-   "x": 733,
-   "y": 1116,
+   "x": 866,
+   "y": 1209.5,
    "w": 70,
    "h": 33
   }

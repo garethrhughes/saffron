@@ -186,9 +186,28 @@ public sealed class ConnectionWebViewsTests : IDisposable
         Names().ShouldContain("Save the address of docs");
         Names().ShouldContain("Cancel changing the address of docs");
         Says(ConnectionSentences.AddressChangeText).ShouldBeTrue();
+        ConnectionSentences.AddressChangePoints.ShouldAllBe(point => Says(point));
 
         _ui.Post(() => _page.Detail!.CancelAddressCommand.Execute(null));
         Names().ShouldNotContain("Save the address of docs");
+    }
+
+    /// <summary>The same rule as the form's: nothing that warns has a button beside it that looks like the way on (review 0003, answer 2).</summary>
+    [Fact]
+    public async Task Save_of_another_address_is_filled_only_while_nothing_beside_it_warns()
+    {
+        await ShowAsync(Docs);
+        async Task<string?> TypeAsync(string address)
+        {
+            _ui.Post(() => _page.Detail!.AddressField.Text = address);
+            await _ui.RunAsync(() => _page.Detail!.AddressField.TellAsync());
+            return _ui.Run(() => ControlClasses.GetClass(Shown<Button>().Single(button => SemanticProperties.GetDescription(button) == "Save the address of docs")));
+        }
+
+        (await TypeAsync("https://docs.example.com/v2")).ShouldBe(ControlClasses.TextSmallFilled);
+        (await TypeAsync("http://localhost:3000/mcp")).ShouldBe(ControlClasses.TextSmallRaised);
+        Says(ConnectionSentences.OnThisComputer).ShouldBeTrue();
+        (await TypeAsync("https://docs.example.com/v3")).ShouldBe(ControlClasses.TextSmallFilled);
     }
 
     [Fact]
@@ -198,7 +217,7 @@ public sealed class ConnectionWebViewsTests : IDisposable
         _ui.Post(() => _page.Detail!.Values[0].EnterCommand.Execute(null));
         _ui.Post(() => _page.Detail!.ValueEntry!.ValueText = "made-up");
 
-        Says(ConnectionWords.KeyReach("docs.example.com")).ShouldBeTrue();
+        ConnectionSentences.Points(ConnectionWords.KeyReach("docs.example.com")).ShouldAllBe(point => Says(point));
         Says(ConnectionSentences.SentAsBearer).ShouldBeTrue();
         Shown<Entry>().Single(entry => entry.IsPassword).IsVisible.ShouldBeTrue();
     }
@@ -212,6 +231,6 @@ public sealed class ConnectionWebViewsTests : IDisposable
         _ui.Post(_page.Show);
         await _ui.Until(() => _page.File is { CanAccept: true });
 
-        (Says(ConnectionWords.SiteReach), Says(ConnectionWords.ProgramReach), Says(ConnectionSentences.AcceptContactsNothing)).ShouldBe((true, false, true));
+        (Says(ConnectionWords.SiteReachTitle) && ConnectionWords.SiteReachPoints.All(Says) && Says(ConnectionWords.SiteReachEnd), Says(ConnectionWords.ProgramReachTitle), Says(ConnectionSentences.AcceptContactsNothing)).ShouldBe((true, false, true));
     }
 }

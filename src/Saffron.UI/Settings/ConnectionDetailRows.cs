@@ -21,7 +21,7 @@ public sealed partial class ConnectionValueLine : ObservableObject
     public ConnectionDetailViewModel Connection { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(State), nameof(Shown), nameof(EnterText), nameof(EnterName), nameof(DropText), nameof(DropName), nameof(DropsInFile), nameof(OffersDrop))]
+    [NotifyPropertyChangedFor(nameof(State), nameof(IsHeldBack), nameof(Shown), nameof(EnterText), nameof(EnterName), nameof(DropText), nameof(DropName), nameof(DropsInFile), nameof(OffersDrop))]
     public partial ConnectionValueRow Row { get; set; }
 
     /// <summary>The engine's name for it.</summary>
@@ -29,6 +29,9 @@ public sealed partial class ConnectionValueLine : ObservableObject
 
     /// <summary>The name to draw: a header's as its file has it.</summary>
     public string Shown => Row.Shown;
+
+    /// <summary>It waits for the user: it was entered for something else.</summary>
+    public bool IsHeldBack => Row.State == ConnectionValueState.ForAnotherCommand;
 
     public string State => ConnectionSentences.ValueStateOf(Row.State, Connection.IsWeb);
 
@@ -96,6 +99,9 @@ public sealed partial class ConnectionValueEntry(ConnectionDetailViewModel conne
 
     /// <summary>What a value can reach, whole and over the field (AC-13).</summary>
     public string Reach { get; } = connection.Row.Web is { } web ? ConnectionWords.KeyReach(web.Host) : ConnectionWords.ValueReach;
+
+    /// <summary>The same, a point for each fact (DQ-315).</summary>
+    public IReadOnlyList<string> ReachPoints { get; } = ConnectionSentences.Points(connection.Row.Web is { } site ? ConnectionWords.KeyReach(site.Host) : ConnectionWords.ValueReach);
 
     public bool Replaces { get; } = replaces;
 

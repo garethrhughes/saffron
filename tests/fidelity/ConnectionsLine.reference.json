@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsLine (no frame)",
- "title": "Feature 0040, slice 6b, issue #86. Regression guard measured from the app, not a designer frame. Settings, Connections: the Add form with a pasted command line and its parts (DQ-345 to DQ-353, provisional).",
+ "title": "Feature 0040, slice 6b, issue #86. Regression guard measured from the app, not a designer frame. Settings, Connections: the Add form with a pasted command line and its parts (DQ-345 to DQ-353, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -245,7 +245,7 @@
    "x": 624,
    "y": 127,
    "w": 816,
-   "h": 806
+   "h": 816
   },
   {
    "tag": "div",
@@ -277,13 +277,13 @@
    "x": 648,
    "y": 436.4,
    "w": 640,
-   "h": 196
+   "h": 206
   },
   {
    "tag": "h3",
    "label": "Environment",
    "x": 648,
-   "y": 784.975,
+   "y": 794.975,
    "w": 564,
    "h": 15
   },
@@ -291,7 +291,7 @@
    "tag": "button",
    "label": "Add a value",
    "x": 1222,
-   "y": 784.25,
+   "y": 794.25,
    "w": 66,
    "h": 17
   },
@@ -299,7 +299,7 @@
    "tag": "p",
    "label": "what adding does",
    "x": 648,
-   "y": 848.5,
+   "y": 858.5,
    "w": 640,
    "h": 38
   },
@@ -307,7 +307,7 @@
    "tag": "button",
    "label": "Add it",
    "x": 1179,
-   "y": 900.5,
+   "y": 910.5,
    "w": 109,
    "h": 33
   }

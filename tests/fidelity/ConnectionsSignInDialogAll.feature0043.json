@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsSignInDialogAll",
- "note": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections: the same for a project's connection, with all it can have to say. (DQ-378 to DQ-388, provisional).",
+ "note": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections: the same for a project's connection, with all it can have to say. (DQ-378 to DQ-388, answered 2026-12-27: feature 0047, round A).",
  "elements": [
   {
    "id": "header:top-bar"
@@ -113,6 +113,12 @@
   },
   {
    "id": "div:sign-in"
+  },
+  {
+   "id": "div:sign-in card"
+  },
+  {
+   "id": "span:sign-in state"
   },
   {
    "id": "p:sign-in standing"

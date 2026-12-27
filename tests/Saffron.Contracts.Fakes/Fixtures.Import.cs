@@ -62,7 +62,8 @@ public static partial class Fixtures
 
     public static ImportRow ImportOlderWay { get; } = new(6, "metrics", "metrics", new ImportForm
     {
-        Refused = "It uses SSE, the older way to reach a web server, which Saffron doesn't.",
+        Refused = "Saffron doesn't connect over SSE. It can't be added.",
+        IsSse = true,
         Address = new ImportText([new ImportPiece("https://metrics.example.com/sse")]),
     });
 

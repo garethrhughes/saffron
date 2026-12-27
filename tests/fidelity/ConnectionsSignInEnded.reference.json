@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsSignInEnded (no frame)",
- "title": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections: the last sign-in ended without one. (DQ-378 to DQ-383, provisional).",
+ "title": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections: the last sign-in ended without one. (DQ-378 to DQ-383, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -291,23 +291,39 @@
    "tag": "div",
    "label": "sign-in",
    "x": 648,
-   "y": 315.4,
+   "y": 316.4,
    "w": 640,
-   "h": 150
+   "h": 187
+  },
+  {
+   "tag": "div",
+   "label": "sign-in card",
+   "x": 648,
+   "y": 316.4,
+   "w": 640,
+   "h": 187
+  },
+  {
+   "tag": "span",
+   "label": "sign-in state",
+   "x": 1175,
+   "y": 329.4,
+   "w": 98,
+   "h": 17
   },
   {
    "tag": "p",
    "label": "sign-in standing",
-   "x": 648,
-   "y": 340.8,
-   "w": 640,
-   "h": 18
+   "x": 663,
+   "y": 356.8,
+   "w": 610,
+   "h": 20
   },
   {
    "tag": "button",
    "label": "Sign in",
-   "x": 648,
-   "y": 435.8,
+   "x": 663,
+   "y": 460.8,
    "w": 61,
    "h": 30
   },
@@ -315,7 +331,7 @@
    "tag": "h3",
    "label": "Environment",
    "x": 648,
-   "y": 486.525,
+   "y": 524.525,
    "w": 575,
    "h": 15
   },
@@ -323,7 +339,7 @@
    "tag": "button",
    "label": "Add a value",
    "x": 1233,
-   "y": 485.8,
+   "y": 523.8,
    "w": 55,
    "h": 17
   },
@@ -331,7 +347,7 @@
    "tag": "h3",
    "label": "Tools it offers",
    "x": 648,
-   "y": 557.2,
+   "y": 595.2,
    "w": 640,
    "h": 15
   },
@@ -339,7 +355,7 @@
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 622.15,
+   "y": 660.15,
    "w": 640,
    "h": 15
   },
@@ -347,7 +363,7 @@
    "tag": "span",
    "label": "architect",
    "x": 648,
-   "y": 646.1,
+   "y": 684.1,
    "w": 87,
    "h": 25
   },
@@ -355,7 +371,7 @@
    "tag": "button",
    "label": "Add",
    "x": 741,
-   "y": 646.1,
+   "y": 684.1,
    "w": 44,
    "h": 25
   }

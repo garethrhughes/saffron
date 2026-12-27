@@ -72,6 +72,7 @@ public sealed partial class ConnectionDetailView : ContentView
         Grid.SetColumn(ArgumentsField, narrow ? 0 : 1);
         Grid.SetColumnSpan(CommandField, narrow ? 2 : 1);
         Grid.SetColumnSpan(ArgumentsField, narrow ? 2 : 1);
+        ValueFields.IsNarrow = narrow;
         CommandFields.ColumnDefinitions[0].Width = narrow ? GridLength.Star : new GridLength(Metrics.Connections.CommandWidth);
         ArgumentsField.Margin = new Thickness(0, narrow ? Metrics.Connections.FieldGap : 0, 0, 0);
     }

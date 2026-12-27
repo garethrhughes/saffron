@@ -20,12 +20,29 @@ public static class Spinning
 
     private static void Spin(VisualElement element, bool on)
     {
+        element.HandlerChanged -= OnHandlerChanged;
+        element.HandlerChanged += OnHandlerChanged;
+        if (element.Handler is null)
+        {
+            // Nothing can move it before it is on a window, and MAUI throws rather than wait: it starts as it gets there.
+            return;
+        }
+
         element.AbortAnimation(SpinName);
         element.Rotation = 0;
         if (on)
         {
             new Animation(turn => element.Rotation = turn, 0, FullTurn)
                 .Commit(element, SpinName, length: TurnMilliseconds, repeat: () => true);
+        }
+    }
+
+    private static void OnHandlerChanged(object? sender, EventArgs e)
+    {
+        VisualElement element = (VisualElement)sender!;
+        if (GetIsOn(element))
+        {
+            Spin(element, on: true);
         }
     }
 }

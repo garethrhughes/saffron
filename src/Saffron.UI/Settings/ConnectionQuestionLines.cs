@@ -1,5 +1,8 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
+using Microsoft.Maui;
 using Saffron.Contracts.Connections;
+using Saffron.UI.Design;
 
 namespace Saffron.UI.Settings;
 
@@ -30,6 +33,32 @@ public sealed record QuestionLine(QuestionLineKind Kind, string Text)
 
     public bool HasTag => Tag.Length > 0;
 
+    /// <summary>A word of Saffron's after it that is no tag: where a value comes from.</summary>
+    public string Beside { get; init; } = string.Empty;
+
+    public bool HasBeside => Beside.Length > 0;
+
+    /// <summary>The tag says that it is as it was, or that it isn't there any more.</summary>
+    public bool IsTagQuiet => Tag is ConnectionSentences.TagSame or ConnectionSentences.WordGone;
+
+    /// <summary>A name in a sentence of Saffron's, which is only ever one that can't read like a sentence: a header, or a package with one exact version.</summary>
+    public string Literal { get; init; } = string.Empty;
+
+    /// <summary>What the sentence goes on with.</summary>
+    public string After { get; init; } = string.Empty;
+
+    /// <summary>How wide the column is that <see cref="Label"/> stands in.</summary>
+    public double LabelWidth { get; init; } = Metrics.Connections.WordLabelWidth;
+
+    /// <summary>The room between it and the line over it on its card.</summary>
+    public Thickness Margin { get; init; }
+
+    /// <summary>It as it stands after <paramref name="before"/>: words are nearer to each other, and to their heading, than other lines are.</summary>
+    internal QuestionLine Below(QuestionLine? before) => before is null ? this
+        : this with { Margin = IsWord && (before.IsWord || before.Kind == QuestionLineKind.Heading) ? Metrics.Connections.WordLineMargin : Metrics.Connections.QuestionLineMargin };
+
+    private bool IsWord => Kind is QuestionLineKind.Word or QuestionLineKind.Marked;
+
     /// <summary>The file has nothing there, which is said in Saffron's words.</summary>
     public bool IsEmpty { get; init; }
 
@@ -37,6 +66,16 @@ public sealed record QuestionLine(QuestionLineKind Kind, string Text)
     public IReadOnlyList<ImportLinePart> Parts { get; init; } = [];
 
     internal int Length => Text.Length + Parts.Sum(part => part.Length);
+}
+
+/// <summary>One connection of the question: its name, and what is said of it so far as it is drawn.</summary>
+public sealed class QuestionCard(QuestionLine name)
+{
+    public QuestionLine Name { get; } = name;
+
+    public ObservableCollection<QuestionLine> Lines { get; } = [];
+
+    internal void Add(QuestionLine line) => Lines.Add(line.Below(Lines.LastOrDefault()));
 }
 
 /// <summary>
@@ -78,11 +117,6 @@ internal static class ConnectionQuestionLines
             yield return Warning(ConnectionSentences.LikeYours(proposed.Likeness, proposed.LikeId));
         }
 
-        if (proposed.Before is not null)
-        {
-            yield return Heading(ConnectionSentences.Now);
-        }
-
         string[]? now = proposed.Web is null ? [proposed.Command, .. proposed.Arguments] : null;
         string[]? before = proposed.Before switch
         {
@@ -95,7 +129,11 @@ internal static class ConnectionQuestionLines
             yield return line;
         }
 
-        if (proposed.Values.Count > 0)
+        if (proposed is { Web: not null, Before: null, Values: [string only] })
+        {
+            yield return new QuestionLine(QuestionLineKind.Warning, ConnectionSentences.KeyAskedIn) { Literal = only, After = ConnectionSentences.KeyAskedText };
+        }
+        else if (proposed.Values.Count > 0)
         {
             yield return Note(proposed.Web is null ? ConnectionSentences.ValuesAsked : ConnectionSentences.KeysAsked);
             foreach (string name in proposed.Values)
@@ -173,7 +211,7 @@ internal static class ConnectionQuestionLines
             yield return Note(ConnectionSentences.NotFound);
         }
 
-        foreach (QuestionLine line in OfTheCode(proposed.Code, ConnectionSentences.FetchesThis, ConnectionSentences.FetchesUnknown, ConnectionSentences.FixedVersion))
+        foreach (QuestionLine line in OfTheCode(proposed.Code, ConnectionSentences.FetchesThis, ConnectionSentences.FetchesUnknown, ConnectionSentences.FixedVersionText))
         {
             yield return line;
         }
@@ -187,20 +225,21 @@ internal static class ConnectionQuestionLines
     /// <summary>What a command runs. That a version is fixed never stands alone: it isn't a word for its being safe (feature 0042, AC-47).</summary>
     /// <param name="known">Said over the packages it fetches, when no version is fixed.</param>
     /// <param name="unknown">Said when Saffron can't tell what is fetched.</param>
-    /// <param name="isFixed">Said of the one package whose version is.</param>
-    internal static IEnumerable<QuestionLine> OfTheCode(ConnectionCode code, string known, string unknown, Func<string, string> isFixed)
+    /// <param name="ofFixed">Said after the one package whose version is, and the version.</param>
+    internal static IEnumerable<QuestionLine> OfTheCode(ConnectionCode code, string known, string unknown, string ofFixed)
     {
-        if (code.Fetches)
+        if (code is { Fetches: true, IsFixed: true, Packages: [string one] })
         {
-            yield return Warning(code.Packages.Count == 0 ? unknown : code.IsFixed ? ConnectionSentences.FetchesFixed : known);
+            // One exact version has no space in it, so it can stand in the sentence. Any other word of the file has a line of its own (review 0003, row 20).
+            (string package, string version) = ConnectionSentences.PartsOfFixed(one);
+            yield return new QuestionLine(QuestionLineKind.Warning, ConnectionSentences.FetchesFixed) { Literal = package, After = version + ofFixed };
+        }
+        else if (code.Fetches)
+        {
+            yield return Warning(code.Packages.Count == 0 ? unknown : known);
             foreach (string package in code.Packages)
             {
                 yield return new QuestionLine(QuestionLineKind.Word, package) { Label = ConnectionSentences.PackageLabel };
-            }
-
-            if (code is { IsFixed: true, Packages: [string one] })
-            {
-                yield return Warning(isFixed(one));
             }
         }
 

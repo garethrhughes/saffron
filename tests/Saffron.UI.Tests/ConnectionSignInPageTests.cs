@@ -245,7 +245,7 @@ public sealed class ConnectionSignInPageTests : IDisposable
         dialog.Warnings.Single().Where(run => run.Style == DialogRunStyle.Strong).Select(run => run.Text).ShouldBe(["docs.example.com", "accounts.example.com"]);
         dialog.Buttons.Select(button => button.Text).ShouldBe(["Cancel", "Use my own client id", "Open in browser"]);
         (dialog.FocusedButton, dialog.CancelButton).ShouldBe((0, 0));
-        dialog.Details!.Lines.Select(line => line.Said).ShouldBe(["1 tool of this connection is on Allow, and 1 agent has it.", "It asks for 2 things, in the service's own words:", "docs.read, new.", "docs.write, new."]);
+        dialog.Details!.Lines.Select(line => line.Said).ShouldBe(["1 tool of this connection is on Allow, and 1 agent has it.", "Server: docs.example.com.", "Service: accounts.example.com.", "It asks for 2 things, in the service's own words:", "docs.read, new.", "docs.write, new."]);
     }
 
     [Fact]
@@ -313,8 +313,31 @@ public sealed class ConnectionSignInPageTests : IDisposable
     }
 
     [Fact]
-    public void With_nothing_else_to_tell_there_is_no_empty_area() =>
-        SignInDialog.For(SignInRows.Question with { Scopes = [] }, "docs of orchard", isUsers: false).Details.ShouldBeNull();
+    public void The_server_and_the_service_are_there_by_name_also_when_there_is_nothing_else_to_tell() =>
+        SignInDialog.For(SignInRows.Question with { Scopes = [] }, "docs of orchard", isUsers: false).Details!.Lines
+            .ShouldBe([DialogDetail.Fact("Server", "docs.example.com"), DialogDetail.Fact("Service", "accounts.example.com")]);
+
+    /// <summary>Whatever warns of it, also what is further down than the window shows: the button must not look like the way on (review 0003, answer 2).</summary>
+    [Theory]
+    [InlineData("nothing", true)]
+    [InlineData("hosts", false)]
+    [InlineData("project", false)]
+    [InlineData("another service", false)]
+    [InlineData("for all of", false)]
+    public void Open_in_browser_is_filled_only_while_nothing_warns(string what, bool isFilled)
+    {
+        ConnectionSignInQuestion question = SignInRows.Question with { HostsDiffer = what == "hosts", ProjectName = null };
+        question = what switch
+        {
+            "project" => question with { ProjectName = "orchard" },
+            "another service" => question with { LastService = new ConnectionSite("old.example.com") },
+            "for all of" => question with { ForAllOf = "https://docs.example.com/" },
+            _ => question,
+        };
+
+        SignInDialog.For(question, "docs", isUsers: what != "project").Buttons.Select(button => (button.Text, button.Kind))
+            .ShouldBe([("Cancel", DialogButtonKind.Ghost), ("Use my own client id", DialogButtonKind.Ghost), ("Open in browser", isFilled ? DialogButtonKind.Filled : DialogButtonKind.Raised)]);
+    }
 
     /// <summary>Two services can share a host: its name twice would say nothing (infosec B-5).</summary>
     [Fact]
@@ -352,9 +375,9 @@ public sealed class ConnectionSignInPageTests : IDisposable
         lines[..4].ShouldBe([
             "The access is for more than this connection's address. The address is below.", SignInSentences.Lasts, SignInSentences.OwnIdForAnother,
             "Last time you signed in at old.example.com. This time it is accounts.example.com."]);
-        dialog.Details.Lines.ShouldContain(DialogDetail.Fact("The access is for all of", "https://xn--orchrd-3ve.example.com:8443/"));
+        dialog.Details.Lines.ShouldContain(DialogDetail.Fact("For all of", "https://xn--orchrd-3ve.example.com:8443/"));
         SignInDialog.For(SignInRows.SameHostQuestion, new string('d', 40), isUsers: true).Details!.Lines[1].ShouldBe(DialogDetail.Warning(SignInSentences.AnotherAtTheSameHost));
-        lines[^3].ShouldBe(SignInSentences.ScopesTitle(2));
+        dialog.Details.Lines.ShouldContain(line => line.Kind == DialogDetailKind.Heading && line.Words == SignInSentences.ScopesTitle(2));
     }
 
     [Fact]
@@ -699,7 +722,7 @@ public sealed class ConnectionSignInPageTests : IDisposable
         Dialog.ShouldBeNull();
         (entry.Title, entry.CanGoBack).ShouldBe(("Your client id at accounts.example.com", false));
         entry.Intro.ShouldContain("accounts.example.com doesn't take Saffron by itself.");
-        entry.Rest.ShouldContain("Saffron can't take a client secret.");
+        entry.Register.ShouldBe("Register an app with accounts.example.com. Choose a kind that has no client secret, often called native or desktop: Saffron can't take one.");
         _focus.ShouldContain(ConnectionsFocus.ClientId);
 
         _ui.Post(() => entry.Text = $"  {Id} ");
@@ -977,10 +1000,26 @@ public sealed class ConnectionSignInPageTests : IDisposable
         await _ui.Until(() => page.Detail!.Row.SignIn == SignInRows.All[withheld]);
 
         _ui.Run(() => page.Detail!.SignIn.IsShown).ShouldBeTrue();
-        _ui.Run(() => page.Detail!.SignIn.Lines.ToArray()).ShouldBe(["Signing out waits for your keychain.", .. more]);
+        _ui.Run(() => page.Detail!.SignIn.Lines.ToArray()).ShouldBe(more);
+        // The row under it that there is something to press is gone with the buttons (DQ-389).
+        _ui.Run(() => (page.Detail!.SignIn.ShowsSigningOut, page.Detail.SignIn.HasState, page.Detail.SignIn.Said.EndsWith("Signing out waits for your keychain.", StringComparison.Ordinal))).ShouldBe((true, false, true));
         signIn.Answer.SetResult(ConnectionChange.Done);
         await press;
         _ui.Post(page.Hide);
+    }
+
+    [Theory]
+    [InlineData("not asked for", "", StatusMarkKind.None, false)]
+    [InlineData("needed", "Sign in needed", StatusMarkKind.NeedsYou, false)]
+    [InlineData("again", "Sign in again", StatusMarkKind.NeedsYou, false)]
+    [InlineData("signed in", "Signed in", StatusMarkKind.Done, true)]
+    [InlineData("asking", "Waiting for your answer", StatusMarkKind.NeedsYou, false)]
+    [InlineData("waiting", "Waiting for your browser", StatusMarkKind.Working, false)]
+    public async Task Its_card_has_the_state_the_list_has(string state, string words, StatusMarkKind mark, bool isDone)
+    {
+        await ShowAsync(Row(state));
+
+        _ui.Run(() => (SignIn.State, SignIn.HasState, SignIn.StateMark, SignIn.IsSignedIn)).ShouldBe((words, words.Length > 0, mark, isDone));
     }
 
     [Fact]
@@ -1013,13 +1052,13 @@ public sealed class ConnectionSignInPageTests : IDisposable
         // The engine withholds the access from the press on, and its row says so.
         _settings.Publish(FakeConnectionSettings.State(Row(withheld), Row("not asked for", Wiki)));
         await _ui.Until(() => page.Detail!.Row.SignIn == SignInRows.All[withheld]);
-        _ui.Run(() => (Part().Lines[0], Part().CanSignIn, Part().CanSignOut)).ShouldBe(("Signing out waits for your keychain.", false, true));
+        _ui.Run(() => (Part().ShowsSigningOut, Part().CanSignIn, Part().CanAnswer, Part().CanCancel, Part().CanSignOut, Part().HasButtons)).ShouldBe((true, false, false, false, false, false));
         ((string[])[_ui.Run(() => Part().Standing), .. _ui.Run(() => Part().Lines.ToArray())]).ShouldNotContain(line => line.Contains("Sign in again", StringComparison.Ordinal) || line.Contains("When you", StringComparison.Ordinal));
 
         // Also for a user who comes back, and another press is the same one.
         _ui.Post(() => page.Groups.Single().Rows.Last().SelectCommand.Execute(null));
         _ui.Post(() => page.Groups.Single().Rows.First().SelectCommand.Execute(null));
-        _ui.Run(() => (Part().Lines[0], Part().CanSignIn)).ShouldBe(("Signing out waits for your keychain.", false));
+        _ui.Run(() => (Part().ShowsSigningOut, Part().HasButtons)).ShouldBe((true, false));
         Task again = _ui.RunAsync(() => Part().SignOutCommand.ExecuteAsync(null));
 
         signIn.Answer.SetResult(new ConnectionChange(ConnectionChangeOutcome.ValueNotDeleted, "The keychain didn't delete it."));
@@ -1237,7 +1276,7 @@ public sealed class ConnectionSignInPageTests : IDisposable
         _focus.Clear();
 
         Tell(SignInRows.All["wants more"] with { IsOnlyUntilClosed = true });
-        await _ui.Until(() => SignIn.Lines.Contains("Saffron couldn't make sure that this access is kept. When it closes, you have to sign in again."));
+        await _ui.Until(() => SignIn.WarnsOfClosing);
         _focus.ShouldNotContain(ConnectionsFocus.SignInChanging);
 
         List<(ConnectionsFocus, bool CanCancel)> asked = [];
@@ -1311,7 +1350,7 @@ public sealed class ConnectionSignInPageTests : IDisposable
         _said.Clear();
 
         Tell(SignInRows.All["signed in"] with { IsOnlyUntilClosed = true });
-        await _ui.Until(() => SignIn.Lines.Count == 2);
+        await _ui.Until(() => SignIn.WarnsOfClosing);
 
         _said.Single().ShouldEndWith("Saffron couldn't make sure that this access is kept. When it closes, you have to sign in again.");
     }

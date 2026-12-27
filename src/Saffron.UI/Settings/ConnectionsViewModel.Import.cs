@@ -36,6 +36,29 @@ public sealed partial class ConnectionsViewModel
 
     public bool HasImportDone => ImportDone.Length > 0;
 
+    /// <summary>The same as it is drawn: a sentence, the one connection that needs values, and what it needs.</summary>
+    public string ImportDoneText { get; private set; } = string.Empty;
+
+    public string ImportDoneName { get; private set; } = string.Empty;
+
+    public string ImportDoneAfter { get; private set; } = string.Empty;
+
+    /// <summary>The first that has to be given values, whose page a link goes to; null when none has.</summary>
+    private ConnectionRef? _needing;
+
+    public bool HasNeeding => _needing is not null;
+
+    public string OpenNeedingText => _needing is { } there ? ConnectionSentences.OpenConnection(there.Id) : string.Empty;
+
+    [RelayCommand]
+    private void OpenNeeding()
+    {
+        if (_needing is { } wanted)
+        {
+            Seek(wanted, null);
+        }
+    }
+
     /// <summary>Done when every list that was left has been dropped by the engine.</summary>
     internal Task Closing { get; private set; } = Task.CompletedTask;
 
@@ -205,7 +228,15 @@ public sealed partial class ConnectionsViewModel
             Say(ConnectionSentences.ImportedWithoutValues);
         }
 
-        ImportDone = ConnectionSentences.ImportedText([.. result.Added.Select(added => (added.Ref.Id, added.NeedsValues))]);
+        (string, IReadOnlyList<string>)[] all = [.. result.Added.Select(added => (added.Ref.Id, added.NeedsValues))];
+        (ImportDoneText, ImportDoneName, ImportDoneAfter) = ConnectionSentences.ImportedParts(all);
+        _needing = result.Added.FirstOrDefault(added => added.NeedsValues.Count > 0)?.Ref;
+        foreach (string name in (string[])[nameof(ImportDoneText), nameof(ImportDoneName), nameof(ImportDoneAfter), nameof(HasNeeding), nameof(OpenNeedingText)])
+        {
+            OnPropertyChanged(name);
+        }
+
+        ImportDone = ConnectionSentences.ImportedText(all);
         Announce(ImportDone);
     }
 

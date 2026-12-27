@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsSignInClientIdMinimum (no frame)",
- "title": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the field for the user's own client id. (DQ-378 to DQ-383, provisional).",
+ "title": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the field for the user's own client id. (DQ-378 to DQ-383, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 960,
   "h": 640
@@ -251,7 +251,7 @@
    "tag": "h2",
    "label": "name",
    "x": 648,
-   "y": -43.325,
+   "y": -190.325,
    "w": 40,
    "h": 24
   },
@@ -259,7 +259,7 @@
    "tag": "span",
    "label": "state",
    "x": 648,
-   "y": -16,
+   "y": -163,
    "w": 288,
    "h": 17
   },
@@ -267,7 +267,7 @@
    "tag": "button",
    "label": "Restart",
    "x": 786,
-   "y": -46,
+   "y": -193,
    "w": 70,
    "h": 30
   },
@@ -275,7 +275,7 @@
    "tag": "button",
    "label": "Remove",
    "x": 868,
-   "y": -46,
+   "y": -193,
    "w": 68,
    "h": 30
   },
@@ -283,7 +283,7 @@
    "tag": "input",
    "label": "address",
    "x": 648,
-   "y": 44,
+   "y": -103,
    "w": 288,
    "h": 34
   },
@@ -291,39 +291,63 @@
    "tag": "div",
    "label": "sign-in",
    "x": 648,
-   "y": 157,
+   "y": 11,
    "w": 288,
-   "h": 512
+   "h": 619
+  },
+  {
+   "tag": "div",
+   "label": "sign-in card",
+   "x": 648,
+   "y": 11,
+   "w": 288,
+   "h": 159
+  },
+  {
+   "tag": "span",
+   "label": "sign-in state",
+   "x": 774,
+   "y": 24,
+   "w": 147,
+   "h": 17
   },
   {
    "tag": "p",
    "label": "sign-in standing",
-   "x": 648,
-   "y": 182.4,
-   "w": 288,
-   "h": 18
+   "x": 663,
+   "y": 51.4,
+   "w": 258,
+   "h": 20
+  },
+  {
+   "tag": "button",
+   "label": "Cancel sign-in",
+   "x": 663,
+   "y": 127.4,
+   "w": 62,
+   "h": 30
   },
   {
    "tag": "div",
    "label": "client id",
    "x": 648,
-   "y": 252,
+   "y": 181,
    "w": 288,
-   "h": 379
+   "h": 450
   },
   {
-   "tag": "button",
-   "label": "Cancel sign-in",
-   "x": 648,
-   "y": 639.2,
-   "w": 62,
-   "h": 30
+   "tag": "ol",
+   "label": "client id",
+   "x": 663,
+   "y": 265.95,
+   "w": 258,
+   "h": 185
   },
   {
    "tag": "h3",
    "label": "Environment",
    "x": 648,
-   "y": 690.325,
+   "y": 651.875,
    "w": 223,
    "h": 15
   },
@@ -331,7 +355,7 @@
    "tag": "button",
    "label": "Add a value",
    "x": 881,
-   "y": 689.6,
+   "y": 651.15,
    "w": 55,
    "h": 17
   },
@@ -339,7 +363,7 @@
    "tag": "h3",
    "label": "Tools it offers",
    "x": 648,
-   "y": 761,
+   "y": 722.55,
    "w": 288,
    "h": 15
   },
@@ -347,7 +371,7 @@
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 825.95,
+   "y": 787.5,
    "w": 288,
    "h": 15
   },
@@ -355,7 +379,7 @@
    "tag": "span",
    "label": "architect",
    "x": 648,
-   "y": 849.9,
+   "y": 811.45,
    "w": 87,
    "h": 25
   },
@@ -363,7 +387,7 @@
    "tag": "button",
    "label": "Add",
    "x": 741,
-   "y": 849.9,
+   "y": 811.45,
    "w": 44,
    "h": 25
   }

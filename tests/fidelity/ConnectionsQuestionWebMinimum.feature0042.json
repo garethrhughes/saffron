@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsQuestionWebMinimum",
- "note": "Feature 0042, slice 6c. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: a project's file that asks for a web server whose name has a character outside plain ASCII (DQ-372 to DQ-377, provisional).",
+ "note": "Feature 0042, slice 6c. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: a project's file that asks for a web server whose name has a character outside plain ASCII (DQ-372 to DQ-377, answered 2026-12-27: feature 0047, round A).",
  "elements": [
   {
    "id": "header:top-bar"
@@ -100,6 +100,9 @@
    "id": "h2:file"
   },
   {
+   "id": "span:whose file"
+  },
+  {
    "id": "span:file state"
   },
   {
@@ -115,7 +118,7 @@
    "id": "p:commit"
   },
   {
-   "id": "p:site reach"
+   "id": "div:site reach"
   },
   {
    "id": "p:counts"

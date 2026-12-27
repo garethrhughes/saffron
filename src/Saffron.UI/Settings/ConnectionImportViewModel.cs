@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Common;
 using Saffron.Contracts.Connections;
+using Saffron.UI.Design;
 using Saffron.UI.Infrastructure;
 
 namespace Saffron.UI.Settings;
@@ -43,6 +44,8 @@ public sealed partial class ConnectionImportViewModel : ObservableObject
     /// <summary>The heading, with the file's name.</summary>
     public string Title => ConnectionSentences.ImportTitle(_import.FileName);
 
+    public string FileName => _import.FileName;
+
     public string IntroName => $"{Title}. {(AgentsCanWrite ? ConnectionSentences.ImportByAgents : ConnectionSentences.ImportText)}";
 
     /// <summary>Said before all else: whoever wrote the file chose what is in it (AC-25).</summary>
@@ -59,7 +62,8 @@ public sealed partial class ConnectionImportViewModel : ObservableObject
 
     private ConnectionImportRow[] Chosen => [.. Rows.Where(row => row.IsChosen)];
 
-    public string ChosenText => ConnectionSentences.ChosenOf(Chosen.Length);
+    /// <summary>With how many more there is room for, said before anything is chosen, too (AC-43).</summary>
+    public string ChosenText => ConnectionSentences.ChosenOf(Chosen.Length, _import.Rows.Count, _import.Room);
 
     public string AddText => ConnectionSentences.AddChosen(Chosen.Length);
 
@@ -67,9 +71,6 @@ public sealed partial class ConnectionImportViewModel : ObservableObject
     public bool HasTooMany => Chosen.Length > _import.Room;
 
     public string RoomText => HasTooMany ? ConnectionSentences.RoomFor(_import.Room, Chosen.Length) : string.Empty;
-
-    /// <summary>Said before anything is chosen, too (AC-43).</summary>
-    public string Room => ConnectionSentences.RoomIs(_import.Room);
 
     private bool CanAdd => _page.CanChange && Chosen.Length > 0;
 
@@ -305,6 +306,20 @@ public sealed partial class ConnectionImportRow : ObservableObject
     /// <summary>What looks like a key in the form that would be added.</summary>
     public ObservableCollection<ConnectionImportMark> Marks { get; } = [];
 
+    /// <summary>How it is reached, as the file has it.</summary>
+    public string Transport => _row.AsWritten switch
+    {
+        { IsSse: true } => "sse",
+        { Address: not null } => "http",
+        { Command.Count: > 0 } => "stdio",
+        _ => string.Empty,
+    };
+
+    /// <summary>The other tool's settings that don't count here; empty when there are none.</summary>
+    public string LeftOut => _row.LeftOut.Count == 0 ? string.Empty : ConnectionSentences.LeftOutText(_row.LeftOut, _row.MoreLeftOut);
+
+    public bool HasLeftOut => LeftOut.Length > 0;
+
     public bool HasMarks => Marks.Count > 0;
 
     public bool HasTwoForms => _row.AsWebServer is not null;
@@ -336,6 +351,8 @@ public sealed partial class ConnectionImportRow : ObservableObject
 
     public bool CanChoose => !IsRefused && Lines.Count == _all.Count;
 
+    public double TickOpacity => CanChoose ? 1 : Metrics.Connections.CannotOpacity;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ChooseName))]
     public partial bool IsChosen { get; private set; }
@@ -345,14 +362,19 @@ public sealed partial class ConnectionImportRow : ObservableObject
     /// <summary>A key is in it that hasn't been moved, so it goes into the user's file unless this one isn't added.</summary>
     public bool OffersAsItIs => Marks.Any(mark => !mark.IsMoved);
 
+    /// <summary>One answer for several parts stands under them, and for a single one beside its other answer.</summary>
+    public bool OffersAsItIsForAll => OffersAsItIs && Marks.Count > 1;
+
     /// <summary>The user said so for this one (AC-28).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(AsItIsName))]
+    [NotifyPropertyChangedFor(nameof(AsItIsName), nameof(AsItIsButton))]
     public partial bool IsAsItIs { get; private set; }
 
     public string AsItIsText => IsAsWebServer || _row.AsWritten.Address is not null ? ConnectionSentences.AddressAsItIs : ConnectionSentences.CommandAsItIs;
 
-    public string AsItIsName => $"{ConnectionSentences.AddAsItIs}: {SaidAs}, {(IsAsItIs ? "on" : "off")}";
+    public string AsItIsButton => IsAsItIs ? ConnectionSentences.Undo : ConnectionSentences.AddAsItIs;
+
+    public string AsItIsName => ConnectionSentences.UndoOf(IsAsItIs, $"{ConnectionSentences.AddAsItIs}: {SaidAs}");
 
     internal bool HasUndecided => OffersAsItIs && !IsAsItIs;
 
@@ -389,6 +411,7 @@ public sealed partial class ConnectionImportRow : ObservableObject
     private void AsItIs()
     {
         IsAsItIs = !IsAsItIs;
+        SayOfMarks();
         Changed();
     }
 
@@ -424,6 +447,7 @@ public sealed partial class ConnectionImportRow : ObservableObject
     private void ChoosableChanged()
     {
         OnPropertyChanged(nameof(CanChoose));
+        OnPropertyChanged(nameof(TickOpacity));
         ChooseCommand.NotifyCanExecuteChanged();
     }
 
@@ -454,14 +478,24 @@ public sealed partial class ConnectionImportRow : ObservableObject
         }
 
         OnPropertyChanged(nameof(HasMarks));
+        SayOfMarks();
+    }
+
+    private void SayOfMarks()
+    {
         OnPropertyChanged(nameof(OffersAsItIs));
+        OnPropertyChanged(nameof(OffersAsItIsForAll));
+        foreach (ConnectionImportMark mark in Marks)
+        {
+            mark.Say();
+        }
     }
 
     /// <summary>What was said of the key that stays was said of another command.</summary>
     internal void Moved()
     {
         IsAsItIs = false;
-        OnPropertyChanged(nameof(OffersAsItIs));
+        SayOfMarks();
         Changed();
     }
 
@@ -547,12 +581,7 @@ public sealed partial class ConnectionImportRow : ObservableObject
             lines.AddRange(LinesOf(web, ImportFormKind.AsWebServer));
         }
 
-        if (_row.LeftOut.Count > 0)
-        {
-            lines.Add(new QuestionLine(QuestionLineKind.Note, ConnectionSentences.LeftOutText(_row.LeftOut, _row.MoreLeftOut)));
-        }
-
-        return lines;
+        return [.. lines.Select((line, at) => line.Below(at == 0 ? null : lines[at - 1]))];
     }
 
     private IEnumerable<QuestionLine> LinesOf(ImportForm form, ImportFormKind kind)
@@ -592,9 +621,9 @@ public sealed partial class ConnectionImportRow : ObservableObject
 
         foreach (ImportValue value in form.Values)
         {
-            yield return Word(form.Address is null ? ConnectionSentences.ValueLabel : ConnectionSentences.HeaderLabel, value.Name, isCut) with
+            yield return Word(form.Address is null ? ConnectionSentences.ValueLabel : ConnectionSentences.KeyLabel, value.Name, isCut) with
             {
-                Tag = value.Source switch
+                Beside = value.Source switch
                 {
                     ImportValueSource.File => ConnectionSentences.FromTheFile,
                     ImportValueSource.Missing => ConnectionSentences.NeededStill,
@@ -603,7 +632,7 @@ public sealed partial class ConnectionImportRow : ObservableObject
             };
             foreach (string from in value.FilledFrom)
             {
-                yield return Word(ConnectionSentences.FilledFromLabel, from, isCut) with { Tag = ConnectionSentences.SentInThisHeader };
+                yield return Word(ConnectionSentences.FilledFromLabel, from, isCut) with { Beside = ConnectionSentences.SentInThisHeader };
             }
         }
 
@@ -622,14 +651,14 @@ public sealed partial class ConnectionImportRow : ObservableObject
 
         // Each on a line of its own: a mark is a part of the page, and no text of the file can look like one (AC-36).
         ImportLinePart[] parts = [.. text.Pieces.Where(piece => piece.Hidden is not null || piece.Text.Length > 0).Select(piece => piece.Hidden is int hidden ? new ImportLinePart(null, _marks[(kind, hidden)]) : new ImportLinePart(Cut(piece.Text, isCut), null))];
-        return new QuestionLine(QuestionLineKind.Marked, string.Empty) { Label = label, Parts = parts, Tag = CutTag(text.Pieces.Max(piece => piece.Text.Length), isCut) };
+        return new QuestionLine(QuestionLineKind.Marked, string.Empty) { Label = label, Parts = parts, Beside = CutTag(text.Pieces.Max(piece => piece.Text.Length), isCut) };
     }
 
     private static QuestionLine Word(string label, string text, bool isCut) => new(QuestionLineKind.Word, text.Length > 0 ? Cut(text, isCut) : ConnectionSentences.EmptyArgument)
     {
         Label = label,
         IsEmpty = text.Length == 0,
-        Tag = CutTag(text.Length, isCut),
+        Beside = CutTag(text.Length, isCut),
     };
 
     // Never within a character of two halves.
@@ -663,8 +692,23 @@ public sealed partial class ConnectionImportMark : ObservableObject
 
     internal int Hidden { get; }
 
-    /// <summary>What it stands beside. It can cover more than the key.</summary>
-    public string Text => ConnectionSentences.CanHaveAKey(Name);
+    /// <summary>The server it is in.</summary>
+    public ConnectionImportRow Server => _row;
+
+    /// <summary>What it stands beside, and what the user said of it. It can cover more than the key.</summary>
+    public string Text => IsMoved ? ConnectionSentences.GoesToKeychain(Name) : _row.IsAsItIs ? ConnectionSentences.StaysAsItIs(Name) : ConnectionSentences.CanHaveAKey(Name);
+
+    /// <summary>The one answer that is for the whole server, where this is the only thing hidden in it.</summary>
+    public bool OffersAsItIs => _row.Marks.Count == 1 && !IsMoved;
+
+    public bool HasButtons => CanMove || OffersAsItIs;
+
+    internal void Say()
+    {
+        OnPropertyChanged(nameof(Text));
+        OnPropertyChanged(nameof(OffersAsItIs));
+        OnPropertyChanged(nameof(HasButtons));
+    }
 
     // A line for a shell can leave a quote at it.
     private string? Name => _key?.Name?.Trim('\'', '"');
@@ -693,10 +737,12 @@ public sealed partial class ConnectionImportMark : ObservableObject
     public bool CanMove => _key is { CanMove: true };
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(MoveName))]
+    [NotifyPropertyChangedFor(nameof(MoveName), nameof(MoveText))]
     public partial bool IsMoved { get; private set; }
 
-    public string MoveName => $"{ConnectionSentences.KeepInKeychain}: {Place} of {_row.SaidAs}, {(IsMoved ? "on" : "off")}";
+    public string MoveText => IsMoved ? ConnectionSentences.Undo : ConnectionSentences.KeepInKeychain;
+
+    public string MoveName => ConnectionSentences.UndoOf(IsMoved, $"{ConnectionSentences.KeepInKeychain}: {Place} of {_row.SaidAs}");
 
     /// <summary>What stays in the command without it.</summary>
     public string Note => _key?.OptionBefore is string option ? ConnectionSentences.OptionStays(option) : string.Empty;

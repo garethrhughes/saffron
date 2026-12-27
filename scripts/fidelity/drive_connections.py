@@ -35,7 +35,7 @@ import xinput  # noqa: E402
 OUT, SCENARIO = sys.argv[1], sys.argv[2]
 SERVER, SIGNALS, SECRET, HOME = (os.environ[name] for name in ("SERVER", "SIGNALS", "SECRET", "DRIVE_HOME"))
 ALLOW_MEANS = "Allow means agents that have this connection use the tool without asking you: better not for one that writes files, runs commands or sends things."
-REACH = "Saffron keeps it in your keychain and gives it only to this server, which can pass it on. If the server repeats it in an answer, it is kept in the thread and sent to your model's provider, such as Anthropic. Other programs of yours, such as your other servers, can normally read it while the server runs or your keychain is unlocked."
+REACH = "Saffron keeps it in your keychain and gives it only to this server, which can pass it on."
 PROJECT, PROJECT_SIGNALS = os.environ["PROJECT"], os.environ["PROJECT_SIGNALS"]
 SHIFTED = '_:~"{}|<>?!@#$%^&*()+'
 QUESTION_LEFT, QUESTION_TOP = 624, 128  # where the pane of a question begins: right of the list, under the page's header
@@ -570,10 +570,11 @@ def scenario_second():
 
 
 FILE = "Connections file of the project orchard"
+WHOSE = "from the project orchard"  # beside the heading
 FILE_ROW = "Connections file of the project orchard, "
 THEIRS = "notes, from the project orchard"
 SHOW_NOW = f"Show what it says now: {FILE}"
-PROJECT_REACH = "What you accept runs as you. It can reach your files, your SSH keys and your Claude login and, while your keychain is unlocked, your Claude and GitHub tokens and the keys of your other connections. It can also change your connections file and Saffron's records. Saffron can't tell whether it is safe, or notice if the program itself changes. What its tools say can also steer an agent, for example into using your other connections."
+PROJECT_REACH = "What you accept runs as you. It can:"
 
 
 def write_project(*words):
@@ -667,7 +668,7 @@ def scenario_project():
     drawn_whole("the answers", ring=True)
     for _ in range(6):
         xinput.key("Prior")
-    check("Page Up shows its beginning again, from Not now", wait_for(lambda: in_view(FILE)[0], 4.0), in_view(FILE))
+    check("Page Up shows its beginning again, from Not now", wait_for(lambda: in_view(WHOSE)[0], 4.0), in_view(WHOSE))
     check("focus is still on Not now", focused() == f"Not now: {FILE}", focused())
     xinput.key("Return")
     settles_on(FILE_ROW + "Needs your answer", "Not now goes back to the file's row")
@@ -739,7 +740,7 @@ def scenario_project():
     check("Escape keeps it", wait_for(lambda: not says("Stop using this file?")) and FILE_ROW + "In use, selected" in names(), names())
     xinput.key("Return")
     wait_for(lambda: says("Stop using this file?"))
-    press("Stop using this file", "Stop using in the dialog", limit=4)
+    press("Stop using it", "Stop using in the dialog", limit=4)
     check("the file waits for an answer again", wait_for(lambda: FILE_ROW + "Needs your answer, selected" in names()), names())
     check("and its connection is gone", not any(name.startswith(THEIRS) for name in names()), names())
     check("focus is somewhere on the page, not lost", wait_for(lambda: focused() is not None, 4.0), focused())
@@ -918,8 +919,8 @@ def scenario_import():
     xinput.capture(os.path.join(OUT, "shown.png"))
     xinput.key("Return")
     check("and hidden again", wait_for(lambda: not says(SECRET)), "")
-    press("Keep it in the keychain: STORE_KEY of store, off", "keep it in the keychain")
-    settles_on("Keep it in the keychain: STORE_KEY of store, on", "focus stays on it")
+    press("Keep it in the keychain: STORE_KEY of store", "keep it in the keychain")
+    settles_on("Undo: Keep it in the keychain: STORE_KEY of store", "focus stays on it")
     press("Add store, off", "the tick of the second")
     settles_on("Add store, on", "focus stays on it")
     press("Add tasks, off", "the tick of the last")

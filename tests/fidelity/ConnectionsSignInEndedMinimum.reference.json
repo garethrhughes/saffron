@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsSignInEndedMinimum (no frame)",
- "title": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the last sign-in ended without one. (DQ-378 to DQ-383, provisional).",
+ "title": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the last sign-in ended without one. (DQ-378 to DQ-383, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 960,
   "h": 640
@@ -291,23 +291,39 @@
    "tag": "div",
    "label": "sign-in",
    "x": 648,
-   "y": 369.4,
+   "y": 370.4,
    "w": 288,
-   "h": 185
+   "h": 223
+  },
+  {
+   "tag": "div",
+   "label": "sign-in card",
+   "x": 648,
+   "y": 370.4,
+   "w": 288,
+   "h": 223
+  },
+  {
+   "tag": "span",
+   "label": "sign-in state",
+   "x": 823,
+   "y": 383.4,
+   "w": 98,
+   "h": 17
   },
   {
    "tag": "p",
    "label": "sign-in standing",
-   "x": 648,
-   "y": 394.8,
-   "w": 288,
-   "h": 18
+   "x": 663,
+   "y": 410.8,
+   "w": 258,
+   "h": 20
   },
   {
    "tag": "button",
    "label": "Sign in",
-   "x": 648,
-   "y": 524.8,
+   "x": 663,
+   "y": 550.8,
    "w": 61,
    "h": 30
   },
@@ -315,7 +331,7 @@
    "tag": "h3",
    "label": "Environment",
    "x": 648,
-   "y": 575.525,
+   "y": 614.525,
    "w": 223,
    "h": 15
   },
@@ -323,7 +339,7 @@
    "tag": "button",
    "label": "Add a value",
    "x": 881,
-   "y": 574.8,
+   "y": 613.8,
    "w": 55,
    "h": 17
   },
@@ -331,7 +347,7 @@
    "tag": "h3",
    "label": "Tools it offers",
    "x": 648,
-   "y": 646.2,
+   "y": 685.2,
    "w": 288,
    "h": 15
   },
@@ -339,7 +355,7 @@
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 711.15,
+   "y": 750.15,
    "w": 288,
    "h": 15
   },
@@ -347,7 +363,7 @@
    "tag": "span",
    "label": "architect",
    "x": 648,
-   "y": 735.1,
+   "y": 774.1,
    "w": 87,
    "h": 25
   },
@@ -355,7 +371,7 @@
    "tag": "button",
    "label": "Add",
    "x": 741,
-   "y": 735.1,
+   "y": 774.1,
    "w": 44,
    "h": 25
   }

@@ -272,7 +272,7 @@ public sealed class ConnectionsPageTests : IDisposable
         _settings.Answer(new ConnectionChange(ConnectionChangeOutcome.CallsRunning, "A call is running in it, and would be cut off."));
 
         await PressAsync(Detail.StartCommand);
-        _ui.Run(() => _dialogs.Current!.Title).ShouldBe("Restart notes?");
+        _ui.Run(() => _dialogs.Current!.Title).ShouldBe("Restart notes now?");
         _ui.Run(() => (_dialogs.FocusIndex, _page.HasProblem)).ShouldBe((0, false));
         _ui.Run(() => string.Concat(_dialogs.Current!.Body.Select(run => run.Text))).ShouldBe("notes has a call running. Restarting cuts it off, and it may have taken effect already.");
         _settings.Calls.ShouldBe(["restart v0 notes ask"]);
@@ -636,7 +636,7 @@ public sealed class ConnectionsPageTests : IDisposable
         await ShowAsync(Row(state: ConnectionRunState.NeedsAnswer) with { FoldersToAllow = [folder] });
         (Detail.IsRefusedFolder, Detail.CanStart).ShouldBe((true, false));
         ConnectionFolderRow row = _ui.Run(() => _page.Detail!.FoldersToAllow.Single());
-        (row.Path, row.ActionName).ShouldBe(("/home/me/pro[U+200B]ject", "Allow /home/me/pro[U+200B]ject"));
+        (row.Path, row.ActionName).ShouldBe(("/home/me/pro[U+200B]ject", "Allow this folder /home/me/pro[U+200B]ject"));
 
         await PressAsync(row.ActCommand);
         _settings.Calls.ShouldBe(["allow v0 notes /home/me/pro\u200Bject"]);
@@ -653,7 +653,7 @@ public sealed class ConnectionsPageTests : IDisposable
     {
         await ShowAsync(Row(state: ConnectionRunState.Failed) with { Problem = "It would run code from there.", ProblemCode = code });
 
-        (Detail.HasFolders, Detail.Reason).ShouldBe((false, "It would run code from there."));
+        (Detail.IsRefusedFolder || Detail.HasAllowedFolders, Detail.Reason).ShouldBe((false, "It would run code from there."));
     }
 
     // --- AC-12 to AC-15: values

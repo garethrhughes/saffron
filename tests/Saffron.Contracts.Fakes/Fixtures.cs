@@ -756,7 +756,7 @@ public static partial class Fixtures
             [
                 new ApprovalCard(
                     RequestSeq: 4, CallSeq: 3, "notes__append", ToolKind.Connection,
-                    "note: \"Review of the provider\"\ntext: \"Two findings: the stall test can hang, and a retry repeats the call. Both are fixed; the second has a test that fails without the fix.\"",
+                    """{"note":"Review of the provider","text":"Two findings: the stall test can hang, and a retry repeats the call. Both are fixed; the second has a test that fails without the fix."}""",
                     null, string.Empty,
                     ApprovalOfferKind.None, OfferLabel: null, MoreWaiting: 0)
                 {
@@ -802,7 +802,7 @@ public static partial class Fixtures
             waiting:
             [
                 new ApprovalCard(
-                    RequestSeq: 9, CallSeq: 8, "notes__edit_note", ToolKind.Connection, "id: \"e7f0a65a\"\noldText: \"Nothing open.\"\nnewText: \"- DQ-412: the empty state\"", null, string.Empty,
+                    RequestSeq: 9, CallSeq: 8, "notes__edit_note", ToolKind.Connection, """{"id":"e7f0a65a","oldText":"Nothing open.","newText":"- DQ-412: the empty state"}""", null, string.Empty,
                     ApprovalOfferKind.None, OfferLabel: null, MoreWaiting: 0)
                 {
                     Connection = new ConnectionAsk("notes", "edit_note", OffersThread: true, OffersAccept: false) { Agent = "developer" },

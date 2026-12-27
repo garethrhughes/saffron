@@ -130,6 +130,17 @@ public static class TextStyles
 
     /// <summary>What the user has to do, one step on each line (ConnectionsAdd, ConnectionsUse): 12.5 px at 1.6, wrapped.</summary>
     public const string StepWrap = "Text.StepWrap";
+
+    /// <summary>A sentence over points, which wraps: 13 px at weight 600.</summary>
+    public const string BodySemiboldWrap = "Text.BodySemiboldWrap";
+
+    /// <summary>What stands before a word of a command, and the word: 12 px at 1.6 (ConnectionsTrust, DQ-331, DQ-377).</summary>
+    public const string WordLabel = "Text.WordLabel";
+    public const string WordWrap = "Text.WordWrap";
+
+    /// <summary>A connection's name over what is said of it, and an imported file's beside its title.</summary>
+    public const string ConnectionName = "Text.ConnectionName";
+    public const string ImportedFile = "Text.ImportedFile";
     public const string ChipLabel = "Text.ChipLabel";
     public const string ToolRow = "Text.ToolRow";
 
@@ -305,6 +316,11 @@ public static class TextStyles
         new(BodyLoose, Fonts.Geist400, 13, LooseLineHeight, SingleLine: false),
         new(BodyMediumWrap, Fonts.Geist500, 13, InheritedLineHeight, SingleLine: false),
         new(StepWrap, Fonts.Geist400, 12.5, 1.6, SingleLine: false),
+        new(BodySemiboldWrap, Fonts.Geist600, 13, InheritedLineHeight, SingleLine: false),
+        new(WordLabel, Fonts.Geist400, 12, 1.6, SingleLine: false),
+        new(WordWrap, Fonts.GeistMono400, 12, 1.6, SingleLine: false),
+        new(ConnectionName, Fonts.GeistMono400, 13, InheritedLineHeight, SingleLine: false),
+        new(ImportedFile, Fonts.GeistMono400, 15, InheritedLineHeight, SingleLine: false),
         new(ChipLabel, Fonts.Geist500, 12, InheritedLineHeight),
         new(ToolRow, Fonts.GeistMono400, 12.5, 1.6),
         new(ReturnedValue, Fonts.Geist400, 13.5, LooseLineHeight, SingleLine: false),

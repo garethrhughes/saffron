@@ -287,6 +287,20 @@ public sealed class ConnectionImportTests : IAsyncLifetime
 
     // --- the rows (AC-26, AC-27, AC-31)
 
+    /// <summary>Only the older way over the web is called that; a program of that kind isn't one (review 0003, row 22).</summary>
+    [Theory]
+    [InlineData("""{"type":"sse","url":"https://example.com/sse"}""", true, "Saffron doesn't connect over SSE. It can't be added.")]
+    [InlineData("""{"type":"http","url":"https://example.com/mcp"}""", false, null)]
+    [InlineData("""{"transport":"websocket","url":"https://example.com/"}""", false, "It asks for a way to be reached that Saffron doesn't know.")]
+    public async Task A_server_reached_over_sse_is_told_apart(string server, bool isSse, string? refused)
+    {
+        await File.WriteAllTextAsync(Picked, OneServer(server), Token);
+
+        ImportForm form = (await Import.ReadAsync(Picked, Token)).Import.ShouldNotBeNull().Rows.Single().AsWritten;
+
+        (form.IsSse, form.Refused).ShouldBe((isSse, refused));
+    }
+
     [Theory]
     [InlineData("""{"type":"sse","url":"https://example.com/sse"}""")]
     [InlineData("""{"transport":"websocket","url":"https://example.com/"}""")]

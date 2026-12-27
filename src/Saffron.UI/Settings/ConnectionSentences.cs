@@ -54,7 +54,7 @@ public static class ConnectionSentences
     // DQ-318: a file with a mistake, or a form Saffron doesn't change.
     public const string OpenFile = "Open the file";
     public const string OpenFileName = "Open the connections file";
-    public const string FileHeld = "Until it is right nothing in this file can be changed here.";
+    public const string FileHeld = "Nothing in this file can be changed here until it is right.";
 
     // DQ-319: adding one.
     public const string AddTitle = "Add a connection";
@@ -207,7 +207,14 @@ public static class ConnectionSentences
 
     // DQ-321: another command.
     public const string Save = "Save";
-    public const string CommandChangeText = "It is another program then: its server ends, each tool on Allow asks once before that counts again, its values wait until you say it may have them, and a project's folder has to be allowed again.";
+    public const string CommandChangeText = "Saving this makes it another program:";
+    public static IReadOnlyList<string> CommandChangePoints { get; } =
+    [
+        "Its server ends.",
+        "Each tool on Allow asks once before that counts again.",
+        "Its values wait until you say it may have them.",
+        "A project's folder has to be allowed again.",
+    ];
     public const string CommandHeld = "This command can't be shown here exactly as it is, so it is changed in the file.";
     public const string CommandReplaced = "The command was changed in the file. This is how it is now.";
 
@@ -270,7 +277,13 @@ public static class ConnectionSentences
     public const string AddressLabel = "Address";
     public const string AddressMissing = "Enter an address first.";
     public const string AddressHere = "Put no key in it: the address is saved as plain text, and Saffron doesn't recognise a key in its path. A key goes under Keys.";
-    public const string AddressChangeText = "It counts as another server then: Saffron's connection to it ends, and each tool on Allow asks once before that counts again. Its keys aren't sent there: at the same site they wait until you say so, and anywhere else you enter them again.";
+    public const string AddressChangeText = "Saving this makes it another server:";
+    public static IReadOnlyList<string> AddressChangePoints { get; } =
+    [
+        "Saffron's connection to the old address ends.",
+        "Each tool on Allow asks once before that counts again.",
+        "Its keys aren't sent there. At the same site they wait until you say so; anywhere else you enter them again.",
+    ];
 
     /// <summary>By the user's own change of address: a key is entered for the one that was beside the field.</summary>
     public const string KeyEntryClosed = "The address has changed, so the key you were entering wasn't saved. Enter it again if it is for the new address.";
@@ -327,6 +340,8 @@ public static class ConnectionSentences
     public const string ReadsAsLabel = "Reads as";
     public const string BecameWeb = "This was a program when you accepted it, and is a web server now.";
     public const string BecameProgram = "This was a web server when you accepted it, and is a program now.";
+    public const string KeyAskedIn = "It asks for a key in ";
+    public const string KeyAskedText = ". The one you enter is sent to this site.";
     public const string KeysAsked = "It asks for a key in each of these headers. Each one you enter is sent to this site:";
     public const string KeptForAnotherAddress = "You entered keys for this name when it was something else. Accept doesn't send them to this site: you enter them again on its own page.";
 
@@ -338,7 +353,6 @@ public static class ConnectionSentences
     public const string ImportKeys = "Saffron hides what can have a key in it, sometimes with other words: press Show to see all of it. It can't recognise every key, so look at each command before you add it.";
     public const string CancelImportName = "Cancel importing";
     public const string AddThis = "Add";
-    public const string AddThisOne = "Add this one";
     public const string IdHere = "Name in Saffron";
     public const string AsCommand = "As a command";
     public const string AsWebServer = "As a web server";
@@ -356,13 +370,16 @@ public static class ConnectionSentences
     public const string ShowRest = "Show the rest";
     public const string RestText = "There is more of it. It can be chosen once all of it is shown.";
     public const string AddAsItIs = "Add it as it is";
-    public const string CommandAsItIs = "What isn't kept in the keychain, a key included, is then in your connections file as plain text. Other programs and other accounts on this computer can read it while the server runs.";
+    public const string CommandAsItIs = "Added as it is, what isn't kept in the keychain, a key included, is in your connections file as plain text. Other programs and other accounts on this computer can read it while the server runs.";
     public const string AddressAsItIs = "What is hidden in the address is then in your connections file as plain text, a key included, where other programs of yours can read it.";
     public const string KeyToDecide = "A part of it is hidden, as it can have a key in it. Say what to do with it first.";
     public const string TwoOfOneId = "Another one you chose has this name.";
     public const string NothingAdded = "Nothing was added.";
     public const string ImportedWithoutValues = "The connections were added, but your keychain didn't take their values. Enter them on each connection's page.";
     public const string ImportedWithoutDatabase = "The connections were added, but Saffron's database stopped taking changes, so not all their values were kept. Start Saffron again, then enter them on each connection's page.";
+
+    /// <summary>Before the file's name, which is set apart from it.</summary>
+    public const string ImportFrom = "Import from";
 
     public static string ImportTitle(string file) => $"Import from {file}";
 
@@ -372,7 +389,7 @@ public static class ConnectionSentences
 
     public static string ShowMoreServers(int count) => string.Create(CultureInfo.CurrentCulture, $"Show {count:N0} more");
 
-    public static string ChosenOf(int count) => count == 0 ? "None chosen yet." : string.Create(CultureInfo.CurrentCulture, $"{count:N0} chosen.");
+    public static string ChosenOf(int count, int all, int room) => string.Create(CultureInfo.CurrentCulture, $"{count:N0} of {all:N0} chosen. Room for {Math.Max(0, room - count):N0} more.");
 
     public static string AddChosen(int count) => count switch
     {
@@ -387,7 +404,7 @@ public static class ConnectionSentences
     public const string ImportFetchesThis = "It fetches this from the network when it starts, and runs it. Whoever publishes it can change what it does later, and Saffron wouldn't ask you.";
     public const string ImportFetchesUnknown = "It fetches code from the network when it starts, and runs it. Saffron can't tell what is fetched. That can change later, and Saffron wouldn't ask you.";
 
-    public static string ImportFixedVersion(string package) => $"{FixedVersion(package)} Saffron wouldn't ask you then, and a fixed version doesn't mean that it is safe.";
+    public const string ImportFixedVersion = FixedVersionText + " Saffron wouldn't ask you then, and a fixed version doesn't mean that it is safe.";
 
     public static string LeftOutText(IReadOnlyList<string> settings, int more) =>
         $"Left out, as it doesn't count here: {(more == 0 ? Together(settings) : string.Join(", ", settings) + string.Create(CultureInfo.CurrentCulture, $" and {more:N0} more"))}.";
@@ -396,21 +413,51 @@ public static class ConnectionSentences
 
     public static string CutAfter(int characters) => string.Create(CultureInfo.CurrentCulture, $"cut after {characters:N0} characters");
 
-    public static string RoomIs(int room) => room == 1 ? "Your connections file has room for 1 more connection." : string.Create(CultureInfo.CurrentCulture, $"Your connections file has room for {room:N0} more connections.");
+    public const string Undo = "Undo";
 
-    public static string CanHaveAKey(string? name) => $"{name ?? "What is hidden"} can have a key in it.";
+    /// <summary>The name of a button that takes back what it did.</summary>
+    public static string UndoOf(bool isDone, string what) => isDone ? $"{Undo}: {what}" : what;
+
+    private static string Hidden(string? name) => name ?? "The hidden part";
+
+    public static string CanHaveAKey(string? name) => $"{Hidden(name)} can have a key in it. Say what to do with it first.";
+
+    public static string GoesToKeychain(string? name) => $"{Hidden(name)} goes to your keychain when you add this one.";
+
+    public static string StaysAsItIs(string? name) => $"{Hidden(name)} is added as it is.";
+
+    /// <summary>Who can read a value the list takes in, a point for each fact (review 0003, row 23).</summary>
+    public static IReadOnlyList<string> ImportReachPoints { get; } = Points(ConnectionWords.ImportReach);
+
+    public static string OpenConnection(string id) => $"Open {id}";
 
     /// <summary>What was added, and by name what each needs still (AC-44).</summary>
     public static string ImportedText(IReadOnlyList<(string Id, IReadOnlyList<string> Needs)> added)
     {
+        (string before, string name, string after) = ImportedParts(added);
+        return before + name + after;
+    }
+
+    /// <summary>The same with the name of the one that needs values apart, when it is only one.</summary>
+    public static (string Text, string Name, string After) ImportedParts(IReadOnlyList<(string Id, IReadOnlyList<string> Needs)> added)
+    {
         string count = added.Count == 1 ? "1 connection was added." : string.Create(CultureInfo.CurrentCulture, $"{added.Count:N0} connections were added.");
-        string[] needing = [.. added.Where(each => each.Needs.Count > 0).Select(each => $"{each.Id} ({Together(each.Needs)})")];
-        return $"{count} Nothing was started or contacted.{(needing.Length == 0 ? string.Empty : $" You still have to enter values for {Together(needing)}.")}";
+        (string Id, IReadOnlyList<string> Needs)[] needing = [.. added.Where(each => each.Needs.Count > 0)];
+        string done = $"{count} Nothing was started or contacted.";
+        return needing switch
+        {
+            [] => (done, string.Empty, string.Empty),
+            [(string id, IReadOnlyList<string> needs)] => ($"{done} You still have to enter values for ", id, $" ({Together(needs)})."),
+            _ => ($"{done} You still have to enter values for {Together([.. needing.Select(each => $"{each.Id} ({Together(each.Needs)})")])}.", string.Empty, string.Empty),
+        };
     }
 
     // DQ-323: project folders.
     public const string FoldersTitle = "Project folders";
-    public const string FolderRefused = "It wasn't started, because it is given a folder where agents can change files without asking.";
+    public static string FoldersHeading { get; } = FoldersTitle.ToUpperInvariant();
+    public const string FolderRefused = "It wasn't started: it is given ";
+    public const string FolderRefusedAfter = ", a folder where agents can change files without asking.";
+    public const string AllowFolder = "Allow this folder";
     public const string FoldersAllowed = "You allowed it to be given:";
     public const string Allow = "Allow";
     public const string TakeBack = "Take back";
@@ -478,7 +525,10 @@ public static class ConnectionSentences
     // DQ-332: what a command runs. Each that holds is said, all with the same mark.
     public const string FetchesThis = "It fetches this from the network when it starts, and runs it. Whoever publishes it can change what it does later. This file stays the same then, so Saffron wouldn't ask you again.";
     public const string FetchesUnknown = "It fetches code from the network when it starts, and runs it. Saffron can't tell what is fetched. That can change later while this file stays the same, so Saffron wouldn't ask you again.";
-    public const string FetchesFixed = "It fetches this from the network when it starts, and runs it.";
+    public const string FetchesFixed = "It fetches this from the network when it starts, and runs it: ";
+
+    /// <summary>After a package and its version. It promises nothing more.</summary>
+    public const string FixedVersionText = ". What that package fetches when it runs can still change.";
     public const string HasCode = "It runs code that is written in the command itself.";
     public const string CannotTell = "Saffron can't tell what this program runs, so there can be more than is said here.";
     public const string PackageLabel = "Package";
@@ -528,7 +578,10 @@ public static class ConnectionSentences
     public const string NeverUsedGoneText = "The file isn't there any more, or lists nothing.";
     public const string StopUsing = "Stop using this file";
     public const string StopUsingTitle = "Stop using this file?";
-    public const string StopUsingBody = ": every connection of its file ends, with any call that runs in it. Saffron forgets that you accepted the file, and the tools, agents and folders you set for it.";
+    public const string StopUsingIt = "Stop using it";
+
+    public static string StopUsingBody(string project) =>
+        $"Every connection of {project}'s file ends, with any call that runs in it. Saffron forgets that you accepted the file, and the tools, agents and folders you set for it.";
     public const string DeleteValuesToo = "Delete its kept values too";
     public const string DeleteValuesDetail = "Otherwise they stay in your keychain, are given to nothing, and are listed under Left over.";
     public const string WaitsAgain = "It changed since you accepted it.";
@@ -547,6 +600,9 @@ public static class ConnectionSentences
 
     /// <summary>"From the project website"; without its name when nobody knows it any more.</summary>
     public static string FromProject(string? name) => name is null ? "From a project" : $"From the project {name}";
+
+    /// <summary>After the heading of a project's file.</summary>
+    public static string OfTheProject(string project) => $"from the project {project}";
 
     /// <summary>"Project · website", over what is a project's in a list; without its name when nobody knows it any more.</summary>
     public static string ProjectHeading(string? name) => name is null ? "A project" : $"Project · {name}";
@@ -569,15 +625,13 @@ public static class ConnectionSentences
         return $"This file came with the project {project}, or an agent wrote it there. It asks Saffron to {(servers == 0 ? run : programs == 0 ? connect : $"{run}, and to {connect}")}.";
     }
 
-    /// <summary>Of a package named with one exact version (R-095). It promises nothing more.</summary>
-    public static string FixedVersion(string package)
+    /// <summary>Of a package named with one exact version (R-095): its name, and the version as the sentence goes on with it.</summary>
+    internal static (string Package, string Version) PartsOfFixed(string package)
     {
-        ArgumentNullException.ThrowIfNull(package);
         int python = package.IndexOf("==", StringComparison.Ordinal);
         int at = python > 0 ? python : package.LastIndexOf('@');
         int after = at + (python > 0 ? 2 : 1);
-        string names = at > 0 && after < package.Length ? $"This names version {package[after..]} of {package[..at]}." : $"This names one fixed version: {package}.";
-        return names + " What that package fetches when it runs can still change.";
+        return at > 0 && after < package.Length ? (package[..at], $", version {package[after..]}") : (package, ", one fixed version");
     }
 
     public static string LikeYours(ConnectionLikeness likeness, string? yours) => likeness == ConnectionLikeness.Equal

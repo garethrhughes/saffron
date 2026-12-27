@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsPlainMinimum (no frame)",
- "title": "Feature 0040, slice 6b, issue #86. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: a connection with settings that stand in the file as plain text (DQ-345 to DQ-353, provisional).",
+ "title": "Feature 0040, slice 6b, issue #86. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: a connection with settings that stand in the file as plain text (DQ-345 to DQ-353, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 960,
   "h": 640

@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsSignInAgain (no frame)",
- "title": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections: the access is no good any more, and something is left of two connections that are gone. (DQ-378 to DQ-388, provisional).",
+ "title": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections: the access is no good any more, and something is left of two connections that are gone. (DQ-378 to DQ-388, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -299,31 +299,47 @@
    "tag": "div",
    "label": "sign-in",
    "x": 648,
-   "y": 315.4,
+   "y": 316.4,
    "w": 640,
-   "h": 141
+   "h": 179
+  },
+  {
+   "tag": "div",
+   "label": "sign-in card",
+   "x": 648,
+   "y": 316.4,
+   "w": 640,
+   "h": 179
+  },
+  {
+   "tag": "span",
+   "label": "sign-in state",
+   "x": 1186,
+   "y": 329.4,
+   "w": 87,
+   "h": 17
   },
   {
    "tag": "p",
    "label": "sign-in standing",
-   "x": 648,
-   "y": 340.8,
-   "w": 640,
-   "h": 35
+   "x": 663,
+   "y": 356.8,
+   "w": 610,
+   "h": 40
   },
   {
    "tag": "button",
    "label": "Sign in",
-   "x": 648,
-   "y": 426.8,
+   "x": 663,
+   "y": 452.8,
    "w": 95,
    "h": 30
   },
   {
    "tag": "button",
    "label": "Sign out",
-   "x": 751,
-   "y": 426.8,
+   "x": 766,
+   "y": 452.8,
    "w": 69,
    "h": 30
   },
@@ -331,7 +347,7 @@
    "tag": "h3",
    "label": "Environment",
    "x": 648,
-   "y": 477.525,
+   "y": 516.525,
    "w": 575,
    "h": 15
   },
@@ -339,7 +355,7 @@
    "tag": "button",
    "label": "Add a value",
    "x": 1233,
-   "y": 476.8,
+   "y": 515.8,
    "w": 55,
    "h": 17
   },
@@ -347,7 +363,7 @@
    "tag": "h3",
    "label": "Tools it offers",
    "x": 648,
-   "y": 548.2,
+   "y": 587.2,
    "w": 640,
    "h": 15
   },
@@ -355,7 +371,7 @@
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 613.15,
+   "y": 652.15,
    "w": 640,
    "h": 15
   },
@@ -363,7 +379,7 @@
    "tag": "span",
    "label": "architect",
    "x": 648,
-   "y": 637.1,
+   "y": 676.1,
    "w": 87,
    "h": 25
   },
@@ -371,7 +387,7 @@
    "tag": "button",
    "label": "Add",
    "x": 741,
-   "y": 637.1,
+   "y": 676.1,
    "w": 44,
    "h": 25
   }

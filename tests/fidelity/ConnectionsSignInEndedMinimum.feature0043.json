@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsSignInEndedMinimum",
- "note": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the last sign-in ended without one. (DQ-378 to DQ-383, provisional).",
+ "note": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the last sign-in ended without one. (DQ-378 to DQ-383, answered 2026-12-27: feature 0047, round A).",
  "elements": [
   {
    "id": "header:top-bar"
@@ -110,6 +110,12 @@
   },
   {
    "id": "div:sign-in"
+  },
+  {
+   "id": "div:sign-in card"
+  },
+  {
+   "id": "span:sign-in state"
   },
   {
    "id": "p:sign-in standing"

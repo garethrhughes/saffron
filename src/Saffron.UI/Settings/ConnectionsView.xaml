@@ -164,7 +164,7 @@
                     </Border>
                     <Border Style="{StaticResource Notice}" IsVisible="{Binding HasFileProblems}" d:DesignId.Id="div:file problems">
                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.NoticeGap}">
-                            <c:StatusMark Kind="Caution" VerticalOptions="Start" Margin="{x:Static d:Metrics+Connections.NoticeMarkMargin}" AutomationProperties.IsInAccessibleTree="False" />
+                            <c:StatusMark Kind="Stopped" VerticalOptions="Start" Margin="{x:Static d:Metrics+Connections.NoticeMarkMargin}" AutomationProperties.IsInAccessibleTree="False" />
                             <VerticalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+Connections.ReasonGap}">
                                 <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.ReasonGap}" BindableLayout.ItemsSource="{Binding FileProblems}">
                                     <BindableLayout.ItemTemplate>
@@ -190,7 +190,12 @@
                         </Grid>
                     </Border>
                     <Border Style="{StaticResource Notice}" IsVisible="{Binding HasImportDone}" d:DesignId.Id="div:import done">
-                        <Label Text="{Binding ImportDone}" Style="{StaticResource Text.CaptionWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" TextColor="{DynamicResource Color.TitleInk}" />
+                        <c:WholePixelColumn Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
+                            <s:MarkedLine Text="{Binding ImportDoneText}" Literal="{Binding ImportDoneName}" After="{Binding ImportDoneAfter}" IsWarning="{Binding HasNeeding}" />
+                            <c:ContentButton Variant="Link" HorizontalOptions="Start" IsVisible="{Binding HasNeeding}" Command="{Binding OpenNeedingCommand}" SemanticProperties.Description="{Binding OpenNeedingText}">
+                                <Label Text="{Binding OpenNeedingText}" Style="{StaticResource Text.CaptionMedium}" TextDecorations="Underline" TextColor="{DynamicResource Color.TitleInk}" />
+                            </c:ContentButton>
+                        </c:WholePixelColumn>
                     </Border>
                     <Border Style="{StaticResource Notice}" IsVisible="{Binding HasProblem}" d:DesignId.Id="div:problem">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.NoticeGap}">

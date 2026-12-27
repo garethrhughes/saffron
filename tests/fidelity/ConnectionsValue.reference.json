@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsValue (no frame)",
- "title": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections: a server that needs a value, with its entry open and all of what the value can reach above the field (DQ-316 to DQ-330, provisional).",
+ "title": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections: a server that needs a value, with its entry open and all of what the value can reach under the field (DQ-316 to DQ-330, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -341,21 +341,21 @@
    "x": 648,
    "y": 428,
    "w": 640,
-   "h": 199
+   "h": 256
   },
   {
    "tag": "p",
    "label": "value reach",
-   "x": 659,
-   "y": 462.4,
-   "w": 618,
-   "h": 53
+   "x": 663,
+   "y": 535.8,
+   "w": 610,
+   "h": 96
   },
   {
    "tag": "h3",
    "label": "Tools it offers",
    "x": 648,
-   "y": 648.6,
+   "y": 705.6,
    "w": 640,
    "h": 15
   },
@@ -363,7 +363,7 @@
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 713.55,
+   "y": 770.55,
    "w": 640,
    "h": 15
   },
@@ -371,7 +371,7 @@
    "tag": "button",
    "label": "Add",
    "x": 648,
-   "y": 763.5,
+   "y": 820.5,
    "w": 44,
    "h": 25
   }

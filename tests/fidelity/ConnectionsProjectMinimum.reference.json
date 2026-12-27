@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsProjectMinimum (no frame)",
- "title": "Feature 0040, slice 6b, stream C. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: an accepted project's connection beside the user's own of the same name (DQ-331 to DQ-338, provisional).",
+ "title": "Feature 0040, slice 6b, stream C. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: an accepted project's connection beside the user's own of the same name (DQ-331 to DQ-338, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 960,
   "h": 640
@@ -312,10 +312,18 @@
    "h": 54
   },
   {
+   "tag": "div",
+   "label": "kept values",
+   "x": 648,
+   "y": 502.75,
+   "w": 288,
+   "h": 190
+  },
+  {
    "tag": "h3",
    "label": "Tools it offers",
    "x": 648,
-   "y": 746.75,
+   "y": 712.75,
    "w": 288,
    "h": 15
   },
@@ -323,7 +331,7 @@
    "tag": "div",
    "label": "tool search_memory",
    "x": 648,
-   "y": 846.7,
+   "y": 812.7,
    "w": 288,
    "h": 70
   },
@@ -331,7 +339,7 @@
    "tag": "group",
    "label": "search_memory",
    "x": 782,
-   "y": 854.7,
+   "y": 820.7,
    "w": 154,
    "h": 27
   },
@@ -339,7 +347,7 @@
    "tag": "div",
    "label": "tool share_note",
    "x": 648,
-   "y": 917.7,
+   "y": 883.7,
    "w": 288,
    "h": 88
   },
@@ -347,7 +355,7 @@
    "tag": "group",
    "label": "share_note",
    "x": 782,
-   "y": 925.7,
+   "y": 891.7,
    "w": 154,
    "h": 27
   },
@@ -355,7 +363,7 @@
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 1025.7,
+   "y": 991.7,
    "w": 288,
    "h": 15
   },
@@ -363,7 +371,7 @@
    "tag": "span",
    "label": "builder",
    "x": 648,
-   "y": 1110.65,
+   "y": 1076.65,
    "w": 172,
    "h": 25
   },
@@ -371,7 +379,7 @@
    "tag": "button",
    "label": "Add",
    "x": 826,
-   "y": 1110.65,
+   "y": 1076.65,
    "w": 44,
    "h": 25
   }

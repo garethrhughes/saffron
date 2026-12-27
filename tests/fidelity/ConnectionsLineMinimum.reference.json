@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsLineMinimum (no frame)",
- "title": "Feature 0040, slice 6b, issue #86. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the Add form with a pasted command line and its parts (DQ-345 to DQ-353, provisional).",
+ "title": "Feature 0040, slice 6b, issue #86. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the Add form with a pasted command line and its parts (DQ-345 to DQ-353, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 960,
   "h": 640
@@ -243,15 +243,15 @@
    "tag": "section",
    "label": "add",
    "x": 624,
-   "y": 90,
+   "y": 78,
    "w": 336,
-   "h": 896
+   "h": 908
   },
   {
    "tag": "div",
    "label": "transport",
    "x": 648,
-   "y": 172.05,
+   "y": 160.05,
    "w": 120,
    "h": 31
   },
@@ -259,7 +259,7 @@
    "tag": "button",
    "label": "stdio",
    "x": 650,
-   "y": 174.05,
+   "y": 162.05,
    "w": 61,
    "h": 27
   },
@@ -267,7 +267,7 @@
    "tag": "button",
    "label": "http",
    "x": 713,
-   "y": 174.05,
+   "y": 162.05,
    "w": 53,
    "h": 27
   },
@@ -275,9 +275,9 @@
    "tag": "div",
    "label": "line",
    "x": 648,
-   "y": 417.4,
+   "y": 405.4,
    "w": 288,
-   "h": 213
+   "h": 225
   },
   {
    "tag": "h3",

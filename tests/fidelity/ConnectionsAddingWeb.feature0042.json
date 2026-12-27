@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsAddingWeb",
- "note": "Feature 0042, slice 6c. Regression guard measured from the app, not a designer frame. Settings, Connections: the Add form for a web server, with one key (DQ-372 to DQ-377, provisional).",
+ "note": "Feature 0042, slice 6c. Regression guard measured from the app, not a designer frame. Settings, Connections: the Add form for a web server, with one key (DQ-372 to DQ-377, answered 2026-12-27: feature 0047, round A).",
  "elements": [
   {
    "id": "header:top-bar"

@@ -108,6 +108,19 @@ public sealed class ConnectionSignInViewTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task A_client_id_is_got_in_three_numbered_steps()
+    {
+        await ShowAsync(SignInRows.All["asking for an id"]);
+        _ui.Post(() => _page.Detail!.SignIn.AnswerCommand.Execute(null));
+
+        string[] texts = [.. Shown<Label>().Select(label => label.Text)];
+        ConnectionClientIdEntry entry = _ui.Run(() => _page.Detail!.SignIn.Entry!);
+        int[] places = [.. ((string[])["1.", entry.Register, "2.", SignInSentences.ReturnAddressText, "http://127.0.0.1/callback", SignInSentences.ReturnAddressPort, "3.", SignInSentences.EnterIt, entry.Kept]).Select(text => Array.IndexOf(texts, text))];
+        places.ShouldAllBe(place => place >= 0);
+        places.ShouldBe(places.Order());
+    }
+
     /// <summary>A sentence can hold a host, which gains no hyphen where it wraps and is never read as markup.</summary>
     [Fact]
     public async Task What_can_hold_a_host_is_drawn_as_plain_text_without_hyphens()

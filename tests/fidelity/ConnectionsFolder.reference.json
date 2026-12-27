@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsFolder (no frame)",
- "title": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections: a server that waits for a project folder, with what allowing it risks (DQ-316 to DQ-330, provisional).",
+ "title": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections: a server that waits for a project folder, with what allowing it risks (DQ-316 to DQ-330, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -272,10 +272,18 @@
    "h": 30
   },
   {
+   "tag": "div",
+   "label": "refused folders",
+   "x": 648,
+   "y": 197,
+   "w": 640,
+   "h": 154
+  },
+  {
    "tag": "label",
    "label": "Command",
    "x": 648,
-   "y": 197,
+   "y": 371,
    "w": 200,
    "h": 17
   },
@@ -283,7 +291,7 @@
    "tag": "input",
    "label": "command",
    "x": 648,
-   "y": 220,
+   "y": 394,
    "w": 200,
    "h": 34
   },
@@ -291,7 +299,7 @@
    "tag": "label",
    "label": "Arguments",
    "x": 860,
-   "y": 197,
+   "y": 371,
    "w": 428,
    "h": 17
   },
@@ -299,23 +307,15 @@
    "tag": "input",
    "label": "arguments",
    "x": 860,
-   "y": 220,
+   "y": 394,
    "w": 428,
    "h": 56
-  },
-  {
-   "tag": "div",
-   "label": "folders",
-   "x": 648,
-   "y": 320.4,
-   "w": 640,
-   "h": 113
   },
   {
    "tag": "h3",
    "label": "Environment",
    "x": 648,
-   "y": 454.525,
+   "y": 495.125,
    "w": 564,
    "h": 15
   },
@@ -323,7 +323,7 @@
    "tag": "button",
    "label": "Add a value",
    "x": 1222,
-   "y": 453.8,
+   "y": 494.4,
    "w": 66,
    "h": 17
   },
@@ -331,7 +331,7 @@
    "tag": "div",
    "label": "value NOTES_TOKEN",
    "x": 648,
-   "y": 479.2,
+   "y": 519.8,
    "w": 640,
    "h": 36
   },
@@ -339,7 +339,7 @@
    "tag": "h3",
    "label": "Tools it offers",
    "x": 648,
-   "y": 535.2,
+   "y": 575.8,
    "w": 640,
    "h": 15
   },
@@ -347,7 +347,7 @@
    "tag": "div",
    "label": "tool search_memory",
    "x": 648,
-   "y": 599.15,
+   "y": 639.75,
    "w": 640,
    "h": 53
   },
@@ -355,7 +355,7 @@
    "tag": "group",
    "label": "search_memory",
    "x": 1134,
-   "y": 607.15,
+   "y": 647.75,
    "w": 154,
    "h": 27
   },
@@ -363,7 +363,7 @@
    "tag": "div",
    "label": "tool get_note",
    "x": 648,
-   "y": 653.15,
+   "y": 693.75,
    "w": 640,
    "h": 53
   },
@@ -371,7 +371,7 @@
    "tag": "group",
    "label": "get_note",
    "x": 1134,
-   "y": 661.15,
+   "y": 701.75,
    "w": 154,
    "h": 27
   },
@@ -379,7 +379,7 @@
    "tag": "div",
    "label": "tool remember_memory",
    "x": 648,
-   "y": 707.15,
+   "y": 747.75,
    "w": 640,
    "h": 53
   },
@@ -387,7 +387,7 @@
    "tag": "group",
    "label": "remember_memory",
    "x": 1134,
-   "y": 715.15,
+   "y": 755.75,
    "w": 154,
    "h": 27
   },
@@ -395,7 +395,7 @@
    "tag": "div",
    "label": "tool update_note",
    "x": 648,
-   "y": 761.15,
+   "y": 801.75,
    "w": 640,
    "h": 53
   },
@@ -403,7 +403,7 @@
    "tag": "group",
    "label": "update_note",
    "x": 1134,
-   "y": 769.15,
+   "y": 809.75,
    "w": 154,
    "h": 27
   },
@@ -411,7 +411,7 @@
    "tag": "div",
    "label": "tool share_note",
    "x": 648,
-   "y": 815.15,
+   "y": 855.75,
    "w": 640,
    "h": 53
   },
@@ -419,7 +419,7 @@
    "tag": "group",
    "label": "share_note",
    "x": 1134,
-   "y": 823.15,
+   "y": 863.75,
    "w": 154,
    "h": 27
   },
@@ -427,7 +427,7 @@
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 888.15,
+   "y": 928.75,
    "w": 640,
    "h": 15
   },
@@ -435,7 +435,7 @@
    "tag": "span",
    "label": "architect",
    "x": 648,
-   "y": 912.1,
+   "y": 952.7,
    "w": 87,
    "h": 25
   },
@@ -443,7 +443,7 @@
    "tag": "span",
    "label": "technical-writer",
    "x": 741,
-   "y": 912.1,
+   "y": 952.7,
    "w": 126,
    "h": 25
   },
@@ -451,7 +451,7 @@
    "tag": "span",
    "label": "reader",
    "x": 873,
-   "y": 912.1,
+   "y": 952.7,
    "w": 74,
    "h": 25
   },
@@ -459,7 +459,7 @@
    "tag": "button",
    "label": "Add",
    "x": 953,
-   "y": 912.1,
+   "y": 952.7,
    "w": 44,
    "h": 25
   }

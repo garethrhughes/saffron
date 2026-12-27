@@ -15,6 +15,10 @@ public sealed class PointList : VerticalStackLayout
     public static readonly BindableProperty IsNumberedProperty =
         BindableProperty.Create(nameof(IsNumbered), typeof(bool), typeof(PointList), false, propertyChanged: (list, _, _) => ((PointList)list).Rebuild());
 
+    /// <summary>As the text round it, where the points are what the user has to read before an answer.</summary>
+    public static readonly BindableProperty IsLoudProperty =
+        BindableProperty.Create(nameof(IsLoud), typeof(bool), typeof(PointList), false, propertyChanged: (list, _, _) => ((PointList)list).Rebuild());
+
     public PointList() => Spacing = Metrics.Connections.PointGap;
 
     public IReadOnlyList<string> Points
@@ -29,13 +33,26 @@ public sealed class PointList : VerticalStackLayout
         set => SetValue(IsNumberedProperty, value);
     }
 
+    public bool IsLoud
+    {
+        get => (bool)GetValue(IsLoudProperty);
+        set => SetValue(IsLoudProperty, value);
+    }
+
     private void Rebuild()
     {
         Clear();
-        Spacing = IsNumbered ? 0 : Metrics.Connections.PointGap;
+        Spacing = IsNumbered ? 0 : IsLoud ? Metrics.Connections.RiskPointGap : Metrics.Connections.PointGap;
         foreach ((int index, string point) in Points.Index())
         {
-            Label mark = Line(IsNumbered ? string.Create(CultureInfo.CurrentCulture, $"{index + 1}.") : "·");
+            Label mark = Line(IsNumbered ? string.Create(CultureInfo.CurrentCulture, $"{index + 1}.") : IsLoud ? "•" : "·");
+            if (IsLoud)
+            {
+                // Its text begins where the heading's does, which has a mark of its own before it.
+                mark.WidthRequest = Metrics.Connections.LineMarkSize;
+                mark.HorizontalTextAlignment = TextAlignment.Center;
+            }
+
             if (!IsNumbered)
             {
                 AutomationProperties.SetIsInAccessibleTree(mark, false);
@@ -54,8 +71,8 @@ public sealed class PointList : VerticalStackLayout
     private Label Line(string words)
     {
         Label line = new() { Text = words, TextType = TextType.Text };
-        line.SetDynamicResource(StyleProperty, IsNumbered ? TextStyles.StepWrap : TextStyles.CaptionLoose);
-        line.SetDynamicResource(Label.TextColorProperty, IsNumbered ? "Color.TextPrimary" : "Color.TextSecondary");
+        line.SetDynamicResource(StyleProperty, IsNumbered ? TextStyles.StepWrap : IsLoud ? TextStyles.SaidWrap : TextStyles.CaptionLoose);
+        line.SetDynamicResource(Label.TextColorProperty, IsNumbered || IsLoud ? "Color.TextPrimary" : "Color.TextSecondary");
         return line;
     }
 }

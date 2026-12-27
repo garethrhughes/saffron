@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsMissingMinimum",
- "note": "Feature 0040, slice 6b, issue #86. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: a connection whose program wasn't found, with the one that could be used (DQ-345 to DQ-353, provisional).",
+ "note": "Feature 0040, slice 6b, issue #86. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: a connection whose program wasn't found, with the one that could be used (DQ-345 to DQ-353, answered 2026-12-27: feature 0047, round A).",
  "elements": [
   {
    "id": "header:top-bar"

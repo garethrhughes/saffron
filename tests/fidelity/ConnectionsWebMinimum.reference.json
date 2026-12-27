@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsWebMinimum (no frame)",
- "title": "Feature 0042, slice 6c. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: a web server, connected, with a key kept and one that was entered for another address of the site (DQ-372 to DQ-377, provisional).",
+ "title": "Feature 0042, slice 6c. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: a web server, connected, with a key kept and one that was entered for another address of the site (DQ-372 to DQ-377, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 960,
   "h": 640
@@ -291,7 +291,7 @@
    "tag": "h3",
    "label": "Environment",
    "x": 648,
-   "y": 370.125,
+   "y": 371.125,
    "w": 223,
    "h": 15
   },
@@ -299,7 +299,7 @@
    "tag": "button",
    "label": "Add a value",
    "x": 881,
-   "y": 369.4,
+   "y": 370.4,
    "w": 55,
    "h": 17
   },
@@ -307,7 +307,7 @@
    "tag": "div",
    "label": "value Authorization",
    "x": 648,
-   "y": 394.8,
+   "y": 395.8,
    "w": 288,
    "h": 54
   },
@@ -315,15 +315,23 @@
    "tag": "div",
    "label": "value X-Workspace",
    "x": 648,
-   "y": 454.8,
+   "y": 455.8,
    "w": 288,
    "h": 54
+  },
+  {
+   "tag": "div",
+   "label": "kept values",
+   "x": 648,
+   "y": 519.8,
+   "w": 288,
+   "h": 110
   },
   {
    "tag": "h3",
    "label": "Tools it offers",
    "x": 648,
-   "y": 737.8,
+   "y": 649.8,
    "w": 288,
    "h": 15
   },
@@ -331,7 +339,7 @@
    "tag": "div",
    "label": "tool search_docs",
    "x": 648,
-   "y": 837.75,
+   "y": 749.75,
    "w": 288,
    "h": 70
   },
@@ -339,7 +347,7 @@
    "tag": "group",
    "label": "search_docs",
    "x": 782,
-   "y": 845.75,
+   "y": 757.75,
    "w": 154,
    "h": 27
   },
@@ -347,7 +355,7 @@
    "tag": "div",
    "label": "tool read_page",
    "x": 648,
-   "y": 908.75,
+   "y": 820.75,
    "w": 288,
    "h": 53
   },
@@ -355,7 +363,7 @@
    "tag": "group",
    "label": "read_page",
    "x": 782,
-   "y": 916.75,
+   "y": 828.75,
    "w": 154,
    "h": 27
   },
@@ -363,7 +371,7 @@
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 981.75,
+   "y": 893.75,
    "w": 288,
    "h": 15
   },
@@ -371,7 +379,7 @@
    "tag": "span",
    "label": "architect",
    "x": 648,
-   "y": 1005.7,
+   "y": 917.7,
    "w": 87,
    "h": 25
   },
@@ -379,7 +387,7 @@
    "tag": "button",
    "label": "Add",
    "x": 741,
-   "y": 1005.7,
+   "y": 917.7,
    "w": 44,
    "h": 25
   }

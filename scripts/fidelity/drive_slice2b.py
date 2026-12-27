@@ -133,8 +133,12 @@ def focused_name():
 def tab_to(name, limit=80):
     seen = []
     for presses in range(limit):
-        seen.append((focused_name() or "")[:40])
-        if focused_name() == name:
+        # What a press of Tab went to can still be on its way into view, and only what is in view is told.
+        end = time.time() + 3.0
+        while (at := focused_name()) is None and presses > 0 and time.time() < end:
+            time.sleep(0.05)
+        seen.append((at or "")[:40])
+        if at == name:
             return presses
         xinput.key("Tab")
         time.sleep(0.08)
@@ -267,8 +271,9 @@ def text_box(name):
     box = next((node for node in walk() if node.get_name() == name and node.get_role_name() in GROUPS), None)
     if box is None:
         return None
-    text = next((node for node in walk(box) if node.get_role_name() == "label" and len(node.get_name() or "") > 40 or "\n" in (node.get_name() or "")), None)
     of = lambda node: node.get_extents(Atspi.CoordType.WINDOW)
+    # The heading and Copy are labels in it too, of one line each.
+    text = max((node for node in walk(box) if node.get_role_name() == "label"), key=lambda node: of(node).height, default=None)
     return (of(box).x, of(box).y, of(box).width, of(box).height), (of(text).x, of(text).y, of(text).width, of(text).height) if text else None
 
 
@@ -293,7 +298,7 @@ def scenario_connection():
     check("the card is a group named by its title and the tool", named(f"{title}: append", GROUPS) is not None)
     check("what the server says and the input are boxes with a name that isn't their text",
           all(named_box(start) for start in ("The server's description, ", "What the tool takes, ", "Input, ")), [entry["name"][:60] for entry in entries() if entry["role"] in GROUPS])
-    check("the input is read whole", any(name.startswith('note: "Review') and name.endswith('without the fix."') for name in labels()), labels())
+    check("the input is read whole", any(name.startswith('{"note":"Review') and name.endswith('without the fix."}') for name in labels()), labels())
     check("each box has its Copy", all(named(f"Copy {what} as it is shown", BUTTONS) for what in ("the server's description", "what the tool takes", "the input")))
     check("the waiting row is a group with its name", named(waiting, GROUPS) is not None)
     check("the cut-off call says it may have taken effect", "Cut off. It may have taken effect." in labels())
@@ -382,12 +387,12 @@ def scenario_connection_long():
     check("Page Up goes back", wait_for(lambda: abs(at - top()) < 2), at - top())
     xinput.key("Down")
     check("an arrow scrolls it a step", wait_for(lambda: 20 < at - top() < 60), at - top())
-    xinput.key("End", ("Control_L",))
+    xinput.key("End", ("Control",))
     check("Ctrl+End goes to its end", wait_for(lambda: abs(top() + text[3] - (box[1] + box[3])) < 30), (top(), text, box))
     time.sleep(1.0)
     xinput.capture(f"{OUT}/end.png")
     check("what it jumped over was never in view: nothing allows", not allows(ALLOW) and not allows(accept))
-    xinput.key("Home", ("Control_L",))
+    xinput.key("Home", ("Control",))
     check("Ctrl+Home goes to its beginning", wait_for(lambda: abs(at - top()) < 2), at - top())
     check("Tab reaches Show it again", tab_to("Show it") >= 0, focused_name())
     before = top()

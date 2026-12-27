@@ -138,7 +138,7 @@ internal static partial class ImportRows
     /// <summary>What it says it is, against what it has.</summary>
     private static string? WhyNotKind(ImportedServer server) =>
         server.Kind is not string kind ? null
-        : ImportFile.Kinds.IsOlder(kind) ? "It uses SSE, the older way to reach a web server, which Saffron doesn't."
+        : ImportFile.Kinds.IsOlder(kind) ? "Saffron doesn't connect over SSE. It can't be added."
         : !ImportFile.Kinds.IsKnown(kind) ? "It asks for a way to be reached that Saffron doesn't know."
         : ImportFile.Kinds.IsWeb(kind) != server.HasAddress ? "It says that it is one kind of server and has the settings of the other."
         : null;
@@ -172,7 +172,8 @@ internal static partial class ImportRows
             : ImportKeys.HasPlaceholder(server.Address) ? NotFilledIn("Its address")
             : server.Headers is null || server.Headers.Any(value => value.IsNoValue) ? "Its headers are not a set of names, each with one value."
             : null);
-        return Web(yaml, server.Address ?? string.Empty, server.Headers ?? [], [], refused);
+        ImportCandidate web = Web(yaml, server.Address ?? string.Empty, server.Headers ?? [], [], refused);
+        return web with { Shown = web.Shown with { IsSse = server.Kind is string kind && ImportFile.Kinds.IsOlder(kind) } };
     }
 
     private static ImportCandidate Web(IYamlReader yaml, string written, IReadOnlyList<ImportedValue> headers, IReadOnlyList<IReadOnlyList<string>> filledFrom, string? refused)
