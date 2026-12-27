@@ -177,7 +177,7 @@
         <Grid Grid.Row="5" Padding="{x:Static d:Metrics+Terminal.FootPadding}">
             <Label x:Name="FootLabel" Text="{Binding Foot}" d:DesignId.Id="span:terminal-foot" Style="{StaticResource Text.Mono11}" LineBreakMode="TailTruncation" TextColor="{DynamicResource Color.TextSecondary}" />
         </Grid>
-        <!-- In place of the branch (PLACEHOLDER): for a command's lines in a low drawer, and always for a shell's, whose terminal must not change its size because text was selected in it. -->
+        <!-- In place of the branch: for a command's lines in a low drawer, and always for a shell's, whose terminal must not change its size because text was selected in it. -->
         <HorizontalStackLayout Grid.Row="5" x:Name="FootSelectionRow" Padding="{x:Static d:Metrics+Terminal.FootSelectionPadding}" Spacing="{x:Static d:Metrics+Terminal.HeaderGap}" IsVisible="False" VerticalOptions="Center">
             <c:ContentButton x:Name="FootSendButton" Variant="SmallPrimary" d:DesignId.Id="button:Send selection to thread" VerticalOptions="Center"
                              SemanticProperties.Description="{x:Static r:TerminalSentences.SendSelection}">

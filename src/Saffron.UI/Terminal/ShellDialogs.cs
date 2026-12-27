@@ -79,6 +79,15 @@ public static class ShellDialogs
         text,
         [new DialogButton(Cancel, DialogButtonKind.Ghost), new DialogButton(ShellSentences.QuitAnyway, DialogButtonKind.Danger)]);
 
+    /// <summary>Lines of the user's shell, to look through before they are sent or after (DQ-407).</summary>
+    /// <param name="reminder">Where they go when they are sent; null once they were.</param>
+    public static DialogRequest Lines(string text, int count, string? from, string? reminder) => new(
+        ShellSentences.AttachmentTitle, [], [], [new DialogButton(Threads.FileViewSentences.Close, DialogButtonKind.Raised)], FocusedButton: 0, CancelButton: 0, DialogWidth.Wide, Text: DialogText.Of(text))
+    {
+        Caption = from is null ? TerminalSentences.LineCount(count) : $"{from} \u00b7 {TerminalSentences.LineCount(count)}",
+        Reminder = reminder,
+    };
+
     /// <summary>AC-5: the window waits for what is ended. Closing this changes nothing of that.</summary>
     public static DialogRequest Ending() => new(
         ShellSentences.EndingTitle, [new DialogRun(ShellSentences.EndingText)], [], [new DialogButton(ShellSentences.EndingHide, DialogButtonKind.Ghost)], FocusedButton: 0, CancelButton: 0)

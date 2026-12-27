@@ -619,7 +619,7 @@ public static class Metrics
         public const double DefaultHeight = 232;
         public const double MinHeight = 140;
 
-        /// <summary>In a drawer lower than this, "Send selection to thread" is in the foot's row: over it, the text would have under two lines left (PLACEHOLDER).</summary>
+        /// <summary>In a drawer lower than this, "Send selection to thread" is in the foot's row: over it, the text would have under two lines left.</summary>
         public const double RoomySelectionHeight = 178;
         public const double MostOfWindow = 0.6;
 
@@ -659,7 +659,7 @@ public static class Metrics
         /// <summary>Over a shell's text in the lowest drawer, where there is nothing under it (TerminalDrawer, "At its lowest").</summary>
         public const double LowTextTop = 4;
 
-        /// <summary>The cursor of the user's shell as the frame draws it; as a line under or beside a character, and round one that hasn't the keys (PLACEHOLDER).</summary>
+        /// <summary>The cursor of the user's shell as the frame draws it; as a line under or beside a character, and round one that hasn't the keys (DQ-398).</summary>
         public const double ShellCursorWidth = 7;
         public const double ShellCursorHeight = 14;
         public const double ShellCursorLine = 2;
@@ -668,7 +668,7 @@ public static class Metrics
         /// <summary>The thickness of an underline in the user's shell.</summary>
         public const double ShellLine = 1;
 
-        /// <summary>The scroll bar of the user's shell (PLACEHOLDER: the frame has none): how far from the view's edge, and the least its thumb is.</summary>
+        /// <summary>The scroll bar of the user's shell (DQ-399): how far from the view's edge, and the least its thumb is.</summary>
         public const double ShellThumbMargin = 3;
         public const double ShellThumbLeast = 24;
         /// <summary>Split (WsTerminal): two tabs side by side, a line between them, and the accent over the one with the keys.</summary>
@@ -697,7 +697,7 @@ public static class Metrics
         public const double ChipRadius = 8;
         public const double ChipGap = 8;
 
-        /// <summary>How many lines of the message's chips are drawn at once, the half to show that there are more (PLACEHOLDER: the frame has one chip).</summary>
+        /// <summary>How many lines of the message's chips are drawn at once, the half to show that there are more (the frame has one chip; the two and a half are the designer's, 2026-12-27).</summary>
         public const double ChipLines = 2.5;
 
         /// <summary>The space round a × in a tab, so it can be pressed: the lock's place, and as much again on each side.</summary>
@@ -756,7 +756,7 @@ public static class Metrics
         public static readonly Thickness ChipPadding = new(10, 4, 8, 4);
         public static readonly Thickness ChipRemovePadding = new(2, 0);
 
-        /// <summary>A sent message's chip has no ×, so its sides are alike (PLACEHOLDER, DQ-395).</summary>
+        /// <summary>A sent message's chip has no ×, so its sides are alike (DQ-395).</summary>
         public static readonly Thickness SentChipPadding = new(10, 4);
     }
 
@@ -2004,7 +2004,7 @@ public static class Metrics
         public static double TextHeight(double linesHeight, double windowHeight) => Math.Min(linesHeight, TextMaxHeight(windowHeight));
     }
 
-    /// <summary>A question with a text to read (feature 0045; PLACEHOLDER): the wide dialog, the text on term-bg as a link's address, at most fourteen lines high.</summary>
+    /// <summary>A question with a text to read (feature 0045; TerminalMessages): the wide dialog, the text on term-bg as a link's address, at most fourteen lines high.</summary>
     public static class TextDialog
     {
         public const double TextInset = 8;

@@ -309,7 +309,7 @@ public sealed partial class TerminalViewModel : ObservableObject, IDisposable
         }
 
         IsMaximised = false;
-        _attach(new MessageAttachment(string.Empty, lines.Text) { Source = AttachmentSource.Shell });
+        _attach(new MessageAttachment(string.Empty, lines.Text) { Source = AttachmentSource.Shell, ShownAs = Shells.LabelOf(from) is { } shell ? ShellSentences.SelectedIn(shell) : null });
         FocusMoves?.Invoke(TerminalFocus.Composer);
     }
 

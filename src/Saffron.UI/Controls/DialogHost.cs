@@ -271,6 +271,11 @@ public sealed class DialogHost : ContentView
         _parts.Spacing = Metrics.Dialog.Gap;
         Label title = TitleFor(request);
         _parts.Add(title);
+        if (request.Caption is { } caption)
+        {
+            _parts.Add(Quiet(caption, TextStyles.Mono11));
+        }
+
         if (request.Link is { } link)
         {
             AddLink(request, link);
@@ -285,6 +290,7 @@ public sealed class DialogHost : ContentView
             if (request.Points.Count > 0)
             {
                 VerticalStackLayout points = new() { Spacing = 0 };
+                DesignId.SetId(points, "ul:dialog points");
                 foreach (string point in request.Points)
                 {
                     points.Add(PointRow(point));
@@ -308,7 +314,14 @@ public sealed class DialogHost : ContentView
 
         if (request.Closing is { } closing)
         {
-            _parts.Add(Paragraph([new DialogRun(closing)]));
+            Label last = Paragraph([new DialogRun(closing)]);
+            DesignId.SetId(last, "p:dialog closing");
+            _parts.Add(last);
+        }
+
+        if (request.Reminder is { } reminder)
+        {
+            _parts.Add(Quiet(reminder, TextStyles.CaptionWrap));
         }
 
         if (request.Field is { } field)
@@ -352,6 +365,14 @@ public sealed class DialogHost : ContentView
         }
 
         _parts.Add(row);
+    }
+
+    private static Label Quiet(string words, string style)
+    {
+        Label label = new() { Text = words };
+        label.SetDynamicResource(StyleProperty, style);
+        label.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+        return label;
     }
 
     private static Grid Working(Label words)

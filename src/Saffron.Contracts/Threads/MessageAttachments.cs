@@ -17,6 +17,9 @@ public sealed record MessageAttachment(string Command, string Text)
 {
     public AttachmentSource Source { get; init; }
 
+    /// <summary>What the message box calls the place its lines are from: "Selected in Shell 1". It is for the user before they send, so it isn't sent or kept.</summary>
+    public string? ShownAs { get; init; }
+
     public int LineCount => Text.AsSpan().Count('\n') + 1;
 
     /// <summary>Its name alone: a log or an exception must never hold the text.</summary>

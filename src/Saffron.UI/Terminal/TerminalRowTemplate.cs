@@ -8,7 +8,7 @@ namespace Saffron.UI.Terminal;
 /// <summary>
 /// One line of a command's text (WsTerminal: Geist Mono 12 at 1.7): the command and Saffron's own words in the secondary ink, a printed line in its own
 /// colours and weights, and a selected one in the title ink on <c>selection-bg</c>, as wide as its text. No line wraps; one that goes on past the view has
-/// a mark at the view's edge (PLACEHOLDER), as its end can be far behind blanks.
+/// a mark at the view's edge, as its end can be far behind blanks.
 /// </summary>
 /// <param name="selection">The lines selected in the shown tab.</param>
 public sealed class TerminalRowTemplate(Func<LineSelection?> selection) : IVirtualRowTemplate
@@ -65,7 +65,7 @@ public sealed class TerminalRowTemplate(Func<LineSelection?> selection) : IVirtu
     }
 
     /// <summary>
-    /// Saffron's own words (PLACEHOLDER: the frame draws the end as a printed line): in the text font under a rule as wide as the view, neither of which a
+    /// Saffron's own words (in the secondary ink, which no printed line has): in the text font under a rule as wide as the view, neither of which a
     /// program's output can have, and named as Saffron's to a screen reader.
     /// </summary>
     private sealed class NoteView : ContentView

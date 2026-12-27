@@ -268,6 +268,12 @@ public sealed record DialogRequest(
     /// <summary>Under the body, each with a bullet: reasons of which there are several (TerminalMessages, DQ-405).</summary>
     public IReadOnlyList<string> Points { get; init; } = [];
 
+    /// <summary>Under the title, small: what <see cref="Text"/> is.</summary>
+    public string? Caption { get; init; }
+
+    /// <summary>Between <see cref="Text"/> and the buttons, in the quiet ink: what to look at in it.</summary>
+    public string? Reminder { get; init; }
+
     /// <summary>The body says what is under way: a spinner turns before it.</summary>
     public bool IsWorking { get; init; }
 

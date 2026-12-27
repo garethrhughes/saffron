@@ -4,7 +4,6 @@
   "elements": [
     {
       "id": "button:Shell 1",
-      "reference": "button:fish",
       "compare": [
         "x",
         "y",

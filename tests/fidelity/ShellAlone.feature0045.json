@@ -30,10 +30,7 @@
    "id": "div:shell-bar"
   },
   {
-   "id": "span:shell-folder"
-  },
-  {
-   "id": "span:shell-state"
+   "id": "span:shell-where"
   },
   {
    "id": "pre:shell"

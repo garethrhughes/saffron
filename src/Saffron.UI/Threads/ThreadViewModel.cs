@@ -175,7 +175,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Terminal.WaitingAsked += RevealCard;
         _terminalFromMenu = new RelayCommand(TerminalFromMenu);
         MoreMenu = BuildMoreMenu();
-        Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders) { IsKeyRepeat = () => services.Keyboard.IsRepeat, AttachmentsGuard = new CardPointerGuard(services.Time, services.Keyboard), OpenAttachment = _files.OpenUnsent, DeleteThreadCommand = RequestDeleteCommand, RunAgainCommand = new AsyncRelayCommand(() => RetryAsync(note: null, [])), StartNowCommand = new AsyncRelayCommand(StartNowAsync), StartNowGuard = new CardPointerGuard(services.Time, services.Keyboard), ResumeQueueCommand = new AsyncRelayCommand(() => Task.Run(() => services.Threads.ResumeQueueAsync(CancellationToken.None))) };
+        Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders) { IsKeyRepeat = () => services.Keyboard.IsRepeat, AttachmentsGuard = new CardPointerGuard(services.Time, services.Keyboard), OpenAttachment = attachment => _files.OpenUnsent(attachment, Composer!.ShellNote), DeleteThreadCommand = RequestDeleteCommand, RunAgainCommand = new AsyncRelayCommand(() => RetryAsync(note: null, [])), StartNowCommand = new AsyncRelayCommand(StartNowAsync), StartNowGuard = new CardPointerGuard(services.Time, services.Keyboard), ResumeQueueCommand = new AsyncRelayCommand(() => Task.Run(() => services.Threads.ResumeQueueAsync(CancellationToken.None))) };
 
         Composer.HoldAttachments(memory.Attachments);
 

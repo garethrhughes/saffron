@@ -3,7 +3,7 @@ using Saffron.Contracts.Threads;
 
 namespace Saffron.UI.Terminal;
 
-/// <summary>The terminal drawer's words (feature 0044; frame WsTerminal). Those no frame draws are PLACEHOLDERS (DQ-392 to DQ-395).</summary>
+/// <summary>The terminal drawer's words (feature 0044; frame WsTerminal). TerminalDrawer and TerminalMessages have those it lacks.</summary>
 public static class TerminalSentences
 {
     /// <summary>A tab's command is cut to this many characters, the ellipsis one of them (AC-6).</summary>
@@ -126,6 +126,8 @@ public static class TerminalSentences
 
     /// <summary>A chip's second half (AC-14).</summary>
     public static string LinesFromTerminal(int count) => count == 1 ? "1 line from the terminal" : string.Create(CultureInfo.InvariantCulture, $"{count} lines from the terminal");
+
+    public static string LineCount(int count) => string.Create(CultureInfo.InvariantCulture, $"{count} {(count == 1 ? "line" : "lines")}");
 
     /// <summary>A chip's second word: the user's own shell is named, as a command isn't.</summary>
     public static string LinesFrom(AttachmentSource source, int count) => source == AttachmentSource.Shell ? ShellSentences.LinesFromShell(count) : LinesFromTerminal(count);

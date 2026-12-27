@@ -5,7 +5,7 @@ using Saffron.UI.Threads;
 namespace Saffron.UI.Terminal;
 
 /// <summary>
-/// The words about the user's own shell (feature 0045). Those the feature brief writes are the brief's; the rest are PLACEHOLDERS for the designer. A program's name and a folder in
+/// The words about the user's own shell (feature 0045). The designer has seen them (TerminalMessages, TerminalDrawer; 2026-12-27). A program's name and a folder in
 /// them come cleaned from the engine.
 /// </summary>
 public static class ShellSentences
@@ -127,7 +127,7 @@ public static class ShellSentences
     public static string GoesTo(string provider) => $"This goes to {provider} when you send. Check it for passwords and keys.";
 
     /// <summary>A chip's words: "3 lines from your shell".</summary>
-    public static string LinesFromShell(int count) => string.Create(CultureInfo.InvariantCulture, $"{count} {(count == 1 ? "line" : "lines")} {FromYourShell}");
+    public static string LinesFromShell(int count) => $"{TerminalSentences.LineCount(count)} {FromYourShell}";
 
     /// <summary>"Shell 1": never named by a program (AC-13a).</summary>
     public static string Tab(int number) => string.Create(CultureInfo.InvariantCulture, $"Shell {number}");

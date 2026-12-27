@@ -134,12 +134,13 @@ public sealed class FileViewer(ThreadServices services, ThreadId thread, Cancell
     }
 
     /// <summary>Lines of the user's shell on a message that isn't sent yet (feature 0045, AC-18a): the exact text, in Saffron's own colours, to look through before it goes; what can't be seen in it is its code.</summary>
-    public void OpenUnsent(MessageAttachment attachment)
+    /// <param name="reminder">Where it goes, said there too (DQ-407).</param>
+    public void OpenUnsent(MessageAttachment attachment, string reminder)
     {
         ArgumentNullException.ThrowIfNull(attachment);
         if (Interlocked.Exchange(ref _open, 1) == 0)
         {
-            _ = ShowAsync(() => Task.FromResult(FileViewSentences.DialogFor(Terminal.ShellSentences.AttachmentTitle, new FileViewText(SeenText.Of(attachment.Text), IsMarkdown: false))));
+            _ = ShowAsync(() => Task.FromResult(Terminal.ShellDialogs.Lines(attachment.Text, attachment.LineCount, attachment.ShownAs, reminder)));
         }
     }
 
@@ -157,7 +158,8 @@ public sealed class FileViewer(ThreadServices services, ThreadId thread, Cancell
 
         return lines is null
             ? new DialogRequest(title, [new DialogRun(Terminal.TerminalSentences.UnreadableText)], [], [new DialogButton(FileViewSentences.Close, DialogButtonKind.Ghost)], FocusedButton: 0, CancelButton: 0, LiteralTitle: true)
-            : FileViewSentences.DialogFor(title, new FileViewText(isFromShell ? SeenText.Of(string.Join('\n', lines)) : string.Join('\n', lines), IsMarkdown: false));
+            : isFromShell ? Terminal.ShellDialogs.Lines(string.Join('\n', lines), lines.Count, from: null, reminder: null)
+            : FileViewSentences.DialogFor(title, new FileViewText(string.Join('\n', lines), IsMarkdown: false));
     }
 
     private async Task ShowAsync(Func<Task<DialogRequest>> ask)

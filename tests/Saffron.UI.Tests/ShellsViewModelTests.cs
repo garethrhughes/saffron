@@ -1157,20 +1157,24 @@ public sealed class ShellsViewModelTests : IDisposable
     public async Task Lines_of_a_shell_become_a_chip_that_says_so_and_opens_their_exact_text()
     {
         ThreadViewModel thread = await ShownAsync();
-        await OpenAsync(thread);
+        ShellTabItem tab = await OpenAsync(thread);
         _moves.Clear();
 
-        Ui(() => thread.Terminal.SendShellSelection(() => Task.FromResult<ShellSelectionText?>(new ShellSelectionText("$ make\n**ok**"))));
+        Ui(() => thread.Terminal.SendShellSelection(() => Task.FromResult<ShellSelectionText?>(new ShellSelectionText("$ make\n**ok**")), tab.Id));
         await _harness.Ui.Until(() => thread.Composer.HasAttachments);
 
-        thread.Composer.AttachmentsToSend.Single().ShouldBe(new MessageAttachment(string.Empty, "$ make\n**ok**") { Source = AttachmentSource.Shell });
+        thread.Composer.AttachmentsToSend.Single().ShouldBe(new MessageAttachment(string.Empty, "$ make\n**ok**") { Source = AttachmentSource.Shell, ShownAs = "Selected in Shell 1" });
         AttachmentChip chip = thread.Composer.Attachments.Single();
-        (chip.Command, chip.Lines, chip.AccessibleName).ShouldBe((string.Empty, "2 lines from your shell", "2 lines from your shell"));
+        (chip.Command, chip.Lines, chip.AccessibleName).ShouldBe(("Selected in Shell 1", "2 lines from your shell", "Selected in Shell 1, 2 lines from your shell"));
+        chip.RemoveName.ShouldBe("Remove Selected in Shell 1, 2 lines from your shell");
         thread.Composer.ShellNote.ShouldBe($"This goes to {_harness.Providers.Words.Provider} when you send. Check it for passwords and keys.");
         _moves.ShouldBe([TerminalFocus.Composer]);
         Ui(() => chip.OpenCommand!.Execute(null));
         DialogRequest text = await QuestionAsync();
-        (text.Title, string.Join('\n', text.File!.Lines.Select(row => row.Text))).ShouldBe((ShellSentences.AttachmentTitle, "$ make\n**ok**"));
+        (text.Title, text.Caption, string.Join('\n', text.Text!.Rows.Select(row => row.Text))).ShouldBe((ShellSentences.AttachmentTitle, "Selected in Shell 1 \u00b7 2 lines", "$ make\n**ok**"));
+
+        // DQ-407: the reminder stands here again.
+        text.Reminder.ShouldBe(thread.Composer.ShellNote);
     }
 
     [Fact]
@@ -1184,7 +1188,7 @@ public sealed class ShellsViewModelTests : IDisposable
 
         Ui(() => thread.Composer.Attachments.Single().OpenCommand!.Execute(null));
 
-        (await QuestionAsync()).File!.Lines.Single().Text.ShouldBe("a\u0301\u0302\u0303\u0304\\u{0305} \\u{200B}b");
+        (await QuestionAsync()).Text!.Rows.Single().Text.ShouldBe("a\u0301\u0302\u0303\u0304\\u{0305} \\u{200B}b");
         thread.Composer.AttachmentsToSend.Single().Text.ShouldBe(text);
     }
 
@@ -1198,7 +1202,7 @@ public sealed class ShellsViewModelTests : IDisposable
         Ui(() => thread.Rows.Rows.OfType<UserMessageRow>().Single().Attachments.Single().OpenCommand.Execute(null));
 
         DialogRequest text = await QuestionAsync();
-        (text.Title, text.File!.Lines.Single().Text).ShouldBe((ShellSentences.AttachmentTitle, "ok\\u{200B}"));
+        (text.Title, text.Caption, text.Text!.Rows.Single().Text, text.Reminder).ShouldBe((ShellSentences.AttachmentTitle, "1 line", "ok\\u{200B}", null));
     }
 
     [Fact]

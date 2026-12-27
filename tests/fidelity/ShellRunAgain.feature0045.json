@@ -6,7 +6,13 @@
    "id": "div:dialog"
   },
   {
+   "id": "ul:dialog points"
+  },
+  {
    "id": "div:dialog text"
+  },
+  {
+   "id": "p:dialog closing"
   },
   {
    "id": "button:dialog Cancel"

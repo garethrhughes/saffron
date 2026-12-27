@@ -718,6 +718,9 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     private void Say(string notice, bool warns = false, ShellId? at = null, string? copy = null) =>
         Said = notice.Length == 0 ? null : new ShellNotice(notice, warns, at ?? (Active == DrawerPane.Right ? Right : Left)?.Id, copy);
 
+    /// <summary>"Shell 1"; null when its tab is gone.</summary>
+    internal string? LabelOf(ShellId? shell) => Find(shell)?.Label;
+
     private string NameOf(ShellId shell) => Find(shell)?.Label ?? ShellSentences.YourShell;
 
     private ShellTabItem? Find(ShellId? shell) => shell is { } id ? Tabs.FirstOrDefault(tab => tab.Id == id) : null;
