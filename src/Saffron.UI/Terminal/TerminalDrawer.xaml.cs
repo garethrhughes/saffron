@@ -366,15 +366,28 @@ public sealed partial class TerminalDrawer : ContentView
             pane.Tab is { Tab.IsRunning: true, IsLost: false } ? () => Do(terminal.Paste) : null,
             pane.Tab is { IsLost: false } ? () => Do(terminal.SelectAll) : null,
             terminal.HasSelection ? Send : null);
+
+        // It is laid out unseen first, as the thread's menu is: measured before that, it is higher than it will be, and opens away from the press.
         double x = pane.X + Body.X + at.X, y = pane.Y + Body.Y + at.Y;
-        Microsoft.Maui.Graphics.Size size = ((IView)Menu).Measure(double.PositiveInfinity, double.PositiveInfinity);
         double most = Metrics.Terminal.MenuMargin;
-        Menu.Margin = new Thickness(Math.Clamp(x, most, Math.Max(most, Width - size.Width - most)), Math.Clamp(y, most, Math.Max(most, Height - size.Height - most)), 0, 0);
-        if (!Menu.FocusFirst())
+        Menu.Opacity = 0;
+        Menu.Margin = new Thickness(most, most, 0, 0);
+
+        // The keys don't stay in the shell under an open menu: they wait here until it is seen, and for as long as it is open when every entry is dimmed.
+        pane.FocusBar();
+        IReadOnlyList<PopupMenuItem> items = shells.Menu;
+        shells.Frames.AfterPaint(() =>
         {
-            // Every entry is dimmed. The keys don't stay in the shell under an open menu.
-            pane.FocusBar();
-        }
+            // Closed since, or opened again.
+            if (!shells.IsMenuOpen || !ReferenceEquals(shells.Menu, items))
+            {
+                return;
+            }
+
+            Menu.Margin = new Thickness(Math.Clamp(x, most, Math.Max(most, Width - Menu.Width - most)), Math.Clamp(y, most, Math.Max(most, Height - Menu.Height - most)), 0, 0);
+            Menu.Opacity = 1;
+            Menu.FocusFirst();
+        });
 
         void Do(Action act)
         {

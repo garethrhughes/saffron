@@ -1273,6 +1273,42 @@ public sealed class ShellPageTests : IDisposable
         _keys.ShouldBe(Pane("LeftPane").Bar);
     }
 
+    /// <summary>
+    /// The menu is placed by the height it is laid out at: measured before that, a low drawer had it 67 px away from the press. It isn't seen until then, and the keys wait on
+    /// the bar, as nothing typed meanwhile is for the shell.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_menu_is_placed_once_it_is_laid_out(bool isClosedFirst)
+    {
+        ShellTerminal terminal = await PlacedAsync();
+        PopupMenuView menu = (PopupMenuView)_drawer.FindByName("Menu");
+        Ui(() => Give(terminal));
+        _harness.Keyboard.HoldsFrames = true;
+
+        Ui(() => terminal.Pressed(ShellKey.Of("M", ShellModifiers.Control | ShellModifiers.Shift)));
+        Turn();
+        (Tabs.IsMenuOpen, menu.Opacity, _keys).ShouldBe((true, 0d, Pane("LeftPane").Bar));
+
+        if (isClosedFirst)
+        {
+            Ui(() => _harness.Keyboard.Press(Escape).ShouldBeTrue());
+        }
+
+        Turn();
+        Ui(_harness.Keyboard.Paint);
+        (Tabs.IsMenuOpen, menu.Opacity).ShouldBe((!isClosedFirst, isClosedFirst ? 0d : 1d));
+        if (isClosedFirst)
+        {
+            _keys.ShouldBe(Pane("LeftPane").Bar);
+            return;
+        }
+
+        menu.Height.ShouldBeGreaterThan(0);
+        (menu.Margin.Top + menu.Height).ShouldBeLessThanOrEqualTo(_drawer.Height - Metrics.Terminal.MenuMargin);
+    }
+
     /// <summary>IS-13: with the prompt out of view a Return brings it back and runs nothing; the next one runs what is seen there.</summary>
     [Theory]
     [InlineData(false)]

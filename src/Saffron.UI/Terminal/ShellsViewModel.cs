@@ -196,6 +196,9 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     /// <summary>A key held down since an earlier press.</summary>
     internal bool IsKeyHeld => _services.Keyboard.IsRepeat;
 
+    /// <summary>The window's frames, for what is placed once it has been laid out.</summary>
+    internal IPressTiming Frames => _services.Keyboard;
+
     /// <summary>Holds back a press of the pointer that wasn't for what is there now.</summary>
     internal CardPointerGuard NewGuard() => new(_services.Time, _services.Keyboard);
 

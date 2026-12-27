@@ -232,6 +232,9 @@ scrolled past.
   - A held Enter that chose an entry opened and closed the row under it, four times in two seconds in the drive: `The_key_that_chose_an_entry_presses_nothing_else_while_it_is_held`, the drive.
   - The two notes under "What differs from the delta".
 - **With main's round C** (0d2d5c31): a command's words were cut for a link that takes no room, with every test green; `A_commands_words_have_all_the_room_the_link_leaves_them`.
+- **A shell's menu** (features 0045 and 0047) was measured before it was laid out too: in a low drawer it opened 67 px higher and up to 39 px further left than a press beside it. It is now placed as the thread's is, after a frame unseen:
+  `The_menu_is_placed_once_it_is_laid_out`, and `check-shell-page.sh` at three heights.
+- **With main's round B** (1dbeae95): only the changelog conflicted. Commit and push rows are passed over, so their new marks change no copy; the thread stays put for its own scroller alone, so the Commit panel still brings a refusal into view.
 
 **Known limits of the copies**
 
