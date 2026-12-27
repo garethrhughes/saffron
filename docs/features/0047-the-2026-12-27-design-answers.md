@@ -90,8 +90,8 @@ Built 2026-12-27; not yet reviewed. Every item of the delta is built but the Rev
 - [x] The waiting strip, the warnings' strip, the publish stop's strip, the progress in the footer (delta 5, 6, 10).
 - [x] The switches, the pull request's fields, the saved token's line, the token dialog, "This branch" (delta 7, 8, 9, 11).
 - [x] The workflow strip at 46 and WsDone's geometry (delta 13).
-- [ ] The guards of the frames that moved, pinned again (`tests/fidelity/*.reference.json`).
-- [ ] The final checks: solution tests, geometry in three themes, 960 by 640, the keyboard.
+- [x] The guards of the frames that moved, pinned again (`tests/fidelity/*.reference.json`).
+- [x] The final checks: solution tests, geometry in three themes, 960 by 640, the keyboard.
 
 **The words that wait for infosec (AC-5).** `SecurityWords` has one switch for each group, all off: the warnings, the refusals, the worktree refusals, the line about a
 project's own agent. Off, a refusal has its three parts with the built words split among them. Both forms are written and tested, so an answer is a change of one word in the code.
