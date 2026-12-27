@@ -67,8 +67,11 @@ Called *the checker* here. The name the user sees is for the designer.
    - An adapter offers the switch only when its call has no tools, the provider's own included, no memory, and Saffron's instructions apart from
      the message, by the same contract tests for each.
    - If a model's answers go to another company than the thread's own, the user is asked before the first call.
-   - **A model that hasn't been tested** (infosec's advice, waits for the owner): it can be chosen after a warning, is marked on the thread, and is
-     never a default. Network commands and threads in My checkout stay with the user. **One that was tested and failed** can't be chosen.
+   - **A model that hasn't been tested** can be chosen after a warning, is marked on the thread and is never a default. It then answers everything a
+     tested one would, the network and My checkout included (Gareth Hughes, 2026-12-27: "Allow it, warning only"; infosec advised keeping those
+     two for the user: a security exception, for R-100). The warning says that it hasn't passed Saffron's test, that it may allow commands that
+     lose or change files or send them away, and that files git ignores can't be brought back.
+   - **One that was tested and failed** can't be chosen (infosec's advice; told to the owner the same day, who can change it).
 
 ## What it does not protect against
 
