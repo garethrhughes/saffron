@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsEmpty",
- "note": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections: nothing added yet (DQ-316 to DQ-330, provisional).",
+ "note": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections: nothing added yet (DQ-316 to DQ-330, answered 2026-12-27: feature 0047, round A).",
  "elements": [
   {
    "id": "header:top-bar"
@@ -80,9 +80,6 @@
   },
   {
    "id": "div:list"
-  },
-  {
-   "id": "p:MCP servers"
   },
   {
    "id": "p:footer"

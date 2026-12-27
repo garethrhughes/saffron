@@ -34,6 +34,12 @@ public static class ControlClasses
 
     /// <summary>A small text button with a border, no fill and the danger ink: a connection's Remove (Connections).</summary>
     public const string TextSmallGhostDanger = "text-small-ghost-danger";
+
+    /// <summary>A small text button with no border and no fill: Cancel, Take it out (ConnectionsAdd).</summary>
+    public const string TextSmallGhost = "text-small-ghost";
+
+    /// <summary>A small filled text button: Save (ConnectionsAdd).</summary>
+    public const string TextSmallFilled = "text-small-filled";
     public const string TextGhost = "text-ghost";
     public const string TextGhostDanger = "text-ghost-danger";
 

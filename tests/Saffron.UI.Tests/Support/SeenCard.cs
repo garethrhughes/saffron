@@ -23,15 +23,16 @@ internal static class SeenCard
             QuestionCardRow row => row.Sight,
             _ => null,
         };
-        sight?.Add(new Sighting(size.Width, size.Height, 0, size.Height));
+        Sighting[] boxes = [.. ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<ReadBox>().Where(box => box.IsVisible).Select(box => new Sighting(box.Pane.Width, box.ContentHeight, 0, box.ContentHeight))];
+        sight?.Add(new Sighting(size.Width, size.Height, 0, size.Height), boxes);
         return view;
     }
 
-    public static Size Lay(View view)
+    public static Size Lay(View view, double width = 600)
     {
         LaidOut.Attach(view);
-        Size size = ((IView)view).Measure(600, double.PositiveInfinity);
-        ((IView)view).Arrange(new Rect(0, 0, 600, size.Height));
+        Size size = ((IView)view).Measure(width, double.PositiveInfinity);
+        ((IView)view).Arrange(new Rect(0, 0, width, size.Height));
         return size;
     }
 }

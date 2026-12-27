@@ -17,6 +17,21 @@ internal sealed class LaidOutRows : IVirtualRowTemplate
     {
         View view = TranscriptRowTemplate.Instance.Create(key);
         view.BindingContextChanged += (_, _) => LaidOut.Attach(view);
+
+        // What a row makes for the first that needs it, as a platform gives it its place when it is added.
+        view.DescendantAdded += (_, args) =>
+        {
+            if (args.Element is View added)
+            {
+                LaidOut.Attach(added);
+            }
+
+            // A box that scrolls by itself goes where it is asked to.
+            if (args.Element is IScrollViewController box)
+            {
+                box.ScrollToRequested += (_, asked) => box.SetScrolledPosition(asked.ScrollX, asked.ScrollY);
+            }
+        };
         return view;
     }
 }

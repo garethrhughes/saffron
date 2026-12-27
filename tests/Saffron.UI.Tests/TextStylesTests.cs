@@ -58,7 +58,7 @@ public sealed class TextStylesTests
     {
         string[] bold = [.. TextStyles.All.Where(spec => TextStyles.Resolve(spec, TextRendering.Gtk4Pango).Bold).Select(spec => spec.Key)];
 
-        bold.ShouldBe([TextStyles.Eyebrow, TextStyles.Badge]);
+        bold.ShouldBe([TextStyles.Eyebrow, TextStyles.EyebrowWrap, TextStyles.Badge]);
         Fonts.Face(Spec(TextStyles.Eyebrow).FontAlias).Weight.ShouldBe(700);
     }
 
@@ -88,7 +88,7 @@ public sealed class TextStylesTests
     {
         string[] mono = [.. TextStyles.All.Where(spec => Fonts.Face(spec.FontAlias).Family == "Geist Mono").Select(spec => spec.Key)];
 
-        mono.ShouldBe([TextStyles.Mono11, TextStyles.StepperValue, TextStyles.Mono12, TextStyles.Mono12Semibold, TextStyles.Mono12Wrap, TextStyles.MonoChip, TextStyles.KeyCap, TextStyles.TopBarShortcut, TextStyles.Code, TextStyles.ToolRow, TextStyles.ReturnedMono, TextStyles.ToolStatus, TextStyles.ToolTail, TextStyles.CommandBox, TextStyles.DiffLine, TextStyles.DiffMark, TextStyles.DiffDivider, TextStyles.DiffTag, TextStyles.ProposedName, TextStyles.StageJson, TextStyles.StageGiven, TextStyles.PathLink, TextStyles.FileViewTitle, TextStyles.FileViewText]);
+        mono.ShouldBe([TextStyles.Mono11, TextStyles.StepperValue, TextStyles.Mono12, TextStyles.Mono12Semibold, TextStyles.Mono12Wrap, TextStyles.MonoChip, TextStyles.KeyCap, TextStyles.TopBarShortcut, TextStyles.Code, TextStyles.WordWrap, TextStyles.ConnectionName, TextStyles.ImportedFile, TextStyles.ToolRow, TextStyles.ReturnedMono, TextStyles.ToolStatus, TextStyles.ToolTail, TextStyles.CommandBox, TextStyles.OutsideText, TextStyles.DiffLine, TextStyles.DiffMark, TextStyles.DiffDivider, TextStyles.DiffTag, TextStyles.ProposedName, TextStyles.StageJson, TextStyles.StageGiven, TextStyles.PathLink, TextStyles.FileViewTitle, TextStyles.FileViewText]);
     }
 
     [Fact]

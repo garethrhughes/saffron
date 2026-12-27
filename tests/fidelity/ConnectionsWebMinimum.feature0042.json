@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsWebMinimum",
- "note": "Feature 0042, slice 6c. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: a web server, connected, with a key kept and one that was entered for another address of the site (DQ-372 to DQ-377, provisional).",
+ "note": "Feature 0042, slice 6c. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: a web server, connected, with a key kept and one that was entered for another address of the site (DQ-372 to DQ-377, answered 2026-12-27: feature 0047, round A).",
  "elements": [
   {
    "id": "header:top-bar"
@@ -82,7 +82,7 @@
    "id": "div:list"
   },
   {
-   "id": "p:MCP servers"
+   "id": "p:Yours"
   },
   {
    "id": "button:connection docs"
@@ -109,13 +109,19 @@
    "id": "input:address"
   },
   {
-   "id": "span:Environment"
+   "id": "h3:Environment"
+  },
+  {
+   "id": "button:Add a value"
   },
   {
    "id": "div:value Authorization"
   },
   {
    "id": "div:value X-Workspace"
+  },
+  {
+   "id": "div:kept values"
   },
   {
    "id": "h3:Tools it offers"

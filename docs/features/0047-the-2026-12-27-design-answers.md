@@ -7,7 +7,7 @@
 
 | Round | Delta | Questions | Status |
 |---|---|---|---|
-| A, connections | [DELTA-2026-12-27-connections-answers](../design/DELTA-2026-12-27-connections-answers.md) | DQ-289 to DQ-342, DQ-345 to DQ-353, DQ-372 to DQ-390 | In build |
+| A, connections | [DELTA-2026-12-27-connections-answers](../design/DELTA-2026-12-27-connections-answers.md) | DQ-289 to DQ-342, DQ-345 to DQ-353, DQ-372 to DQ-390 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of 0bdf1dd2: see "As built" below |
 | B, committing, pushing and pull requests | [DELTA-2026-12-27-commit-answers](../design/DELTA-2026-12-27-commit-answers.md) | DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to DQ-280, DQ-285, DQ-288 | Queued: starts when round A is merged |
 | C, the terminal | [DELTA-2026-12-27-terminal-answers](../design/DELTA-2026-12-27-terminal-answers.md) | DQ-391 to DQ-411 and the unnumbered items of 0044 and 0045 | Queued: starts when round B is merged |
 | D, commands, the sandbox and the network | [DELTA-2026-12-27-commands-answers](../design/DELTA-2026-12-27-commands-answers.md) | DQ-226 to DQ-234, DQ-237 to DQ-239, DQ-241, DQ-242, DQ-270, DQ-272 to DQ-276, DQ-282, DQ-286 | Queued: starts when round C is merged |
@@ -34,6 +34,41 @@
 - **A-4.** 7a's rule holds on the approval card: Allow counts only once everything that has to be read has been in view for 250 ms, inside the boxes of at most 320 too. Copy never counts as reading.
 - **A-5.** **Open it** and **Why** lead to the connection, or to the project's file, with that part in view. They change nothing by themselves.
 - **A-6.** Left over deletes nothing without the press it needs today. Its count is what is still kept, not what was.
+
+**As built** (2026-12-27):
+
+- **The sign-in dialog** is 520 wide, as drawn, and 600 only where its details would get too little height. The warnings of who gets the access are never something to scroll to (feature 0043, infosec B-1 and B-3).
+- **A dialog's button outside the window is a defect in every frame**, listed or not: `check-geometry.sh` fails it.
+- **What counts as seen is what was drawn.** A box's scroller had a colour, which GTK painted over 40 px at each of its ends, and its height counted room GTK doesn't scroll to. The drive `connection-read` (`check-slice2b.sh`)
+  reads 60 numbered lines by Page Down, Show it and the wheel, and in an opened row, at both sizes: each line has to have been whole in the pixels before anything allows.
+- **A title has to be seen only on a connection's card**, where it names the agent and the connection. A command that is whole in view isn't held for its title.
+- **An opened call says who allowed it**, also where nothing of it was kept.
+- **A connection's opened row is as high as its boxes**, whose texts wrap; every other tool row's height is still counted, never measured.
+
+**Open questions for the designer** (built as said here; numbered when they are sent):
+
+- The page
+  - A project's name in a list heading is in capitals, as the heading is. Is that right for a name?
+  - A list row gives its reason in its accessible name only. Is that enough?
+  - Left over's page stays open, with "Nothing is left over any more."
+  - An agent's chip keeps its cross, which the frame doesn't have.
+  - A tool's description folds at 125 characters or two lines.
+- Add, and values
+  - The keyboard begins in Name, though Transport stands first.
+  - Each refused folder has a warned card, and the reason line above them is hidden then.
+  - "Enter a key" shows only when exactly one kept key waits.
+  - The client id is entered in a second card, under the sign-in card.
+- In a thread
+  - DQ-313 gives each box a heading and Copy; the frame's plain card has neither on its input. Should it?
+  - "The project's whole name: …" is the build's sentence, for a name cut at 30 characters.
+  - An opened row's boxes are indented in the block. Its tail keeps the command rows' rule and 11.5; the frame has no rule and 12.5.
+  - "failed" and "cut off" don't say who allowed the call; the opened row does.
+  - The 45 short reasons (`ConnectionCodes.Reason`) are the build's words.
+- A project's file, and Import
+  - "Before, as you accepted it" stands at the end of the card, and there is no "Now" heading.
+  - "Undo", "… goes to your keychain when you add this one." and "… is added as it is." are the build's words.
+  - The room said to be left is what remains after what is chosen.
+  - Points are marked "·", and "•" in a warned box.
 
 ## Round B: committing, pushing and pull requests
 

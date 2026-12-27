@@ -76,6 +76,9 @@ public static class TextStyles
     public const string PanelTitle = "Text.PanelTitle";
     public const string Eyebrow = "Text.Eyebrow";
 
+    /// <summary>The same where it can be longer than a line: a project's name in it.</summary>
+    public const string EyebrowWrap = "Text.EyebrowWrap";
+
     /// <summary>A side-panel section heading in sentence case (Agents and skills; delta 2026-12-07, added after review).</summary>
     public const string PanelHeading = "Text.PanelHeading";
     public const string SectionLabel = "Text.SectionLabel";
@@ -118,6 +121,29 @@ public static class TextStyles
 
     /// <summary>docs/design/ProvidersCard.dc.html: a 12px sentence at line-height 1.5 that wraps (the token hint, a row's why).</summary>
     public const string CaptionLoose = "Text.CaptionLoose";
+
+    /// <summary>A sentence with a mark before it on the connections' pages (ConnectionsAdd): 12.5 px at 1.5, wrapped.</summary>
+    public const string SaidWrap = "Text.SaidWrap";
+
+    /// <summary>A sentence of a connections page or box that has a name or a path in it (ConnectionsAdd): 13 px at 1.5, wrapped.</summary>
+    public const string BodyLoose = "Text.BodyLoose";
+
+    /// <summary>A box's own title, which can have names in it and wraps (ConnectionsAdd): <see cref="BodyMedium"/>.</summary>
+    public const string BodyMediumWrap = "Text.BodyMediumWrap";
+
+    /// <summary>What the user has to do, one step on each line (ConnectionsAdd, ConnectionsUse): 12.5 px at 1.6, wrapped.</summary>
+    public const string StepWrap = "Text.StepWrap";
+
+    /// <summary>A sentence over points, which wraps: 13 px at weight 600.</summary>
+    public const string BodySemiboldWrap = "Text.BodySemiboldWrap";
+
+    /// <summary>What stands before a word of a command, and the word: 12 px at 1.6 (ConnectionsTrust, DQ-331, DQ-377).</summary>
+    public const string WordLabel = "Text.WordLabel";
+    public const string WordWrap = "Text.WordWrap";
+
+    /// <summary>A connection's name over what is said of it, and an imported file's beside its title.</summary>
+    public const string ConnectionName = "Text.ConnectionName";
+    public const string ImportedFile = "Text.ImportedFile";
     public const string ChipLabel = "Text.ChipLabel";
     public const string ToolRow = "Text.ToolRow";
 
@@ -139,6 +165,9 @@ public static class TextStyles
 
     /// <summary>The approval card's command (WsApproval line 96): Geist Mono 12.5 at the inherited line height, wrapped.</summary>
     public const string CommandBox = "Text.CommandBox";
+
+    /// <summary>A text from outside on a connection's card (ConnectionsUse): as a command's, with lines 1.6 high.</summary>
+    public const string OutsideText = "Text.OutsideText";
 
     /// <summary>A diff line (Main.dc.html line 202): Geist Mono 12 at line height 1.7, never wrapped.</summary>
     public const string DiffLine = "Text.DiffLine";
@@ -223,8 +252,8 @@ public static class TextStyles
     /// <summary>The Commit panel's message box's line height (WsDone: 1.6).</summary>
     public const double CommitEditorLineHeight = 1.6;
 
-    /// <summary>A line of a connection's arguments: 16 px, so that one line's box is as high as the field beside it.</summary>
-    public const double ConnectionArgumentsLineHeight = Metrics.Connections.FieldLine / FieldSize;
+    /// <summary>A line of a connection's arguments (ConnectionsServers: 1.6).</summary>
+    public const double ConnectionArgumentsLineHeight = Metrics.Connections.ArgumentLine / FieldSize;
 
     public const double DefinitionEditorSize = 12.5;
     public const double DefinitionEditorLineHeight = 1.7;
@@ -258,6 +287,7 @@ public static class TextStyles
         new(SentenceWrap, Fonts.Geist400, 12.5, InheritedLineHeight, SingleLine: false),
         new(PanelTitle, Fonts.Geist600, 12, InheritedLineHeight, TrackingEm: 0.07),
         new(Eyebrow, Fonts.Geist700, 10, InheritedLineHeight, TrackingEm: 0.08),
+        new(EyebrowWrap, Fonts.Geist700, 10, InheritedLineHeight, TrackingEm: 0.08, SingleLine: false),
         new(PanelHeading, Fonts.Geist600, 12.5, InheritedLineHeight),
         new(SectionLabel, Fonts.Geist500, 11, InheritedLineHeight, TrackingEm: 0.07),
         new(GroupLabel, Fonts.Geist600, 11, InheritedLineHeight, TrackingEm: 0.07),
@@ -288,6 +318,15 @@ public static class TextStyles
         new(CaptionWrap, Fonts.Geist400, 12, InheritedLineHeight, SingleLine: false),
         new(RefusalWrap, Fonts.Geist400, 12.5, InheritedLineHeight, SingleLine: false),
         new(CaptionLoose, Fonts.Geist400, 12, LooseLineHeight, SingleLine: false),
+        new(SaidWrap, Fonts.Geist400, 12.5, LooseLineHeight, SingleLine: false),
+        new(BodyLoose, Fonts.Geist400, 13, LooseLineHeight, SingleLine: false),
+        new(BodyMediumWrap, Fonts.Geist500, 13, InheritedLineHeight, SingleLine: false),
+        new(StepWrap, Fonts.Geist400, 12.5, 1.6, SingleLine: false),
+        new(BodySemiboldWrap, Fonts.Geist600, 13, InheritedLineHeight, SingleLine: false),
+        new(WordLabel, Fonts.Geist400, 12, 1.6, SingleLine: false),
+        new(WordWrap, Fonts.GeistMono400, 12, 1.6, SingleLine: false),
+        new(ConnectionName, Fonts.GeistMono400, 13, InheritedLineHeight, SingleLine: false),
+        new(ImportedFile, Fonts.GeistMono400, 15, InheritedLineHeight, SingleLine: false),
         new(ChipLabel, Fonts.Geist500, 12, InheritedLineHeight),
         new(ToolRow, Fonts.GeistMono400, 12.5, 1.6),
         new(ReturnedValue, Fonts.Geist400, 13.5, LooseLineHeight, SingleLine: false),
@@ -297,6 +336,7 @@ public static class TextStyles
         new(ToolTail, Fonts.GeistMono400, ToolTailSize, Metrics.ToolBox.TailLineHeight / ToolTailSize),
         new(FailureTitle, Fonts.Geist600, 14, InheritedLineHeight),
         new(CommandBox, Fonts.GeistMono400, 12.5, InheritedLineHeight, SingleLine: false),
+        new(OutsideText, Fonts.GeistMono400, 12.5, 1.6, SingleLine: false),
         new(DiffLine, Fonts.GeistMono400, 12, DiffLineHeight),
         new(DiffMark, Fonts.GeistMono600, 12, InheritedLineHeight),
         new(DiffNote, Fonts.Geist400, 12, DiffLineHeight),

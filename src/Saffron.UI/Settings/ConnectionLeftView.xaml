@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- What is kept with nothing to use it (docs/design/ConnectionsTrust.dc.html, "Left over"; DQ-326, DQ-383, DQ-388): values, then sign-ins. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:s="clr-namespace:Saffron.UI.Settings"
+             x:Class="Saffron.UI.Settings.ConnectionLeftView"
+             x:DataType="s:ConnectionsViewModel">
+    <ContentView.Resources>
+        <Style x:Key="Box" TargetType="Border">
+            <Setter Property="StrokeThickness" Value="{x:Static d:Metrics+Connections.FieldBorder}" />
+            <Setter Property="Stroke" Value="{DynamicResource Color.BorderColor}" />
+            <Setter Property="BackgroundColor" Value="{DynamicResource Color.SurfaceAlt}" />
+            <Setter Property="Padding" Value="{x:Static d:Metrics+Connections.FieldPadding}" />
+            <Setter Property="StrokeShape">
+                <RoundRectangle CornerRadius="{x:Static d:Metrics+Connections.FieldRadius}" />
+            </Setter>
+        </Style>
+        <Style x:Key="Literal" TargetType="Label" BasedOn="{StaticResource Text.Mono12Wrap}">
+            <Setter Property="LineBreakMode" Value="CharacterWrap" />
+            <Setter Property="TextType" Value="Text" />
+            <Setter Property="VerticalOptions" Value="Center" />
+            <Setter Property="MaximumWidthRequest" Value="{x:Static d:Metrics+Connections.ValueNameMaxWidth}" />
+            <Setter Property="TextColor" Value="{DynamicResource Color.TitleInk}" />
+        </Style>
+        <Style x:Key="Whose" TargetType="Label" BasedOn="{StaticResource Text.CaptionWrap}">
+            <Setter Property="LineBreakMode" Value="CharacterWrap" />
+            <Setter Property="TextType" Value="Text" />
+            <Setter Property="VerticalOptions" Value="Center" />
+            <Setter Property="TextColor" Value="{DynamicResource Color.TextSecondary}" />
+        </Style>
+    </ContentView.Resources>
+
+    <ScrollView>
+        <c:WholePixelColumn x:Name="Column" d:DesignId.Id="section:left over" BackgroundColor="{DynamicResource Color.Surface}" Padding="{x:Static d:Metrics+Connections.DetailPadding}" Spacing="{x:Static d:Metrics+Connections.DetailHeaderGap}">
+            <Label d:DesignId.Id="h2:left over" Text="{x:Static s:ConnectionSentences.LeftOver}" Style="{StaticResource Text.StageTitle}" TextColor="{DynamicResource Color.TitleInk}" SemanticProperties.HeadingLevel="Level2" />
+            <Label Text="{x:Static s:ConnectionSentences.LeftOverText}" IsVisible="{Binding HasLeftOver}" Style="{StaticResource Text.CaptionLoose}" TextColor="{DynamicResource Color.TextSecondary}" />
+            <Label Text="{x:Static s:ConnectionSentences.LeftOverNothing}" IsVisible="{Binding ShowsNothingLeft}" Style="{StaticResource Text.CaptionLoose}" TextColor="{DynamicResource Color.TextSecondary}" />
+
+            <c:WholePixelColumn IsVisible="{Binding HasLeftovers}" Spacing="{x:Static d:Metrics+Connections.SectionLabelGap}" d:DesignId.Id="div:leftovers">
+                <Label Text="{x:Static s:ConnectionSentences.LeftOverValuesHeading}" Style="{StaticResource Text.SectionLabel}" TextColor="{DynamicResource Color.TextSecondary}"
+                       SemanticProperties.Description="{x:Static s:ConnectionSentences.LeftOverValues}" SemanticProperties.HeadingLevel="Level3" />
+                <c:WholePixelColumn x:Name="ValueRows" Spacing="{x:Static d:Metrics+Connections.ValueRowsGap}" BindableLayout.ItemsSource="{Binding Leftovers}">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="s:ConnectionLeftoverRow">
+                            <Border Style="{StaticResource Box}">
+                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.ValueRowGap}">
+                                    <Label Text="{Binding Name}" Style="{StaticResource Literal}" StyleClass="no-hyphens" />
+                                    <Label Grid.Column="1" Text="{Binding Of}" Style="{StaticResource Whose}" StyleClass="no-hyphens" />
+                                    <c:ContentButton Grid.Column="2" Variant="Link" Command="{Binding DeleteCommand}" VerticalOptions="Center" SemanticProperties.Description="{Binding DeleteName}">
+                                        <Label Text="{x:Static s:ConnectionSentences.Delete}" Style="{StaticResource Text.CaptionMedium}" TextDecorations="Underline" TextColor="{DynamicResource Color.TitleInk}" />
+                                    </c:ContentButton>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </c:WholePixelColumn>
+            </c:WholePixelColumn>
+
+            <c:WholePixelColumn IsVisible="{Binding HasSignInsLeft}" Spacing="{x:Static d:Metrics+Connections.SectionLabelGap}" d:DesignId.Id="div:sign-ins left">
+                <Label Text="{x:Static s:ConnectionSentences.LeftOverSignInsHeading}" Style="{StaticResource Text.SectionLabel}" TextColor="{DynamicResource Color.TextSecondary}"
+                       SemanticProperties.Description="{x:Static s:ConnectionSentences.LeftOverSignIns}" SemanticProperties.HeadingLevel="Level3" />
+                <c:WholePixelColumn x:Name="SignInRows" Spacing="{x:Static d:Metrics+Connections.ValueRowsGap}" BindableLayout.ItemsSource="{Binding SignInsLeft}">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="s:ConnectionSignInLeftRow">
+                            <Border Style="{StaticResource Box}">
+                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.ValueRowGap}">
+                                    <Label Text="{Binding Text}" Style="{StaticResource Literal}" StyleClass="no-hyphens" />
+                                    <Label Grid.Column="1" Text="{Binding Note}" Style="{StaticResource Whose}" StyleClass="no-hyphens" />
+                                    <c:ContentButton Grid.Column="2" Variant="Link" IsVisible="{Binding CanSignOut}" Command="{Binding SignOutCommand}" VerticalOptions="Center" BindingContextChanged="OnSignOutBound"
+                                                     SemanticProperties.Description="{Binding SignOutName}">
+                                        <Label Text="{x:Static s:SignInSentences.SignOut}" Style="{StaticResource Text.CaptionMedium}" TextDecorations="Underline" TextColor="{DynamicResource Color.TitleInk}" />
+                                    </c:ContentButton>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </c:WholePixelColumn>
+            </c:WholePixelColumn>
+        </c:WholePixelColumn>
+    </ScrollView>
+</ContentView>

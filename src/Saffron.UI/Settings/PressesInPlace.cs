@@ -20,20 +20,26 @@ internal sealed class PressesInPlace
         _guard.Arm(0);
     }
 
-    /// <summary>The buttons are others, or elsewhere. What began before that is forgotten.</summary>
+    /// <summary>The buttons are others, or elsewhere, or there is something new to read beside them. A press that began before that doesn't count, however long it is held.</summary>
     public void Restart()
     {
-        _press = null;
+        _press = _press is { } press ? (press.Button, false) : null;
         _guard.Restart();
     }
 
-    public void Began(object button, bool isPointer) => _press = (button, _guard.AcceptsPointerPress() && (isPointer || !_keyboard.IsRepeat));
+    /// <summary>Whether a press that begins or ends now counts, for a button that asks itself (<see cref="Controls.ContentButton.AcceptsPointerPress"/>).</summary>
+    public bool Accepts(bool isPointer) => _guard.AcceptsPointerPress() && (isPointer || !_keyboard.IsRepeat);
 
-    /// <summary>The press is made: whether it counts. Where the platform doesn't tell of its beginning, its end is all there is.</summary>
+    public void Began(object button, bool isPointer) => _press = (button, Accepts(isPointer));
+
+    /// <summary>The press is made: whether it counts. Where the platform doesn't tell of its beginning, and for Enter in a field, its end is all there is.</summary>
     public bool Counts(object button)
     {
-        bool counts = _press is { } press && press.Button.Equals(button) ? press.Counts : _guard.AcceptsPointerPress();
+        bool counts = _press is { } press && press.Button.Equals(button) ? press.Counts : Accepts(isPointer: false);
         _press = null;
         return counts;
     }
+
+    /// <summary>What the press was for is done: it is no part of the next one, which can be made elsewhere.</summary>
+    public void Ended() => _press = null;
 }

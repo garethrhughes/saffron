@@ -75,7 +75,7 @@ public sealed class ProjectConnectionTurnTests : IAsyncDisposable
 
         _servers.Asked.ShouldBeEmpty();
         Offered().ShouldBe([string.Empty, string.Empty]);
-        (await LinesAsync(thread)).ShouldBe(["The project app has a connections file that waits for your answer on the Connections page. Nothing in it is used."]);
+        (await LinesAsync(thread)).ShouldBe(["The connections file of the project app waits for your answer, so nothing in it is used."]);
         _fixture.Column("SELECT payload_json FROM event WHERE kind = 'connection_left_out'").ShouldBe([$$"""{"code":"file_not_accepted","scope":"project:{{_projectId}}","project":"app"}"""]);
     }
 
@@ -109,7 +109,7 @@ public sealed class ProjectConnectionTurnTests : IAsyncDisposable
         ThreadId thread = await RunAsync(FakeTurn.Reply("Hi."), project: second);
 
         Offered().ShouldBe([string.Empty]);
-        (await LinesAsync(thread)).ShouldHaveSingleItem().ShouldStartWith("The project second has a connections file that waits");
+        (await LinesAsync(thread)).ShouldHaveSingleItem().ShouldStartWith("The connections file of the project second waits");
     }
 
     /// <summary>An agent in a worktree can write that worktree's copy of the file. It is not the one that counts.</summary>
@@ -253,7 +253,7 @@ public sealed class ProjectConnectionTurnTests : IAsyncDisposable
 
         _servers.Asked.ShouldBe(["notes", "notes"]);
         _servers.Sent.Select(sent => sent.Id).ShouldBe(["notes"]);
-        (await LinesAsync(thread)).ShouldBe(["Connection notes, from the project app left out. " + ConnectionCodes.Sentence(ConnectionCodes.UsersIsUsed)]);
+        (await LinesAsync(thread)).ShouldBe(["notes, from the project app, was left out: you have one of this name yourself, and that one is used."]);
         (await RowAsync(thread)).Target.ShouldBe("notes · find");
     }
 
@@ -270,7 +270,7 @@ public sealed class ProjectConnectionTurnTests : IAsyncDisposable
 
         _servers.Asked.ShouldBeEmpty();
         _servers.Sent.ShouldBeEmpty();
-        (await LinesAsync(thread)).Count(line => line.StartsWith("Connection notes, from the project app left out. Your own", StringComparison.Ordinal)).ShouldBe(1);
+        (await LinesAsync(thread)).Count(line => line.StartsWith("notes, from the project app, was left out: your own file", StringComparison.Ordinal)).ShouldBe(1);
 
         // A mistake of the whole file, or of a name that is none, says nothing of this one.
         foreach (string users in new[] { "  mail: [\n", "  Not A Name:\n    command: /opt/x\n" })
@@ -298,7 +298,7 @@ public sealed class ProjectConnectionTurnTests : IAsyncDisposable
 
         Offered().ShouldBe([users]);
         _servers.Sent.Select(sent => sent.Id).ShouldBe(["a"]);
-        (await LinesAsync(thread)).ShouldHaveSingleItem().ShouldStartWith("Connection other, from the project app: ");
+        (await LinesAsync(thread)).ShouldHaveSingleItem().ShouldStartWith("1 tool of other, from the project app, ");
     }
 
     [Fact]
@@ -328,7 +328,7 @@ public sealed class ProjectConnectionTurnTests : IAsyncDisposable
         await AcceptAsync(Theirs, ConnectionSwitch.Ask);
         await using ThreadView view = await WaitingAsync(Turn(("c1", Find, "{}"), ("c2", Find, "{}")));
 
-        view.Approval!.Connection!.Connection.ShouldBe("notes, from the project app");
+        (view.Approval!.Connection!.Connection, view.Approval.Connection.Project).ShouldBe(("notes", "app"));
         await AnswerAsync(view, ApprovalAnswer.AllowForThread);
         await view.WaitForStateAsync(ThreadState.Done);
 
@@ -342,7 +342,7 @@ public sealed class ProjectConnectionTurnTests : IAsyncDisposable
         _fixture.Column("SELECT count(*) FROM thread_connection_allowance").ShouldBe(["0"]);
         await AcceptAsync(Theirs, ConnectionSwitch.Ask);
         await using ThreadView again = await WaitingAsync(Turn(("c3", Find, "{}")), send: view.Header!.Id);
-        again.Approval!.Connection!.Connection.ShouldBe("notes, from the project app");
+        again.Approval!.Connection!.Project.ShouldBe("app");
         _servers.Sent.Count.ShouldBe(2);
         await AnswerAsync(again, ApprovalAnswer.Deny);
         await again.WaitForTurnAsync(2, ThreadState.Done);
@@ -360,7 +360,7 @@ public sealed class ProjectConnectionTurnTests : IAsyncDisposable
 
         await using ThreadView view = await WaitingAsync(Turn(("c1", Find, "{}")), project: id);
 
-        view.Approval!.Connection!.Connection.ShouldBe(@"notes, from the project a\u{202E}pp");
+        view.Approval!.Connection!.Project.ShouldBe(@"a\u{202E}pp");
     }
 
     // --- a project's agent
@@ -378,7 +378,7 @@ public sealed class ProjectConnectionTurnTests : IAsyncDisposable
         FakeTurn turn = new FakeTurn().Session().CallConnection("c1", "mail__find", "{}", _replies).CallConnection("c2", "mail__find", "{}", _replies).Emit(new OutputReturned("""{"summary":"Done"}""")).Emit(new TurnCompleted());
 
         await using ThreadView view = await WaitingAsync(turn, "local");
-        view.Approval!.Connection.ShouldBe(new ConnectionAsk("mail", "find", OffersThread: false, OffersAccept: false));
+        view.Approval!.Connection.ShouldBe(new ConnectionAsk("mail", "find", OffersThread: false, OffersAccept: false) { Agent = "local", Origin = ConnectionAskOrigin.ProjectAgent });
         view.Approval.RuleSentence.ShouldBe("This agent comes from the project, so a connection's tool asks every time.");
         long first = await AnswerAsync(view, answer);
         await view.WaitForAsync(seen => seen.Approval is not null && seen.Approval.RequestSeq != first);
@@ -388,6 +388,22 @@ public sealed class ProjectConnectionTurnTests : IAsyncDisposable
         _servers.Sent.Count.ShouldBe(1);
         _fixture.Column("SELECT count(*) FROM thread_connection_allowance").ShouldBe(["0"]);
         _fixture.Column("SELECT DISTINCT json_extract(payload_json, '$.rule') FROM event WHERE kind = 'request'").ShouldBe(["ask:connection_project_agent"]);
+    }
+
+    /// <summary>Infosec L-2 over feature 0047's round A: an agent's file can be called assistant, and is named as the agent it is; only when none was chosen is there no name.</summary>
+    [Theory]
+    [InlineData("assistant", "assistant")]
+    [InlineData(null, null)]
+    public async Task An_agent_file_named_assistant_is_not_taken_for_saffrons_own(string? agent, string? named)
+    {
+        Users("  mail:\n    command: /opt/mail\n    agents: [assistant]\n    tools: { find: ask }\n");
+        ProjectAgent("assistant");
+        await StartAsync();
+        await GiveAsync(ConnectionRef.User("mail"), new ConnectionAgentRef(ConnectionAgentRoot.Project, "assistant") { ProjectId = _projectId });
+
+        await using ThreadView view = await WaitingAsync(Turn(("c1", "mail__find", "{}")), agent);
+
+        view.Approval!.Connection!.Agent.ShouldBe(named);
     }
 
     /// <summary>An agent of the same name: another project's, or the user's own, is not the one that was given it; and no file can say it was.</summary>

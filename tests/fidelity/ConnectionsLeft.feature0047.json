@@ -1,0 +1,133 @@
+{
+ "frame": "ConnectionsLeft",
+ "note": "Feature 0047, round A. Regression guard measured from the app, not a designer frame: DQ-316, DQ-326 and DQ-383.",
+ "elements": [
+  {
+   "id": "header:top-bar"
+  },
+  {
+   "id": "button:Toggle side panel"
+  },
+  {
+   "id": "svg:Saffron mark"
+  },
+  {
+   "id": "text:Saffron"
+  },
+  {
+   "id": "button:Search threads, agents and commands"
+  },
+  {
+   "id": "span:fixture-banner"
+  },
+  {
+   "id": "span:status-pill"
+  },
+  {
+   "id": "div:Window controls"
+  },
+  {
+   "id": "button:Minimise"
+  },
+  {
+   "id": "button:Maximise"
+  },
+  {
+   "id": "button:Close"
+  },
+  {
+   "id": "nav:Destinations"
+  },
+  {
+   "id": "button:New thread"
+  },
+  {
+   "id": "button:Workspace"
+  },
+  {
+   "id": "button:Workflows"
+  },
+  {
+   "id": "button:Agents and skills"
+  },
+  {
+   "id": "button:Run history"
+  },
+  {
+   "id": "button:Settings"
+  },
+  {
+   "id": "aside:Settings sections"
+  },
+  {
+   "id": "main",
+   "reference": "main:content"
+  },
+  {
+   "id": "header:connections"
+  },
+  {
+   "id": "h1:Connections"
+  },
+  {
+   "id": "p:subtitle"
+  },
+  {
+   "id": "button:Import a config"
+  },
+  {
+   "id": "button:Add connection"
+  },
+  {
+   "id": "div:list"
+  },
+  {
+   "id": "p:Yours"
+  },
+  {
+   "id": "button:connection context7"
+  },
+  {
+   "id": "button:connection linear"
+  },
+  {
+   "id": "button:connection notes"
+  },
+  {
+   "id": "button:connection semgrep"
+  },
+  {
+   "id": "p:Project · website"
+  },
+  {
+   "id": "button:Connections file of the project website"
+  },
+  {
+   "id": "p:Project · workshop"
+  },
+  {
+   "id": "button:Connections file of the project workshop"
+  },
+  {
+   "id": "button:connection metrics, from the project workshop"
+  },
+  {
+   "id": "button:Left over"
+  },
+  {
+   "id": "p:footer"
+  },
+  {
+   "id": "section:left over"
+  },
+  {
+   "id": "h2:left over"
+  },
+  {
+   "id": "div:leftovers"
+  },
+  {
+   "id": "div:sign-ins left"
+  }
+ ]
+}

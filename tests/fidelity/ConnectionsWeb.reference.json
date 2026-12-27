@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsWeb (no frame)",
- "title": "Feature 0042, slice 6c. Regression guard measured from the app, not a designer frame. Settings, Connections: a web server, connected, with a key kept and one that was entered for another address of the site (DQ-372 to DQ-377, provisional).",
+ "title": "Feature 0042, slice 6c. Regression guard measured from the app, not a designer frame. Settings, Connections: a web server, connected, with a key kept and one that was entered for another address of the site (DQ-372 to DQ-377, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -180,7 +180,7 @@
    "label": "Connections",
    "x": 328,
    "y": 62,
-   "w": 804,
+   "w": 805,
    "h": 27
   },
   {
@@ -188,13 +188,13 @@
    "label": "subtitle",
    "x": 328,
    "y": 93,
-   "w": 804,
+   "w": 805,
    "h": 19
   },
   {
    "tag": "button",
    "label": "Import a config",
-   "x": 1144,
+   "x": 1145,
    "y": 70.5,
    "w": 118,
    "h": 33
@@ -202,9 +202,9 @@
   {
    "tag": "button",
    "label": "Add connection",
-   "x": 1274,
+   "x": 1275,
    "y": 70.575,
-   "w": 142,
+   "w": 141,
    "h": 32
   },
   {
@@ -217,7 +217,7 @@
   },
   {
    "tag": "p",
-   "label": "MCP servers",
+   "label": "Yours",
    "x": 324,
    "y": 145,
    "w": 279,
@@ -229,23 +229,23 @@
    "x": 314,
    "y": 165.5,
    "w": 299,
-   "h": 34
+   "h": 50
   },
   {
    "tag": "button",
    "label": "connection squirrel-notes",
    "x": 314,
-   "y": 202.35,
+   "y": 217.75,
    "w": 299,
-   "h": 34
+   "h": 50
   },
   {
    "tag": "p",
    "label": "footer",
-   "x": 324,
-   "y": 824,
-   "w": 279,
-   "h": 54
+   "x": 314,
+   "y": 841,
+   "w": 299,
+   "h": 47
   },
   {
    "tag": "h2",
@@ -283,23 +283,31 @@
    "tag": "input",
    "label": "address",
    "x": 648,
-   "y": 218,
+   "y": 220,
    "w": 640,
    "h": 34
   },
   {
-   "tag": "span",
+   "tag": "h3",
    "label": "Environment",
    "x": 648,
-   "y": 311.4,
-   "w": 640,
+   "y": 317.125,
+   "w": 575,
+   "h": 15
+  },
+  {
+   "tag": "button",
+   "label": "Add a value",
+   "x": 1233,
+   "y": 316.4,
+   "w": 55,
    "h": 17
   },
   {
    "tag": "div",
    "label": "value Authorization",
    "x": 648,
-   "y": 334.8,
+   "y": 341.8,
    "w": 640,
    "h": 36
   },
@@ -307,15 +315,23 @@
    "tag": "div",
    "label": "value X-Workspace",
    "x": 648,
-   "y": 376.8,
+   "y": 383.8,
    "w": 640,
    "h": 36
+  },
+  {
+   "tag": "div",
+   "label": "kept values",
+   "x": 648,
+   "y": 429.8,
+   "w": 640,
+   "h": 84
   },
   {
    "tag": "h3",
    "label": "Tools it offers",
    "x": 648,
-   "y": 610.2,
+   "y": 533.8,
    "w": 640,
    "h": 15
   },
@@ -323,7 +339,7 @@
    "tag": "div",
    "label": "tool search_docs",
    "x": 648,
-   "y": 661.15,
+   "y": 597.75,
    "w": 640,
    "h": 53
   },
@@ -331,7 +347,7 @@
    "tag": "group",
    "label": "search_docs",
    "x": 1134,
-   "y": 673.95,
+   "y": 605.75,
    "w": 154,
    "h": 27
   },
@@ -339,23 +355,23 @@
    "tag": "div",
    "label": "tool read_page",
    "x": 648,
-   "y": 715.15,
+   "y": 651.75,
    "w": 640,
    "h": 53
   },
   {
    "tag": "group",
    "label": "read_page",
-   "x": 1135,
-   "y": 727.95,
-   "w": 153,
+   "x": 1134,
+   "y": 659.75,
+   "w": 154,
    "h": 27
   },
   {
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 786.15,
+   "y": 724.75,
    "w": 640,
    "h": 15
   },
@@ -363,7 +379,7 @@
    "tag": "span",
    "label": "architect",
    "x": 648,
-   "y": 810.1,
+   "y": 748.7,
    "w": 87,
    "h": 25
   },
@@ -371,7 +387,7 @@
    "tag": "button",
    "label": "Add",
    "x": 741,
-   "y": 810.1,
+   "y": 748.7,
    "w": 44,
    "h": 25
   }

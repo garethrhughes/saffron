@@ -48,6 +48,27 @@ public sealed class PopoverListTests
         list.Shown.Select(item => item.Label).ShouldBe(["Local", "feature/stream-cancel"]);
     }
 
+    /// <summary>What holds for some of the choices is drawn once under them, and doesn't go while one of them is there (feature 0047, DQ-332).</summary>
+    [Theory]
+    [InlineData("build", true)]
+    [InlineData("test", true)]
+    [InlineData("reader", false)]
+    public void A_note_about_choices_stays_while_one_of_them_does(string filter, bool stays)
+    {
+        PopoverList list = new();
+        PopoverItem[] items =
+        [
+            Option("reader"), PopoverItem.Section("Archive"), PopoverItem.Option("builder", new RelayCommand(() => { }), said: "Asks you."),
+            PopoverItem.Section("website"), PopoverItem.Option("tester", new RelayCommand(() => { }), said: "Asks you."), PopoverItem.Note("Asks you."),
+        ];
+        list.Show("Agents", items, alwaysFilter: true);
+
+        list.FilterText = filter;
+
+        list.Shown.Any(item => item.Label == "Asks you.").ShouldBe(stays);
+        list.Shown.Single(item => item.Command is not null).AccessibleName.EndsWith("Asks you.", StringComparison.Ordinal).ShouldBe(stays);
+    }
+
     [Fact]
     public void A_pinned_choice_stays_while_filtering_and_separators_go()
     {

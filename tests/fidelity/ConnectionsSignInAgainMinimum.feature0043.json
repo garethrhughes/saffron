@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsSignInAgainMinimum",
- "note": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the access is no good any more, and something is left of two connections that are gone. (DQ-378 to DQ-388, provisional).",
+ "note": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the access is no good any more, and something is left of two connections that are gone. (DQ-378 to DQ-388, answered 2026-12-27: feature 0047, round A).",
  "elements": [
   {
    "id": "header:top-bar"
@@ -82,7 +82,7 @@
    "id": "div:list"
   },
   {
-   "id": "p:MCP servers"
+   "id": "p:Yours"
   },
   {
    "id": "button:connection docs"
@@ -91,7 +91,7 @@
    "id": "button:connection squirrel-notes"
   },
   {
-   "id": "div:sign-ins left"
+   "id": "button:Left over"
   },
   {
    "id": "p:footer"
@@ -115,6 +115,12 @@
    "id": "div:sign-in"
   },
   {
+   "id": "div:sign-in card"
+  },
+  {
+   "id": "span:sign-in state"
+  },
+  {
    "id": "p:sign-in standing"
   },
   {
@@ -124,7 +130,10 @@
    "id": "button:Sign out"
   },
   {
-   "id": "span:Environment"
+   "id": "h3:Environment"
+  },
+  {
+   "id": "button:Add a value"
   },
   {
    "id": "h3:Tools it offers"

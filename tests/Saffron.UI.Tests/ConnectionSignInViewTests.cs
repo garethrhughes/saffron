@@ -108,6 +108,19 @@ public sealed class ConnectionSignInViewTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task A_client_id_is_got_in_three_numbered_steps()
+    {
+        await ShowAsync(SignInRows.All["asking for an id"]);
+        _ui.Post(() => _page.Detail!.SignIn.AnswerCommand.Execute(null));
+
+        string[] texts = [.. Shown<Label>().Select(label => label.Text)];
+        ConnectionClientIdEntry entry = _ui.Run(() => _page.Detail!.SignIn.Entry!);
+        int[] places = [.. ((string[])["1.", entry.Register, "2.", SignInSentences.ReturnAddressText, "http://127.0.0.1/callback", SignInSentences.ReturnAddressPort, "3.", SignInSentences.EnterIt, entry.Kept]).Select(text => Array.IndexOf(texts, text))];
+        places.ShouldAllBe(place => place >= 0);
+        places.ShouldBe(places.Order());
+    }
+
     /// <summary>A sentence can hold a host, which gains no hyphen where it wraps and is never read as markup.</summary>
     [Fact]
     public async Task What_can_hold_a_host_is_drawn_as_plain_text_without_hyphens()
@@ -164,6 +177,41 @@ public sealed class ConnectionSignInViewTests : IDisposable
         asked.ShouldBe(isThere ? 1 : 0);
     }
 
+    /// <summary>While a Sign out waits the sign-in has no button (DQ-389): another holds the keyboard, and gives it back when the user left it there.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_keyboard_comes_back_to_the_sign_in_once_it_has_a_button_again(bool isLeftThere)
+    {
+        ManualDispatch.Begin();
+        await ShowAsync(SignInRows.All["signed in"]);
+        Button signOut = Button("Sign out");
+        VisualElement standIn = _ui.Run(() => _view.TargetOf(ConnectionsFocus.StartButton, null)).ShouldNotBeNull();
+        Button signIn = Button("Sign in");
+        List<string> asked = [];
+#pragma warning disable CS0618 // As in ConnectionsViewTests: what a view asks for when it is given the keyboard, with no platform behind it.
+        signIn.FocusChangeRequested += (_, _) => asked.Add("sign in");
+        standIn.FocusChangeRequested += (_, _) => asked.Add("stand-in");
+#pragma warning restore CS0618
+        Focused(signOut, true);
+
+        ConnectionSignInRow none = new(ConnectionSignInState.NotAskedFor);
+        _settings.PublishRow(_page.Detail!.Row with { SignIn = none });
+        await _ui.Until(() => !_page.Detail!.SignIn.HasButtons);
+        _ui.Post(ManualDispatch.Pump);
+        Focused(signOut, false);
+        Focused(standIn, isLeftThere);
+
+        _settings.PublishRow(_page.Detail!.Row with { SignIn = SignInRows.All["needed"] });
+        await _ui.Until(() => _page.Detail!.SignIn.CanSignIn);
+        _ui.Post(ManualDispatch.Pump);
+
+        _ui.Run(() => asked.ToArray()).ShouldBe(isLeftThere ? ["stand-in", "sign in"] : ["stand-in"]);
+
+        Button Button(string text) => _ui.Run(() => ((IVisualTreeElement)_view).GetVisualTreeDescendants().OfType<Button>().First(each => each.Text == text || (text == "Sign in" && each.Text == "Sign in again")));
+        void Focused(VisualElement part, bool isFocused) => _ui.Post(() => ((IElementController)part).SetValueFromRenderer(VisualElement.IsFocusedPropertyKey, isFocused));
+    }
+
     /// <summary>The sign-in ends while the user types an id: its field goes, and the keyboard must go elsewhere.</summary>
     [Fact]
     public async Task The_keyboard_in_the_field_counts_as_in_the_sign_in()
@@ -208,6 +256,7 @@ public sealed class ConnectionSignInViewTests : IDisposable
     {
         ConnectionSignInLeft[] left = [new(ConnectionRef.User("ash"), IsKept: true), new(ConnectionRef.User("birch"), IsKept: true)];
         await ShowAsync(SignInRows.All["not asked for"], left);
+        _ui.Post(() => _page.OpenLeftCommand.Execute(null));
         _time.Advance(CardPointerGuard.Length);
 
         Click("ash");
@@ -223,9 +272,9 @@ public sealed class ConnectionSignInViewTests : IDisposable
 
         void Click(string name)
         {
-            Button button = Shown<Button>().Single(each => SemanticProperties.GetDescription(each) == $"Sign out of {name}, a sign-in nothing uses");
-            _ui.Post(() => PressStart.GetBegan(button).ShouldNotBeNull()(true));
-            _ui.Post(((IButtonController)button).SendClicked);
+            ContentButton button = Shown<ContentButton>().Single(each => SemanticProperties.GetDescription(each) == $"Sign out of {name}, a sign-in nothing uses");
+            _ui.Post(button.BeginPointerPress);
+            _ui.Post(button.Activate);
         }
     }
 
@@ -234,13 +283,25 @@ public sealed class ConnectionSignInViewTests : IDisposable
     {
         await ShowAsync(SignInRows.All["not asked for"], [.. SignInRows.Left]);
 
+        _ui.Post(() => _page.OpenLeftCommand.Execute(null));
+
         ConnectionSignInLeftRow[] rows = _ui.Run(() => _page.SignInsLeft.ToArray());
         string[] texts = [.. Shown<Label>().Select(label => label.Text)];
-        texts.ShouldContain(SignInSentences.LeftTitle);
+        texts.ShouldContain("SIGN-INS");
+        texts.ShouldContain("Their connection is gone, or Saffron couldn't delete them. They are given to nothing.");
         texts.ShouldContain(rows[0].Note);
         texts.ShouldContain(rows[1].Note);
         Names().ShouldContain(rows[0].SignOutName);
         Names().ShouldNotContain(rows[1].SignOutName);
         Target(ConnectionsFocus.Leftover, rows[0]).ShouldBe(rows[0].SignOutName);
+    }
+
+    /// <summary>It is there for where to withdraw the access, and the count is of what is still kept (DQ-326, DQ-383).</summary>
+    [Fact]
+    public async Task A_sign_in_of_which_nothing_is_kept_has_the_row_without_a_count()
+    {
+        await ShowAsync(SignInRows.All["not asked for"], new ConnectionSignInLeft(ConnectionRef.User("elm"), IsKept: false) { MayCountAt = new ConnectionSite("elm.example.com") });
+
+        _ui.Run(() => (_page.HasLeftOver, _page.HasLeftOverCount, _page.LeftOverName)).ShouldBe((true, false, "Left over"));
     }
 }

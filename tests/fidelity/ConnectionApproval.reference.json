@@ -1,6 +1,6 @@
 {
- "frame": "The card for a connection's tool (no frame)",
- "title": "The card for a connection's tool at 1440 by 900.",
+ "frame": "ConnectionApproval (no frame)",
+ "title": "Features 0039 and 0047 (round A), on the waiting-connection fixture: a REGRESSION GUARD written from the build after the sheet ConnectionsUse.dc.html, not a designer frame. Who asks for what in the title, the tool, every line that warns, the server's texts and the input each in a box with Copy, what each button allows, and the buttons.",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -8,18 +8,354 @@
  "units": "CSS px at 1x, origin top left",
  "elements": [
   {
+   "tag": "header",
+   "label": "top-bar",
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 44
+  },
+  {
+   "tag": "button",
+   "label": "Toggle side panel",
+   "x": 12,
+   "y": 8,
+   "w": 28,
+   "h": 28
+  },
+  {
+   "tag": "svg",
+   "label": "Saffron mark",
+   "x": 52,
+   "y": 12.5,
+   "w": 19,
+   "h": 19
+  },
+  {
+   "tag": "text",
+   "label": "Saffron",
+   "x": 79,
+   "y": 12.575,
+   "w": 47,
+   "h": 18
+  },
+  {
+   "tag": "button",
+   "label": "Search threads, agents and commands",
+   "x": 455.5,
+   "y": 8,
+   "w": 440,
+   "h": 28
+  },
+  {
    "tag": "span",
-   "label": "card-connection",
+   "label": "fixture-banner",
+   "x": 889,
+   "y": 10.025,
+   "w": 324,
+   "h": 23
+  },
+  {
+   "tag": "span",
+   "label": "status-pill",
+   "x": 1225,
+   "y": 9.3,
+   "w": 97,
+   "h": 25
+  },
+  {
+   "tag": "div",
+   "label": "Window controls",
+   "x": 1340,
+   "y": 10,
+   "w": 88,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Minimise",
+   "x": 1340,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Maximise",
+   "x": 1372,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close",
+   "x": 1404,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "nav",
+   "label": "Destinations",
+   "x": 0,
+   "y": 44,
+   "w": 56,
+   "h": 856
+  },
+  {
+   "tag": "button",
+   "label": "New thread",
+   "x": 9,
+   "y": 56,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workspace",
+   "x": 9,
+   "y": 106,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workflows",
+   "x": 9,
+   "y": 148,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Agents and skills",
+   "x": 9,
+   "y": 190,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Run history",
+   "x": 9,
+   "y": 232,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Settings",
+   "x": 9,
+   "y": 850,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "aside",
+   "label": "Projects and threads",
+   "x": 56,
+   "y": 44,
+   "w": 248,
+   "h": 856
+  },
+  {
+   "tag": "p",
+   "label": "Workspace",
+   "x": 72,
+   "y": 60,
+   "w": 83,
+   "h": 17
+  },
+  {
+   "tag": "span",
+   "label": "Working",
+   "x": 278,
+   "y": 291.225,
+   "w": 8,
+   "h": 8
+  },
+  {
+   "tag": "button",
+   "label": "Open folder",
+   "x": 64,
+   "y": 411.2,
+   "w": 231,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Provider footer",
+   "x": 56,
+   "y": 862.6,
+   "w": 247,
+   "h": 37
+  },
+  {
+   "tag": "span",
+   "label": "Connected",
+   "x": 72,
+   "y": 877.3,
+   "w": 8,
+   "h": 8
+  },
+  {
+   "tag": "main",
+   "label": "content",
+   "x": 304,
+   "y": 44,
+   "w": 1136,
+   "h": 856
+  },
+  {
+   "tag": "header",
+   "label": "thread",
+   "x": 304,
+   "y": 44,
+   "w": 1136,
+   "h": 58
+  },
+  {
+   "tag": "h1",
+   "label": "thread-title",
+   "x": 324,
+   "y": 61.45,
+   "w": 225,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Pause",
+   "x": 1140,
+   "y": 56,
+   "w": 64,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Changes",
+   "x": 1216,
+   "y": 57.075,
+   "w": 76,
+   "h": 30
+  },
+  {
+   "tag": "button",
+   "label": "Terminal",
+   "x": 1304,
+   "y": 57.075,
+   "w": 74,
+   "h": 30
+  },
+  {
+   "tag": "button",
+   "label": "More",
+   "x": 1390,
+   "y": 57,
+   "w": 30,
+   "h": 31
+  },
+  {
+   "tag": "list",
+   "label": "transcript",
+   "x": 304,
+   "y": 102,
+   "w": 1136,
+   "h": 687
+  },
+  {
+   "tag": "span",
+   "label": "card-needs-you",
+   "x": 343.5,
+   "y": 109.15,
+   "w": 10,
+   "h": 10
+  },
+  {
+   "tag": "span",
+   "label": "card-title",
+   "x": 364,
+   "y": 104,
+   "w": 1037,
+   "h": 20
+  },
+  {
+   "tag": "span",
+   "label": "card-tool",
+   "x": 377,
+   "y": 134.3,
+   "w": 1024,
+   "h": 19
+  },
+  {
+   "tag": "p",
+   "label": "card-cut-off",
    "x": 343,
-   "y": 257.3,
+   "y": 163.3,
    "w": 1058,
-   "h": 35
+   "h": 19
+  },
+  {
+   "tag": "p",
+   "label": "card-changed",
+   "x": 343,
+   "y": 192.3,
+   "w": 1058,
+   "h": 19
+  },
+  {
+   "tag": "div",
+   "label": "card-description",
+   "x": 343,
+   "y": 221.3,
+   "w": 1058,
+   "h": 110
+  },
+  {
+   "tag": "div",
+   "label": "card-takes",
+   "x": 343,
+   "y": 341.7,
+   "w": 1058,
+   "h": 190
+  },
+  {
+   "tag": "div",
+   "label": "card-input",
+   "x": 343,
+   "y": 542.1,
+   "w": 1058,
+   "h": 90
+  },
+  {
+   "tag": "p",
+   "label": "card-server-length",
+   "x": 343,
+   "y": 642.5,
+   "w": 1058,
+   "h": 19
+  },
+  {
+   "tag": "p",
+   "label": "card-accept-gives",
+   "x": 343,
+   "y": 671.5,
+   "w": 1058,
+   "h": 18
+  },
+  {
+   "tag": "p",
+   "label": "card-thread-gives",
+   "x": 343,
+   "y": 699.5,
+   "w": 1058,
+   "h": 18
   },
   {
    "tag": "button",
    "label": "Allow once",
    "x": 343,
-   "y": 727.3,
+   "y": 727.5,
    "w": 93,
    "h": 32
   },
@@ -27,7 +363,7 @@
    "tag": "button",
    "label": "Allow from now on",
    "x": 444,
-   "y": 727.3,
+   "y": 727.5,
    "w": 139,
    "h": 32
   },
@@ -35,7 +371,7 @@
    "tag": "button",
    "label": "Allow this tool in this thread",
    "x": 591,
-   "y": 727.3,
+   "y": 727.5,
    "w": 197,
    "h": 32
   },
@@ -43,49 +379,57 @@
    "tag": "button",
    "label": "Deny",
    "x": 796,
-   "y": 727.3,
+   "y": 727.5,
    "w": 58,
    "h": 32
   },
   {
-   "tag": "span",
-   "label": "card-allowance",
-   "x": 343,
-   "y": 664.3,
-   "w": 1058,
-   "h": 53
+   "tag": "box",
+   "label": "tool-tail-rule",
+   "x": 395,
+   "y": 18,
+   "w": 2,
+   "h": 17
   },
   {
-   "tag": "span",
-   "label": "card-description-lead",
+   "tag": "input",
+   "label": "#dr-msg",
    "x": 343,
-   "y": 365.3,
+   "y": 810,
    "w": 1058,
-   "h": 18
+   "h": 22
   },
   {
-   "tag": "div",
-   "label": "card-description",
+   "tag": "button",
+   "label": "developer",
    "x": 343,
-   "y": 393.3,
-   "w": 1058,
-   "h": 35
+   "y": 843.8,
+   "w": 92,
+   "h": 27
   },
   {
-   "tag": "span",
-   "label": "card-takes-lead",
-   "x": 343,
-   "y": 438.3,
-   "w": 1058,
-   "h": 18
+   "tag": "button",
+   "label": "sonnet",
+   "x": 443,
+   "y": 843.8,
+   "w": 80,
+   "h": 27
   },
   {
-   "tag": "div",
-   "label": "card-takes",
-   "x": 343,
-   "y": 466.3,
-   "w": 1058,
-   "h": 143
+   "tag": "button",
+   "label": "Ask before edits",
+   "x": 531,
+   "y": 843.8,
+   "w": 128,
+   "h": 27
+  },
+  {
+   "tag": "button",
+   "label": "Send",
+   "x": 1371,
+   "y": 842.5,
+   "w": 30,
+   "h": 30
   }
  ]
 }

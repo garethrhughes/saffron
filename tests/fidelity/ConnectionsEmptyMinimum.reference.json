@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsEmptyMinimum (no frame)",
- "title": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: nothing added yet (DQ-316 to DQ-330, provisional).",
+ "title": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: nothing added yet (DQ-316 to DQ-330, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 960,
   "h": 640
@@ -180,7 +180,7 @@
    "label": "Connections",
    "x": 328,
    "y": 62,
-   "w": 324,
+   "w": 325,
    "h": 27
   },
   {
@@ -188,13 +188,13 @@
    "label": "subtitle",
    "x": 328,
    "y": 93,
-   "w": 324,
+   "w": 325,
    "h": 38
   },
   {
    "tag": "button",
    "label": "Import a config",
-   "x": 664,
+   "x": 665,
    "y": 80,
    "w": 118,
    "h": 33
@@ -202,9 +202,9 @@
   {
    "tag": "button",
    "label": "Add connection",
-   "x": 794,
+   "x": 795,
    "y": 80.075,
-   "w": 142,
+   "w": 141,
    "h": 32
   },
   {
@@ -217,7 +217,7 @@
   },
   {
    "tag": "p",
-   "label": "MCP servers",
+   "label": "Yours",
    "x": 324,
    "y": 164,
    "w": 279,
@@ -226,10 +226,10 @@
   {
    "tag": "p",
    "label": "footer",
-   "x": 324,
-   "y": 564,
-   "w": 279,
-   "h": 54
+   "x": 314,
+   "y": 581,
+   "w": 299,
+   "h": 47
   },
   {
    "tag": "section",

@@ -66,7 +66,7 @@ public sealed class ConnectionImportViewTests : IDisposable
 
         string?[] names = Names();
         names.ShouldAllBe(name => !string.IsNullOrEmpty(name));
-        foreach (string name in (string[])["Import a config", "Name in Saffron: Tasks", "Add Tasks, off", "Show what is hidden in STORE_KEY of store", "Keep it in the keychain: STORE_KEY of store, off", "Add it as it is: search, off", "Cancel importing"])
+        foreach (string name in (string[])["Import a config", "Name in Saffron: Tasks", "Add Tasks, off", "Show what is hidden in STORE_KEY of store", "Keep it in the keychain: STORE_KEY of store", "Add it as it is: search", "Cancel importing"])
         {
             names.ShouldContain(name);
         }
@@ -81,7 +81,7 @@ public sealed class ConnectionImportViewTests : IDisposable
         int warned = Array.IndexOf(texts, ConnectionSentences.ImportByAgents);
         warned.ShouldBeInRange(0, Array.IndexOf(texts, "Tasks"));
         texts.Count(text => text == ConnectionSentences.CommandAsItIs).ShouldBeGreaterThan(0);
-        foreach (string said in (string[])[ConnectionSentences.ImportText, ConnectionSentences.ImportRisk, ConnectionWords.ImportReach, ConnectionSentences.ImportKeys])
+        foreach (string said in (string[])[ConnectionSentences.ImportText, ConnectionSentences.ImportKeys, .. ConnectionSentences.ImportReachPoints])
         {
             Array.IndexOf(texts, said).ShouldBeInRange(warned, Array.IndexOf(texts, "Tasks"));
         }
@@ -138,8 +138,8 @@ public sealed class ConnectionImportViewTests : IDisposable
 
         string? Target(ConnectionsFocus focus, object? item) => _ui.Run(() => SemanticProperties.GetDescription(_view.TargetOf(focus, item)!));
         Target(ConnectionsFocus.ImportList, null)!.ShouldStartWith("Import from .mcp.json. " + ConnectionSentences.ImportByAgents);
-        Target(ConnectionsFocus.ImportRow, store).ShouldBe("Keep it in the keychain: STORE_KEY of store, off");
-        Target(ConnectionsFocus.ImportRow, search).ShouldBe("Add it as it is: search, off");
+        Target(ConnectionsFocus.ImportRow, store).ShouldBe("Keep it in the keychain: STORE_KEY of store");
+        Target(ConnectionsFocus.ImportRow, search).ShouldBe("Add it as it is: search");
         Target(ConnectionsFocus.ImportRow, tasks).ShouldBe("Name in Saffron: Tasks");
         Target(ConnectionsFocus.ImportButton, null).ShouldBe("Import a config");
     }
@@ -171,7 +171,7 @@ public sealed class ConnectionImportViewTests : IDisposable
     public async Task As_it_is_is_offered_only_while_a_key_would_stay_in_the_command()
     {
         await OpenAsync();
-        const string AsItIs = "Add it as it is: store, off";
+        const string AsItIs = "Add it as it is: store";
         Names().ShouldContain(AsItIs);
 
         _ui.Run(() => { _page.Import!.Rows[1].Marks[0].MoveCommand.Execute(null); return 0; });
@@ -180,7 +180,7 @@ public sealed class ConnectionImportViewTests : IDisposable
     }
 
     [Fact]
-    public async Task What_can_not_be_chosen_has_no_tick_or_a_dead_one()
+    public async Task What_can_not_be_chosen_has_a_dead_tick()
     {
         ImportForm whole = new() { Command = [.. Enumerable.Range(0, ConnectionImportRow.LinesShown + 1).Select(at => new ImportText([new ImportPiece("word" + at)]))] };
         _import.Next = new ConnectionImportRead(Fixtures.ImportList with { Rows = [new ImportRow(0, "long", "long", whole), Fixtures.ImportOlderWay with { Row = 1 }] });
@@ -188,7 +188,7 @@ public sealed class ConnectionImportViewTests : IDisposable
         await _ui.Until(() => _page.Import!.Rows[0].HasMore);
 
         ContentButton[] ticks = [.. Shown<ContentButton>().Where(button => _ui.Run(() => SemanticProperties.GetDescription(button)?.EndsWith(", off", StringComparison.Ordinal) == true))];
-        _ui.Run(() => ticks.Select(tick => (SemanticProperties.GetDescription(tick), tick.IsEnabled)).ToArray()).ShouldBe([("Add long, off", false)]);
+        _ui.Run(() => ticks.Select(tick => (SemanticProperties.GetDescription(tick), tick.IsEnabled)).ToArray()).ShouldBe([("Add long, off", false), ("Add metrics, off", false)]);
     }
 
     [Fact]

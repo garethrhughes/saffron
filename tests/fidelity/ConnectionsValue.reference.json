@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsValue (no frame)",
- "title": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections: a server that needs a value, with its entry open and all of what the value can reach above the field (DQ-316 to DQ-330, provisional).",
+ "title": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections: a server that needs a value, with its entry open and all of what the value can reach under the field (DQ-316 to DQ-330, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -180,7 +180,7 @@
    "label": "Connections",
    "x": 328,
    "y": 62,
-   "w": 804,
+   "w": 805,
    "h": 27
   },
   {
@@ -188,13 +188,13 @@
    "label": "subtitle",
    "x": 328,
    "y": 93,
-   "w": 804,
+   "w": 805,
    "h": 19
   },
   {
    "tag": "button",
    "label": "Import a config",
-   "x": 1144,
+   "x": 1145,
    "y": 70.5,
    "w": 118,
    "h": 33
@@ -202,9 +202,9 @@
   {
    "tag": "button",
    "label": "Add connection",
-   "x": 1274,
+   "x": 1275,
    "y": 70.575,
-   "w": 142,
+   "w": 141,
    "h": 32
   },
   {
@@ -217,7 +217,7 @@
   },
   {
    "tag": "p",
-   "label": "MCP servers",
+   "label": "Yours",
    "x": 324,
    "y": 145,
    "w": 279,
@@ -229,15 +229,15 @@
    "x": 314,
    "y": 165.5,
    "w": 299,
-   "h": 34
+   "h": 50
   },
   {
    "tag": "p",
    "label": "footer",
-   "x": 324,
-   "y": 824,
-   "w": 279,
-   "h": 54
+   "x": 314,
+   "y": 841,
+   "w": 299,
+   "h": 47
   },
   {
    "tag": "h2",
@@ -275,7 +275,7 @@
    "tag": "p",
    "label": "reason",
    "x": 648,
-   "y": 195,
+   "y": 197,
    "w": 640,
    "h": 19
   },
@@ -283,47 +283,55 @@
    "tag": "label",
    "label": "Command",
    "x": 648,
-   "y": 232,
-   "w": 314,
+   "y": 236,
+   "w": 200,
    "h": 17
   },
   {
    "tag": "input",
    "label": "command",
    "x": 648,
-   "y": 255,
-   "w": 314,
+   "y": 259,
+   "w": 200,
    "h": 34
   },
   {
    "tag": "label",
    "label": "Arguments",
-   "x": 974,
-   "y": 232,
-   "w": 314,
+   "x": 860,
+   "y": 236,
+   "w": 428,
    "h": 17
   },
   {
    "tag": "input",
    "label": "arguments",
-   "x": 974,
-   "y": 255,
-   "w": 314,
-   "h": 50
+   "x": 860,
+   "y": 259,
+   "w": 428,
+   "h": 56
   },
   {
-   "tag": "span",
+   "tag": "h3",
    "label": "Environment",
    "x": 648,
-   "y": 364,
-   "w": 640,
+   "y": 359.725,
+   "w": 564,
+   "h": 15
+  },
+  {
+   "tag": "button",
+   "label": "Add a value",
+   "x": 1222,
+   "y": 359,
+   "w": 66,
    "h": 17
   },
   {
    "tag": "div",
    "label": "value NOTES_TOKEN",
    "x": 648,
-   "y": 387.4,
+   "y": 384.4,
    "w": 640,
    "h": 36
   },
@@ -331,23 +339,23 @@
    "tag": "div",
    "label": "value entry",
    "x": 648,
-   "y": 429,
+   "y": 428,
    "w": 640,
-   "h": 199
+   "h": 258
   },
   {
    "tag": "p",
    "label": "value reach",
-   "x": 659,
-   "y": 463.4,
-   "w": 618,
-   "h": 53
+   "x": 663,
+   "y": 537,
+   "w": 610,
+   "h": 96
   },
   {
    "tag": "h3",
    "label": "Tools it offers",
    "x": 648,
-   "y": 671,
+   "y": 706.8,
    "w": 640,
    "h": 15
   },
@@ -355,7 +363,7 @@
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 738.95,
+   "y": 771.75,
    "w": 640,
    "h": 15
   },
@@ -363,7 +371,7 @@
    "tag": "button",
    "label": "Add",
    "x": 648,
-   "y": 788.9,
+   "y": 821.7,
    "w": 44,
    "h": 25
   }

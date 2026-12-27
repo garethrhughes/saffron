@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- One setting that waits for an answer (ConnectionsAdd.dc.html, DQ-347, DQ-348): its name, its value as dots, one sentence and the answers. None is chosen
+     beforehand and none is filled. It takes the keyboard before its buttons do: a second press on what asked for it answers nothing. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:s="clr-namespace:Saffron.UI.Settings"
+             x:Class="Saffron.UI.Settings.ConnectionOfferView"
+             x:DataType="s:ConnectionSettingOffer">
+    <VerticalStackLayout Spacing="0">
+        <BoxView HeightRequest="{x:Static d:Metrics+Connections.ToolRule}" IsVisible="{Binding HasRule}" Margin="{x:Static d:Metrics+Connections.PartRuleMargin}" Color="{DynamicResource Color.BorderLight}" />
+        <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
+            <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="{x:Static d:Metrics+Connections.LineMarkGap}">
+                <Path c:Icon.Data="{x:Static c:IconPaths.Key}" c:Icon.Size="{x:Static d:Metrics+Connections.SettingIconSize}" c:Icon.StrokeWidth="{x:Static d:Metrics+Connections.SettingIconStroke}"
+                      Stroke="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+                <Label Grid.Column="1" Text="{Binding Name}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text"
+                       MaximumWidthRequest="{x:Static d:Metrics+Connections.ValueNameMaxWidth}" TextColor="{DynamicResource Color.TitleInk}" />
+                <Label Grid.Column="2" Text="{Binding Hidden}" Style="{StaticResource Text.Mono12}" VerticalOptions="Center" TextColor="{DynamicResource Color.TextSecondary}"
+                       SemanticProperties.Description="{x:Static s:ConnectionSentences.ValueHidden}" />
+            </Grid>
+            <Label Text="{Binding Text}" Style="{StaticResource Text.CaptionLoose}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" TextColor="{DynamicResource Color.TextSecondary}" />
+            <Label Text="{Binding Note}" IsVisible="{Binding HasNote}" Style="{StaticResource Text.CaptionLoose}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" TextColor="{DynamicResource Color.TextSecondary}" />
+            <c:WrapRow Spacing="{x:Static d:Metrics+Connections.ButtonsGap}">
+                <Button Text="{x:Static s:ConnectionSentences.KeepInKeychain}" Command="{Binding KeepCommand}" IsVisible="{Binding CanKeep}" Style="{StaticResource Control.SmallTextButton}"
+                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding KeepName}" />
+                <Button Text="{x:Static s:ConnectionSentences.LeaveIt}" Command="{Binding LeaveCommand}" IsVisible="{Binding CanLeave}" Style="{StaticResource Control.SmallTextButton}"
+                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallGhost}" SemanticProperties.Description="{Binding LeaveName}" />
+                <Button Text="{x:Static s:ConnectionSentences.TakeItOut}" Command="{Binding TakeOutCommand}" Style="{StaticResource Control.SmallTextButton}"
+                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallGhost}" SemanticProperties.Description="{Binding TakeOutName}" />
+            </c:WrapRow>
+        </VerticalStackLayout>
+    </VerticalStackLayout>
+</ContentView>

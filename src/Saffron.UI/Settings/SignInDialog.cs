@@ -29,6 +29,9 @@ internal static class SignInDialog
 
         List<DialogDetail> details = [.. Details(question, called, isUsers)];
         IReadOnlyList<DialogRun>[] stays = question.HostsDiffer ? [.. warnings] : [who, .. warnings];
+
+        // Also for one that is further down than the window shows: the button beside it must not look like the way on (review 0003, answer 2).
+        bool warns = warnings.Count > 0 || details.Exists(detail => detail.Kind == DialogDetailKind.Warning);
         IEnumerable<string> fixedWords = stays.Select(runs => string.Concat(runs.Select(run => run.Text)));
         return new DialogRequest(
             $"Sign in to {called}",
@@ -36,12 +39,12 @@ internal static class SignInDialog
             warnings,
             [
                 new DialogButton(SignInSentences.Cancel, DialogButtonKind.Ghost, string.Join(' ', [.. fixedWords, .. details.Select(detail => detail.Said)])),
-                new DialogButton(question.ClientId == ConnectionClientIdUse.Used ? SignInSentences.OtherClientId : SignInSentences.OwnClientId, DialogButtonKind.Raised),
-                new DialogButton(SignInSentences.OpenBrowser, DialogButtonKind.Filled),
+                new DialogButton(question.ClientId == ConnectionClientIdUse.Used ? SignInSentences.OtherClientId : SignInSentences.OwnClientId, DialogButtonKind.Ghost),
+                new DialogButton(SignInSentences.OpenBrowser, warns ? DialogButtonKind.Raised : DialogButtonKind.Filled),
             ],
             FocusedButton: CancelButton,
             CancelButton,
-            DialogWidth.Link,
+            DialogWidth.Wide,
             Details: details.Count == 0 ? null : new DialogDetails(details, SignInSentences.MoreBelow));
     }
 
@@ -110,7 +113,11 @@ internal static class SignInDialog
             }
         }
 
-        foreach (DialogDetail line in (DialogDetail[])[.. ReadsAs(SignInSentences.SiteLabel, question.Server), .. ReadsAs(SignInSentences.ServiceLabel, question.Service)])
+        foreach (DialogDetail line in (DialogDetail[])
+        [
+            DialogDetail.Fact(SignInSentences.SiteLabel, question.Server.Host), .. ReadsAs(SignInSentences.SiteLabel, question.Server),
+            DialogDetail.Fact(SignInSentences.ServiceLabel, question.Service.Host), .. ReadsAs(SignInSentences.ServiceLabel, question.Service),
+        ])
         {
             yield return line;
         }
@@ -144,7 +151,7 @@ internal static class SignInDialog
             yield break;
         }
 
-        yield return DialogDetail.Text(SignInSentences.ScopesTitle(question.Scopes.Count));
+        yield return DialogDetail.Heading(SignInSentences.ScopesTitle(question.Scopes.Count));
         foreach (ConnectionSignInScope scope in question.Scopes)
         {
             yield return DialogDetail.Literal(scope.Shown, scope.IsNew ? SignInSentences.IsNew : null);

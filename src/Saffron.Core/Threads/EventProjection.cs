@@ -110,7 +110,13 @@ public static class EventProjection
                     return PullRequestOf(stored.Seq, JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.PullRequestOpenedPayload)!, stored.At);
                 case EventKinds.ConnectionLeftOut:
                     ConnectionLeftOutPayload left = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.ConnectionLeftOutPayload)!;
-                    return new ConnectionLeftOutItem(stored.Seq, Connections.ConnectionLeftOut.Of(left).Sentence(left.Project), stored.At);
+                    Connections.ConnectionLeftOut without = Connections.ConnectionLeftOut.Of(left);
+                    return new ConnectionLeftOutItem(stored.Seq, without.Sentence(left.Project), stored.At)
+                    {
+                        Connection = without.Connection,
+                        FileOf = without.FileOf,
+                        IsSomeTools = without.Code == Connections.ConnectionLeftOut.SomeTools,
+                    };
                 case EventKinds.WorktreeRemovedAfterMerge:
                     return new MergeOutcomeItem(
                         stored.Seq, Contracts.Commits.MergeWatchStatus.Removed, JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.WorktreeRemovedPayload)!.BranchDeleted, stored.At);
@@ -560,6 +566,7 @@ public static class EventProjection
                 CommandOrigin = call.CommandOrigin ?? Projects.ProjectCommandSets.OriginNamed(payload.Source),
                 Run = call.Run is CommandRun run ? CommandRuns.Ended(run, payload) : null,
                 CanRunAgain = call.Kind == ToolKind.Command && CommandRuns.RanIn(payload) is not null,
+                CallEnd = call.Kind == ToolKind.Connection ? ThreadEngine.CallEndOf(tail) : ConnectionCallEnd.None,
                 FileCheck = payload.Check switch { LoadsName => FileCheckResult.Loads, DoesNotLoadName => FileCheckResult.DoesNotLoad, _ => FileCheckResult.None },
             };
         }

@@ -18,8 +18,8 @@ public sealed class NetworkCardTests
 {
     private const string Sentence = "With the network it can reach the internet, your local network and services on this computer, which may let it act as you. The folders the sandbox hides stay hidden.";
 
-    private static ApprovalCardRow Row(string? reason = "Install the packages", List<ApprovalAnswer>? answers = null) =>
-        new(new ApprovalCard(5, 4, "Bash", ToolKind.Command, "npm ci", reason, Sentence, ApprovalOfferKind.Network, OfferLabel: null, 0),
+    private static ApprovalCardRow Row(string? reason = "Install the packages", List<ApprovalAnswer>? answers = null, string command = "npm ci") =>
+        new(new ApprovalCard(5, 4, "Bash", ToolKind.Command, command, reason, Sentence, ApprovalOfferKind.Network, OfferLabel: null, 0),
             (_, answer) =>
             {
                 answers?.Add(answer);
@@ -49,6 +49,40 @@ public sealed class NetworkCardTests
     public void The_card_draws_the_three_choices_in_order_and_no_other()
     {
         VisibleButtons(Bound(Row())).ShouldBe(["Allow with network", "Run without network", "Deny"]);
+    }
+
+    /// <summary>Infosec M-2 over feature 0047's round A: how long a command is changes none of its buttons.</summary>
+    [Fact]
+    public void A_long_command_has_the_same_buttons_and_no_other()
+    {
+        ApprovalCardRow row = Row(command: string.Join('\n', Enumerable.Repeat("npm ci --workspace packages/one", 60)));
+        View view = Bound(row);
+
+        VisibleButtons(view).ShouldBe(row.ButtonLabels);
+        row.ButtonLabels.ShouldBe(["Allow with network", "Run without network", "Deny"]);
+
+        // A view that was a connection's before.
+        View again = Bound(new ApprovalCardRow(
+            new ApprovalCard(6, 5, "mail__send", ToolKind.Connection, "{}", null, string.Empty, ApprovalOfferKind.None, OfferLabel: null, 0) { Connection = new ConnectionAsk("mail", "send", OffersThread: false, OffersAccept: false) { AfterCutOff = true } },
+            (_, _) => Task.CompletedTask, new TestKeyboard()));
+        again.BindingContext = row;
+        VisibleButtons(again).ShouldBe(row.ButtonLabels);
+    }
+
+    /// <summary>The same of a command that asks for nothing more: Allow once is filled, as for a short one.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(60)]
+    public void A_long_ordinary_command_has_the_buttons_and_fills_of_a_short_one(int lines)
+    {
+        ApprovalCardRow row = new(
+            new ApprovalCard(6, 5, "Bash", ToolKind.Command, string.Join('\n', Enumerable.Repeat("npm ci", lines)), null, "Every command asks first in this thread.", ApprovalOfferKind.Exact, OfferLabel: null, 0),
+            (_, _) => Task.CompletedTask, new TestKeyboard());
+        View view = Bound(row);
+
+        VisibleButtons(view).ShouldBe(["Allow once", "Always allow this exact command", "Deny"]);
+        ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<ContentButton>().Where(button => button.IsVisible).Select(button => button.Variant)
+            .ShouldBe([ButtonVariant.Primary, ButtonVariant.Raised, ButtonVariant.Raised]);
     }
 
     [Fact]

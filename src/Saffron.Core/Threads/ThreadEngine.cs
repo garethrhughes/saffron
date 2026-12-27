@@ -795,12 +795,19 @@ internal sealed partial class ThreadEngine(
         IReadOnlyList<StoredEvent> decisions = tools.Open.Count == 0
             ? []
             : await store.ReadByRefAsync(entry.Id, tools.Open.Min(call => call.Seq), tools.Open.Max(call => call.Seq), EventKinds.Decision, cancellationToken).ConfigureAwait(false);
-        HashSet<long> allowed = [.. decisions.Where(decision => ReadPayload(decision.PayloadJson, EventJson.Default.DecisionPayload)?.Outcome == Allow).Select(decision => decision.RefSeq ?? 0)];
+        Dictionary<long, DecisionPayload> allowed = [];
+        foreach (StoredEvent stored in decisions)
+        {
+            if (ReadPayload(stored.PayloadJson, EventJson.Default.DecisionPayload) is { Outcome: Allow } decision)
+            {
+                allowed[stored.RefSeq ?? 0] = decision;
+            }
+        }
 
         // A call that was open when the app died is closed as interrupted, in the same transaction (section 4.2).
         foreach (StoredEvent call in tools.Open)
         {
-            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.ToolResult, InterruptedResult(call, entry.CutOffConnectionCalls.ContainsKey(call.Seq) ? CutOffTail : null, allowed.Contains(call.Seq)), call.StepExecutionId, refSeq: call.Seq)));
+            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.ToolResult, InterruptedResult(call, entry.CutOffConnectionCalls.ContainsKey(call.Seq) ? CutOffTail : null, allowed.GetValueOrDefault(call.Seq)), call.StepExecutionId, refSeq: call.Seq)));
         }
 
         entry.Failure = Card(kind, retryable: true, retryAfter: null, tools.Finished, entry.Agent, "app_exited");
@@ -2301,15 +2308,26 @@ internal sealed partial class ThreadEngine(
         entry.FileChecks.Clear();
     }
 
-    private static string InterruptedResult(StoredEvent call, string? tail, bool allowed)
+    private static string InterruptedResult(StoredEvent call, string? tail, DecisionPayload? allowed)
     {
         ToolCallPayload? cutOff = ReadPayload(call.PayloadJson, EventJson.Default.ToolCallPayload);
-        ToolResultPayload result = new(cutOff?.CallId ?? string.Empty, ToolOutcomes.Interrupted, OutputChars: 0, Output: string.Empty, OutputTruncated: false, OmittedBlocks: 0, tail)
+        ToolKind? kind = cutOff is null ? null : EventProjection.KindOf(cutOff);
+        ToolResultPayload result = new(cutOff?.CallId ?? string.Empty, ToolOutcomes.Interrupted, OutputChars: 0, Output: string.Empty, OutputTruncated: false, OmittedBlocks: 0, tail,
+            Decision: kind == ToolKind.Connection && allowed is not null ? ToolDecisions.Of(LetThroughBy(allowed)) : null)
         {
-            Ended = cutOff is null || EventProjection.KindOf(cutOff) != ToolKind.Command ? null : CommandRuns.NameOf(allowed ? CommandState.Unknown : CommandState.NotStarted),
+            Ended = kind != ToolKind.Command ? null : CommandRuns.NameOf(allowed is not null ? CommandState.Unknown : CommandState.NotStarted),
         };
         return JsonSerializer.Serialize(result, EventJson.Default.ToolResultPayload);
     }
+
+    /// <summary>Who let a connection's call through, from its stored decision, as its row has it when its result is written while Saffron runs; none when that isn't known.</summary>
+    private static ToolCallDecision LetThroughBy(DecisionPayload decision) => decision switch
+    {
+        { By: Permissions.PermissionBy.ConnectionSwitch } or { By: Permissions.PermissionBy.User, Scope: ScopeAlways } => ToolCallDecision.AlwaysAllowed,
+        { By: Permissions.PermissionBy.ThreadAllowance } or { By: Permissions.PermissionBy.User, Scope: ScopeThread } => ToolCallDecision.AllowedByThreadAllowance,
+        { By: Permissions.PermissionBy.User, Scope: ScopeOnce } => ToolCallDecision.AllowedOnce,
+        _ => ToolCallDecision.None,
+    };
 
     /// <summary>The last step's calls, which of them have no result, and how many finished. Read at start only.</summary>
     private async Task<StepTools> ReadLastStepToolsAsync(string threadId, CancellationToken cancellationToken)

@@ -205,8 +205,8 @@ public static class Metrics
     public static class Connections
     {
         public const double HeaderGap = 12;
-        public const double HeaderIconSize = 14;
-        public const double HeaderIconStroke = 2.5;
+        public const double HeaderIconSize = 13;
+        public const double HeaderIconStroke = 2.4;
         public const double HeaderButtonGap = 6;
         public const double HeaderButtonRadius = 8;
 
@@ -217,10 +217,20 @@ public static class Metrics
         public const double ListGap = 2;
         public const double HeadingMarginTop = 6;
         public const double HeadingMarginBottom = 4;
+
+        /// <summary>The frame's heading is 14.5 high; one that can wrap is measured in whole pixels, 15, and gives the half back below it.</summary>
+        public const double HeadingRounding = 0.5;
         public const double RowGap = 10;
         public const double RowRadius = 7;
-        public const double RowPaddingVertical = 8;
+        public const double RowPaddingVertical = 7;
         public const double RowPaddingHorizontal = 10;
+
+        /// <summary>A row's mark stands in the middle of its first line, its transport at the end of it.</summary>
+        public const double RowMarkWidth = 10;
+        public const double RowMarkHeight = 19;
+        public const double RowMarkSize = 10;
+        public const double LeftOverIconSize = 13;
+        public const double LeftOverIconStroke = 2;
         public const double ReasonGap = 2;
         public const double FooterPadding = 10;
 
@@ -231,7 +241,7 @@ public static class Metrics
         public const double TitleHeight = 27;
         public const double DetailPaddingVertical = 20;
         public const double DetailPaddingHorizontal = 24;
-        public const double DetailGap = 18;
+        public const double DetailGap = 20;
         public const double DetailHeaderGap = 12;
         public const double StateGap = 6;
         public const double StateTickSize = 11;
@@ -240,6 +250,9 @@ public static class Metrics
         public const double ColumnMaxWidth = 640;
         public const double FieldGap = 12;
         public const double FieldMinWidth = 200;
+
+        /// <summary>Command, beside Arguments, which have what is left.</summary>
+        public const double CommandWidth = 200;
         public const double FieldLabelGap = 6;
         public const double FieldRadius = 8;
         public const double FieldBorder = 1;
@@ -252,7 +265,10 @@ public static class Metrics
 
         /// <summary>The arguments' field grows a line at a time up to this many, then scrolls.</summary>
         public const int ArgumentLinesMost = 12;
-        public const double AddArgumentsHeight = 3 * FieldLine;
+
+        /// <summary>One argument: 12 px at 1.6.</summary>
+        public const double ArgumentLine = 19.2;
+        public const double AddArgumentsHeight = 3 * ArgumentLine;
 
         /// <summary>A variable's name wraps past this, so that its buttons stay on the row.</summary>
         public const double ValueNameMaxWidth = 260;
@@ -263,7 +279,16 @@ public static class Metrics
         public const double ToolRowGap = 12;
         public const double ToolRowPaddingVertical = 8;
         public const double ToolRule = 1;
+
+        /// <summary>The frame's 2, less what a line that can wrap is higher than the frame's: whole pixels.</summary>
         public const double ToolTextGap = 1;
+
+        /// <summary>The frame's line for the button under a cut description, 1 more than its text above and below.</summary>
+        public static readonly Thickness ToolFoldMargin = new(0, 1);
+
+        /// <summary>The frame's space round what holds for all the tools.</summary>
+        public const double ToolsTextTop = 3;
+        public const double ToolsTextBottom = 8;
         public const double SwitchGap = 2;
         public const double SwitchPadding = 2;
         public const double SwitchRadius = 8;
@@ -286,25 +311,84 @@ public static class Metrics
         public const double NoticeBorder = 1;
         public const double ButtonsGap = 8;
 
-        /// <summary>The question about a project's file (DQ-331): what a text is stands in front of it, in a column of its own.</summary>
-        public const double WordLabelWidth = 68;
-        public const double WordGap = 10;
-        public const double QuestionLineGap = 6;
-        public const double QuestionNameMarginTop = 12;
+        /// <summary>Add a connection (ConnectionsAdd): its fields are nearer to each other than the page's parts.</summary>
+        public const double FormGap = 14;
+        public const double PartGap = 10;
+        public const double PartRadius = 10;
+        public const double PartPaddingVertical = 12;
+        public const double PartPaddingHorizontal = 14;
+        public const double PartRuleGap = 10;
 
-        public static readonly Thickness QuestionNameMargin = new(0, QuestionNameMarginTop, 0, 0);
+        /// <summary>A sentence with a mark before it, and one fact on each line.</summary>
+        public const double LineMarkGap = 8;
+        public const double LineMarkTop = 3;
+        public const double LineMarkSize = 13;
+        public const double LineMarkStroke = 2.2;
+
+        /// <summary>The column of a step's number and its full stop, for one digit.</summary>
+        public const double StepNumberWidth = 13;
+
+        /// <summary>To the step's words, which begin 18 in.</summary>
+        public const double StepNumberGap = 5;
+        public const double LiteralSize = 12;
+        public const double PointGap = 3;
+
+        /// <summary>A setting's key before its name.</summary>
+        public const double SettingIconSize = 13;
+        public const double SettingIconStroke = 2;
+
+        /// <summary>The link at the end of a row of fields stands in the middle of their boxes.</summary>
+        public const double FieldLinkBottom = 8;
+
+        /// <summary>The question about a project's file (DQ-331): what a text is stands in front of it, in a column of its own.</summary>
+        public const double WordLabelWidth = 74;
+        public const double WordGap = 12;
+        public const double WordLineGap = 4;
+
+        /// <summary>The same column where there are only Before and Now (DQ-374).</summary>
+        public const double KeptLabelWidth = 60;
+
+        /// <summary>New, Changed, gone: a word in a pill after what it is about.</summary>
+        public const double TagRadius = 9;
+        public const double TagGap = 8;
+        public const double RiskPointGap = 1;
+
+        /// <summary>A server of an imported file (DQ-377): a block under a rule, with its tick at the left.</summary>
+        public const double ImportRowGap = 12;
+        public const double ImportLinesGap = 9;
+        public const double ImportNameMaxWidth = 260;
+        public const double HiddenRadius = 6;
+        public const double HiddenGap = 6;
+        public const double CannotOpacity = 0.4;
+        public const double LineTickEdge = 1.5;
+
+        public static readonly Thickness LineMarkMargin = new(0, LineMarkTop, 0, 0);
+        public static readonly Thickness PartPadding = new(PartPaddingHorizontal, PartPaddingVertical);
+        public static readonly Thickness PartRuleMargin = new(0, 0, 0, PartRuleGap);
+        public static readonly Thickness TagPadding = new(7, 1);
+        public static readonly Thickness HiddenPadding = new(8, 1);
+        public static readonly Microsoft.Maui.Controls.DoubleCollection HiddenDashes = [3, 3];
+        public static readonly Thickness KeptMargin = new(0, PartGap - SectionLabelGap, 0, 0);
+        public static readonly Thickness WordLineMargin = new(0, WordLineGap, 0, 0);
+        public static readonly Thickness QuestionLineMargin = new(0, PartGap, 0, 0);
         public static readonly Thickness HeaderButtonPadding = new(12, 7);
         /// <summary>The frame's 320 holds its border: 1 more at the right.</summary>
         public static readonly Thickness ListPadding = new(ListPaddingHorizontal, ListPaddingVertical, ListPaddingHorizontal + ListBorder, ListPaddingVertical);
         public static readonly Thickness ListInset = new(RowPaddingHorizontal, 0);
-        public static readonly Thickness LeftoversMargin = new(RowPaddingHorizontal, LeftoversMarginTop, RowPaddingHorizontal, 0);
-        public static readonly Thickness LeftoverPadding = new(RowPaddingHorizontal, HeadingMarginBottom);
-        public static readonly Thickness HeadingMargin = new(RowPaddingHorizontal, HeadingMarginTop, RowPaddingHorizontal, HeadingMarginBottom);
+        public static readonly Thickness ToolsTextMargin = new(0, ToolsTextTop, 0, ToolsTextBottom);
+
+        /// <summary>Left over, under the list and over the footer.</summary>
+        public static readonly Thickness LeftOverMargin = new(ListPaddingHorizontal, 0, ListPaddingHorizontal + ListBorder, ListGap);
+        public static readonly Thickness HeadingMargin = new(RowPaddingHorizontal, HeadingMarginTop, RowPaddingHorizontal, HeadingMarginBottom - HeadingRounding);
+
+        /// <summary>A heading's own width, given: GTK measures a tracked label that wraps at the width of its letters without the tracking, and one line would be given two.</summary>
+        public const double HeadingWidth = ListWidth - (2 * (ListPaddingHorizontal + RowPaddingHorizontal)) - ListBorder;
 
         /// <summary>A project's name over its connections, with the frame's space over a second heading.</summary>
-        public static readonly Thickness ProjectHeadingMargin = new(RowPaddingHorizontal, LeftoversMarginTop, RowPaddingHorizontal, HeadingMarginBottom);
+        public static readonly Thickness ProjectHeadingMargin = new(RowPaddingHorizontal, LeftoversMarginTop, RowPaddingHorizontal, HeadingMarginBottom - HeadingRounding);
         public static readonly Thickness RowPadding = new(RowPaddingHorizontal, RowPaddingVertical);
-        public static readonly Thickness FooterMargin = new(ListPaddingHorizontal + FooterPadding, FooterPadding, ListPaddingHorizontal + FooterPadding + ListBorder, ListPaddingVertical + FooterPadding);
+        public static readonly Thickness FooterMargin = new(FooterPadding, FooterPadding, FooterPadding, 0);
+        public static readonly Thickness FooterPlace = new(ListPaddingHorizontal, 0, ListPaddingHorizontal + ListBorder, ListPaddingVertical);
         public static readonly Thickness DetailPadding = new(DetailPaddingHorizontal, DetailPaddingVertical);
         public static readonly Thickness NoticesMargin = new(DetailPaddingHorizontal, DetailPaddingVertical, DetailPaddingHorizontal, 0);
         public static readonly Thickness FieldPadding = new(FieldPaddingHorizontal, FieldPaddingVertical);
@@ -958,6 +1042,9 @@ public static class Metrics
         public const double Overlap = 1;
         public const double FillOverlap = 2;
 
+        /// <summary>Under an opened call's boxes when another row follows: the ring of the last one, and what the next row lies over.</summary>
+        public const double GapUnderBoxes = ButtonStates.FocusRingGap + ButtonStates.FocusRingWidth + FillOverlap;
+
         /// <summary>12.5px at line height 1.6.</summary>
         public const double LineHeight = 20;
         public const double NameColumn = 40;
@@ -1012,6 +1099,9 @@ public static class Metrics
         public const double OutputBorder = 1;
         public const double OutputPadding = 8;
         public const double OutputRadius = 6;
+
+        /// <summary>Between the input and the result of an opened call of a connection's tool.</summary>
+        public const double BoxGap = 8;
     }
 
     /// <summary>The failure card (WsFailed lines 91 to 99): 1px danger border, radius 10, padding 14, gap 10.</summary>
@@ -1070,11 +1160,38 @@ public static class Metrics
     }
 
     /// <summary>
+    /// A text from outside in a box of its own (ConnectionsUse): 1px border, radius 8, a heading in padding 6 by 12, the text in 9 by 12 and at most 320 high, with its bar
+    /// in room of its own beside it.
+    /// </summary>
+    public static class ReadBox
+    {
+        public const double Border = 1;
+        public const double Radius = 8;
+        public const double HeadingGap = 8;
+        public const double MostHeight = 320;
+
+        /// <summary>What an arrow key scrolls: two lines.</summary>
+        public const double Step = 40;
+
+        public static readonly Thickness HeadingPadding = new(12, 6);
+        /// <summary>The room under the text is <see cref="TextBottom"/>, a part of its own.</summary>
+        public static readonly Thickness TextPadding = new(12, TextBottom, 12, 0);
+        public static readonly Thickness TextPaddingBesideBar = new(12, TextBottom, 12 + ReplyTable.BarRoom, 0);
+
+        /// <summary>The room over the text, and under it.</summary>
+        public const double TextBottom = 9;
+    }
+
+    /// <summary>
     /// The approval card (WsApproval lines 94 to 103; feature 0003, section 6.2): 1px accent border, radius 10, padding
     /// 14, gap 10; the command in a term-bg box; Allow once as Retry, Always allow and Deny raised; the filler.
     /// </summary>
     public static class ApprovalCard
     {
+        /// <summary>A connection's card (ConnectionsUse): "Tool" and its name, 10 apart; its input's box.</summary>
+        public const double ToolGap = 10;
+        public static readonly Thickness InputPadding = new(12, 9);
+
         public const double Border = 1;
         public const double Radius = 10;
         public const double Padding = 14;
@@ -1168,6 +1285,9 @@ public static class Metrics
         public const double Rule = 1;
         public const double NoteGap = 4;
         public const double NoteIndent = 20;
+
+        /// <summary>A sentence that leaves the rule less than this wraps instead.</summary>
+        public const double RuleLeast = 12;
     }
 
     /// <summary>
@@ -1867,13 +1987,16 @@ public static class Metrics
         public static readonly Thickness AddressPadding = new(AddressPaddingHorizontal, AddressPaddingVertical);
     }
 
-    /// <summary>The dialog before a sign-in opens the browser (feature 0043, DQ-380, provisional): as wide as a link's, with its details in a like area.</summary>
+    /// <summary>The dialog before a sign-in opens the browser (feature 0043; ConnectionsUse, DQ-380): 520 wide, with its details in a framed area of their own.</summary>
     public static class SignInDialog
     {
         public const double LineGap = 8;
 
         /// <summary>The details get the room the window has; this bounds them in a large one.</summary>
         public const double DetailsMost = 460;
+        public const double FactLabelWidth = 110;
+        public const double FactGap = 12;
+        public static readonly Thickness DetailsPadding = new(12, 10);
     }
 
     /// <summary>

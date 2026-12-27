@@ -91,6 +91,7 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         }
 
         keyboard.IsWindowsInTerminal = static chord => ShellKeys.IsSaffrons(chord);
+        FocusStaysWithWhatIsGone.Follow(window); // feature 0047: Tab passed by what was beside a row that went
         keyboard.Attach(window);
         folders.Attach(window, page.Dispatcher);
 
@@ -136,6 +137,8 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
             TextButton(TextButtonKind.Danger, null, palette.Danger, palette, border: Css(palette.Danger)),
             TextButton(TextButtonKind.SmallRaised, Hex(palette.SurfaceRaised), palette.TitleInk, palette),
             TextButton(TextButtonKind.SmallGhostDanger, null, palette.Danger, palette),
+            TextButton(TextButtonKind.SmallGhost, null, palette.TitleInk, palette, border: Transparent),
+            TextButton(TextButtonKind.SmallFilled, Hex(palette.Primary), palette.PrimaryFg, palette, border: Hex(palette.Primary)),
         ],
         Fields:
         [
@@ -224,7 +227,7 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
     private static Gtk4TextButtonStyle TextButton(TextButtonKind kind, string? fillHex, Color ink, SaffronPalette palette, string? border = null)
     {
         ButtonStateColours colours = ButtonStates.ColoursOf(ButtonStates.KindOf(kind), palette);
-        bool small = kind is TextButtonKind.SmallRaised or TextButtonKind.SmallGhostDanger;
+        bool small = kind is TextButtonKind.SmallRaised or TextButtonKind.SmallGhostDanger or TextButtonKind.SmallGhost or TextButtonKind.SmallFilled;
         return new Gtk4TextButtonStyle(
             ButtonStates.ClassOf(kind),
             small ? Metrics.TextButton.SmallPaddingVertical : Metrics.TextButton.PaddingVertical,

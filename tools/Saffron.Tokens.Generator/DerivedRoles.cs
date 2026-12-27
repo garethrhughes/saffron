@@ -50,6 +50,9 @@ public static class DerivedRoles
     public static IReadOnlyList<(string CssName, string BaseRole, int Percent, string InkRole)> Inked { get; } =
     [
         ("term-danger", "danger", 85, "title-ink"),
+
+        // The border of a box that warns (WsApproval, ThreadCards, the connections' sheets): color-mix(in srgb, warn 55%, border-color).
+        ("warn-border", "warn", 55, "border-color"),
     ];
 
     /// <summary>

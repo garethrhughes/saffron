@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsSignInSignedInMinimum",
- "note": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: signed in, with an older access that may still count. (DQ-378 to DQ-383, provisional).",
+ "note": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: signed in, with an older access that may still count. (DQ-378 to DQ-383, answered 2026-12-27: feature 0047, round A).",
  "elements": [
   {
    "id": "header:top-bar"
@@ -82,7 +82,7 @@
    "id": "div:list"
   },
   {
-   "id": "p:MCP servers"
+   "id": "p:Yours"
   },
   {
    "id": "button:connection docs"
@@ -112,13 +112,22 @@
    "id": "div:sign-in"
   },
   {
+   "id": "div:sign-in card"
+  },
+  {
+   "id": "span:sign-in state"
+  },
+  {
    "id": "p:sign-in standing"
   },
   {
    "id": "button:Sign out"
   },
   {
-   "id": "span:Environment"
+   "id": "h3:Environment"
+  },
+  {
+   "id": "button:Add a value"
   },
   {
    "id": "h3:Tools it offers"

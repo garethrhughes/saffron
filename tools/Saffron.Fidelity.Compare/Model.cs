@@ -5,8 +5,12 @@ namespace Saffron.Fidelity.Compare;
 /// <summary>A box in CSS pixels at 1x, origin at the top left of the window.</summary>
 public readonly record struct Box(double X, double Y, double W, double H);
 
+/// <summary>The size of the window, in CSS pixels at 1x.</summary>
+public sealed record Viewport(double W, double H);
+
 /// <summary>docs/design/reference/&lt;Frame&gt;.geometry.json.</summary>
-public sealed record ReferenceFile(string Frame, IReadOnlyList<ReferenceElement> Elements);
+/// <param name="Viewport">What a dialog's buttons must be inside of; not asked where the file doesn't say.</param>
+public sealed record ReferenceFile(string Frame, IReadOnlyList<ReferenceElement> Elements, Viewport? Viewport = null);
 
 public sealed record ReferenceElement(string Tag, string Label, double X, double Y, double W, double H);
 

@@ -162,7 +162,7 @@ jobs:
         shell: bash
         run: |
           xvfb-run --auto-servernum dotnet test --project tests/Saffron.Platform.Linux.Tests --no-build --configuration Debug \
-            --filter-class Saffron.Platform.Linux.Tests.SelectableLabelTests Saffron.Platform.Linux.Tests.PaintedFramesWindowTests \
+            --filter-class Saffron.Platform.Linux.Tests.SelectableLabelTests Saffron.Platform.Linux.Tests.PaintedFramesWindowTests Saffron.Platform.Linux.Tests.FocusStaysWithWhatIsGoneTests \
               Saffron.Platform.Linux.Tests.Terminal.TerminalPainterTests | tee real-label.txt
           grep -Eq "succeeded: [1-9]" real-label.txt && grep -q "skipped: 0" real-label.txt
 

@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsAddingWeb (no frame)",
- "title": "Feature 0042, slice 6c. Regression guard measured from the app, not a designer frame. Settings, Connections: the Add form for a web server, with one key (DQ-372 to DQ-377, provisional).",
+ "title": "Feature 0042, slice 6c. Regression guard measured from the app, not a designer frame. Settings, Connections: the Add form for a web server, with one key (DQ-372 to DQ-377, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -180,7 +180,7 @@
    "label": "Connections",
    "x": 328,
    "y": 62,
-   "w": 804,
+   "w": 805,
    "h": 27
   },
   {
@@ -188,13 +188,13 @@
    "label": "subtitle",
    "x": 328,
    "y": 93,
-   "w": 804,
+   "w": 805,
    "h": 19
   },
   {
    "tag": "button",
    "label": "Import a config",
-   "x": 1144,
+   "x": 1145,
    "y": 70.5,
    "w": 118,
    "h": 33
@@ -202,9 +202,9 @@
   {
    "tag": "button",
    "label": "Add connection",
-   "x": 1274,
+   "x": 1275,
    "y": 70.575,
-   "w": 142,
+   "w": 141,
    "h": 32
   },
   {
@@ -217,7 +217,7 @@
   },
   {
    "tag": "p",
-   "label": "MCP servers",
+   "label": "Yours",
    "x": 324,
    "y": 145,
    "w": 279,
@@ -229,15 +229,15 @@
    "x": 314,
    "y": 165.5,
    "w": 299,
-   "h": 34
+   "h": 50
   },
   {
    "tag": "p",
    "label": "footer",
-   "x": 324,
-   "y": 824,
-   "w": 279,
-   "h": 54
+   "x": 314,
+   "y": 841,
+   "w": 299,
+   "h": 47
   },
   {
    "tag": "section",
@@ -251,7 +251,7 @@
    "tag": "div",
    "label": "transport",
    "x": 648,
-   "y": 358.45,
+   "y": 209.05,
    "w": 120,
    "h": 31
   },
@@ -259,7 +259,7 @@
    "tag": "button",
    "label": "stdio",
    "x": 650,
-   "y": 360.45,
+   "y": 211.05,
    "w": 61,
    "h": 27
   },
@@ -267,7 +267,7 @@
    "tag": "button",
    "label": "http",
    "x": 713,
-   "y": 360.45,
+   "y": 211.05,
    "w": 53,
    "h": 27
   },
@@ -275,7 +275,7 @@
    "tag": "input",
    "label": "address",
    "x": 648,
-   "y": 431,
+   "y": 373,
    "w": 640,
    "h": 34
   },
@@ -283,33 +283,65 @@
    "tag": "div",
    "label": "form keys",
    "x": 648,
-   "y": 524,
+   "y": 445,
    "w": 640,
-   "h": 317
+   "h": 215
   },
   {
-   "tag": "p",
-   "label": "key reach",
+   "tag": "h3",
+   "label": "Keys",
    "x": 648,
-   "y": 575.4,
-   "w": 640,
-   "h": 70
+   "y": 445.725,
+   "w": 575,
+   "h": 15
+  },
+  {
+   "tag": "button",
+   "label": "Add a key",
+   "x": 1233,
+   "y": 445,
+   "w": 55,
+   "h": 17
   },
   {
    "tag": "div",
    "label": "form key Header, key 1",
    "x": 648,
-   "y": 653,
+   "y": 476,
    "w": 640,
-   "h": 162
+   "h": 89
   },
   {
    "tag": "p",
    "label": "sent as",
-   "x": 659,
-   "y": 788.8,
-   "w": 618,
+   "x": 648,
+   "y": 547.4,
+   "w": 640,
    "h": 18
+  },
+  {
+   "tag": "p",
+   "label": "key reach",
+   "x": 648,
+   "y": 579.8,
+   "w": 640,
+   "h": 81
+  },
+  {
+   "tag": "p",
+   "label": "what adding does",
+   "x": 648,
+   "y": 675.05,
+   "w": 640,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Add it",
+   "x": 1159,
+   "y": 727.05,
+   "w": 129,
+   "h": 33
   }
  ]
 }

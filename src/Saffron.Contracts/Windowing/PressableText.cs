@@ -21,7 +21,8 @@ public interface IPressableText
 }
 
 /// <summary>
-/// A scroller that is no keyboard stop itself but may hold some: a reply's table with links in it. While it holds none, the keyboard passes it by.
+/// A part that may hold keyboard stops: a scroller that is none itself, as of a reply's table with links in it, which the keyboard passes by while it holds none; or a box
+/// or a card that is read by itself and has buttons, whose own ring is not there while one of them has the keyboard.
 /// </summary>
 public interface IHoldsStops
 {

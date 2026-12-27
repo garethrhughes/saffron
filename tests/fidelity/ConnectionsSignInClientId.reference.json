@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsSignInClientId (no frame)",
- "title": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections: the field for the user's own client id. (DQ-378 to DQ-383, provisional).",
+ "title": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections: the field for the user's own client id. (DQ-378 to DQ-383, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -35,7 +35,7 @@
    "tag": "text",
    "label": "Saffron",
    "x": 79,
-   "y": 12.57,
+   "y": 12.575,
    "w": 47,
    "h": 18
   },
@@ -51,7 +51,7 @@
    "tag": "span",
    "label": "fixture-banner",
    "x": 816,
-   "y": 10.03,
+   "y": 10.025,
    "w": 397,
    "h": 23
   },
@@ -180,7 +180,7 @@
    "label": "Connections",
    "x": 328,
    "y": 62,
-   "w": 804,
+   "w": 805,
    "h": 27
   },
   {
@@ -188,13 +188,13 @@
    "label": "subtitle",
    "x": 328,
    "y": 93,
-   "w": 804,
+   "w": 805,
    "h": 19
   },
   {
    "tag": "button",
    "label": "Import a config",
-   "x": 1144,
+   "x": 1145,
    "y": 70.5,
    "w": 118,
    "h": 33
@@ -202,9 +202,9 @@
   {
    "tag": "button",
    "label": "Add connection",
-   "x": 1274,
-   "y": 70.58,
-   "w": 142,
+   "x": 1275,
+   "y": 70.575,
+   "w": 141,
    "h": 32
   },
   {
@@ -217,7 +217,7 @@
   },
   {
    "tag": "p",
-   "label": "MCP servers",
+   "label": "Yours",
    "x": 324,
    "y": 145,
    "w": 279,
@@ -229,29 +229,29 @@
    "x": 314,
    "y": 165.5,
    "w": 299,
-   "h": 34
+   "h": 50
   },
   {
    "tag": "button",
    "label": "connection squirrel-notes",
    "x": 314,
-   "y": 202.35,
+   "y": 217.75,
    "w": 299,
-   "h": 34
+   "h": 50
   },
   {
    "tag": "p",
    "label": "footer",
-   "x": 324,
-   "y": 824,
-   "w": 279,
-   "h": 54
+   "x": 314,
+   "y": 841,
+   "w": 299,
+   "h": 47
   },
   {
    "tag": "h2",
    "label": "name",
    "x": 648,
-   "y": 149.68,
+   "y": 149.675,
    "w": 40,
    "h": 24
   },
@@ -283,7 +283,7 @@
    "tag": "input",
    "label": "address",
    "x": 648,
-   "y": 218,
+   "y": 220,
    "w": 640,
    "h": 34
   },
@@ -291,47 +291,79 @@
    "tag": "div",
    "label": "sign-in",
    "x": 648,
-   "y": 311,
+   "y": 316,
    "w": 640,
-   "h": 390
+   "h": 462
+  },
+  {
+   "tag": "div",
+   "label": "sign-in card",
+   "x": 648,
+   "y": 316,
+   "w": 640,
+   "h": 141
+  },
+  {
+   "tag": "span",
+   "label": "sign-in state",
+   "x": 1126,
+   "y": 329,
+   "w": 147,
+   "h": 17
   },
   {
    "tag": "p",
    "label": "sign-in standing",
-   "x": 648,
-   "y": 336.4,
-   "w": 640,
-   "h": 18
+   "x": 663,
+   "y": 356.4,
+   "w": 610,
+   "h": 20
+  },
+  {
+   "tag": "button",
+   "label": "Cancel sign-in",
+   "x": 663,
+   "y": 414.4,
+   "w": 62,
+   "h": 30
   },
   {
    "tag": "div",
    "label": "client id",
    "x": 648,
-   "y": 388,
+   "y": 467,
    "w": 640,
-   "h": 274
+   "h": 311
+  },
+  {
+   "tag": "ol",
+   "label": "client id",
+   "x": 663,
+   "y": 533.95,
+   "w": 610,
+   "h": 100
+  },
+  {
+   "tag": "h3",
+   "label": "Environment",
+   "x": 648,
+   "y": 799.875,
+   "w": 575,
+   "h": 15
   },
   {
    "tag": "button",
-   "label": "Cancel sign-in",
-   "x": 648,
-   "y": 671.2,
-   "w": 62,
-   "h": 30
-  },
-  {
-   "tag": "span",
-   "label": "Environment",
-   "x": 648,
-   "y": 719.6,
-   "w": 640,
+   "label": "Add a value",
+   "x": 1233,
+   "y": 799.15,
+   "w": 55,
    "h": 17
   },
   {
    "tag": "h3",
    "label": "Tools it offers",
    "x": 648,
-   "y": 808.4,
+   "y": 870.55,
    "w": 640,
    "h": 15
   },
@@ -339,7 +371,7 @@
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 876.35,
+   "y": 935.5,
    "w": 640,
    "h": 15
   },
@@ -347,7 +379,7 @@
    "tag": "span",
    "label": "architect",
    "x": 648,
-   "y": 900.3,
+   "y": 959.45,
    "w": 87,
    "h": 25
   },
@@ -355,7 +387,7 @@
    "tag": "button",
    "label": "Add",
    "x": 741,
-   "y": 900.3,
+   "y": 959.45,
    "w": 44,
    "h": 25
   }

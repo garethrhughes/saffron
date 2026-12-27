@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsFailed",
- "note": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections: a server that can't be used, with the reason in the list and over its fields (DQ-316 to DQ-330, provisional).",
+ "note": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections: a server that can't be used, with the reason in the list and over its fields (DQ-316 to DQ-330, answered 2026-12-27: feature 0047, round A).",
  "elements": [
   {
    "id": "header:top-bar"
@@ -82,7 +82,7 @@
    "id": "div:list"
   },
   {
-   "id": "p:MCP servers"
+   "id": "p:Yours"
   },
   {
    "id": "button:connection squirrel-notes"
@@ -118,7 +118,10 @@
    "id": "input:arguments"
   },
   {
-   "id": "span:Environment"
+   "id": "h3:Environment"
+  },
+  {
+   "id": "button:Add a value"
   },
   {
    "id": "div:value NOTES_TOKEN"

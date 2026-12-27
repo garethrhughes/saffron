@@ -1,6 +1,6 @@
 {
- "frame": "ConnectionsMinimum",
- "note": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: a server's page (DQ-316 to DQ-330, provisional).",
+ "frame": "ConnectionsServersMinimum",
+ "note": "Feature 0047, round A. Regression guard measured from the app, not a designer frame: DQ-316, DQ-326 and DQ-383.",
  "elements": [
   {
    "id": "header:top-bar"
@@ -82,10 +82,37 @@
    "id": "div:list"
   },
   {
-   "id": "p:MCP servers"
+   "id": "p:Yours"
   },
   {
-   "id": "button:connection squirrel-notes"
+   "id": "button:connection context7"
+  },
+  {
+   "id": "button:connection linear"
+  },
+  {
+   "id": "button:connection notes"
+  },
+  {
+   "id": "button:connection semgrep"
+  },
+  {
+   "id": "p:Project · website"
+  },
+  {
+   "id": "button:Connections file of the project website"
+  },
+  {
+   "id": "p:Project · workshop"
+  },
+  {
+   "id": "button:Connections file of the project workshop"
+  },
+  {
+   "id": "button:connection metrics, from the project workshop"
+  },
+  {
+   "id": "button:Left over"
   },
   {
    "id": "p:footer"
@@ -115,10 +142,13 @@
    "id": "input:arguments"
   },
   {
-   "id": "span:Environment"
+   "id": "h3:Environment"
   },
   {
-   "id": "div:value NOTES_TOKEN"
+   "id": "button:Add a value"
+  },
+  {
+   "id": "div:value NOTES_API_KEY"
   },
   {
    "id": "h3:Tools it offers"
@@ -136,34 +166,28 @@
    "id": "group:get_note"
   },
   {
-   "id": "div:tool remember_memory"
+   "id": "div:tool edit_note"
   },
   {
-   "id": "group:remember_memory"
+   "id": "button:fold edit_note"
   },
   {
-   "id": "div:tool update_note"
+   "id": "group:edit_note"
   },
   {
-   "id": "group:update_note"
+   "id": "div:tool delete_note"
   },
   {
-   "id": "div:tool share_note"
-  },
-  {
-   "id": "group:share_note"
+   "id": "group:delete_note"
   },
   {
    "id": "h3:Agents that can use it"
   },
   {
-   "id": "span:architect"
+   "id": "span:assistant"
   },
   {
-   "id": "span:technical-writer"
-  },
-  {
-   "id": "span:reader"
+   "id": "span:developer"
   },
   {
    "id": "button:Add"

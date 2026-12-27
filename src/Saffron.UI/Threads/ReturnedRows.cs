@@ -144,11 +144,19 @@ public sealed class AskedAgainRow(long seq, string time) : TranscriptRow(seq)
 }
 
 /// <summary>
-/// A connection, or some of its tools, a turn went without (feature 0039, AC-6; provisional, DQ-294): the warn triangle, the whole
-/// sentence, which wraps as some are long, and the time.
+/// A connection, or some of its tools, a turn went without (feature 0039, AC-6; DQ-289 to DQ-291, DQ-294): the warn triangle, the whole
+/// sentence, which wraps where it is long, a link to where it is put right, a rule and the time.
 /// </summary>
-public sealed class ConnectionLeftOutRow(long seq, string text, string time) : TranscriptRow(seq)
+/// <param name="open">Opens the Connections page at what the thread stored, and does nothing else; null: no link. The sentence is never read for it (review 0003, answer 4).</param>
+public sealed class ConnectionLeftOutRow(long seq, string text, string time, bool isSomeTools = false, Action? open = null) : TranscriptRow(seq)
 {
+    public string LinkText => isSomeTools ? RunSentences.WhyLeftOut : RunSentences.OpenLeftOut;
+
+    /// <summary>What a screen reader calls the link: with the sentence, as a thread can have several.</summary>
+    public string LinkName => $"{LinkText}: {Text}";
+
+    public IRelayCommand? OpenCommand { get; } = open is null ? null : new RelayCommand(open);
+
     public string Text { get; } = text;
 
     public string Time { get; } = time;

@@ -466,7 +466,10 @@ internal sealed partial class ThreadEngine
         CarriedBy(entry).Any(carried => AssistantSkillNames.Contains(carried.Skill.Name, StringComparer.Ordinal)) ? [.. tools, ScratchpadPolicy.CheckTool] : tools;
 
     /// <summary>The name the thread's header and step events show: its agent's, even when its copy cannot be read; a workflow's when its copy cannot be.</summary>
-    private static string AgentNameOf(ThreadEntry entry) => entry.Agent?.Name ?? entry.UnreadableCopy?.AgentName ?? entry.UnreadableWorkflow?.Name ?? AgentName;
+    private static string AgentNameOf(ThreadEntry entry) => ChosenAgentOf(entry) ?? AgentName;
+
+    /// <summary>The same; null for Saffron's own assistant, whose name an agent's file can have too.</summary>
+    private static string? ChosenAgentOf(ThreadEntry entry) => entry.Agent?.Name ?? entry.UnreadableCopy?.AgentName ?? entry.UnreadableWorkflow?.Name;
 
     /// <summary>
     /// Writes the thread's run folder from its copy (section 3): the instructions file, with a Skills section naming each

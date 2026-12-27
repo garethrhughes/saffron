@@ -398,7 +398,8 @@ public sealed class ConnectionCommandFormTests : IDisposable
         Fields.Arguments.ShouldBeEmpty();
         ConnectionSettingOffer offer = Offers.ShouldHaveSingleItem();
         (offer.CanKeep, offer.CanLeave).ShouldBe((false, true));
-        offer.Text.ShouldStartWith("UV_PUBLISH_TOKEN is a name that can change");
+        offer.Text.ShouldStartWith("A name that can change");
+        offer.Said.ShouldStartWith("UV_PUBLISH_TOKEN");
         await PressAsync(Add.SaveCommand);
         _settings.Calls.ShouldBeEmpty();
         Press(offer.TakeOutCommand);
@@ -703,7 +704,7 @@ public sealed class ConnectionCommandFormTests : IDisposable
         Fields.Arguments.ShouldBe(argument);
         await TypeAsync(arguments: "-y");
         await PressAsync(Detail.SaveCommandCommand);
-        _ui.Run(() => Detail.OldValue).ShouldStartWith("The old value of TOKEN was in a plain file");
+        _ui.Run(() => Detail.OldValue).ShouldBe("Replace the old TOKEN.");
     }
 
     /// <summary>The last look, straight at what would be written, with nothing looked at before it.</summary>
@@ -1320,7 +1321,7 @@ public sealed class ConnectionCommandFormTests : IDisposable
         await PressAsync(Detail.SaveCommandCommand);
 
         _settings.Calls.ShouldBe(["command v0 notes npx [-y] given TOKEN"]);
-        _ui.Run(() => Detail.OldValue).ShouldStartWith("TOKEN is in the keychain now. Its old value");
+        _ui.Run(() => Detail.OldValue).ShouldBe("TOKEN is in the keychain now. Replace the old one.");
     }
 
     [Theory]
@@ -1529,9 +1530,10 @@ public sealed class ConnectionCommandFormTests : IDisposable
         _settings.Calls.ShouldBe(["move v0 notes 1:TOKEN"]);
         _settings.Given.ShouldBeEmpty("no value is handed over");
         await _ui.Until(() => _page.Detail!.Values.Any(value => value.Name == "TOKEN"));
-        _ui.Run(() => (Detail.OldValue, Detail.ArgumentsText, Detail.IsCommandChanged)).ShouldBe(
+        _ui.Run(() => (Detail.OldValue, Detail.OldValueText, Detail.ArgumentsText, Detail.IsCommandChanged)).ShouldBe(
         (
-            "TOKEN is in the keychain now. Its old value was in a plain file, and while the server ran, other programs and other accounts on this computer could see it. Backups and older copies of the file may still have it. Make a new one at the service it is for, turn the old one off there, and enter the new one here.",
+            "TOKEN is in the keychain now. Replace the old one.",
+            "Its old value was in a plain file, and while the server ran, other programs and other accounts on this computer could see it. Backups and older copies of the file may still have it.",
             "-y\nMODE=fast\nOLD=x\nUV_X=y\nTWO=1\nTWO=2", false));
         _said.ShouldContain(ConnectionSentences.Moved);
 
@@ -1539,14 +1541,14 @@ public sealed class ConnectionCommandFormTests : IDisposable
         await PressAsync(_ui.Run(() => Detail.PlainSettings[0].MoveCommand));
         _settings.Calls[^1].ShouldBe("move v1 notes 1:MODE");
         await _ui.Until(() => _page.Detail!.Values.Any(value => value.Name == "MODE"));
-        _ui.Run(() => Detail.OldValue).ShouldStartWith("TOKEN, MODE are in the keychain now. The old value of TOKEN, MODE was");
+        _ui.Run(() => Detail.OldValue).ShouldBe("TOKEN and MODE are in the keychain now. Replace the old ones.");
         _ui.Post(() =>
         {
             Detail.Values.Single(value => value.Name == "TOKEN").EnterCommand.Execute(null);
             Detail.ValueEntry!.ValueText = "new";
         });
         await PressAsync(_ui.Run(() => Detail.ValueEntry!.SaveCommand));
-        _ui.Run(() => Detail.OldValue).ShouldStartWith("MODE is in the keychain now. Its old value");
+        _ui.Run(() => Detail.OldValue).ShouldBe("MODE is in the keychain now. Replace the old one.");
         _ui.Post(_page.Hide);
         _ui.Run(() => Detail.HasOldValue).ShouldBeFalse();
     }
@@ -1591,7 +1593,7 @@ public sealed class ConnectionCommandFormTests : IDisposable
         await TypeAsync(arguments: "-y");
         await PressAsync(Detail.SaveCommandCommand);
 
-        _ui.Run(() => Detail.OldValue).ShouldStartWith("The old value of TOKEN was in a plain file");
+        _ui.Run(() => Detail.OldValue).ShouldBe("Replace the old TOKEN.");
     }
 
     [Fact]
@@ -1612,7 +1614,7 @@ public sealed class ConnectionCommandFormTests : IDisposable
 
         _settings.Calls.ShouldBe(["command v0 notes /usr/bin/npx [-y] given TOKEN"]);
         _ui.Run(() => (Detail.IsCommandALine, Detail.OldValue)).ShouldSatisfyAllConditions(
-            now => now.IsCommandALine.ShouldBeFalse(), now => now.OldValue.ShouldStartWith("TOKEN is in the keychain now. Its old value"));
+            now => now.IsCommandALine.ShouldBeFalse(), now => now.OldValue.ShouldBe("TOKEN is in the keychain now. Replace the old one."));
     }
 
     [Fact]

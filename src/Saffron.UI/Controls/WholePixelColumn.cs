@@ -10,7 +10,7 @@ namespace Saffron.UI.Controls;
 /// little of what stands on a fractional one (the Linux platform's gap 31), and a page that is scrolled then keeps lines of what was there.
 /// Its padding, its spacing and its parts' margins are whole, and so is where it stands itself.
 /// </summary>
-public sealed class WholePixelColumn : VerticalStackLayout
+public class WholePixelColumn : VerticalStackLayout
 {
     // What adding up doubles leaves: a whole height must not become the one above it.
     private const double Noise = 1e-6;

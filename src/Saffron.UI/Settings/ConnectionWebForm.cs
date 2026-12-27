@@ -27,6 +27,7 @@ public sealed partial class ConnectionWebForm : ObservableObject
             {
                 OnPropertyChanged(nameof(ShowsKeys));
                 OnPropertyChanged(nameof(Reach));
+                OnPropertyChanged(nameof(ReachPoints));
             }
         };
         Keys.Add(First());
@@ -45,6 +46,12 @@ public sealed partial class ConnectionWebForm : ObservableObject
 
     /// <summary>What a key can reach, by the site's name once that is known.</summary>
     public string Reach => ConnectionWords.KeyReach(AddressField.Web?.Host ?? ConnectionSentences.ThisServer);
+
+    /// <summary>The same, one fact on each line (DQ-374).</summary>
+    public IReadOnlyList<string> ReachPoints => ConnectionSentences.Points(Reach);
+
+    /// <summary>The page this is on.</summary>
+    public ConnectionsViewModel Page => _page;
 
     /// <summary>The user left the form with a key in it, and has to enter it again.</summary>
     [ObservableProperty]
@@ -168,18 +175,21 @@ public sealed partial class ConnectionWebKey : ObservableObject
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SentAs), nameof(HasSentAs))]
+    [NotifyPropertyChangedFor(nameof(SentAs), nameof(Note), nameof(HasNote))]
     public partial string Header { get; set; }
 
     /// <summary>What the masked field holds.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SentAs), nameof(HasSentAs))]
+    [NotifyPropertyChangedFor(nameof(SentAs), nameof(Note), nameof(HasNote))]
     public partial string ValueText { get; set; } = string.Empty;
 
     /// <summary>In which form it will be sent (AC-16); empty when there is nothing to say.</summary>
     public string SentAs => ConnectionSentences.SentAs(Name, ValueText);
 
-    public bool HasSentAs => SentAs.Length > 0;
+    /// <summary>With what holds for the first one, which the user didn't ask for: it can stay empty.</summary>
+    public string Note => _isAsked ? SentAs : $"{SentAs} {ConnectionSentences.KeysHint}".TrimStart();
+
+    public bool HasNote => Note.Length > 0;
 
     public string DesignId => $"div:form key {HeaderFieldName}";
 

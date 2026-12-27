@@ -11,6 +11,7 @@ public sealed partial class ConnectionsView : ContentView
     public ConnectionsView()
     {
         InitializeComponent();
+        ConnectionAddressView.TellPresses(AddItButton, () => _connections?.Add.Web.AddressField);
         KeyboardFocus.SetLeft(CommandBox, OnFormFieldLeft);
         KeyboardFocus.SetLeft(ArgumentsBox, OnFormFieldLeft);
         SizeChanged += (_, _) => FitContent();
@@ -48,6 +49,9 @@ public sealed partial class ConnectionsView : ContentView
     // The keyboard was in the connection's sign-in as its buttons were about to change.
     private bool _wasInSignIn;
 
+    // What has it meanwhile, while the sign-in has no button, as a Sign out waits: it goes back once there is one, if the user left it there.
+    private VisualElement? _standIn;
+
     // Once the bindings have drawn what the focus goes to.
     private void OnFocusAsked(ConnectionsFocus focus, object? item)
     {
@@ -65,11 +69,11 @@ public sealed partial class ConnectionsView : ContentView
         {
             if (_connections is { IsAdding: true })
             {
-                AddPage.Bring(FormView, Metrics.Connections.NoticeGap);
+                AddPage.Bring(PartOf(focus, item, LineView, FormView, _connections.Add.Form), Metrics.Connections.NoticeGap);
             }
             else
             {
-                DetailView.BringForm();
+                DetailView.BringForm(focus, item);
             }
         }
 
@@ -116,7 +120,8 @@ public sealed partial class ConnectionsView : ContentView
 
         if (focus == ConnectionsFocus.SignInChanging)
         {
-            _wasInSignIn = DetailView.IsInSignIn;
+            _wasInSignIn = DetailView.IsInSignIn || (_standIn is { } standIn && KeyboardFocus.IsIn(standIn));
+            _standIn = null;
             return;
         }
 
@@ -128,7 +133,13 @@ public sealed partial class ConnectionsView : ContentView
             }
 
             _wasInSignIn = false;
-            focus = ConnectionsFocus.SignIn;
+            Dispatcher.Dispatch(() =>
+            {
+                VisualElement? target = TargetOf(ConnectionsFocus.SignIn, item);
+                _standIn = _connections?.Detail?.SignIn is { HasButtons: false, IsEntering: false } ? target : null;
+                target?.Focus();
+            });
+            return;
         }
 
         if (focus == ConnectionsFocus.ProjectGone)
@@ -163,7 +174,9 @@ public sealed partial class ConnectionsView : ContentView
     private static bool IsOf(ContentButton row, string project) =>
         row.BindingContext is ConnectionListRow connection && connection.Row.Ref.ProjectId == project || row.BindingContext is ConnectionFileRow file && file.ProjectId == project;
 
-    private void OnSignOutLeft(object? sender, EventArgs args) => ((sender as BindableObject)?.BindingContext as ConnectionSignInLeftRow)?.Press();
+    /// <summary>Of what stands under Command and what stands under Arguments, the one that <paramref name="focus"/> is about.</summary>
+    internal static VisualElement PartOf(ConnectionsFocus focus, object? item, VisualElement line, VisualElement form, ConnectionCommandForm of) =>
+        (focus == ConnectionsFocus.FormShown && of.HasLineOrProblem) || item is ConnectionSettingOffer { IsFromLine: true } ? line : form;
 
     /// <summary>What has the keyboard after a press that took away what had it.</summary>
     internal VisualElement? TargetOf(ConnectionsFocus focus, object? item) => focus switch
@@ -171,12 +184,12 @@ public sealed partial class ConnectionsView : ContentView
         ConnectionsFocus.AddForm => NameBox,
         ConnectionsFocus.FormCommand when _connections is { IsAdding: true } => CommandBox,
         ConnectionsFocus.FormArguments when _connections is { IsAdding: true } => ArgumentsBox,
-        ConnectionsFocus.FormOffer or ConnectionsFocus.FormSplit or ConnectionsFocus.FormValue or ConnectionsFocus.FormAddValue when _connections is { IsAdding: true } => FormView.TargetOf(focus, item) ?? CommandBox,
+        ConnectionsFocus.FormOffer or ConnectionsFocus.FormSplit or ConnectionsFocus.FormValue or ConnectionsFocus.FormAddValue when _connections is { IsAdding: true } => LineView.TargetOf(focus, item) ?? FormView.TargetOf(focus, item) ?? CommandBox,
         ConnectionsFocus.FormAddress or ConnectionsFocus.FormKey when _connections is { IsAdding: true } => WebView.TargetOf(focus, item),
         ConnectionsFocus.ImportList or ConnectionsFocus.ImportRow => ImportView.TargetOf(focus, item),
         ConnectionsFocus.ImportButton => ImportButton.IsEnabled ? ImportButton : AddOrFirst,
         ConnectionsFocus.AddButton => AddOrFirst,
-        ConnectionsFocus.Leftover => item is null ? AddOrFirst : List.GetVisualTreeDescendants().OfType<Button>().FirstOrDefault(button => ReferenceEquals(button.BindingContext, item)) ?? AddOrFirst,
+        ConnectionsFocus.Leftover => (item is null ? null : LeftView.TargetOf(item)) ?? AddOrFirst,
         ConnectionsFocus.FileRow => List.GetVisualTreeDescendants().OfType<ContentButton>().FirstOrDefault(button => button.BindingContext is ConnectionFileRow row && row.ProjectId == item as string) ?? AddOrFirst,
         _ => DetailView.TargetOf(focus, item) ?? AddButton,
     };
@@ -201,6 +214,7 @@ public sealed partial class ConnectionsView : ContentView
         DetailView.FitColumn(column, rest);
         FileView.FitColumn(rest);
         ImportView.FitColumn(rest);
+        LeftView.FitColumn(rest);
         if (_connections is not null)
         {
             _connections.IsNarrow = ConnectionDetailView.IsNarrow(column);

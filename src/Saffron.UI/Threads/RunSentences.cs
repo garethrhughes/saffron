@@ -1,4 +1,5 @@
 using System.Globalization;
+using Saffron.Contracts.Connections;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
@@ -433,6 +434,31 @@ public static class RunSentences
         _ => ToolStatus(status, decision),
     };
 
+    /// <summary>
+    /// DQ-298, DQ-299, DQ-307 (feature 0047, item 7): the word of a call of a connection's tool. Who decided is said of one that is done; one that was sent and broken off
+    /// says where.
+    /// </summary>
+    public static string ConnectionCallStatus(ToolCallStatus status, ToolCallDecision decision, ConnectionCallEnd end) => (status, decision, end) switch
+    {
+        (_, _, ConnectionCallEnd.CutOff) => "cut off",
+        (_, _, ConnectionCallEnd.NotDelivered) => "not delivered",
+        (ToolCallStatus.Succeeded, ToolCallDecision.AlwaysAllowed, _) => "allowed · done",
+        (ToolCallStatus.Failed or ToolCallStatus.Interrupted, _, _) => ToolStatus(status),
+        _ => ToolStatus(status, decision),
+    };
+
+    /// <summary>
+    /// Feature 0047, infosec L-1: who let a connection's call through, over its input and result; the row's word leaves it out where the call didn't end well. Empty when it
+    /// isn't known, or it wasn't let through.
+    /// </summary>
+    public static string ConnectionCallAllowedBy(ToolCallDecision decision) => decision switch
+    {
+        ToolCallDecision.AllowedOnce => "You allowed this call once.",
+        ToolCallDecision.AllowedByThreadAllowance => "You allowed this tool in this thread.",
+        ToolCallDecision.AlwaysAllowed => "This tool is set to Allow.",
+        _ => string.Empty,
+    };
+
     /// <summary>The approval card's title (feature 0003, section 6.2). A Scratchpad thread has no workflow step to name (DQ-35).</summary>
     public const string ApprovalTitle = "The agent wants to run a command";
 
@@ -501,74 +527,129 @@ public static class RunSentences
         _ => $"From this project's {AppIdentity.ProjectFolderName}/commands.yml",
     };
 
-    /// <summary>PLACEHOLDER (DQ-303; feature 0039, AC-7): the title of the card that asks about a connection's tool.</summary>
-    public const string ConnectionApprovalTitle = "The agent wants to use a connection";
-
-    /// <summary>PLACEHOLDER (DQ-303): the two names, a line each and marked as what they are: a tool's name is its server's text.</summary>
-    public static string ConnectionNames(ConnectionAsk ask)
+    /// <summary>
+    /// DQ-303 (feature 0047; feature 0039, AC-7): the title of the card that asks about a connection's tool. A project's name is a repository's own word, so it comes last
+    /// and is cut; <see cref="WholeProject"/> has the rest.
+    /// </summary>
+    public static string ConnectionApprovalTitle(ConnectionAsk ask)
     {
         ArgumentNullException.ThrowIfNull(ask);
-        return $"Connection: {ask.Connection}\nTool: {ask.Tool}";
+        string whose = ask.Project is null ? string.Empty : ", from the project " + ConnectionWords.CutProject(ask.Project);
+        return $"{ask.Agent ?? "The assistant"} wants to use {ask.Connection}{whose}";
     }
 
-    /// <summary>PLACEHOLDER (DQ-303): the input box's name. Not the input itself, which can fill a window and is read as the text in the box.</summary>
-    public static string InputName(int characters) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Input, {characters:N0} characters");
+    /// <summary>Under a title that has only the beginning of a project's name (review 0003, row 27).</summary>
+    public static string WholeProject(string name) => $"The project's whole name: {name}";
 
-    /// <summary>PLACEHOLDER (DQ-304; feature 0039, AC-8): the button for this tool in this thread.</summary>
+    /// <summary>The filler at the end of the card's buttons, with the agent's name as the title has it.</summary>
+    /// <param name="agent">Null for Saffron's own assistant.</param>
+    public static string NamedAgentPaused(string? agent) => $"The {agent ?? "assistant"} is paused";
+
+    /// <summary>DQ-303: before the tool's name.</summary>
+    public const string ToolLabel = "Tool";
+
+    /// <summary>DQ-295: why the card is there, when nothing else says so.</summary>
+    public const string ToolAsks = "This tool is set to Ask me.";
+
+    /// <summary>DQ-341 (feature 0040, AC-25): something of the project's asks.</summary>
+    public static string AsksForProject(ConnectionAskOrigin origin) => origin == ConnectionAskOrigin.ProjectWorkflow
+        ? "In a workflow from the project, a connection's tool asks every time."
+        : "This agent comes from the project, so a connection's tool asks every time.";
+
+    /// <summary>DQ-296 (feature 0039, AC-18).</summary>
+    public const string ToolCutOff = "An earlier call of this tool was cut off and may have taken effect. Check before you allow another.";
+
+    /// <summary>DQ-305 (feature 0039, AC-10; review 0003, row 30): how a tool on Allow differs; null when it doesn't.</summary>
+    public static string? ToolChanged(ConnectionAskChange change) => change switch
+    {
+        ConnectionAskChange.None => null,
+        ConnectionAskChange.NotSeen => "You haven't seen this tool as its server describes it now, so it asks before Allow counts for it.",
+        ConnectionAskChange.Description => "This tool changed since you set it to Allow: its description is another now.",
+        ConnectionAskChange.Takes => "This tool changed since you set it to Allow: what it takes is another now.",
+        ConnectionAskChange.Both => "This tool changed since you set it to Allow: its description and what it takes are both others now.",
+        _ => "This tool has changed since you set it to Allow.",
+    };
+
+    /// <summary>The input box's name. Not the input itself, which can fill a window and is read as the text in the box.</summary>
+    public static string InputName(int characters) => string.Create(CultureInfo.InvariantCulture, $"Input, {characters:N0} characters");
+
+    /// <summary>DQ-304 (feature 0039, AC-8): the button for this tool in this thread.</summary>
     public const string AllowToolInThread = "Allow this tool in this thread";
 
-    /// <summary>PLACEHOLDER (DQ-305; feature 0039, AC-10): the button that accepts a tool on Allow as it is described now.</summary>
+    /// <summary>DQ-305 (feature 0039, AC-10): the button that accepts a tool on Allow as it is described now.</summary>
     public const string AllowToolFromNowOn = "Allow from now on";
 
-    /// <summary>PLACEHOLDER (DQ-304): what <see cref="AllowToolInThread"/> gives.</summary>
-    public const string ToolInThreadGives = AllowToolInThread + ": any input, until you take it back or the tool changes. Better not for a tool that writes files, runs commands or sends things.";
+    /// <summary>DQ-304: what <see cref="AllowToolInThread"/> gives, after its name.</summary>
+    public const string ToolInThreadGives = "covers any input, until you take it back or the tool changes. Better not for a tool that writes files, runs commands or sends things.";
 
-    /// <summary>PLACEHOLDER (DQ-305): what <see cref="AllowToolFromNowOn"/> gives.</summary>
-    public const string ToolFromNowOnGives = AllowToolFromNowOn + ": accepts the tool as it is described now, in every thread.";
+    /// <summary>DQ-305: what <see cref="AllowToolFromNowOn"/> gives, after its name.</summary>
+    public const string ToolFromNowOnGives = "accepts the tool as it is described now, in every thread.";
 
-    /// <summary>PLACEHOLDER (DQ-308; feature 0039, security M-1): Saffron's line over the server's own words.</summary>
-    public const string ServerDescribes = "The server describes it as:";
+    /// <summary>DQ-308 (feature 0039, security M-1): the heading of the box with the server's own words.</summary>
+    public const string ServerDescribes = "The server describes it as";
 
-    /// <summary>PLACEHOLDER (DQ-308): in place of them when there are none.</summary>
+    /// <summary>DQ-308: in place of that box when there are none.</summary>
     public const string ServerDescribesNothing = "The server gives no description.";
 
-    /// <summary>PLACEHOLDER (DQ-308): under a description that was longer than Saffron keeps.</summary>
+    /// <summary>DQ-308: under a description that was longer than Saffron keeps.</summary>
     public const string DescriptionCut = "Cut here. There was more, and the agent doesn't get it either.";
 
-    /// <summary>PLACEHOLDER (DQ-308): the description box's name, as <see cref="InputName"/>.</summary>
-    public static string DescriptionName(int characters) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"The server's description, {characters:N0} characters");
+    /// <summary>The description box's name, as <see cref="InputName"/>.</summary>
+    public static string DescriptionName(int characters) => string.Create(CultureInfo.InvariantCulture, $"The server's description, {characters:N0} characters");
 
-    /// <summary>PLACEHOLDER (DQ-308): over what the tool takes, when that is accepted anew.</summary>
-    public const string ServerTakes = "What the tool takes, as the server gives it:";
+    /// <summary>DQ-308: the heading over what the tool takes, when that is accepted anew.</summary>
+    public const string ServerTakes = "What the tool takes, as the server gives it";
 
-    /// <summary>PLACEHOLDER (DQ-308): the name of that text's box, as <see cref="InputName"/>.</summary>
-    public static string TakesName(int characters) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"What the tool takes, {characters:N0} characters");
+    /// <summary>The name of that text's box, as <see cref="InputName"/>.</summary>
+    public static string TakesName(int characters) => string.Create(CultureInfo.InvariantCulture, $"What the tool takes, {characters:N0} characters");
 
-    /// <summary>PLACEHOLDER (DQ-308, DQ-310): beside the buttons of a card that accepts a changed tool: how much of the server's text there is to read.</summary>
-    public static string ServerTextLength(ConnectionAsk ask, int characters, int lines) => string.Create(
-        System.Globalization.CultureInfo.InvariantCulture,
-        $"The server's text on {ask.Connection}, {ask.Tool} is {characters:N0} {(characters == 1 ? "character" : "characters")} on {lines:N0} {(lines == 1 ? "line" : "lines")}. Read all of it before you accept it.");
+    /// <summary>DQ-308, DQ-310 (review 0003, row 28): over the buttons of a card that accepts a changed tool: how much of the server's text there is to read.</summary>
+    public static string ServerTextLength(int characters, int lines) => $"The server's text is {Length(characters, lines)}. Read all of it before you accept it.";
 
-    /// <summary>PLACEHOLDER (DQ-306, and DQ-310 for the names, which can be above the window too): beside the buttons of an input that may start above the window.</summary>
-    public static string LongInput(ConnectionAsk ask, int characters, int lines) =>
-        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"The input to {ask.Connection}, {ask.Tool} is {characters:N0} characters on {lines:N0} {(lines == 1 ? "line" : "lines")}. Read all of it before you allow it.");
+    /// <summary>DQ-306, DQ-310: over the buttons beside an input whose box scrolls.</summary>
+    public static string LongInput(int characters, int lines) => $"The input is {Length(characters, lines)}. Read all of it before you allow it.";
 
-    /// <summary>PLACEHOLDER (DQ-307; feature 0039, AC-19): what a connection's call is called in its row; its connection and tool are the target.</summary>
+    private static string Length(int characters, int lines) => string.Create(
+        CultureInfo.InvariantCulture, $"{characters:N0} {(characters == 1 ? "character" : "characters")} on {lines:N0} {(lines == 1 ? "line" : "lines")}");
+
+    /// <summary>The name of the box with what came back, as <see cref="InputName"/>.</summary>
+    public static string ResultName(int characters) => string.Create(CultureInfo.InvariantCulture, $"Result, {characters:N0} characters");
+
+    /// <summary>DQ-294: the link of a row that says a connection was left out, and of one that says some tools were.</summary>
+    public const string OpenLeftOut = "Open it";
+    public const string WhyLeftOut = "Why";
+
+    /// <summary>DQ-313: in the heading of a box with a text from outside.</summary>
+    public const string CopyBox = "Copy";
+
+    /// <summary>What a screen reader calls it: what is copied is the text with its codes and marks, which isn't always what is sent (review 0003, answer 1).</summary>
+    public const string CopyInput = "Copy the input as it is shown";
+
+    /// <inheritdoc cref="CopyInput"/>
+    public const string CopyDescription = "Copy the server's description as it is shown";
+
+    /// <inheritdoc cref="CopyInput"/>
+    public const string CopyTakes = "Copy what the tool takes as it is shown";
+
+    /// <inheritdoc cref="CopyInput"/>
+    public const string CopyResult = "Copy the result as it is shown";
+
+    /// <summary>DQ-307 (feature 0039, AC-19): what a connection's call is called in its row; its connection and tool are the target.</summary>
     public const string ConnectionRowName = "Tool";
 
-    /// <summary>PLACEHOLDER (DQ-307): over the two parts of an opened call.</summary>
+    /// <summary>DQ-307: over the two parts of an opened call, and over a card's input.</summary>
     public const string InputHeading = "Input";
 
     /// <inheritdoc cref="InputHeading"/>
     public const string ResultHeading = "Result";
 
-    /// <summary>PLACEHOLDER (DQ-307): ends an opened call of which not all is kept: the server's answer is cut long before a command's output is.</summary>
+    /// <summary>DQ-307: ends an opened call of which not all is kept: the server's answer is cut long before a command's output is.</summary>
     public const string ResultCut = "Cut here. There was more.";
 
-    /// <summary>PLACEHOLDER (DQ-307): as <see cref="OutputOf"/>, for a call of a connection's tool.</summary>
+    /// <summary>DQ-307: as <see cref="OutputOf"/>, for a call of a connection's tool.</summary>
     public static string InputAndResultOf(string target) => $"Input and result of {target}";
 
-    /// <summary>PLACEHOLDER (DQ-307): as <see cref="OutputShown"/>, for a call of a connection's tool.</summary>
+    /// <summary>DQ-307: as <see cref="OutputShown"/>, for a call of a connection's tool.</summary>
     public const string InputAndResultShown = "input and result shown";
 
     public const string AllowOnce = "Allow once";
@@ -686,6 +767,10 @@ public static class RunSentences
     public static string ToolRowName(
         string tool, string target, ToolCallStatus status, ToolCallDecision decision = ToolCallDecision.None, FileCheckResult check = FileCheckResult.None) =>
         $"{tool} {target}, {ToolStatus(status, decision, check)}";
+
+    /// <summary>The same for a call of a connection's tool.</summary>
+    public static string ConnectionRowNamed(string target, ToolCallStatus status, ToolCallDecision decision, ConnectionCallEnd end) =>
+        $"{ConnectionRowName} {target}, {ConnectionCallStatus(status, decision, end)}";
 
     /// <summary>Feature 0022, AC-4: what an open command row's name ends with.</summary>
     public const string OutputShown = "output shown";

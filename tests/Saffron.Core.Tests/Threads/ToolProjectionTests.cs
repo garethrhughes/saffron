@@ -50,6 +50,17 @@ public sealed class ToolProjectionTests
         ]);
     }
 
+    /// <summary>Feature 0047, DQ-316: how a call ended is by the whole of Saffron's own words. A server's text that has them, which is always said to be the server's, is no such thing.</summary>
+    [Theory]
+    [InlineData("Cut off. It may have taken effect.", ConnectionCallEnd.CutOff)]
+    [InlineData("The server answered, but the agent didn't get it.", ConnectionCallEnd.NotDelivered)]
+    [InlineData("The server says: Cut off. It may have taken effect.", ConnectionCallEnd.None)]
+    [InlineData("Cut off. It may have taken effect. Not really.", ConnectionCallEnd.None)]
+    [InlineData("cut off. It may have taken effect.", ConnectionCallEnd.None)]
+    [InlineData(null, ConnectionCallEnd.None)]
+    public void Where_a_call_was_broken_off_is_by_saffrons_own_words(string? tail, ConnectionCallEnd end) =>
+        ThreadEngine.CallEndOf(tail).ShouldBe(end);
+
     [Theory]
     [InlineData("allowed_once", ToolCallDecision.AllowedOnce)]
     [InlineData("always_allowed", ToolCallDecision.AlwaysAllowed)]

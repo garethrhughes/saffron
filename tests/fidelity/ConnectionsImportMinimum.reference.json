@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsImportMinimum (no frame)",
- "title": "Feature 0042, slice 6c. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the list of a config's servers, from a file agents can write (DQ-372 to DQ-377, provisional).",
+ "title": "Feature 0042, slice 6c. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the list of a config's servers, from a file agents can write (DQ-372 to DQ-377, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 960,
   "h": 640
@@ -180,7 +180,7 @@
    "label": "Connections",
    "x": 328,
    "y": 62,
-   "w": 324,
+   "w": 325,
    "h": 27
   },
   {
@@ -188,13 +188,13 @@
    "label": "subtitle",
    "x": 328,
    "y": 93,
-   "w": 324,
+   "w": 325,
    "h": 38
   },
   {
    "tag": "button",
    "label": "Import a config",
-   "x": 664,
+   "x": 665,
    "y": 80,
    "w": 118,
    "h": 33
@@ -202,9 +202,9 @@
   {
    "tag": "button",
    "label": "Add connection",
-   "x": 794,
+   "x": 795,
    "y": 80.075,
-   "w": 142,
+   "w": 141,
    "h": 32
   },
   {
@@ -217,7 +217,7 @@
   },
   {
    "tag": "p",
-   "label": "MCP servers",
+   "label": "Yours",
    "x": 324,
    "y": 164,
    "w": 279,
@@ -229,15 +229,15 @@
    "x": 314,
    "y": 184.5,
    "w": 299,
-   "h": 34
+   "h": 50
   },
   {
    "tag": "p",
    "label": "footer",
-   "x": 324,
-   "y": 564,
-   "w": 279,
-   "h": 54
+   "x": 314,
+   "y": 581,
+   "w": 299,
+   "h": 47
   },
   {
    "tag": "section",
@@ -245,7 +245,7 @@
    "x": 624,
    "y": 146,
    "w": 336,
-   "h": 4492
+   "h": 4750
   },
   {
    "tag": "div",
@@ -253,117 +253,141 @@
    "x": 648,
    "y": 166,
    "w": 288,
-   "h": 482
+   "h": 460
   },
   {
    "tag": "h2",
    "label": "import",
    "x": 648,
    "y": 166,
-   "w": 288,
-   "h": 25
+   "w": 97,
+   "h": 24
+  },
+  {
+   "tag": "span",
+   "label": "import file",
+   "x": 751,
+   "y": 167.325,
+   "w": 81,
+   "h": 22
   },
   {
    "tag": "div",
    "label": "agents could have",
    "x": 648,
-   "y": 199,
+   "y": 205,
    "w": 288,
    "h": 57
+  },
+  {
+   "tag": "ul",
+   "label": "import reach",
+   "x": 648,
+   "y": 458,
+   "w": 288,
+   "h": 168
   },
   {
    "tag": "div",
    "label": "import 0 Tasks",
    "x": 648,
-   "y": 666,
+   "y": 640,
    "w": 288,
-   "h": 596
+   "h": 508
   },
   {
    "tag": "div",
    "label": "import 1 store",
    "x": 648,
-   "y": 1280,
+   "y": 1162,
    "w": 288,
-   "h": 557
+   "h": 656
   },
   {
    "tag": "div",
    "label": "import 2 search",
    "x": 648,
-   "y": 1855,
+   "y": 1832,
    "w": 288,
-   "h": 484
+   "h": 589
   },
   {
    "tag": "div",
    "label": "import 3 docs",
    "x": 648,
-   "y": 2357,
+   "y": 2435,
    "w": 288,
-   "h": 210
+   "h": 225
   },
   {
    "tag": "div",
    "label": "import 4 calendar",
    "x": 648,
-   "y": 2585,
+   "y": 2674,
    "w": 288,
-   "h": 784
+   "h": 913
   },
   {
    "tag": "div",
    "label": "import 5 calendar",
    "x": 648,
-   "y": 3387,
+   "y": 3601,
    "w": 288,
-   "h": 637
+   "h": 609
   },
   {
    "tag": "div",
    "label": "import 6 metrics",
    "x": 648,
-   "y": 4042,
+   "y": 4224,
    "w": 288,
-   "h": 117
+   "h": 129
   },
   {
    "tag": "div",
    "label": "import 7 weather",
    "x": 648,
-   "y": 4177,
+   "y": 4367,
    "w": 288,
-   "h": 190
+   "h": 213
   },
   {
    "tag": "div",
    "label": "import 8 o\\u{200B}dd",
    "x": 648,
-   "y": 4385,
+   "y": 4594,
    "w": 288,
-   "h": 124
+   "h": 134
+  },
+  {
+   "tag": "p",
+   "label": "import risk",
+   "x": 648,
+   "y": 4757,
+   "w": 288,
+   "h": 57
   },
   {
    "tag": "p",
    "label": "chosen",
    "x": 648,
-   "y": 4536,
-   "w": 288,
-   "h": 18
+   "y": 4824,
+   "w": 75,
+   "h": 72
   },
   {
-   "tag": "p",
-   "label": "room for",
-   "x": 648,
-   "y": 4562,
-   "w": 288,
-   "h": 35
+   "tag": "button",
+   "label": "Cancel import",
+   "x": 731,
+   "y": 4843.5,
+   "w": 69,
+   "h": 33
   },
   {
    "tag": "button",
    "label": "Add chosen",
-   "x": 648,
-   "y": 4605,
+   "x": 808,
+   "y": 4843.5,
    "w": 128,
    "h": 33
   }

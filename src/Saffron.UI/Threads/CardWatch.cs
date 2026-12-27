@@ -7,12 +7,14 @@ namespace Saffron.UI.Threads;
 
 /// <summary>
 /// What of a card's view is on screen (feature 0044): it starts the card's wait again when a button comes into view or is moved by something other than the user's scroll
-/// (AC-3, infosec L-4), and tells the card's <see cref="CardSight"/> which parts of what it asks about have stayed in view (M-4). UI thread only.
+/// (AC-3, infosec L-4), and tells the card's <see cref="CardSight"/> which parts of what it asks about have stayed in view (M-4), and of each box that scrolls by itself
+/// what showed through the box and the thread's view together (review 0003, answer 3). UI thread only.
 /// </summary>
 /// <param name="row">The card's row view.</param>
-/// <param name="asked">The parts of the card, from the first the user must have seen to the last, those that show and those that don't.</param>
+/// <param name="asked">The parts of the card, from the first the user must have seen to the last, those that show and those that don't; asked each time, as what has to be seen of a title differs.</param>
 /// <param name="buttonRow">What the buttons are laid out in: it moves when anything above them in the card changes its height.</param>
-internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout buttonRow)
+/// <param name="boxes">The parts that scroll by themselves, in <paramref name="asked"/> too; asked as a row is followed, as they are made for the first that needs them.</param>
+internal sealed class CardWatch(View row, Func<IReadOnlyList<View>> asked, Layout buttonRow, Func<IReadOnlyList<ReadBox>>? boxes = null)
 {
     /// <summary>
     /// 250 ms: how long a part has to stay in view to count. A frame is not enough: GTK glides to where a key scrolls, about ten frames over a fifth of a second,
@@ -33,8 +35,9 @@ internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout butt
     private (double Top, double Bottom) _view;
 
     // What has stayed in view since it was painted, and what the view last came to rest at.
-    private Sighting? _staying;
-    private Sighting? _rested;
+    private Sightings? _staying;
+    private Sightings? _rested;
+    private IReadOnlyList<ReadBox> _boxes = [];
     private bool _isUnderCover;
     private int _turn;
     private bool _placesAsked;
@@ -46,11 +49,23 @@ internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout butt
         Unfollow();
         (_sight, _holds, _frames, _time, _restart) = (sight, holds, frames, time, restart);
         buttonRow.PropertyChanged += OnButtonRowChanged;
+        _boxes = boxes?.Invoke() ?? [];
+        foreach (ReadBox box in _boxes)
+        {
+            box.Moved += Look;
+        }
     }
 
     public void Unfollow()
     {
         buttonRow.PropertyChanged -= OnButtonRowChanged;
+        foreach (ReadBox box in _boxes)
+        {
+            box.Moved -= Look;
+        }
+
+        _boxes = [];
+
         Rest();
         _sight?.IsSettling = false;
         (_sight, _frames, _restart, _rested) = (null, null, null, null);
@@ -77,18 +92,44 @@ internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout butt
         Look();
     }
 
-    /// <summary>Where a list so high has to begin, from the row's top, to show the first part not seen yet, whether or not something lies over it.</summary>
-    public double? NextUnseen(double listHeight)
+    /// <summary>
+    /// Where a list so high has to begin, from the row's top, to show the first part not seen yet, whether or not something lies over it. When that is in a box, the box is
+    /// scrolled to it first.
+    /// </summary>
+    public double? ShowNextUnseen(double listHeight)
     {
-        if (_sight is not { } sight || asked.FirstOrDefault(part => part.IsVisible) is not { } first)
+        if (_sight is not { } sight || asked().FirstOrDefault(part => part.IsVisible) is not { } first)
         {
             return null;
         }
 
         // From its beginning the whole card is shown, with its title.
         double unseen = sight.FirstUnseen;
-        return unseen <= 0 ? 0 : At(first).Y + unseen - CardSight.Edge(listHeight);
+        if (!sight.IsCardSeen && unseen <= 0)
+        {
+            return 0;
+        }
+
+        double place = sight.IsCardSeen ? double.PositiveInfinity : At(first).Y + unseen;
+        ReadBox[] shown = ShownBoxes;
+        for (int index = 0; index < shown.Length; index++)
+        {
+            ReadBox box = shown[index];
+            double top = At(box.Pane).Y;
+            if (sight.FirstUnseenIn(index) is double within && top + Math.Min(within, box.Pane.Height) <= place)
+            {
+                double from = box.ShowFrom(within - CardSight.Edge(box.Pane.Height));
+
+                // At the content's end the box can't begin there, and what is unseen is lower in it.
+                double lower = within - from - CardSight.Edge(listHeight);
+                return Math.Max(0, lower <= 0 || box.Pane.Height <= listHeight ? top - CardSight.Edge(listHeight) : top + lower);
+            }
+        }
+
+        return double.IsInfinity(place) ? null : place - CardSight.Edge(listHeight);
     }
+
+    private ReadBox[] ShownBoxes => [.. _boxes.Where(box => box.IsVisible)];
 
     private bool IsShown => _view.Bottom > _view.Top;
 
@@ -157,16 +198,27 @@ internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout butt
         return (x, y);
     }
 
-    private Sighting? Now()
+    private Sightings? Now()
     {
-        View[] shown = [.. asked.Where(part => part.IsVisible)];
-        if (!IsShown || shown.Length == 0 || shown.Any(part => part.Height <= 0))
+        View[] shown = [.. asked().Where(part => part.IsVisible)];
+        ReadBox[] scrolling = ShownBoxes;
+        if (!IsShown || shown.Length == 0 || shown.Any(part => part.Height <= 0) || scrolling.Any(box => box.Pane.Height <= 0 || box.ContentHeight <= 0))
         {
             return null;
         }
 
         double top = At(shown[0]).Y;
-        return new Sighting(shown[0].Width, At(shown[^1]).Y + shown[^1].Height - top, _view.Top - top, _view.Bottom - top);
+        return new Sightings(new Sighting(shown[0].Width, At(shown[^1]).Y + shown[^1].Height - top, _view.Top - top, _view.Bottom - top), [.. scrolling.Select(Through)]);
+    }
+
+    // What of the box's content shows through the box and the thread's view together: what is counted off at an edge is the same for both, as each cuts a line.
+    private Sighting Through(ReadBox box)
+    {
+        double top = At(box.Pane).Y;
+        double height = box.Pane.Height;
+        double from = Math.Clamp(_view.Top - top, 0, height);
+        double to = Math.Clamp(_view.Bottom - top, 0, height);
+        return new Sighting(box.Pane.Width, box.ContentHeight, box.Offset + from, box.Offset + to);
     }
 
     private void Look()
@@ -183,7 +235,7 @@ internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout butt
         {
             _staying = staying.And(now);
         }
-        else if (_rested != now)
+        else if (!now.Equals(_rested))
         {
             Wait(now);
         }
@@ -231,7 +283,7 @@ internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout butt
         _sight?.Hold();
     }
 
-    private void Wait(Sighting now)
+    private void Wait(Sightings now)
     {
         Rest();
         _staying = now;
@@ -240,7 +292,7 @@ internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout butt
     }
 
     // Each frame since the first, until the view was there for long enough: a window that isn't painted shows nothing.
-    private void Painted(int turn, Sighting first, long since)
+    private void Painted(int turn, Sightings first, long since)
     {
         if (turn != _turn || _staying is not { } stayed || _sight is not { } sight)
         {
@@ -253,12 +305,12 @@ internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout butt
             return;
         }
 
-        sight.Add(stayed);
+        sight.Add(stayed.Card, stayed.Boxes);
         if (sight.IsWhole || Now() is not { } next)
         {
             Rest();
         }
-        else if (next != first || stayed != first)
+        else if (!next.Equals(first) || !stayed.Equals(first))
         {
             // It moved, also when it is back where it was: what stayed is less than what is there now.
             Wait(next);
@@ -270,5 +322,22 @@ internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout butt
             Rest();
             sight.Hold();
         }
+    }
+
+    /// <summary>What is in view of the card, and of the content of each of its boxes.</summary>
+    private sealed class Sightings(Sighting card, Sighting[] boxes) : IEquatable<Sightings>
+    {
+        public Sighting Card { get; } = card;
+
+        public Sighting[] Boxes { get; } = boxes;
+
+        public Sightings And(Sightings next) => new(
+            Card.And(next.Card), [.. next.Boxes.Select((box, index) => index < Boxes.Length ? Boxes[index].And(box) : box with { Top = 0, Bottom = 0 })]);
+
+        public bool Equals(Sightings? other) => other is not null && Card == other.Card && Boxes.AsSpan().SequenceEqual(other.Boxes);
+
+        public override bool Equals(object? obj) => Equals(obj as Sightings);
+
+        public override int GetHashCode() => HashCode.Combine(Card, Boxes.Length);
     }
 }

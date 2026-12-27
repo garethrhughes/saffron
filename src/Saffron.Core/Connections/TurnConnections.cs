@@ -65,29 +65,43 @@ internal sealed record ConnectionLeftOut(ConnectionRef? Connection, string Code,
             : new ConnectionLeftOut(whose, payload.Code, payload.Tools ?? 0);
     }
 
-    /// <summary>What the thread says of it, whole and in Saffron's words but for the connection's name and its project's. Provisional, DQ-289 to DQ-291.</summary>
+    /// <summary>
+    /// What the thread says of it, whole and in Saffron's words but for the connection's name and its project's, which comes after Saffron's words and is cut: a
+    /// repository's author chose it (review 0003, answer 4). DQ-289 to DQ-291.
+    /// </summary>
     /// <param name="projectName">For a project's connection or file; null for the user's own.</param>
     public string Sentence(string? projectName)
     {
-        string? project = projectName is null ? null : HiddenCharacters.Replace(projectName);
+        string? project = projectName is null ? null : ConnectionWords.CutProject(HiddenCharacters.Replace(projectName));
         if (Connection is null)
         {
             return (project, Code) switch
             {
                 (null, _) => "The connections file has a problem, so a connection may be missing.",
-                (_, ConnectionCodes.NotAccepted) => $"The project {project} has a connections file that waits for your answer on the Connections page. Nothing in it is used.",
+                (_, ConnectionCodes.NotAccepted) => $"The connections file of the project {project} waits for your answer, so nothing in it is used.",
                 _ => $"The connections file of the project {project} has a problem, so its connections aren't used.",
             };
         }
 
-        string name = ConnectionWords.Named(HiddenCharacters.Replace(Connection.Id), project);
-        return Code != SomeTools ? $"Connection {name} left out. {ConnectionCodes.Sentence(Code)}" : $"Connection {name}: " + Tools switch
+        string id = HiddenCharacters.Replace(Connection.Id);
+        if (Code != SomeTools)
         {
-            0 => "some of its tools aren't offered.",
-            1 => "1 of its tools isn't offered.",
-            _ => string.Create(CultureInfo.InvariantCulture, $"{Tools} of its tools aren't offered."),
+            return project is null ? $"{id} was left out: {ConnectionCodes.Reason(Code)}." : $"{id}, from the project {project}, was left out: {ConnectionCodes.Reason(Code)}.";
+        }
+
+        string tools = Tools switch
+        {
+            0 => "Some tools",
+            1 => "1 tool",
+            _ => string.Create(CultureInfo.InvariantCulture, $"{Tools} tools"),
         };
+        string arent = Tools == 1 ? "isn't offered." : "aren't offered.";
+        return project is not null ? $"{tools} of {id}, from the project {project}, {arent}"
+            : Tools == 0 ? $"Some of {Owner(id)} tools {arent}"
+            : string.Create(CultureInfo.InvariantCulture, $"{Tools} of {Owner(id)} tools {arent}");
     }
+
+    private static string Owner(string id) => id.EndsWith('s') ? id + "'" : id + "'s";
 }
 
 /// <summary>Which connections and which of their tools a turn is offered (feature 0039, AC-1 to AC-6). Decides only; starts and sends nothing.</summary>

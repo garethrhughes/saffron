@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsProjectMinimum (no frame)",
- "title": "Feature 0040, slice 6b, stream C. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: an accepted project's connection beside the user's own of the same name (DQ-331 to DQ-338, provisional).",
+ "title": "Feature 0040, slice 6b, stream C. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: an accepted project's connection beside the user's own of the same name (DQ-331 to DQ-338, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 960,
   "h": 640
@@ -180,7 +180,7 @@
    "label": "Connections",
    "x": 328,
    "y": 62,
-   "w": 324,
+   "w": 325,
    "h": 27
   },
   {
@@ -188,13 +188,13 @@
    "label": "subtitle",
    "x": 328,
    "y": 93,
-   "w": 324,
+   "w": 325,
    "h": 38
   },
   {
    "tag": "button",
    "label": "Import a config",
-   "x": 664,
+   "x": 665,
    "y": 80,
    "w": 118,
    "h": 33
@@ -202,9 +202,9 @@
   {
    "tag": "button",
    "label": "Add connection",
-   "x": 794,
+   "x": 795,
    "y": 80.075,
-   "w": 142,
+   "w": 141,
    "h": 32
   },
   {
@@ -217,7 +217,7 @@
   },
   {
    "tag": "p",
-   "label": "MCP servers",
+   "label": "Yours",
    "x": 324,
    "y": 164,
    "w": 279,
@@ -229,13 +229,13 @@
    "x": 314,
    "y": 184.5,
    "w": 299,
-   "h": 34
+   "h": 50
   },
   {
    "tag": "p",
-   "label": "orchard",
+   "label": "Project · orchard",
    "x": 324,
-   "y": 235.35,
+   "y": 250.75,
    "w": 279,
    "h": 14
   },
@@ -243,25 +243,25 @@
    "tag": "button",
    "label": "Connections file of the project orchard",
    "x": 314,
-   "y": 255.85,
+   "y": 271.25,
    "w": 299,
-   "h": 34
+   "h": 50
   },
   {
    "tag": "button",
    "label": "connection squirrel-notes, from the project orchard",
    "x": 314,
-   "y": 292.7,
+   "y": 323.5,
    "w": 299,
-   "h": 34
+   "h": 50
   },
   {
    "tag": "p",
    "label": "footer",
-   "x": 324,
-   "y": 564,
-   "w": 279,
-   "h": 54
+   "x": 314,
+   "y": 581,
+   "w": 299,
+   "h": 47
   },
   {
    "tag": "h2",
@@ -291,31 +291,39 @@
    "tag": "p",
    "label": "origin",
    "x": 648,
-   "y": 231.4,
+   "y": 233.4,
    "w": 288,
    "h": 19
   },
   {
-   "tag": "span",
+   "tag": "h3",
    "label": "Environment",
    "x": 648,
-   "y": 408.8,
-   "w": 288,
-   "h": 17
+   "y": 414.8,
+   "w": 278,
+   "h": 15
   },
   {
    "tag": "div",
    "label": "value NOTES_TOKEN",
    "x": 648,
-   "y": 432.2,
+   "y": 438.75,
    "w": 288,
    "h": 54
+  },
+  {
+   "tag": "div",
+   "label": "kept values",
+   "x": 648,
+   "y": 502.75,
+   "w": 288,
+   "h": 190
   },
   {
    "tag": "h3",
    "label": "Tools it offers",
    "x": 648,
-   "y": 736.2,
+   "y": 712.75,
    "w": 288,
    "h": 15
   },
@@ -323,23 +331,23 @@
    "tag": "div",
    "label": "tool search_memory",
    "x": 648,
-   "y": 787.15,
+   "y": 812.7,
    "w": 288,
    "h": 70
   },
   {
    "tag": "group",
    "label": "search_memory",
-   "x": 783,
-   "y": 808.45,
-   "w": 153,
+   "x": 782,
+   "y": 820.7,
+   "w": 154,
    "h": 27
   },
   {
    "tag": "div",
    "label": "tool share_note",
    "x": 648,
-   "y": 858.15,
+   "y": 883.7,
    "w": 288,
    "h": 88
   },
@@ -347,7 +355,7 @@
    "tag": "group",
    "label": "share_note",
    "x": 782,
-   "y": 888.45,
+   "y": 891.7,
    "w": 154,
    "h": 27
   },
@@ -355,7 +363,7 @@
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 964.15,
+   "y": 991.7,
    "w": 288,
    "h": 15
   },
@@ -363,15 +371,15 @@
    "tag": "span",
    "label": "builder",
    "x": 648,
-   "y": 1049.1,
-   "w": 218,
+   "y": 1076.65,
+   "w": 172,
    "h": 25
   },
   {
    "tag": "button",
    "label": "Add",
-   "x": 872,
-   "y": 1049.1,
+   "x": 826,
+   "y": 1076.65,
    "w": 44,
    "h": 25
   }
