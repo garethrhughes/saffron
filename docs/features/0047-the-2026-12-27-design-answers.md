@@ -9,7 +9,7 @@
 |---|---|---|---|
 | A, connections | [DELTA-2026-12-27-connections-answers](../design/DELTA-2026-12-27-connections-answers.md) | DQ-289 to DQ-342, DQ-345 to DQ-353, DQ-372 to DQ-390 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of 0bdf1dd2: see "As built" below |
 | B, committing, pushing and pull requests | [DELTA-2026-12-27-commit-answers](../design/DELTA-2026-12-27-commit-answers.md) | DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to DQ-280, DQ-285, DQ-288 | In build since 2026-12-27 |
-| C, the terminal | [DELTA-2026-12-27-terminal-answers](../design/DELTA-2026-12-27-terminal-answers.md) | DQ-391 to DQ-411 and the unnumbered items of 0044 and 0045 | Built 2026-12-27; code review and infosec of the build still to come: see "As built" below |
+| C, the terminal | [DELTA-2026-12-27-terminal-answers](../design/DELTA-2026-12-27-terminal-answers.md) | DQ-391 to DQ-411 and the unnumbered items of 0044 and 0045 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, both of 66cef7d1, their points fixed: see "As built" below |
 | D, commands, the sandbox and the network | [DELTA-2026-12-27-commands-answers](../design/DELTA-2026-12-27-commands-answers.md) | DQ-226 to DQ-234, DQ-237 to DQ-239, DQ-241, DQ-242, DQ-270, DQ-272 to DQ-276, DQ-282, DQ-286 | Queued: starts when feature 0048 is merged |
 | E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Queued: starts when feature 0048 is merged |
 | F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of c892495e: see "As built" below |
@@ -90,7 +90,7 @@
 **As built** (2026-12-27). Done, each with its tests:
 
 - [x] C-1, the files and `term-danger` (now a role of `tokens.css`, the same values)
-- [x] 1 and 2, the bar 36 high with its line and the × in its own box; Split's look when on, and dimmed with "Open a shell to split" (DQ-402, 403)
+- [x] 1 and 2, the bar 36 high and its line, so 37, and the × in its own box; Split's look when on, and dimmed with "Open a shell to split" (DQ-402, 403)
 - [x] 3, "Waiting for you" as a pill left of Split (DQ-393)
 - [x] 4, scrolling back by key, the thumb and Jump to the end in a shell (DQ-399)
 - [x] 5, the shell's menu by right click, the Menu key and Ctrl+Shift+M (DQ-400)
@@ -99,6 +99,8 @@
 - [x] 8, several reasons as points, and codes in `warn` (DQ-405, 406)
 - [x] 9, the line on the rounds card (DQ-411)
 - [x] the notice under its own shell's heading, and the lost shell's row without × (DQ-404, 410)
+- [x] Code review of 66cef7d1: PASS WITH COMMENTS, its eight points fixed. However the user comes back to the prompt, a Return waits as for a command just seen; with every entry of the menu dimmed the keys wait on the bar; the rest are tests that held too little, and the bar's height above.
+- [x] Infosec over 66cef7d1: APPROVED WITH COMMENTS, both points fixed. Select all in a shell is no longer on the primary selection (L-1), and a line of a dialog says nothing of its text by name (L-2).
 - [ ] "In the terminal" in Settings › Keyboard: that page isn't built, so its three rows wait for it
 
 What the "as built" answers' frames had and the build lacked was added too: a spinner before "Ending what runs in your shells…" (DQ-408), "Selected in Shell 1" on a chip, and the reminder in the dialog of its lines (DQ-407).
