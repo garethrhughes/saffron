@@ -1,6 +1,6 @@
 {
  "frame": "A rounds card for a blocked agent (no frame)",
- "title": "The blocked card's title, sentence, the blocked field row and buttons (DQ-236 provisional), at 1440 by 900, written from the build (feature 0028, review round 2, item 9).",
+ "title": "Feature 0028, changed by feature 0047, round E (DQ-236), on the rounds-blocked fixture: a REGRESSION GUARD measured from the build, after LoopsAndStages.dc.html, an answer sheet: the title, \"What it said\" and its box, Saffron's sentence and the buttons. Every y is judged from the title's top (anchor), as the transcript above sets the card's own y.",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -17,49 +17,57 @@
   },
   {
    "tag": "span",
-   "label": "question-body",
+   "label": "question-said",
    "x": 343,
    "y": 403.3,
    "w": 1058,
-   "h": 23
+   "h": 15
   },
   {
    "tag": "div",
-   "label": "question-fields",
+   "label": "question-said",
    "x": 343,
-   "y": 436.3,
+   "y": 424.25,
    "w": 1058,
-   "h": 60
+   "h": 58
+  },
+  {
+   "tag": "span",
+   "label": "question-body",
+   "x": 343,
+   "y": 492.25,
+   "w": 1058,
+   "h": 23
   },
   {
    "tag": "button",
    "label": "One more round",
    "x": 343,
-   "y": 506.3,
-   "w": 123,
+   "y": 525.25,
+   "w": 124,
    "h": 32
   },
   {
    "tag": "button",
    "label": "Accept as it is",
-   "x": 474,
-   "y": 506.3,
+   "x": 475,
+   "y": 525.25,
    "w": 112,
    "h": 32
   },
   {
    "tag": "button",
    "label": "Take over in the terminal",
-   "x": 594,
-   "y": 506.3,
+   "x": 595,
+   "y": 525.25,
    "w": 176,
    "h": 32
   },
   {
    "tag": "button",
    "label": "Stop",
-   "x": 778,
-   "y": 506.3,
+   "x": 779,
+   "y": 525.25,
    "w": 55,
    "h": 32
   }

@@ -1,0 +1,55 @@
+{
+ "frame": "NeverStarts",
+ "note": "Feature 0047, round E (DQ-208, DQ-284), on the workflow-never-starts fixture: the agent chip's list with workflows that can't be chosen, each with the warn triangle and its reason. A REGRESSION GUARD measured from the app, after LoopsAndStages.dc.html, an answer sheet. Widths and heights only, as the list is anchored over the composer.",
+ "elements": [
+  {
+   "id": "div:popover-rows",
+   "compare": [
+    "w",
+    "h"
+   ]
+  },
+  {
+   "id": "div:option-assistant",
+   "compare": [
+    "w",
+    "h"
+   ]
+  },
+  {
+   "id": "div:option-Build with review",
+   "compare": [
+    "w",
+    "h"
+   ]
+  },
+  {
+   "id": "div:option-Nightly check",
+   "compare": [
+    "w",
+    "h"
+   ]
+  },
+  {
+   "id": "div:option-Tidy up",
+   "compare": [
+    "w",
+    "h"
+   ]
+  },
+  {
+   "id": "div:option-Release",
+   "compare": [
+    "w",
+    "h"
+   ]
+  },
+  {
+   "id": "div:option-Sweep",
+   "compare": [
+    "w",
+    "h"
+   ]
+  }
+ ]
+}

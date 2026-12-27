@@ -1,6 +1,6 @@
 {
  "frame": "A rounds card for a blocked agent at the minimum window (no frame)",
- "title": "The blocked card at 960 by 640, where the blocked field's words wrap to two lines (DQ-236 provisional), at 960 by 640, written from the build (feature 0028, review round 2, item 9; the sentence wraps to two lines since round 3).",
+ "title": "Feature 0028, changed by feature 0047, round E (DQ-236), on the rounds-blocked fixture: a REGRESSION GUARD measured from the build, after LoopsAndStages.dc.html, an answer sheet: the title, \"What it said\" and its box, Saffron's sentence and the buttons. Every y is judged from the title's top (anchor), as the transcript above sets the card's own y.",
  "viewport": {
   "w": 960,
   "h": 640
@@ -11,55 +11,63 @@
    "tag": "span",
    "label": "question-title",
    "x": 364,
-   "y": 417,
+   "y": 273,
    "w": 557,
    "h": 20
   },
   {
    "tag": "span",
-   "label": "question-body",
+   "label": "question-said",
    "x": 343,
-   "y": 447.3,
+   "y": 303.3,
    "w": 578,
-   "h": 45
+   "h": 15
   },
   {
    "tag": "div",
-   "label": "question-fields",
+   "label": "question-said",
    "x": 343,
-   "y": 502.3,
+   "y": 324.25,
    "w": 578,
-   "h": 80
+   "h": 78
+  },
+  {
+   "tag": "span",
+   "label": "question-body",
+   "x": 343,
+   "y": 412.25,
+   "w": 578,
+   "h": 45
   },
   {
    "tag": "button",
    "label": "One more round",
    "x": 343,
-   "y": 592.3,
-   "w": 123,
+   "y": 467.25,
+   "w": 124,
    "h": 32
   },
   {
    "tag": "button",
    "label": "Accept as it is",
-   "x": 474,
-   "y": 592.3,
+   "x": 475,
+   "y": 467.25,
    "w": 112,
    "h": 32
   },
   {
    "tag": "button",
    "label": "Take over in the terminal",
-   "x": 594,
-   "y": 592.3,
+   "x": 595,
+   "y": 467.25,
    "w": 176,
    "h": 32
   },
   {
    "tag": "button",
    "label": "Stop",
-   "x": 778,
-   "y": 592.3,
+   "x": 779,
+   "y": 467.25,
    "w": 55,
    "h": 32
   }

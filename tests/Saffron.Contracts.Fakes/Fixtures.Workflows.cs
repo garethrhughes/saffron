@@ -15,6 +15,12 @@ public static partial class Fixtures
     /// <summary>Feature 0030: the agent chip's list drawn open with wrapping descriptions, to check it is not a strip.</summary>
     public const string AgentMenu = "agent-menu";
 
+    /// <summary>The agent chip's list with the sheet's workflows that can't be chosen (LoopsAndStages, DQ-208, DQ-284).</summary>
+    public const string WorkflowNeverStarts = "workflow-never-starts";
+
+    /// <summary>A blocked agent that said a great deal: its box scrolls, and the card's sentence and buttons stay near (feature 0047, E-3).</summary>
+    public const string RoundsBlockedLong = "rounds-blocked-long";
+
     /// <summary>The agent list of <see cref="WorkflowMenu"/>, where a start with a workflow is refused (WorkflowRows, DQ-148, DQ-151).</summary>
     public const string WorkflowRefused = "workflow-refused";
 
@@ -77,6 +83,16 @@ public static partial class Fixtures
         Workflow("nightly-triage", "Nightly triage", AgentOrigin.EveryProject, "Hidden: this project has a workflow of the same file name.", null),
         Workflow("diff-review", "Diff review", AgentOrigin.EveryProject, "A step uses thread.diff, which this version of Saffron can't give yet.", null),
         Workflow("broken", "broken", AgentOrigin.EveryProject, "broken.yml, line 7: until needs a field and a value.", null),
+    ];
+
+    private static IReadOnlyList<AgentChoice> NeverStartsChoices { get; } =
+    [
+        new("assistant", "Saffron's own assistant", AgentOrigin.BuiltIn, null),
+        Workflow("build-with-review", "Build with review", AgentOrigin.Project, null, ["architect", "developer", "reviewer"]),
+        Workflow("nightly", "Nightly check", AgentOrigin.Project, "It needs a check, and this project has no command for it.", null),
+        Workflow("tidy", "Tidy up", AgentOrigin.Project, "It has no agent step, so there is nothing to start with.", null) with { StepCount = 1 },
+        Workflow("release", "Release", AgentOrigin.Project, "It begins with a sign-off. Put an agent step first.", null) with { StepCount = 4 },
+        Workflow("sweep", "Sweep", AgentOrigin.Project, "Its agents carry two different skills named review.", null) with { StepCount = 3 },
     ];
 
     private static AgentChoice Workflow(string file, string title, AgentOrigin origin, string? unavailable, IReadOnlyList<string>? agents) =>
@@ -146,6 +162,11 @@ public static partial class Fixtures
     {
         Reason = LoopEndReason.Blocked,
         Blocked = new MarkedText("The three failing tests are in the payments module, which this task does not touch.\nThey failed before the change too: see the baseline.", []),
+    };
+
+    private static RoundsCard LongBlockedCard { get; } = BlockedCard with
+    {
+        Blocked = new MarkedText(string.Join('\n', Enumerable.Range(1, 80).Select(line => $"Test {line} of the payments module fails before the change too.")), []),
     };
 
     /// <summary>ThreadCards' gate: the architect handed off to the gate "design review", which shows its plan and file.</summary>
