@@ -118,6 +118,7 @@
   --win-close-hover:#c42b1c;            /* Windows platform colours */
   --win-close-press:#a72414;
   --win-close-ink:#ffffff;
+  --term-danger:color-mix(in srgb, var(--danger) 85%, var(--title-ink));   /* added 2026-12-27: red on term-bg */
   --scroll-thumb:color-mix(in srgb, var(--text-secondary) 40%, transparent);
   --scroll-thumb-hover:color-mix(in srgb, var(--text-secondary) 65%, transparent);
   --scrim:color-mix(in srgb, var(--rail-bg) 55%, transparent);

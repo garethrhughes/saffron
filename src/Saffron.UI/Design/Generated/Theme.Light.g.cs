@@ -64,6 +64,7 @@ public sealed class ThemeLight : ResourceDictionary
         this["Color.WinCloseHover"] = SaffronPalette.Light.WinCloseHover;
         this["Color.WinClosePress"] = SaffronPalette.Light.WinClosePress;
         this["Color.WinCloseInk"] = SaffronPalette.Light.WinCloseInk;
+        this["Color.TermDanger"] = SaffronPalette.Light.TermDanger;
         this["Color.ScrollThumb"] = SaffronPalette.Light.ScrollThumb;
         this["Color.ScrollThumbHover"] = SaffronPalette.Light.ScrollThumbHover;
         this["Color.Scrim"] = SaffronPalette.Light.Scrim;
@@ -81,7 +82,6 @@ public sealed class ThemeLight : ResourceDictionary
         this["Color.SurfaceAltClear"] = SaffronPalette.Light.SurfaceAltClear;
         this["Color.RaisedHover"] = SaffronPalette.Light.RaisedHover;
         this["Color.RaisedPress"] = SaffronPalette.Light.RaisedPress;
-        this["Color.TermDanger"] = SaffronPalette.Light.TermDanger;
         this["Color.WarnBorder"] = SaffronPalette.Light.WarnBorder;
         this["Color.TopBarFieldBorder"] = SaffronPalette.Light.TopBarFieldBorder;
         this["Color.TopBarFieldFill"] = SaffronPalette.Light.TopBarFieldFill;

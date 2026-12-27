@@ -38,9 +38,6 @@ public sealed partial class GeneratedOutputTests
         ("RaisedHover", "#4a505dff"),
         ("RaisedPress", "#545966ff"),
 
-        // Feature 0044, AC-10: danger at 85% over the title ink.
-        ("TermDanger", "#df7d86ff"),
-
         // Feature 0047: color-mix(in srgb, warn 55%, border-color), the border of a box that warns.
         ("WarnBorder", "#9a8868ff"),
     ];
@@ -77,6 +74,9 @@ public sealed partial class GeneratedOutputTests
         { "dark", "ScrollThumbHover", "#9da5b4a6" },
         { "dark", "Scrim", "#1b1e248c" },
         { "dark", "PopShadow", "#1b1e2480" },
+        { "dark", "TermDanger", "#df7d86ff" },
+        { "light", "TermDanger", "#841a1dff" },
+        { "flexoki-dark", "TermDanger", "#d46458ff" },
         { "light", "HoverWash", "#0f172a14" },
         { "light", "PrimaryHover", "#2258d0ff" },
         { "light", "PrimaryPress", "#1f4fb9ff" },
@@ -97,7 +97,7 @@ public sealed partial class GeneratedOutputTests
         { "flexoki-dark", "PopShadow", "#100f0f80" },
     };
 
-    private const int ExpressionRoleCount = 16;
+    private const int ExpressionRoleCount = 17;
 
     public static TheoryData<string, string> Themes => new()
     {
