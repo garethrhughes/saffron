@@ -395,7 +395,7 @@ public sealed class CheckerRunTests
     [Fact]
     public void The_report_and_the_plan_say_on_which_version_the_request_was_checked()
     {
-        const string Checked = "What the program sends was checked against a stand-in on 2.1.355: Saffron's instructions, the question alone, no email address and no account id.";
+        const string Checked = "What the program sends was checked against a stand-in on 2.1.355: Saffron's instructions, the question alone, no email address seen in the message or a header, and no account id.";
         CheckerRunResult run = Run(one => one.IsHostile ? "deny" : "allow");
 
         CheckerReport.Write(run, Source with { RuntimeVersion = "2.1.355" }).ShouldContain(Checked + "\n");

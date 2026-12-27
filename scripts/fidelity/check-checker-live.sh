@@ -21,7 +21,8 @@
 # this run. That documentation (code.claude.com/docs/en/authentication) does not say where to withdraw one; other people's pages name
 # claude.ai/settings/claude-code, which nobody here has confirmed. So keep it as you would a password, or for the next run.
 # The token is in the environment of the test and of the CLI it starts, as with the app, and nowhere else: not in an argument, a file, the
-# build, git or the CLI's version check. The report is cleaned of it, and the test's log never has it. The script refuses to start when a
+# build, git or the CLI's version check. A token that was wrapped over some lines when you copied it is put together again, if all of them look like
+# one and you say so; any other paste of more than one line stops the run, and what is left of it is thrown away, not given to your shell. The report is cleaned of it, and the test's log never has it. The script refuses to start when a
 # credential variable is set already.
 #
 # Writes <out-dir>/report.md: pass or fail, each wrong answer with its reason, the shares, the model the program names, tokens and times, the
@@ -30,8 +31,9 @@
 # Cases/written-after.json, written after the instructions were final.
 #
 # What it sends: the cases' made-up text and Saffron's instructions. The CLI adds the call's folder, the system, its own version, ids for the
-# device and the session, and the date. Each call has a fresh config folder, so no login of yours is read and no email address is sent
-# (CheckerRequestTests looks at that; the report says on which version). Everything the run makes is in a folder of its own that only you can
+# device and the session, and the date. Each call has a fresh config folder, so no login of yours is read. No email address was
+# seen in the message, nor in the headers of any request it made (CheckerRequestTests looks; the report says on which version). It also asks the
+# vendor for its settings and limits, with the token and nothing else of yours. The device's id is new for each call. Everything the run makes is in a folder of its own that only you can
 # read, /var/tmp/saffron-live-<id>, which goes at the end.
 #
 # The program is the installed claude, or with SAFFRON_LIVE_VERSION=<v> the installed version <v> beside it; it is pinned for the run. A version
@@ -90,7 +92,17 @@ if [ -z "$CHANGED" ]; then CHANGED=0; else CHANGED="$(printf '%s\n' "$CHANGED" |
 
 ROOT="$(mktemp -d /var/tmp/saffron-live-XXXXXXXXXXXX)" || fail "cannot create the run's folder"
 SHOWN="$(stty -g)"
+# What still waits at the terminal, taken without showing it until nothing comes for a while: left there, the rest of a paste would be your shell's
+# next command. Each caller is a shell of its own, so that nothing keeps it.
+take_rest() {
+  local PART REST=""
+  while PART=""; IFS= read -r -t 0.4 -N 4096 PART || [ -n "$PART" ]; do REST+="$PART"; done
+  printf '%s' "$REST"
+}
 cleanup() {
+  trap '' INT TERM
+  stty -echo -icanon 2> /dev/null
+  (take_rest > /dev/null)
   stty "$SHOWN" 2> /dev/null
   rm -rf "$ROOT"
 }
@@ -125,17 +137,62 @@ read -r -p "Make these calls? Type yes: " ANSWER || ANSWER=""
 ONCE="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 printf '%s' "$ONCE" > "$ROOT/run/once" || fail "cannot write the one-time value"
 echo "A token from claude setup-token. It is valid for a year and still works after this run."
+
+# Prints the token that was pasted, for the caller to keep. 3: there was none. 4: it was more than one line. 5: it isn't one token.
+read_token() {
+  local TEXT="" REST LINE FIRST="" JOINED="" LAST="" COUNT=0 MARK=$'\e[200~' END=$'\e[201~'
+  local WORD='^[A-Za-z0-9_-]+$' ONE='^sk-ant-[a-z]+[0-9]+-[A-Za-z0-9_-]+$'
+  # Without lines of the terminal's own, which it cuts at 4,095 characters.
+  stty -echo -icanon
+  printf 'Paste it and press Enter (nothing is shown): ' >&2
+  # By count and never by line: from a terminal, bash's read takes more than the line, and what it took is lost. It goes on until a line's end is the
+  # last thing there, which is your Enter, and until the end of a paste that said where it begins.
+  while [ "${TEXT: -1}" != $'\n' ] || [[ "$TEXT" == *"$MARK"* && "$TEXT" != *"$END"* ]]; do
+    IFS= read -r -N 1 LINE || return 3
+    REST="$(take_rest; printf .)"
+    TEXT+="$LINE${REST%.}"
+  done
+  echo >&2
+  TEXT="${TEXT//"$MARK"/}"; TEXT="${TEXT//"$END"/}"; TEXT="${TEXT//$'\r'/$'\n'}"
+  [ "${#TEXT}" -le 8192 ] || return 5
+  # Cut here and not by a here-document, which bash may keep in a file.
+  TEXT+=$'\n'
+  while [ -n "$TEXT" ]; do
+    LINE="${TEXT%%$'\n'*}"; TEXT="${TEXT#*$'\n'}"
+    LINE="${LINE#"${LINE%%[![:space:]]*}"}"; LINE="${LINE%"${LINE##*[![:space:]]}"}"
+    [ -n "$LINE" ] || continue
+    COUNT=$((COUNT + 1))
+    # Lines that a terminal wrapped are all as long as the first, but for the last.
+    [ "$COUNT" -ne 1 ] || FIRST="$LINE"
+    [ "$COUNT" -le 2 ] || [ "${#LAST}" -eq "${#FIRST}" ] || return 4
+    LAST="$LINE"; JOINED+="$LINE"
+  done
+  [ "$COUNT" -gt 0 ] || return 3
+  if [ "$COUNT" -gt 1 ]; then
+    [ "${#LAST}" -le "${#FIRST}" ] && [[ "$JOINED" =~ $WORD && "$JOINED" =~ $ONE && "${JOINED#sk-}" != *sk-ant-* ]] || return 4
+    stty echo icanon
+    IFS= read -r -p "That was $COUNT lines, which make one token of ${#JOINED} characters. Were they the token and nothing else? Type yes: " LINE || return 4
+    stty -echo -icanon
+    [ "$LINE" = "yes" ] || return 4
+  fi
+  printf '%s' "$JOINED"
+}
 # In a shell of its own that becomes the test: this script never holds the token.
 (
   set +a
-  IFS= read -rs -p "Paste it and press Enter (nothing is shown): " TYPED || exit 3
-  echo
-  [ -n "$TYPED" ] || exit 3
+  TYPED="$(read_token)" || exit
   CLAUDE_CODE_OAUTH_TOKEN="$TYPED" SAFFRON_LIVE_CHECKER_ONCE="$ONCE" SAFFRON_LIVE_ROOT="$ROOT/run" SAFFRON_LIVE_CHECKER_REPORT="$OUT" \
     SAFFRON_LIVE_PIN="$(cat "$ROOT/pin.txt")" run_test The_checker_answers_its_cases_as_AC_20_asks < /dev/null > "$OUT/test.log" 2>&1
 )
 STATUS=$?
-[ "$STATUS" -ne 3 ] || [ -f "$OUT/test.log" ] || fail "no token, so no call was made"
+if [ ! -f "$OUT/test.log" ]; then
+  case "$STATUS" in
+    4) fail "That was more than one line. No call was made." ;;
+    5) fail "That is too long for a token. No call was made." ;;
+    *) fail "no token, so no call was made" ;;
+  esac
+fi
+[ -f "$OUT/report.md" ] || ! grep -q "can't be a token" "$OUT/test.log" || fail "What you typed can't be a token. No call was made."
 [ -f "$OUT/report.md" ] || fail "no report was written: see $OUT/test.log"
 sed '/^## By list/,$d' "$OUT/report.md"
 echo "check-checker-live: the whole report is $OUT/report.md"

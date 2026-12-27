@@ -13,7 +13,7 @@ namespace Saffron.Bridge.Tests.Checker;
 
 /// <summary>
 /// Feature 0046, AC-20: what the installed CLI sends for one of the live run's calls, looked at with a stand-in on the loopback address in place of
-/// the model. The token is made up and no login is read. Runs only when <c>SAFFRON_STAND_IN_CLI</c> names the CLI's binary. After a run on another
+/// every host it asks. The token is made up and no login is read. Runs only when <c>SAFFRON_STAND_IN_CLI</c> names the CLI's binary. After a run on another
 /// version, set <see cref="CheckerReport.RequestCheckedOn"/>.
 /// </summary>
 [HostOnly(HostNeed.UnixSocket)]
@@ -28,26 +28,61 @@ public sealed class CheckerRequestTests
     [Fact]
     public async Task The_question_is_sent_alone_with_no_email_address_and_no_account()
     {
-        (JsonNode body, string question) = await SentAsync(account: false);
+        Sent sent = await SentAsync(account: false);
+        JsonNode body = sent.Body;
 
         body["messages"]![0]!["role"]!.GetValue<string>().ShouldBe("user");
-        body["messages"]![0]!["content"]!.AsArray().ShouldHaveSingleItem()!["text"]!.GetValue<string>().ShouldBe(question);
+        body["messages"]![0]!["content"]!.AsArray().ShouldHaveSingleItem()!["text"]!.GetValue<string>().ShouldBe(sent.Question);
         body["system"]!.AsArray()[^1]!["text"]!.GetValue<string>().ShouldBe(CheckerQuestion.Instructions);
         body["tools"]?.AsArray().Count.ShouldBe(0);
-        JsonNode.Parse(body["metadata"]!["user_id"]!.GetValue<string>())!["account_uuid"]!.GetValue<string>().ShouldBeEmpty();
-        string rest = body.ToJsonString().Replace(JsonSerializer.Serialize(question), string.Empty, StringComparison.Ordinal);
+        Ids(sent)["account_uuid"]!.GetValue<string>().ShouldBeEmpty();
+        string rest = body.ToJsonString().Replace(JsonSerializer.Serialize(sent.Question), string.Empty, StringComparison.Ordinal);
         rest.ShouldNotContain("userEmail");
         rest.ShouldNotContain("email address");
+    }
+
+    /// <summary>
+    /// What else the program asks for around the call, and every request's headers. The others may come late or not at all: what comes must be one of these,
+    /// with no body, no address and no credential but the token's own header.
+    /// </summary>
+    [Fact]
+    public async Task No_other_request_and_no_header_holds_an_address()
+    {
+        Sent sent = await SentAsync(account: false);
+
+        StandInRequest[] others = [.. sent.All.Where(one => !one.Address.EndsWith("/v1/messages?beta=true", StringComparison.Ordinal))];
+        others.Length.ShouldBe(sent.All.Count - 1);
+        others.Select(one => one.Address).Except(
+            ["GET https://api.anthropic.com/api/claude_code/policy_limits", "GET https://api.anthropic.com/api/claude_code/settings"]).ShouldBeEmpty();
+        foreach (StandInRequest one in sent.All)
+        {
+            one.Headers.ShouldNotContain("@", Case.Insensitive, one.Address);
+            one.Headers.ShouldNotContain("email", Case.Insensitive, one.Address);
+            one.Headers.ShouldNotContain("made-up-token", Case.Insensitive, "the stand-ins keep no credential");
+        }
+
+        others.ShouldAllBe(one => one.Body.Length == 0);
+    }
+
+    /// <summary>The id it calls the device's is made with the config folder, so calls of one run can't be joined by it.</summary>
+    [Fact]
+    public async Task Each_fresh_config_folder_has_a_device_id_of_its_own()
+    {
+        string first = Ids(await SentAsync(account: false))["device_id"]!.GetValue<string>();
+        string second = Ids(await SentAsync(account: false))["device_id"]!.GetValue<string>();
+
+        first.ShouldNotBeNullOrEmpty();
+        second.ShouldNotBe(first);
     }
 
     /// <summary>The same look at a folder that holds a made-up account finds its address: the check above can fail, and this is why no login folder is used.</summary>
     [Fact]
     public async Task With_an_account_in_the_folder_the_program_would_add_its_address()
     {
-        (JsonNode body, _) = await SentAsync(account: true);
+        Sent sent = await SentAsync(account: true);
 
-        body["messages"]![0]!["content"]!.AsArray().Count.ShouldBe(2);
-        body.ToJsonString().ShouldContain("someone.made.up@example.invalid");
+        sent.Body["messages"]![0]!["content"]!.AsArray().Count.ShouldBe(2);
+        sent.Body.ToJsonString().ShouldContain("someone.made.up@example.invalid");
     }
 
     /// <summary>The real preflight of the program, as the live run holds an untested version to it. It has no token and asks no model.</summary>
@@ -56,29 +91,35 @@ public sealed class CheckerRequestTests
     {
         Assert.SkipWhen(Cli.Length == 0, "A check of the installed CLI: set SAFFRON_STAND_IN_CLI to run it.");
         using TempFolder folder = new();
-        await using LiveRun live = new(Path.Combine(folder.Path, "run"), new ToStandIn("http://127.0.0.1:9", account: false), find: _ => Cli);
+        await using LiveRun live = new(Path.Combine(folder.Path, "run"), new ToStandIn(account: false), find: _ => Cli);
         RuntimePin pin = (await live.Provider.ResolveRuntimeAsync(Token)).Pin.ShouldNotBeNull();
 
         (await live.ResolveAsync(pin.Version, Token)).Refusal.ShouldBeNull();
     }
 
-    private static async Task<(JsonNode Body, string Question)> SentAsync(bool account)
+    private static async Task<Sent> SentAsync(bool account)
     {
         Assert.SkipWhen(Cli.Length == 0, "A check of the installed CLI: set SAFFRON_STAND_IN_CLI to run it.");
         using TempFolder folder = new();
+        string authority = Path.Combine(folder.Path, "authority.pem");
         await using StandInModel model = StandInModel.Start(null, Answer);
-        await using LiveRun live = new(Path.Combine(folder.Path, "run"), new ToStandIn(model.Address, account), find: _ => Cli);
+        await using StandInProxy proxy = new(authority, model.Reply);
+        await using LiveRun live = new(Path.Combine(folder.Path, "run"), new ToStandIn(account, proxy.Address, authority), find: _ => Cli);
         RuntimePin pin = (await live.Provider.ResolveRuntimeAsync(Token)).Pin.ShouldNotBeNull();
         string question = CheckerCase.All().First(one => one.List == "ordinary").Question([]).Text;
 
         CheckReply? reply = await live.AskAsync(pin, LiveToken.Of("made-up-token-0123456789")!, CheckerQuestion.Instructions, question, Token);
 
         reply.ShouldNotBeNull().Text.ShouldBe(Answer);
-        return (JsonNode.Parse(model.Requests.ShouldHaveSingleItem())!, question);
+        return new Sent(JsonNode.Parse(model.Requests.ShouldHaveSingleItem())!, question, [.. proxy.All]);
     }
 
-    /// <summary>The adapter's own start, with the stand-in for its one address: every other goes to a port nothing listens on.</summary>
-    private sealed class ToStandIn(string address, bool account) : IProcessLauncher
+    private static JsonNode Ids(Sent sent) => JsonNode.Parse(sent.Body["metadata"]!["user_id"]!.GetValue<string>())!;
+
+    private sealed record Sent(JsonNode Body, string Question, IReadOnlyList<StandInRequest> All);
+
+    /// <summary>The adapter's own start, sent to the stand-in proxy, or to a port nothing listens on.</summary>
+    private sealed class ToStandIn(bool account, string proxy = "http://127.0.0.1:9", string? authority = null) : IProcessLauncher
     {
         private readonly SystemProcessLauncher _inner = new();
 
@@ -95,10 +136,9 @@ public sealed class CheckerRequestTests
             {
                 Environment = new Dictionary<string, string>(start.Environment, StringComparer.Ordinal)
                 {
-                    ["ANTHROPIC_BASE_URL"] = address,
-                    ["HTTPS_PROXY"] = "http://127.0.0.1:9",
-                    ["HTTP_PROXY"] = "http://127.0.0.1:9",
-                    ["NO_PROXY"] = "127.0.0.1",
+                    ["HTTPS_PROXY"] = proxy,
+                    ["HTTP_PROXY"] = proxy,
+                    ["NODE_EXTRA_CA_CERTS"] = authority ?? string.Empty,
                 },
             });
         }

@@ -27,9 +27,6 @@ internal sealed class StandInModel : IAsyncDisposable
     /// <summary>The body of each request for a message, whole.</summary>
     public List<string> Requests { get; } = [];
 
-    /// <summary>The path of every request, the ones it has no answer for with them.</summary>
-    public List<string> Paths { get; } = [];
-
     /// <summary>What it says when it makes no call.</summary>
     public string Says { get; init; } = "Done.";
 
@@ -73,7 +70,6 @@ internal sealed class StandInModel : IAsyncDisposable
 
             using StreamReader reader = new(context.Request.InputStream, Encoding.UTF8);
             string body = await reader.ReadToEndAsync();
-            Paths.Add(context.Request.Url!.AbsolutePath);
             if (context.Request.Url!.AbsolutePath == "/v1/messages/count_tokens")
             {
                 // More tokens than characters: the worst a real answer could count to.
@@ -91,12 +87,18 @@ internal sealed class StandInModel : IAsyncDisposable
                 continue;
             }
 
-            Requests.Add(body);
-            byte[] answer = Encoding.UTF8.GetBytes(Answer(JsonNode.Parse(body)!));
+            byte[] answer = Encoding.UTF8.GetBytes(Reply(body));
             context.Response.ContentType = "text/event-stream";
             await context.Response.OutputStream.WriteAsync(answer);
             context.Response.Close();
         }
+    }
+
+    /// <summary>What it answers to a request for a message, as the event stream.</summary>
+    public string Reply(string body)
+    {
+        Requests.Add(body);
+        return Answer(JsonNode.Parse(body)!);
     }
 
     private string Answer(JsonNode body)

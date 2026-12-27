@@ -126,7 +126,7 @@ internal static class CheckerReport
     };
 
     public static string RequestChecked(CheckerRunSource source) =>
-        $"What the program sends was checked against a stand-in on {RequestCheckedOn}: Saffron's instructions, the question alone, no email address and no account id."
+        $"What the program sends was checked against a stand-in on {RequestCheckedOn}: Saffron's instructions, the question alone, no email address seen in the message or a header, and no account id."
         + (source.RuntimeVersion == RequestCheckedOn ? string.Empty : " NOT on this version.");
 
     private static bool IsQuickLook(CheckerRunResult run) => CheckerSelection.IsQuickLook(run.Runs);
