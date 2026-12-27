@@ -11,7 +11,8 @@ Scenarios: "main" (accessibility tree, Tab order, composer keys, token entry, st
 events, delete, button states, drag, maximise, close) "minimise", "tables" (a reply's tables: the wheel over a wide
 one's bar, and the order their cells are read in), "links" (a reply's links: the pointer, the keyboard, the dialog)
 "links-minimum" (that dialog at its fullest in the smallest window)
-and "links-streaming" (a link's dialog while the reply streams on, on reply-slow). Writes <out-dir>/drive.json and
+and "links-streaming" (a link's dialog while the reply streams on, on reply-slow); "links-long" and "file-view" (a long
+address and a long file read to their end, each line looked for in the pixels). Writes <out-dir>/drive.json and
 captures beside it; exits non-zero when a check fails.
 """
 import json
@@ -32,6 +33,7 @@ from gi.repository import Atspi  # noqa: E402
 from PIL import Image  # noqa: E402
 
 import xinput  # noqa: E402
+from reading import Reading  # noqa: E402
 
 OUT = sys.argv[1]
 SCENARIO = sys.argv[2] if len(sys.argv) > 2 else "main"
@@ -879,6 +881,98 @@ def scenario_links_minimum():
     check("the keys scroll it: End, Page Up, Home, Page Down and Down", end < start and end < up <= home == start and page < home and page - 40 < line < page, record["links-minimum-scroll"])
 
 
+def scenario_links_long():
+    """AC-11: an address longer than its area, read to its end with Page Down and back with the wheel: every part of it is drawn whole, in the pixels."""
+    time.sleep(1.0)
+    ox, oy = origin()
+    xinput.move(ox + 600, oy + 350)
+    for _ in range(150):
+        xinput.button(4, True)
+        xinput.button(4, False)
+    time.sleep(0.8)
+    xinput.click(*centre(find("all of it at once", ("link",))))
+    time.sleep(0.8)
+    xinput.move(ox + 5, oy + 5)
+    address = next(node for node, entry in nodes() if entry["name"].startswith("http://xn--"))
+    pane = address
+    while pane.get_role_name() != "scroll pane":
+        pane = pane.get_parent()
+    left, top, width, height = box_of(pane)
+    total = box_of(address)[3]
+    # Geist Mono at 12 is 17.4 high (30 lines are 523).
+    lines = round(total / 17.44)
+    record["links-long"] = {"pane": [left, top, width, height], "address": total, "lines": lines}
+    check("the address is longer than its area", total > height + 40, record["links-long"])
+    reading = Reading(alike=False)
+
+    def look(name):
+        time.sleep(0.6)
+        start = box_of(address)[1]
+        reading.look((ox + left + 2, oy + top, ox + left + width - 14, oy + top + height),
+                     {line: (oy + start + round(line * total / lines), oy + start + round((line + 1) * total / lines)) for line in range(lines)})
+        shot(f"links-long-{name}")
+        return start
+
+    def read(way, step):
+        at = look(f"{way}-0")
+        for turn in range(1, 60):
+            step()
+            now = look(f"{way}-{turn}")
+            if now == at:
+                return
+            at = now
+
+    read("keys", lambda: xinput.key("Next"))
+    check("Page Down goes to its end", box_of(address)[1] + total <= top + height, (box_of(address), top, height))
+    check("and every line of it was drawn whole", reading.unseen == [], reading.unseen)
+    xinput.key("Home")
+    time.sleep(0.6)
+    xinput.move(ox + left + width / 2, oy + top + height / 2)
+    read("wheel", lambda: (xinput.button(5, True), xinput.button(5, False)))
+    check("the wheel goes to its end too", box_of(address)[1] + total <= top + height, (box_of(address), top, height))
+    record["links-long"]["inks"] = reading.inks
+    check("nothing is ever painted over a line inside the area", reading.painted_over == [], reading.painted_over)
+
+
+def scenario_file_view():
+    """The file view reads the same way (DQ-193): each line of a file longer than the dialog is drawn whole on the way to its end."""
+    check("the file is open", wait_for(lambda: has_label("Read-only")))
+    ox, oy = origin()
+    xinput.move(ox + 5, oy + 5)
+    wanted = [f"{number}. Contract test {number - 3}: " for number in range(24, 44)]
+    reading = Reading(alike=False)
+    pane = next(node for node, entry in nodes() if entry["name"].startswith(wanted[0]))
+    while pane.get_role_name() != "scroll pane":
+        pane = pane.get_parent()
+    left, top, width, height = box_of(pane)
+    record["file-view"] = {"pane": [left, top, width, height]}
+
+    def look(name):
+        time.sleep(0.6)
+        shown = {}
+        for node, entry in nodes():
+            if entry["role"] == "label" and re.match(r"\d+\. ", entry["name"]):
+                _, y, _, high = box_of(node)
+                shown[int(entry["name"].split(".")[0])] = (oy + y, oy + y + high)
+        reading.look((ox + left + 2, oy + top, ox + left + width - 14, oy + top + height), shown)
+        shot(f"file-view-{name}")
+        return shown
+
+    for key in ("Next", "Down"):
+        at = look(f"{key}-0")
+        for turn in range(1, 60):
+            xinput.key(key)
+            now = look(f"{key}-{turn}")
+            if now == at:
+                break
+            at = now
+        record["file-view"][key] = reading.inks
+        check(f"{key} goes to the file's end", 43 in reading.inks, sorted(reading.inks))
+        check(f"every numbered line of it was drawn whole on the way with {key}", reading.unseen == [], reading.unseen)
+        xinput.key("Home")
+    check("nothing is ever painted over a line inside the view", reading.painted_over == [], reading.painted_over)
+
+
 def scenario_minimise():
     time.sleep(1.0)
     before = window()
@@ -1131,7 +1225,7 @@ def scenario_twice():
 
 SCENARIOS = {
     "twice": scenario_twice,
-    "main": scenario_main, "minimise": scenario_minimise, "tables": scenario_tables, "links": scenario_links, "links-minimum": scenario_links_minimum, "links-streaming": scenario_links_streaming,
+    "main": scenario_main, "minimise": scenario_minimise, "tables": scenario_tables, "links": scenario_links, "links-minimum": scenario_links_minimum, "links-streaming": scenario_links_streaming, "links-long": scenario_links_long, "file-view": scenario_file_view,
     "engine-a": scenario_engine_a, "engine-b": scenario_engine_b, "engine-c": scenario_engine_c, "engine-d": scenario_engine_d,
     "engine-runtime": scenario_engine_runtime, "real-first": scenario_real_first,
 }
