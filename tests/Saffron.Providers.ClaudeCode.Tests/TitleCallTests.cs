@@ -88,7 +88,8 @@ public sealed class TitleCallTests : IDisposable
                 Recorded.Init(session, start.WorkingDirectory),
                 lines.Single(line => line.Contains("\"type\":\"message_start\"", StringComparison.Ordinal)),
                 """{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"refusal"}}}""",
-                .. lines,
+                .. lines[..^1],
+                lines[^1].Replace("\"stop_reason\":\"end_turn\"", "\"stop_reason\":\"refusal\"", StringComparison.Ordinal),
             ];
         });
 

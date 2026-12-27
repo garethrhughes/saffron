@@ -82,6 +82,9 @@ public sealed record ResultLine(bool IsError, int? ApiErrorStatus, string? Text,
 {
     /// <summary>The models <c>modelUsage</c> names, joined (feature 0046, AC-21); null when it names none.</summary>
     public string? Models { get; init; }
+
+    /// <summary>The provider's own safety declined the last reply (<see cref="DeclinedLine"/>), as its <c>stop_reason</c> says.</summary>
+    public bool WasDeclined { get; init; }
 }
 
 /// <summary>A line the adapter has no use for: an unknown type, a status, a control response.</summary>
@@ -476,7 +479,7 @@ public static class StreamLineParser
         string models = root.TryGetProperty("modelUsage", out JsonElement used) && used.ValueKind == JsonValueKind.Object
             ? string.Join(", ", used.EnumerateObject().Select(model => model.Name))
             : string.Empty;
-        return new ResultLine(isError.GetBoolean(), (int?)Number(root, "api_error_status"), Text(root, "result"), counts, structured) { Models = models.Length > 0 ? models : null };
+        return new ResultLine(isError.GetBoolean(), (int?)Number(root, "api_error_status"), Text(root, "result"), counts, structured) { Models = models.Length > 0 ? models : null, WasDeclined = Text(root, "stop_reason") == "refusal" };
     }
 
     private static string? Text(JsonElement element, string name) =>

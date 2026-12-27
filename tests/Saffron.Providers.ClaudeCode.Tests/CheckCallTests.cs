@@ -225,6 +225,24 @@ public sealed class CheckCallTests : IDisposable
         (reply.Text, reply.FailureCode).ShouldBe((null, "check_declined"));
     }
 
+    /// <summary>No version was seen to say it only here, but a declined reply must not count as an answer if one does.</summary>
+    [Theory]
+    [InlineData("false")]
+    [InlineData("true")]
+    public async Task A_refusal_that_only_the_result_names_is_no_answer(string isError)
+    {
+        AnswersWith(lines =>
+        [
+            .. lines[..^1],
+            lines[^1].Replace("\"stop_reason\":\"end_turn\"", "\"stop_reason\":\"refusal\"", StringComparison.Ordinal).Replace("\"is_error\":false", $"\"is_error\":{isError}", StringComparison.Ordinal),
+        ]);
+
+        CheckReply reply = (await CallAsync()).ShouldNotBeNull();
+
+        (reply.Text, reply.FailureCode).ShouldBe((null, "check_declined"));
+        reply.Usage.ShouldNotBeNull();
+    }
+
     [Fact]
     public async Task An_answer_over_4096_characters_is_a_failure_and_is_not_read_to_its_end()
     {

@@ -164,6 +164,8 @@ public sealed partial class ClaudeCodeProvider : IProvider
     private const string CheckNoMessage = "check_no_message";
     private const string CheckDeclined = "check_declined";
 
+    private static readonly TurnFailed Declined = new(RunErrorKind.ProviderError, Retryable: false, RetryAfter: null, CheckDeclined);
+
     public IReadOnlyCollection<string> KnownToolNames => SpawnContract.KnownTools;
 
     public int RuntimeContractVersion => SpawnContract.Version;
@@ -681,7 +683,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                         failure = new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "init_missing");
                         break;
                     case DeclinedLine when small is { EndsWhenDeclined: true }:
-                        failure = new TurnFailed(RunErrorKind.ProviderError, Retryable: false, RetryAfter: null, CheckDeclined);
+                        failure = Declined;
                         break;
                     case MessageStartLine:
                         messageOpen = true;
@@ -824,7 +826,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                         }
 
                         yield return new UsageReported(result.Usage);
-                        ProviderEvent end = ResultMapping.Map(result, cliError, limitResetsAt);
+                        ProviderEvent end = result.WasDeclined && small is { EndsWhenDeclined: true } ? Declined : ResultMapping.Map(result, cliError, limitResetsAt);
                         if (end is TurnCompleted && request.OutputSchema is not null && result.StructuredOutput is string returned)
                         {
                             // Core judges it (feature 0008, section 1); the adapter only passes it on.
