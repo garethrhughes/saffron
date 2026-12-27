@@ -178,7 +178,7 @@ internal sealed class ThreadSelector
 
     private void Begin(Unit unit)
     {
-        (_isSelecting, _unit, _column) = (true, unit, null);
+        (_isSelecting, _unit) = (true, unit);
         _list.IsSelecting = true;
         _box?.Box.SetSelecting(true);
     }
@@ -187,7 +187,7 @@ internal sealed class ThreadSelector
     {
         bool selected = _isSelecting;
         (_pressed, _isSelecting) = (null, false);
-        _isByKeys = false;
+        (_isByKeys, _column) = (false, null);
         _box?.Box.SetSelecting(false);
         _box = null;
         _list.IsSelecting = false;

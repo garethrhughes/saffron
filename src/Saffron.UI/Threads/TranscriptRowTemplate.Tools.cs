@@ -323,7 +323,8 @@ public sealed partial class TranscriptRowTemplate
 
         void ISelectionBox.SetSelecting(bool isSelecting) => _output.IsSelecting = isSelecting;
 
-        private IEnumerable<PartLabel> Lines => _row is not { } row || !_output.IsVisible ? []
+        // A view that was another row's still has that one's lines until it is given its own.
+        private IEnumerable<PartLabel> Lines => _row is not { } row || !_output.IsVisible || !ReferenceEquals(_output.Source, row.OutputRows) ? []
             : _output.RealisedRows.Select(line => new PartLabel(row.FirstLinePart + line.Index, OutputLineRowTemplate.LabelOf(line.View), row.OutputRows[line.Index].Text.Length));
 
         private void DrawLines() => SelectionViews.Draw(Lines, _row?.Selected);

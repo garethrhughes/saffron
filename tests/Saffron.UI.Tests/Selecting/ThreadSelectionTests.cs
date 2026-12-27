@@ -510,4 +510,26 @@ public sealed class ThreadSelectionTests
         bench.Selection.Extend(At(row, 1));
         bench.Selection.HasNotice.ShouldBeFalse("it is another selection");
     }
+
+    /// <summary>After Select all the ends are a whole row's, and a press with Shift still moves the nearer one.</summary>
+    [Fact]
+    public async Task The_nearer_end_is_found_also_after_Select_all()
+    {
+        UserMessageRow[] rows = [.. Enumerable.Range(1, 9).Select(seq => new UserMessageRow(seq, "0123456789"))];
+        using SelectionBench one = new(new UserMessageRow(1, "0123456789"));
+        await one.Selection.SelectAllAsync();
+        one.Selection.MoveNearer(At(one.Rows[0], 7));
+        (await one.CopyAsync()).ShouldBe("0123456");
+
+        using SelectionBench many = new([.. rows]);
+        await many.Selection.SelectAllAsync();
+        many.Selection.MoveNearer(At(rows[0], 7));
+        Drawn(rows[0]).ShouldBe(new TextPart(7, 3));
+        Drawn(rows[8]).ShouldBe(new TextPart(0, 10));
+
+        await many.Selection.SelectAllAsync();
+        many.Selection.MoveNearer(At(rows[8], 7));
+        Drawn(rows[0]).ShouldBe(new TextPart(0, 10));
+        Drawn(rows[8]).ShouldBe(new TextPart(0, 7));
+    }
 }

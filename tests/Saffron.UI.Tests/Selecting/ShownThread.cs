@@ -155,7 +155,7 @@ internal sealed class ShownThread : IDisposable
     public void Leave() => Do(() => _selector.Follow(null));
 
     /// <summary>Gives the list this height, as when the terminal takes the room.</summary>
-    public void Resize(double height) => Do(() => ((IView)List).Arrange(new Rect(0, 0, Width, height)));
+    public void Resize(double height, double width = Width) => Do(() => ((IView)List).Arrange(new Rect(0, 0, width, height)));
 
     public Task ReleaseAsync()
     {

@@ -23,6 +23,8 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     /// <summary>How long a notice stays: long enough to be read, and it is said to a screen reader as well.</summary>
     internal static readonly TimeSpan NoticeStays = TimeSpan.FromSeconds(6);
 
+    private const long MostParts = 1 << 19;
+
     private readonly VirtualRows<TranscriptRow> _rows;
     private readonly IUiDispatcher _ui;
     private readonly TimeProvider _time;
@@ -139,7 +141,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         }
 
         (SelectionEnd first, SelectionEnd last) = Compare(anchor, moving) <= 0 ? (anchor, moving) : (moving, anchor);
-        bool isNearFirst = Compare(to, first) <= 0 || (Compare(to, last) < 0 && Distance(first, to) < Distance(to, last));
+        bool isNearFirst = Distance(first, to) < Distance(to, last);
         Select(isNearFirst ? last : first, to);
     }
 
@@ -285,11 +287,13 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     /// <summary>What a row draws, as it was when it was selected or as it is.</summary>
     internal RowText? TextOf(TranscriptRow row) => _held.TryGetValue(row, out RowText? held) ? held : row.TextAt(Width);
 
-    // Rows first, then parts, then letters: near enough to say which end is nearer.
+    // Rows first, then parts, then letters: near enough to say which end is nearer. Less than nothing when the other is before the one.
     private long Distance(SelectionEnd one, SelectionEnd other)
     {
-        (int rows, int parts) = (IndexOf(other.Row) - IndexOf(one.Row), other.Place.Part - one.Place.Part);
-        return rows != 0 ? (long)rows << 40 : parts != 0 ? (long)parts << 20 : other.Place.Letter - one.Place.Letter;
+        // The end of a whole row is as far as a part can be, and still not a row away.
+        int rows = IndexOf(other.Row) - IndexOf(one.Row);
+        long parts = Math.Clamp((long)other.Place.Part - one.Place.Part, -MostParts, MostParts);
+        return rows != 0 ? (long)rows << 40 : parts != 0 ? parts << 20 : other.Place.Letter - one.Place.Letter;
     }
 
     // As LetGo, when what took its place has the primary selection.

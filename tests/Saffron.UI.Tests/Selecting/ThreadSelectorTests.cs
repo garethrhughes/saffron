@@ -647,4 +647,314 @@ public sealed class ThreadSelectorTests : IDisposable
         thread.Move(thread.PointOf(0, 7)).ShouldBeFalse();
         thread.Selection.Exists.ShouldBeFalse();
     }
+
+    /// <summary>There is one selection in the window: what else is selected lets go as this one begins, not at the press.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void What_else_is_selected_in_the_window_lets_go_as_a_selection_begins(bool isDrag)
+    {
+        using ShownThread thread = new(High, Message(1, "some text"));
+        thread.Press(thread.PointOf(0, 1), count: isDrag ? 1 : 2);
+        if (isDrag)
+        {
+            thread.Primary.Cleared.ShouldBe(0);
+            thread.Move(thread.PointOf(0, 6));
+        }
+
+        thread.Primary.Cleared.ShouldBe(1);
+    }
+
+    /// <summary>A double press opens nothing where the first press opened nothing.</summary>
+    [Fact]
+    public void A_double_press_leaves_a_row_that_the_first_press_did_not_open()
+    {
+        using ShownThread thread = new(High, Command(1, "npm test"));
+        Point at = thread.PointOf(0, 1, CallTexts.Target);
+
+        thread.Press(at);
+        thread.Press(at, count: 2);
+
+        ((ToolCallRow)thread.Row(0)).IsOpen.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_press_under_the_last_row_is_not_on_its_text()
+    {
+        using ShownThread thread = new(High, Message(1, "some text"));
+        await thread.DragAsync(thread.PointOf(0, 0), thread.PointOf(0, 4));
+
+        thread.Press(new Point(200, High - 5)).ShouldBe(TextPress.Passed);
+
+        thread.Selection.Exists.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_button_that_is_hidden_takes_no_press_from_the_text_it_lay_over()
+    {
+        using ShownThread thread = new(High, Command(1, "npm run build", ToolCallStatus.Running) with { Run = new CommandRun("npm run build", CommandState.Running, null, CommandActor.Agent, null) });
+        ContentButton button = ((IVisualTreeElement)thread.ViewOf(0)).GetVisualTreeDescendants().OfType<ContentButton>()
+            .Single(one => one.IsVisible && Saffron.UI.Design.DesignId.GetId(one) == TranscriptRowTemplate.OpenInTerminalId);
+        Point at = new TextOnScreen(thread.List).BoundsOf(button).Center;
+        thread.Press(at).ShouldBe(TextPress.Passed);
+
+        thread.Do(() => button.IsVisible = false);
+
+        thread.Press(at).ShouldBe(TextPress.MayBecome);
+    }
+
+    /// <summary>A press after one whose release was never seen begins again.</summary>
+    [Fact]
+    public void A_press_ends_the_one_before_it()
+    {
+        using ShownThread thread = new(High, Message(1, "some text"));
+        thread.Press(thread.PointOf(0, 0));
+        thread.Move(thread.PointOf(0, 4));
+        Point at = thread.PointOf(0, 6);
+
+        thread.Press(at);
+
+        thread.List.IsSelecting.ShouldBeFalse();
+        thread.Move(new Point(at.X + 2, at.Y)).ShouldBeFalse();
+    }
+
+    /// <summary>What was selected can go under the pointer: a card takes its place, the thread is loaded again.</summary>
+    [Fact]
+    public void A_drag_whose_selection_went_is_over_and_nobody_elses()
+    {
+        using ShownThread thread = new(High, Message(1, "some text"));
+        thread.Press(thread.PointOf(0, 0));
+        thread.Move(thread.PointOf(0, 4));
+        thread.Do(thread.Selection.LetGo);
+
+        thread.Move(thread.PointOf(0, 6)).ShouldBeTrue();
+
+        thread.List.IsSelecting.ShouldBeFalse();
+        thread.Selection.Exists.ShouldBeFalse();
+        thread.Move(thread.PointOf(0, 7)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Select_all_in_the_middle_of_a_drag_ends_it()
+    {
+        using ShownThread thread = new(High, Message(1, "some text"));
+        thread.Press(thread.PointOf(0, 0));
+        thread.Move(thread.PointOf(0, 4));
+
+        thread.Key(KeyModifiers.Primary, "A").ShouldBeTrue();
+
+        thread.List.IsSelecting.ShouldBeFalse();
+        thread.Move(thread.PointOf(0, 2)).ShouldBeFalse();
+        (await thread.CopyAsync()).ShouldBe("some text");
+    }
+
+    [Fact]
+    public void Shift_with_an_arrow_does_nothing_while_the_button_is_down()
+    {
+        using ShownThread thread = new(High, Message(1, "some text"));
+        thread.Press(thread.PointOf(0, 0));
+        thread.Move(thread.PointOf(0, 4));
+
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Right).ShouldBeFalse();
+
+        Drawn(thread.Row(0)).ShouldBe(new TextPart(0, 4));
+    }
+
+    /// <summary>Shift let go of in the middle of a drag that began under it ends nothing of the drag.</summary>
+    [Fact]
+    public async Task A_drag_that_begins_while_Shift_is_down_is_not_ended_with_it()
+    {
+        using ShownThread thread = new(High, Message(1, "some text"));
+        await thread.DragAsync(thread.PointOf(0, 0), thread.PointOf(0, 2));
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Right).ShouldBeTrue();
+        thread.Press(thread.PointOf(0, 4));
+        thread.Move(thread.PointOf(0, 6));
+
+        thread.Do(thread.Harness.Keyboard.ReleaseShift);
+        await thread.Selection.Taking;
+
+        thread.List.IsSelecting.ShouldBeTrue();
+        thread.Primary.Taken.ShouldBe(["so"]);
+    }
+
+    [Fact]
+    public async Task Held_copy_and_select_all_do_it_once()
+    {
+        using ShownThread thread = new(High, Message(1, "some text"));
+        await thread.DragAsync(thread.PointOf(0, 0), thread.PointOf(0, 4));
+        await thread.CopyAsync();
+        thread.Harness.Keyboard.IsRepeat = true;
+
+        thread.Key(KeyModifiers.Primary, "C").ShouldBeTrue("nobody else copies");
+        thread.Key(KeyModifiers.Primary, "A").ShouldBeTrue();
+
+        Drawn(thread.Row(0)).ShouldBe(new TextPart(0, 4));
+        thread.Harness.Keyboard.IsRepeat = false;
+        await thread.CopyAsync();
+        thread.Harness.Copied.ShouldBe(["some", "some"]);
+    }
+
+    /// <summary>Up and Down keep to where they began, over a line that is shorter, until something else moves the end.</summary>
+    [Theory]
+    [InlineData("", 5)]
+    [InlineData("left", 1)]
+    [InlineData("shift up", 2)]
+    [InlineData("another drag", 1)]
+    public async Task Up_and_Down_keep_to_their_column(string between, int column)
+    {
+        const string text = "abcdef\nab\nabcdef";
+        using ShownThread thread = new(High, Message(1, text));
+        await thread.DragAsync(thread.PointOf(0, 0), thread.PointOf(0, 5));
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Down);
+        Drawn(thread.Row(0)).ShouldBe(new TextPart(0, 9), "the end of the short line");
+
+        switch (between)
+        {
+            case "left":
+                thread.Key(KeyModifiers.Shift, KeyboardStop.Left);
+                break;
+            case "shift up":
+                thread.Do(thread.Harness.Keyboard.ReleaseShift);
+                await thread.Selection.Taking;
+                break;
+            case "another drag":
+                await thread.DragAsync(thread.PointOf(0, 0), thread.PointOf(0, 8));
+                break;
+        }
+
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Down);
+        Drawn(thread.Row(0)).ShouldBe(new TextPart(0, 10 + column));
+    }
+
+    [Fact]
+    public void An_opened_output_does_not_follow_its_end_while_a_selection_is_held_in_it()
+    {
+        using ShownThread thread = new(High, Command(1, "build", ToolCallStatus.Running), Message(2, "after"));
+        thread.Apply(new ToolOutputChanged(1, string.Join('\n', Enumerable.Range(1, 100).Select(line => "line " + line))));
+        thread.Open(0);
+        thread.Do(() => ((IScrollViewController)thread.Output!).SetScrolledPosition(0, 0));
+        thread.Settle();
+        int first = ((ToolCallRow)thread.Row(0)).FirstLinePart;
+        thread.Press(thread.PointOf(0, 0, first));
+        thread.Output!.IsSelecting.ShouldBeFalse();
+
+        thread.Move(thread.PointOf(0, 5, first + 1)).ShouldBeTrue();
+        thread.Output.IsSelecting.ShouldBeTrue();
+
+        thread.Break();
+        thread.Output.IsSelecting.ShouldBeFalse();
+    }
+
+    /// <summary>A window that stood still for a while goes on as if it had not.</summary>
+    [Fact]
+    public void A_frame_that_comes_late_does_not_jump()
+    {
+        using ShownThread thread = new(400, [.. Enumerable.Range(1, 200).Select(seq => Message(seq, "message " + seq))]);
+        double top = thread.List.ShownTopOf(199);
+        thread.Press(thread.PointOf(199, 0));
+        thread.Move(new Point(0, -500));
+        thread.Harness.Keyboard.FramePassed = () => thread.Harness.Time.Advance(TimeSpan.FromSeconds(10));
+
+        thread.Frame();
+        thread.Harness.Keyboard.FramePassed = null;
+        thread.Frame();
+
+        (thread.List.ShownTopOf(199) - top).ShouldBeInRange(1, Saffron.UI.Design.Metrics.TextSelection.ScrollSpeedMost * 0.1);
+        thread.Break();
+    }
+
+    /// <summary>What Saffron was bringing into view is left as soon as a selection scrolls: the user has the view.</summary>
+    [Fact]
+    public void A_selection_that_scrolls_is_the_user_scrolling()
+    {
+        using ShownThread thread = new(400, [.. Enumerable.Range(1, 60).Select(seq => Message(seq, "message " + seq))]);
+        int scrolls = 0;
+        thread.List.UserScrolled += () => scrolls++;
+
+        thread.Harness.Ui.Run(() => thread.List.ScrollBySelection(5)).ShouldBeFalse("it is at its end");
+        scrolls.ShouldBe(0);
+        thread.Harness.Ui.Run(() => thread.List.ScrollBySelection(-50)).ShouldBeTrue();
+        scrolls.ShouldBe(1);
+    }
+
+    /// <summary>Two steps before a layout are two steps: the second begins where the first goes.</summary>
+    [Fact]
+    public void Steps_of_a_selection_add_up_before_the_list_has_scrolled()
+    {
+        using ShownThread thread = new(400, [.. Enumerable.Range(1, 60).Select(seq => Message(seq, "message " + seq))]);
+        double top = thread.List.ShownTopOf(59);
+
+        thread.Do(() => thread.List.ScrollBySelection(-50));
+        thread.Do(() => thread.List.ScrollBySelection(-50));
+        thread.Settle();
+
+        thread.List.ShownTopOf(59).ShouldBe(top + 100, 0.5);
+    }
+
+    /// <summary>A call's boxes are cut to the width there is, and so is what is copied of them.</summary>
+    [Fact]
+    public void The_selection_knows_how_wide_the_thread_is()
+    {
+        using ShownThread thread = new(High, Message(1, "some text"));
+        thread.Selection.Width.ShouldBe(ShownThread.Width);
+
+        thread.Resize(High, 700);
+
+        thread.Selection.Width.ShouldBe(700);
+    }
+
+    /// <summary>A view that showed an opened output is given to a row with fewer lines: nothing looks for the old lines in it.</summary>
+    [Fact]
+    public void An_opened_output_can_be_scrolled_past()
+    {
+        using ShownThread thread = WithTwoOutputs();
+        View view = thread.ViewOf(0);
+
+        for (double at = 0; at < 3_000; at += 300)
+        {
+            thread.Do(() => thread.ScrollTo(at));
+            thread.Settle();
+        }
+
+        view.BindingContext.ShouldNotBe(thread.Row(0));
+    }
+
+    /// <summary>As the thread moves on under a drag in an output, its view is given to another row: that one's lines aren't what is selected.</summary>
+    [Fact]
+    public void A_drag_in_an_output_whose_view_went_changes_nothing()
+    {
+        using ShownThread thread = WithTwoOutputs();
+        View view = thread.ViewOf(0);
+        int first = ((ToolCallRow)thread.Row(0)).FirstLinePart;
+        Point to = thread.PointOf(0, 5, first + 3);
+        thread.Press(thread.PointOf(0, 0, first));
+        thread.Move(thread.PointOf(0, 5, first + 1)).ShouldBeTrue();
+        RowSelection? was = thread.Row(0).Selected;
+
+        thread.Do(() => view.BindingContext = thread.Row(59));
+        thread.Settle();
+        ((IDrawsSelection)view).Texts.ShouldContain(text => text.Part >= first, "it shows the other's lines");
+        thread.Move(to);
+
+        thread.Row(0).Selected.ShouldBe(was);
+        thread.Break();
+    }
+
+    // Row 0 and row 59 of 80 are open, with 100 lines each; the first is shown from its first line.
+    private static ShownThread WithTwoOutputs()
+    {
+        ShownThread thread = new(400, [.. Enumerable.Range(1, 80).Select(seq => Command(seq, "build " + seq, ToolCallStatus.Running))]);
+        string lines = string.Join('\n', Enumerable.Range(1, 100).Select(line => "line " + line));
+        thread.Apply(new ToolOutputChanged(1, lines), new ToolOutputChanged(60, lines));
+        thread.Do(() => thread.ScrollTo(0));
+        thread.Settle();
+        thread.Open(0);
+        thread.Do(() =>
+        {
+            ((IScrollViewController)thread.Output!).SetScrolledPosition(0, 0);
+            ((ToolCallRow)thread.Row(59)).ToggleCommand.Execute(null);
+        });
+        thread.Settle();
+        return thread;
+    }
 }
