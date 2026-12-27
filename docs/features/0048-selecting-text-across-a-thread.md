@@ -162,7 +162,7 @@ leaves them out. The long drive fails when a turn of the UI thread is longer tha
   - A page is put in only once what it leaves behind is noted, so that a fault while it is shown doesn't have it put in twice.
   - The drive's `copied()` gives what is on the clipboard when its time runs out, not the mark it had put there.
 - Semgrep 1.164.0, run locally with metrics off; packs `p/owasp-top-ten`, `p/secrets`, `p/csharp` and `p/github-actions`; the files under `src`, `tests`, `scripts` and `.github` that differ from main (73191a0a), so part 1's
-  and part 2's together. ERROR: 104 rules on 98 files, 0 findings. WARNING: 129 rules on 98 files, 0 findings, so none was left out or waived.
+  and part 2's together. ERROR: 104 rules on 99 files, 0 findings. WARNING: 129 rules on 99 files, 0 findings, so none was left out or waived.
 
 ## Part 2, as built
 
@@ -195,6 +195,23 @@ leaves them out. The long drive fails when a turn of the UI thread is longer tha
 - Copy message and Copy call are extra: without them a right-click there would offer only Select all, less than GTK's small menu gave.
 - The menu is the app's own, 240 wide with key caps, where the sheet draws 236.
 - A dimmed entry says why on a second line; the delta only dims it.
+
+**Where each criterion is held** (`tests/Saffron.UI.Tests/Selecting/ThreadTextMenuTests.cs` unless named)
+
+| Criterion | Test |
+|---|---|
+| AC-4a, 4a.1 to 4a.3 | `CommandTabTests` (Engine: blob live and after a restart, cut, damaged, lost, denied, refused, waiting); `Copy_command_is_the_whole_command_...`, `Copy_command_is_dimmed_...`, `A_copied_command_with_codes_...` |
+| AC-4c, 4c.1 to 4c.5 | `MarkdownWriterTests` (Core), `MarkdownPartsTests` |
+| AC-4e | `The_last_copy_wins`, `Too_much_is_not_copied`, `MarkdownPartsTests.A_boxs_text_goes_the_same_way`, `ThreadSelectionTests` |
+| AC-4f, 4g | `An_entry_is_for_what_the_menu_was_opened_on`, `Copy_output_reads_a_closed_rows_output_and_opens_nothing`, `Copy_output_of_a_running_command_...` |
+| AC-6b | `A_card_under_the_menu_is_not_seen_and_waits_again`, `A_card_that_comes_under_the_menu_is_not_read`, the drive |
+| AC-6c | `A_right_press_during_a_drag_is_nobodys`, `The_keyboard_goes_back_where_it_was`, `The_keyboard_isnt_given_to_a_view_that_shows_another_row`, the drive |
+| AC-6d, 6e | `Escape_closes_the_menu_alone_...`, `It_closes_when_the_thread_goes_or_a_dialog_comes` |
+| AC-7a, 8b, 8c | `It_opens_on_text_alone`, `A_right_press_on_the_selection_keeps_it_...`, `Select_all_is_Ctrl_A_...`, `Nothing_of_the_menu_says_the_text` |
+
+**Checked** at 9586cefc (2026-12-28): the solution's tests (20,243 passed, 29 skipped, none failed); the drive at 1440x900 and 960x640 in the three themes; 4,998 items: Ctrl+A 233 ms, copy 81 ms, the UI thread away 32 ms at most;
+the geometry of the thread's frames (87 comparisons, 0 outside, 0 missing). Found by the drive and fixed: a menu with a dimmed entry opened far above the press, and the thread moved as the keyboard went back to a row that was
+scrolled past.
 
 **Known limits of the copies**
 
