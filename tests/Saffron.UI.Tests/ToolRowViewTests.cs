@@ -258,6 +258,43 @@ public sealed class ToolRowViewTests
         LineOf(view).ColumnDefinitions[2].Width.ShouldBe(new GridLength(longer.StatusWidth));
     }
 
+    /// <summary>A name longer than the frames' column has room of its own, up to the longest of Saffron's own; past that it is cut, and whole in its tooltip (infosec over e79b6919, L-3).</summary>
+    [Theory]
+    [InlineData("Write", "Write", 1136)]
+    [InlineData("WebFetch", "WebFetch", 1136)]
+    [InlineData("NotebookEdit", "NotebookEdit", 420)]
+    [InlineData("a_name_the_agent_made_up", "a_name_the_…", 1136)]
+    [InlineData("a_name_the_agent_made_up", "a_name_the_…", 420)]
+    [InlineData("一二三四五六七八九十一二", "一二三四五六七八九十一二", 1136)]
+    [InlineData("abcdefghij😀zzz", "abcdefghij…", 1136)]
+    [InlineData(@"no_such\u{A}tool", "no_such…", 1136)]
+    public void A_tools_name_never_runs_over_what_the_call_was_for(string tool, string drawn, double rowWidth)
+    {
+        ToolCallRow row = new(new ToolCallItem(1, tool, ToolKind.Other, "notes.md", ToolCallStatus.Denied, null), GroupPosition.Only);
+        View view = Bound(new ToolCallRow(new ToolCallItem(2, "Read", ToolKind.Other, "a.txt", ToolCallStatus.Denied, null), GroupPosition.Only));
+
+        view.BindingContext = row;
+        LaidOut.Attach(view);
+        ((IView)view).Measure(rowWidth, double.PositiveInfinity);
+        ((IView)view).Arrange(new Rect(0, 0, rowWidth, row.Height));
+
+        Label name = Tree(view).OfType<Label>().Single(label => label.Text == drawn);
+        Label target = Tree(view).OfType<Label>().Single(label => label.Text == "notes.md");
+        double wide = drawn.Length * Metrics.ToolBox.TargetFontSize * Metrics.ToolBox.MonoAdvanceEm;
+        (LaidOut.RightIn(target, view) - target.Frame.Width - (LaidOut.RightIn(name, view) - name.Frame.Width)).ShouldBeGreaterThanOrEqualTo(wide + Metrics.ToolBox.ColumnGap);
+        target.Frame.Width.ShouldBeGreaterThan(0);
+
+        // The column counts characters as narrow ones: wider ones are cut by the label.
+        name.LineBreakMode.ShouldBe(LineBreakMode.TailTruncation);
+        ToolTipProperties.GetText(name).ShouldBe(drawn == tool && System.Text.Ascii.IsValid(tool) ? null : tool);
+        SemanticProperties.GetDescription(view).ShouldBe(tool + " notes.md, denied");
+
+        // A name that fits has the frames' column, also in a view that had a longer one.
+        view.BindingContext = new ToolCallRow(new ToolCallItem(3, "Write", ToolKind.File, "a.txt", ToolCallStatus.Denied, null), GroupPosition.Only);
+        LineOf(view).ColumnDefinitions[0].Width.ShouldBe(new GridLength(Metrics.ToolBox.NameColumn));
+        ToolTipProperties.GetText(name).ShouldBeNull();
+    }
+
     [Theory]
     [InlineData(1136)]
     [InlineData(420)]
@@ -288,5 +325,60 @@ public sealed class ToolRowViewTests
         ContentButton button = Tree(Bound(row)).OfType<ContentButton>().Single();
 
         (button.IsEnabled, ButtonStates.ShapeOf(ButtonVariant.CommandRow).DisabledOpacity).ShouldBe((false, 1));
+    }
+
+    /// <summary>
+    /// DELTA-2026-12-27-tool-rows: a row draws its own part of the box, all of the row high, and a line only where the box ends. Under the end are the 16 to what
+    /// comes after it; a row that goes on from another lies over it, its fill further than its border's colour, so that no screen's scale leaves a line between them.
+    /// </summary>
+    [Theory]
+    [InlineData(GroupPosition.Only, 0, 42, 1, 41)]
+    [InlineData(GroupPosition.First, 0, 34, 1, 34)]
+    [InlineData(GroupPosition.Middle, -1, 23, -2, 23)]
+    [InlineData(GroupPosition.Last, -1, 31, -2, 30)]
+    public void A_row_draws_its_own_part_of_the_box(GroupPosition position, double top, double bottom, double fillTop, double fillBottom)
+    {
+        ToolCallRow row = new(new ToolCallItem(1, "Read", ToolKind.File, "a.txt", ToolCallStatus.Succeeded, null), position);
+        View view = Bound(row);
+        LaidOut.Attach(view);
+        ((IView)view).Measure(600, double.PositiveInfinity);
+        ((IView)view).Arrange(new Rect(0, 0, 600, row.Height));
+
+        Border box = Tree(view).OfType<Border>().Single(border => DesignId.GetId(border) == TranscriptRowTemplate.ToolBoxId);
+        Border fill = Tree(view).OfType<Border>().Single(border => DesignId.GetId(border) == TranscriptRowTemplate.ToolBoxFillId);
+
+        (box.Frame.Left, box.Frame.Top, box.Frame.Right, box.Frame.Bottom).ShouldBe((0, top, 600 - (2 * Metrics.Transcript.PaddingHorizontal), bottom));
+        (fill.Frame.Left, fill.Frame.Top, fill.Frame.Right, fill.Frame.Bottom).ShouldBe((1, fillTop, box.Frame.Right - 1, fillBottom));
+        (box.StrokeThickness, fill.StrokeThickness).ShouldBe((0, 0));
+        double topRadius = position is GroupPosition.Only or GroupPosition.First ? 10 : 0;
+        double bottomRadius = position is GroupPosition.Only or GroupPosition.Last ? 10 : 0;
+        ((Microsoft.Maui.Controls.Shapes.RoundRectangle)box.StrokeShape!).CornerRadius.ShouldBe(new CornerRadius(topRadius, topRadius, bottomRadius, bottomRadius));
+        ((Microsoft.Maui.Controls.Shapes.RoundRectangle)fill.StrokeShape!).CornerRadius
+            .ShouldBe(new CornerRadius(Math.Max(0, topRadius - 1), Math.Max(0, topRadius - 1), Math.Max(0, bottomRadius - 1), Math.Max(0, bottomRadius - 1)));
+    }
+
+    /// <summary>The words at a row's right are on one line with each other and on the command's baseline; the pixels are check-tool-rows.sh's.</summary>
+    [Fact]
+    public void The_words_at_a_rows_right_are_all_lowered_to_the_commands_baseline()
+    {
+        ToolCallItem item = new(1, "run", ToolKind.Command, "npm test", ToolCallStatus.Succeeded, null) { Network = true, Run = new CommandRun("npm test", CommandState.Exited, 0, CommandActor.Agent, "developer") };
+        ToolCallRow row = new(item, GroupPosition.Only, openInTerminal: (_, _) => { });
+        View view = Bound(row);
+
+        double[] drops = [.. Tree(view).OfType<Label>().Where(label => label.Text == RunSentences.NetworkLabel || label.Text == row.StatusText || label.Text == ToolCallRow.TerminalText).Select(Drop)];
+
+        drops.ShouldBe([Metrics.ToolBox.StatusDrop, Metrics.ToolBox.StatusDrop, Metrics.ToolBox.StatusDrop]);
+
+        double Drop(Element label)
+        {
+            double drop = 0;
+            for (Element? at = label; at is VisualElement element && at != view; at = at.Parent)
+            {
+                // On GTK a button's content is where the button puts it.
+                drop += at.Parent is ContentButton ? 0 : element.TranslationY;
+            }
+
+            return drop;
+        }
     }
 }

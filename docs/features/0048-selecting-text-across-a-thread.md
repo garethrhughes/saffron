@@ -1,0 +1,56 @@
+# 0048 — Selecting and copying text across a thread
+
+**Date:** 2026-12-27
+**Status:** Planned. Built after round A of feature 0047 and its tool rows, as both change the same rows. Infosec's design review, 2026-12-27: REQUIRES CHANGES (1 High, 5 Medium, 2 Low), all taken into the criteria below.
+**Asked for by the owner** (Gareth Hughes, 2026-12-27, to the designer): "ideally all text should be highlightable but currently only one row at a time"
+**Specification:** [DELTA-2026-12-27-text-selection](../design/DELTA-2026-12-27-text-selection.md) and its answer sheet `docs/design/TextSelection.dc.html`. It replaces feature 0041's known limit that one cell or one block is selected at a time.
+
+## Parts
+
+1. The selection in the thread's content, across replies and calls: pointer, keys, Ctrl+C, Ctrl+A, the look.
+2. The menu: Copy, Copy as Markdown, Copy command, Copy output, Copy reply, Select all.
+3. Cards, dividers and headers; then the Changes panel, a file, a stage's detail and dialogs, each with a selection of its own.
+
+Each part is built, reviewed and merged by itself.
+
+## Criteria
+
+- **AC-1.** A thread has one selection. Its two ends are places in the content (the item, its part, the letter), never in a view. It runs in reading order through what the delta calls text, and passes over what it names.
+- **AC-2.** The pointer and keys do what the delta's table says. A press within 8 px opens a row or asks about a link as today; a longer one selects, and opens nothing.
+- **AC-3.** Copy is made from the content, so rows without a view are in it: nothing missing, nothing twice, in the delta's plain form, or as Markdown.
+- **AC-4.** What is copied is the string that is drawn, never the text it was made from. In a command, an output and a card a hidden character is its code (`\u{XXXX}`). In a reply it is U+FFFD, and the joiners, variation selectors and soft hyphens that replies keep are kept. In the user's own message hidden characters are drawn, and so copied, by the reply's rule. A "…" or a cut marker is copied as drawn.
+- **AC-4a. Copy command** gives the command from `ToolCallItem.Run`, as the approval card drew it, never `Target`: without "$ ", status or output, and with no line end at its end; line ends inside stay as LF. It is offered only for a command that ran or runs, not for one that was denied or refused; that one's text can still be selected. A command too long to be held whole isn't copied in part: the entry is dimmed and says why.
+- **AC-4b. More than was seen.** After a copy that holds a command of several lines, or text that wasn't on screen, Saffron says so where the user looks, such as "Copied 12 lines, more than the row shows." (Infosec offered this or a dialog before each such copy; the line is chosen, as copying runs nothing.)
+- **AC-4c. Copy as Markdown** is made in Core, from the text after hidden characters were replaced, never from the raw message; the UI neither builds nor parses it. Beyond what is drawn it holds only Markdown's own marks, a code block's language, and a link's title and address: the canonical address that the link's dialog shows, copies and opens. A target that can't be opened stays the text that is drawn. A test over replies with comments, raw HTML, reference links, entities and hidden characters checks that every character is drawn, a mark, or one of those three.
+- **AC-4d. Outputs, tables, size.** A closed row gives only what it draws. An opened one gives all the lines it holds, with Saffron's notes and cut markers, also those scrolled out of view. Copy output of a closed row reads the kept output off the UI thread; a late result is dropped if something else was copied since; if the output was cut, the text says so. For a running command it is what is held at the press, and lines that leave the live window leave the selection. A selection has a stated upper size; above it Saffron says so and copies nothing. It never cuts silently.
+- **AC-5.** The selection stays while the thread grows, a row opens, or rows leave the view and return. If the selected text itself changes, the selection goes, and never moves to other text.
+- **AC-6.** Selecting never answers a card and never counts as reading it.
+  - While a button is down for a selection, nothing is added to what has been seen of any card, whether the thread scrolls by itself or not. When it comes up, a part still in view starts its 250 ms from then. The same holds for a scroll made by Shift with an arrow, and Ctrl+A adds nothing.
+  - Scrolling made by a selection restarts the 400 ms of every card button it moves or uncovers.
+  - A press that began as a selection never presses a button or a link where it ends. A press that began on a button never selects. The second and third press of a double or triple press never press anything.
+  - If the pointer's grab breaks, the window loses focus or the button's release is never seen, the drag is over and nothing is pressed.
+  - Selecting never moves focus to a card's button. Enter and Space answer a card only when the user has moved focus there. An open menu over a card counts as a cover.
+- **AC-6a.** With a selection, Escape only lets go of it: it doesn't deny a card, close a dialog or panel, or stop a thread. A held Escape does nothing more; the next press does its usual work.
+- **AC-7.** A selection never runs from the thread into a panel, the terminal or a dialog, or back. The terminal keeps the rules of features 0044 and 0045. A password field, a value typed in one, and a part of an imported file shown with Show are never in a selection, in Ctrl+A, in this menu or in the primary selection. In a dialog only Saffron's own labels can be selected. The Settings pages stay as they are and are outside this feature.
+- **AC-8.** The clipboard is written only on the user's own copy. Linux's primary selection gets only what the user took by dragging, by a double or triple press or with Shift, once, when the button or key comes up; Ctrl+A doesn't write it. When the selection goes, Saffron clears it if it is still Saffron's. Both get plain text only.
+- **AC-8a.** Nothing selected or copied is stored. No log, exception or `ToString` holds it; an error in copying logs its type only; a screen reader is told a count, never the text. A test with a canary string holds this.
+- **AC-9.** The delta's "To check" list passes, with Ctrl+A in a thread of 5,000 items measured. Nothing but view-state deltas runs on the UI thread.
+- **AC-10.** The look: `accent` at 28% behind the text only, and one ink, `title-ink` (DQ-343). A screen reader hears how much is selected, and "Copied".
+
+## Known limits
+
+- Every program that can read the desktop's primary selection can read what is selected, without a copy. A clipboard manager may keep what is copied.
+- Saffron doesn't look for passwords or keys in what is selected.
+- Output pasted into the message box is sent as the user's own words, without the marker lines an attachment has (R-098).
+
+## Privacy screening
+
+| # | Question | Answer | Why |
+|---|---|---|---|
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | A selection is two places in memory, gone with the screen |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | Yes | On Linux the user's other programs can read the primary selection without a copy. Today that is one row's text; with this it can be a long part of a thread, some of it scrolled out of view |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | Nothing is kept |
+| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | No call is added |
+| 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is derived |
+
+**Result:** one Yes (Q2), covered by [PIA 0001](../privacy/0001-architecture-plan.md), brought up to date with this feature and accepted by the owner, 2026-12-27.

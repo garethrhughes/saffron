@@ -11,12 +11,14 @@ namespace Saffron.Core.Text;
 
 /// <summary>
 /// A text from outside as the approval card for a connection's tool draws it (feature 0039; security over 87db6154, M-1 and L-3): whole, with
-/// hidden characters as codes, and with no gap in it long enough to push what follows out of sight.
+/// hidden characters as codes, and with no gap in it long enough to push what follows out of sight. What a call was for is drawn so too, on one line.
 /// </summary>
 internal static partial class ServerText
 {
     /// <summary>The most characters of a schema laid out in lines: past it the indentation is most of it.</summary>
     private const int LongestLaidOut = 64 * 1024;
+
+    private const int LongestToolName = 64;
 
     // Every horizontal white space character, and the empty Braille pattern, which is drawn as one: what looks empty is folded as empty.
     private const string Blank = @"[\t\p{Zs}\u2800]";
@@ -89,6 +91,9 @@ internal static partial class ServerText
         string shown = CommandRules.ForDisplay(Spaces().Replace(text, spaces => string.Create(CultureInfo.InvariantCulture, $" [{spaces.Length:N0} spaces] ")));
         return shown.Replace("\n", "\\u{A}", StringComparison.Ordinal).Replace("\t", "\\u{9}", StringComparison.Ordinal);
     }
+
+    /// <summary>The name of a call's tool as a row and the event log show it: a tool there is none of has the name the agent wrote. Nothing is decided by it.</summary>
+    public static string ToolName(string name) => Contracts.Threads.CodedText.Cut(OnOneLine(name), LongestToolName);
 
     /// <summary>A tool's schema, laid out in lines unless that would make it far longer than it is.</summary>
     public static MarkedText Schema(JsonElement schema)

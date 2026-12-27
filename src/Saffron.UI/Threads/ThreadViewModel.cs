@@ -202,7 +202,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// <summary>Opens an agent on Agents and skills: the second miss's Open the agent (DQ-86). Null: the card does not offer it.</summary>
     public Action<DefinitionRef>? OpenAgent { get; init; }
 
-    public VirtualRows<TranscriptRow> Rows { get; } = new();
+    public VirtualRows<TranscriptRow> Rows { get; } = ToolRuns.Follow(new());
 
     public ComposerViewModel Composer { get; }
 
@@ -582,7 +582,6 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     _newestStep = null;
                     Rows.Reset(reset.Snapshot.Items.SelectMany(RowsFor));
                     Terminal.Reset(reset.Snapshot.Items);
-                    Regroup(0, Rows.Count);
                     ShowCard(reset.Snapshot.Failure);
                     ShowApproval(reset.Snapshot.Approval);
                     ShowQuestion(reset.Snapshot.Gate is { } gate ? GateRow(gate)
@@ -606,7 +605,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     break;
                 case ItemsAppended appended:
                     // The cards are always the last rows: items that arrive while one shows go above it.
-                    InsertRows(Rows.Count - CardRows, [.. appended.Items.SelectMany(RowsFor)]);
+                    Rows.InsertRange(Rows.Count - CardRows, [.. appended.Items.SelectMany(RowsFor)]);
                     foreach (ThreadItem item in appended.Items)
                     {
                         Terminal.Take(item);
@@ -668,7 +667,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     RemoveWritingRow(closed.Seq);
                     if (closed.WasInterrupted)
                     {
-                        InsertRows(IndexAfter(closed.Seq), [new InterruptedRow(closed.Seq)]);
+                        Rows.InsertRange(IndexAfter(closed.Seq), [new InterruptedRow(closed.Seq)]);
                     }
 
                     break;
@@ -747,13 +746,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 // Re-review of streams A and B, decided: one fold per loop, as WsRounds draws. An inner loop's fold inside
                 // this round goes back to its rows, as a thread loaded now draws it; an open one's rows already show.
                 Rows.RemoveRange(index, 1);
-                if (dissolved.IsExpanded)
+                if (!dissolved.IsExpanded)
                 {
-                    Regroup(index, 0);
-                }
-                else
-                {
-                    InsertRows(index, [.. dissolved.Folded]);
+                    Rows.InsertRange(index, [.. dissolved.Folded]);
                 }
             }
 
@@ -789,7 +784,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         }
 
         Rows.RemoveRange(start, first - start);
-        InsertRows(start, fold.IsExpanded ? [fold, .. fold.Folded] : [fold]);
+        Rows.InsertRange(start, fold.IsExpanded ? [fold, .. fold.Folded] : [fold]);
     }
 
     /// <summary>
@@ -867,11 +862,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         if (fold.IsExpanded)
         {
             Rows.RemoveRange(index + 1, fold.Folded.Count);
-            Regroup(index, 1);
         }
         else
         {
-            InsertRows(index + 1, [.. fold.Folded]);
+            Rows.InsertRange(index + 1, [.. fold.Folded]);
         }
 
         fold.IsExpanded = !fold.IsExpanded;
@@ -1334,7 +1328,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
         _services.Ui.Post(() =>
         {
-            InsertRows(0, [.. page.Items.SelectMany(RowsFor)]);
+            Rows.InsertRange(0, [.. page.Items.SelectMany(RowsFor)]);
             if (page.Items.Count > 0)
             {
                 _oldestLoadedSeq = page.Items[0].Seq;
@@ -1782,7 +1776,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             // than the rows here.
             if (item is AgentMessageItem && !(HasOlder && item.Seq < _oldestLoadedSeq))
             {
-                InsertRows(IndexAfter(item.Seq), [.. RowsFor(item)]);
+                Rows.InsertRange(IndexAfter(item.Seq), [.. RowsFor(item)]);
             }
 
             return;
@@ -1832,7 +1826,6 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
         Rows.RemoveRange(first + kept, last - first + 1 - kept);
         Rows.InsertRange(first + kept, replacement[kept..]);
-        Regroup(first + kept, replacement.Length - kept);
         if (open is not null)
         {
             // An open fold shows its rows: it keeps the ones now shown in their place.
@@ -1943,50 +1936,6 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         (AgentBlockRow { IsClosed: true } oldBlock, AgentBlockRow newBlock) => ReferenceEquals(oldBlock.Block, newBlock.Block),
         _ => false,
     };
-
-    private void InsertRows(int index, IReadOnlyList<TranscriptRow> rows)
-    {
-        Rows.InsertRange(index, rows);
-        Regroup(index, rows.Count);
-    }
-
-    /// <summary>
-    /// Sets the box position of every tool row in <c>[start, start + count)</c> and of the row on each side, from
-    /// its neighbours (feature 0002, section 6.2). A row that was already there and whose position changed is
-    /// measured again, once: appending a call after a Last row turns it Middle.
-    /// </summary>
-    private void Regroup(int start, int count)
-    {
-        int from = Math.Max(0, start - 1);
-        int to = Math.Min(Rows.Count - 1, start + count);
-        for (int index = from; index <= to; index++)
-        {
-            if (Rows[index] is not ToolCallRow row)
-            {
-                continue;
-            }
-
-            bool afterCall = index > 0 && Rows[index - 1] is ToolCallRow;
-            bool beforeCall = index < Rows.Count - 1 && Rows[index + 1] is ToolCallRow;
-            GroupPosition position = (afterCall, beforeCall) switch
-            {
-                (false, false) => GroupPosition.Only,
-                (false, true) => GroupPosition.First,
-                (true, true) => GroupPosition.Middle,
-                _ => GroupPosition.Last,
-            };
-            if (row.Position == position)
-            {
-                continue;
-            }
-
-            row.Position = position;
-            if (index < start || index >= start + count)
-            {
-                Rows.Invalidate(index);
-            }
-        }
-    }
 
     /// <summary>How many rows at the end are cards, which every other row goes above.</summary>
     private int CardRows => (_card is null ? 0 : 1) + (_approval is null ? 0 : 1) + (_question is null ? 0 : 1);
@@ -2154,12 +2103,12 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         {
             dots.GapAbove = gap;
             Follow(BlockBefore(index, opened.Seq), block, null);
-            InsertRows(index, [block]);
+            Rows.InsertRange(index, [block]);
             return;
         }
 
         int after = IndexAfter(opened.Seq);
-        InsertRows(after, [block, new WritingRow(opened.Seq) { GapAbove = gap }]);
+        Rows.InsertRange(after, [block, new WritingRow(opened.Seq) { GapAbove = gap }]);
     }
 
     private AgentBlockRow? BlockBefore(int index, long seq) => index > 0 && Rows[index - 1] is AgentBlockRow row && row.Seq == seq ? row : null;

@@ -7,6 +7,7 @@
   frame_tools.py square <png> <x> <y> <w> <h>  the four corners of that box must be solid app colour
 """
 import os
+import socket
 import sys
 
 BACKDROP = "#ff00ff"
@@ -40,22 +41,26 @@ def shot(path):
     from PIL import Image
 
     bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-    read_end, write_end = os.pipe()
+    # Not a pipe: a user who has many open gets pipes of a page or two (fs.pipe-user-pages-soft), and KWin gives up on a picture whose reader is slow.
+    reader, writer = socket.socketpair()
     fds = Gio.UnixFDList.new()
-    index = fds.append(write_end)
-    os.close(write_end)
+    index = fds.append(writer.fileno())
+    writer.close()
     options = GLib.Variant("a{sv}", {"native-resolution": GLib.Variant("b", True)})
     reply, _ = bus.call_with_unix_fd_list_sync(
         "org.kde.KWin", "/org/kde/KWin/ScreenShot2", "org.kde.KWin.ScreenShot2", "CaptureWorkspace",
         GLib.Variant.new_tuple(options, GLib.Variant.new_handle(index)), None, Gio.DBusCallFlags.NONE, 10000, fds, None)
+    # The list holds a copy of the write end: while it is there, a picture KWin gave up on is waited for without an end.
+    del fds
     meta = reply.unpack()[0]
     size = meta["stride"] * meta["height"]
     data = b""
     while len(data) < size:
-        chunk = os.read(read_end, size - len(data))
+        chunk = reader.recv(min(size - len(data), 1 << 20))
         if not chunk:
             break
         data += chunk
+    reader.close()
     if len(data) != size:
         sys.exit("screenshot: got %d of %d bytes" % (len(data), size))
     image = Image.frombuffer("RGBA", (meta["width"], meta["height"]), data, "raw", "BGRA", meta["stride"], 1)

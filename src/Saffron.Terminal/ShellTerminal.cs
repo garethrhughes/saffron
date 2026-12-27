@@ -37,7 +37,7 @@ internal sealed class ShellTerminal : IShellTerminal
     private readonly Action _changed;
     private readonly ShellScreen _screen;
     private readonly OutQueue _out = new();
-    private readonly PromptWatch _prompt = new();
+    private readonly PromptWatch _prompt;
     private readonly byte[] _read = new byte[ReadBytes];
     private readonly Task _running;
 
@@ -56,7 +56,10 @@ internal sealed class ShellTerminal : IShellTerminal
     private bool _isUsed;
 
     /// <summary>What the shell's prompt said before anything was given to it; null when it wasn't at its prompt then. Never logged, and it leaves this thread by no way.</summary>
-    private string? _firstPrompt;
+    private (string Before, string After)? _firstPrompt;
+
+    /// <summary>The same as it was before the window first had another size: a later prompt may read as either.</summary>
+    private (string Before, string After)? _keptPrompt;
 
     /// <summary>The group that had the terminal as bracketed paste was turned on; 0 when it is off or nobody had it.</summary>
     private int _marksAreOf;
@@ -72,6 +75,7 @@ internal sealed class ShellTerminal : IShellTerminal
         _process = process;
         _time = time;
         _changed = start.Changed;
+        _prompt = new PromptWatch(isFish: process.Kind == ShellKind.Fish);
         _screen = new ShellScreen(start.Size, start.ScrollbackLines, start.Colours);
         _columns = _screen.Size.Columns;
         _screen.Replied += _out.Answer;
@@ -79,7 +83,9 @@ internal sealed class ShellTerminal : IShellTerminal
         {
             _marksAreOf = isOn ? _process.ForegroundGroup : 0;
             _prompt.BracketedPasteSet(isOn);
+            ForgetPrompt();
         };
+        _screen.Marked += _prompt.Marked;
         _running = Task.Factory.StartNew(Run, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
@@ -106,6 +112,11 @@ internal sealed class ShellTerminal : IShellTerminal
         Do(
             () =>
             {
+                if (IsRunning)
+                {
+                    KeepPrompt();
+                }
+
                 _screen.Resize(size);
                 if (IsRunning)
                 {
@@ -447,7 +458,8 @@ internal sealed class ShellTerminal : IShellTerminal
 
     private void Type(string bytes)
     {
-        if (IsRunning)
+        // A wheel that only scrolls the view, a key that sends nothing: the shell isn't given anything, and what is known of its line stays as it is.
+        if (IsRunning && bytes.Length > 0)
         {
             if (bytes.EndsWith(PromptWatch.Interrupt))
             {
@@ -455,8 +467,7 @@ internal sealed class ShellTerminal : IShellTerminal
                 _question = null;
             }
 
-            NoteFirstPrompt();
-            _prompt.Given(bytes, _screen.TakesBracketedPaste);
+            Note(bytes);
             _out.Give(bytes);
         }
     }
@@ -537,35 +548,89 @@ internal sealed class ShellTerminal : IShellTerminal
         // What waits goes to no other program than this one. Only lines agreed to at the shell's own prompt go on: each command they start has the terminal for a while.
         int group = _process.ForegroundGroup;
         int? onlyFor = group > 0 && (hasMarks || !_process.ReadPrompt().ShellHasTerminal) ? group : null;
-        NoteFirstPrompt();
-        _prompt.Typed();
+        if (hasMarks)
+        {
+            LookAtPrompt();
+            _prompt.Typed();
+        }
+        else
+        {
+            Note(sent);
+        }
+
         _out.Give(hasMarks ? PasteStart + sent + PasteEnd : sent, pasteCharacters, onlyFor);
     }
 
     private static ShellPasteRefused Refused(ShellPasteRefusal reason) => new ShellPasteRefused(reason);
 
     /// <summary>
-    /// Before the first of anything is given to the shell: what its prompt says, to know it again by (AC-15). One that is awake just now keeps what it was measured by. A shell that was at its prompt
-    /// neither then nor now is never used again.
+    /// Before anything is given to the shell: is it at its prompt, with nothing on the line and nothing on its way? Then the line that begins now can be followed (<see cref="PromptWatch"/>). What was
+    /// written but not read, by the shell or by Saffron, and a shell that is awake, may each be a command to come; one that the shell has read is drawn before it sleeps again, and all it drew is read
+    /// here first. A new shell's first prompt is what it is known by later (AC-15): a shell that wasn't at it, neither when it was measured nor now, is never used again.
     /// </summary>
-    private void NoteFirstPrompt()
+    private void LookAtPrompt()
     {
-        if (_isUsed)
+        if (_process.Kind != ShellKind.Other && (!_isUsed || _prompt.WantsLook) && IsResting() && IsFirstPrompt())
         {
-            return;
+            SeePrompt();
         }
 
         _isUsed = true;
-        if (_process.Kind == ShellKind.Other)
+    }
+
+    /// <summary>What the user gives as it is, which may end a line: noted before it goes to the shell.</summary>
+    private void Note(string bytes)
+    {
+        LookAtPrompt();
+        if (_prompt.WantsRest(bytes) && IsResting())
         {
-            return;
+            _prompt.SawRest();
         }
 
+        // The system is asked for a Ctrl+C only, not at each key. In another mode than the line editor's the terminal makes a signal of it, and fish never reads it.
+        _prompt.Given(bytes, _process.Kind == ShellKind.Fish && bytes is [PromptWatch.Interrupt] && _process.ReadPrompt() is { ShellHasTerminal: true, IsLineEditor: true });
+    }
+
+    /// <summary>The shell waits at its line's editor, nothing is on its way to it, and it doesn't run a function of a key that turned the marks off. Asked first, then read: what it drew before it slept counts.</summary>
+    private bool IsResting()
+    {
         ShellPromptFacts facts = _process.ReadPrompt();
         ReadAll();
-        if (IsAtLineEditor(facts) && !facts.IsBusy && TakesMarks)
+        return _out.IsEmpty && IsAtLineEditor(facts) && !facts.IsBusy && TakesMarks;
+    }
+
+    /// <summary>The shell is at its prompt, at rest, with nothing on its line and nothing on its way.</summary>
+    private void SeePrompt()
+    {
+        if (!_isUsed)
         {
             _firstPrompt = _screen.ReadPrompt();
+        }
+
+        _prompt.Saw();
+    }
+
+    /// <summary>
+    /// The window is about to change. A narrower one cuts off a prompt on the right, and fish draws it whole only with its next prompt: so the prompt of a shell that nothing was given to is kept as it is before.
+    /// It is read at the first key too, as its rows may be others then, or have no room for that part. Awake just now, it is kept as it was measured, if it was.
+    /// </summary>
+    private void KeepPrompt()
+    {
+        if (!_isUsed)
+        {
+            _keptPrompt ??= IsResting() ? _screen.ReadPrompt() : _firstPrompt;
+        }
+    }
+
+    /// <summary>
+    /// The shell leaves its line's editor, or begins there anew, which a new size alone never makes it do. Before the first key, what was read there may so have been a question that is gone, not the prompt.
+    /// </summary>
+    private void ForgetPrompt()
+    {
+        if (!_isUsed)
+        {
+            _firstPrompt = null;
+            _keptPrompt = null;
         }
     }
 
@@ -579,10 +644,11 @@ internal sealed class ShellTerminal : IShellTerminal
 
     /// <summary>
     /// The prompt is the one the shell first showed, on all its rows: bash asks for the rest of a line, and <c>read -e</c> for anything, with the same editor, in the same process and with the same
-    /// marks. A first prompt that is empty or ends in a row of only <c>&gt;</c> reads as bash's question for more, so it is never known again. Nothing was given to a new shell, so it asks nothing yet.
+    /// marks. All after the cursor counts too: a line typed ahead, with the cursor back at its start, reads as the prompt up to there. So a prompt on the right that changes, as with one on the left, always
+    /// gets a new shell. A first prompt that is empty or ends in a row of only <c>&gt;</c> reads as bash's question for more, so it is never known again. Nothing was given to a new shell, so it asks nothing yet.
     /// </summary>
     private bool IsFirstPrompt() =>
-        !_isUsed || (_firstPrompt is string first && first[(first.LastIndexOf('\n') + 1)..].Trim() is not ("" or ">") && _screen.ReadPrompt() == first);
+        !_isUsed || (_screen.ReadPrompt() is { Before: string now } prompt && now[(now.LastIndexOf('\n') + 1)..].Trim() is not ("" or ">") && (prompt == _firstPrompt || prompt == _keptPrompt));
 
     private void Place(Placing placing)
     {
@@ -653,15 +719,16 @@ internal sealed class ShellTerminal : IShellTerminal
                 ShellPlaced answer = new(ShellPlaceOutcome.NotAtPrompt, 0);
                 try
                 {
+                    if (!facts.IsBusy)
+                    {
+                        SeePrompt();
+                    }
+
                     if (placing.Asked.Text is string text)
                     {
                         _screen.ScrollToEnd();
                         GiveMarked(text, pasteCharacters: 0);
                         Flush();
-                    }
-                    else if (!_isUsed)
-                    {
-                        _firstPrompt = _screen.ReadPrompt();
                     }
 
                     answer = new ShellPlaced(ShellPlaceOutcome.Passed, room);
@@ -676,8 +743,8 @@ internal sealed class ShellTerminal : IShellTerminal
             return true;
         }
 
-        // Waited for only when waiting can change it: a shell that starts, not a line the user has begun.
-        bool isWaitedFor = placing.Asked.WaitsUpTo is not null && !_prompt.IsTyped && _time.GetTimestamp() < placing.Until;
+        // Waited for only when waiting can change it: a shell that starts or a command that ends, not a line the user has begun.
+        bool isWaitedFor = placing.Asked.WaitsUpTo is not null && _prompt.MayBeEmptySoon && _time.GetTimestamp() < placing.Until;
         return !isWaitedFor && placing.Answer(new ShellPlaced(isAtPrompt && !takesMarks ? ShellPlaceOutcome.NoBracketedPaste : ShellPlaceOutcome.NotAtPrompt, 0));
     }
 

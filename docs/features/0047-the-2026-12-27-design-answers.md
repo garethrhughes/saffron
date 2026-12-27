@@ -14,6 +14,7 @@
 | E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Queued: starts when round D is merged |
 | F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Queued: starts when round E is merged |
 | G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Queued: starts when round F is merged |
+| Tool rows | [DELTA-2026-12-27-tool-rows](../design/DELTA-2026-12-27-tool-rows.md) | none: a fault from the owner's screenshot | Built 2026-12-27, not yet reviewed: see "As built" below |
 
 ## For every round
 
@@ -77,6 +78,38 @@
 
 - **G-1.** The six changes of the delta.
 - **G-2.** Infosec looks at "Image:" and at the site shown for a link before they are built (DQ-344, DQ-369). The host is the one the dialog shows, from the same place, in ASCII. Nothing is fetched, on a hover either.
+
+## Tool rows: one box for each run
+
+A fault in what is built, from the owner's screenshot of 2026-12-27: consecutive calls are drawn with lines and gaps between them.
+
+- **T-1.** The delta's rule: one run of calls is one box, with nothing between its rows; only something drawn ends it. A reply without words takes no room and splits nothing, while it streams and when the thread is loaded again.
+- **T-2.** Each row draws only its own part (Only, First, Middle, Last), on whole device pixels, at 100, 125 and 150%.
+- **T-3.** The cause of the gaps is found and named, not covered up. A test holds it.
+- **T-4.** The delta's "To check" list, in the pixels: a column down the middle of a box has one colour but for text.
+- **T-5.** Inline code in a reply is `title-ink`. "open in terminal" before the outcome (DQ-394) stays in round C, and the new words of a refused row in round D.
+
+**As built** (2026-12-27):
+
+- **The cause of the gaps (T-3).** The list was told of new rows before they had their place in the box, and it measures a row as it is told of it. So every new call was measured as a box of its own, 56 high, and
+  drawn 23 (or 34, or 45) high in the middle of that room: 16.5, 33 and 22 px of nothing between rows. A place given afterwards was measured again only for rows that were there before. A step's Tool calls
+  tab in Stages had the same fault. Now `ToolRuns` places the rows before the list hears of them (`VirtualRows.Placing`); `ToolRunTests` holds it.
+- **The cause of the lines.** Each row drew a whole outline and covered it again where rows met; a tail line of 17.25 put the cover between two pixels.
+- **A reply without words** after a call draws nothing, its model line and its dots too, until its first word. After anything else it shows both, as before. Code, a table, a rule, a bullet and "Interrupted" count as drawn.
+- **T-2 is met at 100%.** At 125 and 150% a row lies 1 px over the one before (its fill 2), instead of having its edges rounded to device pixels: which pixel an edge falls on changes with every scroll. No line shows between
+  rows; the half-covered second pixel of a side line is up to 9 of 255 off for up to 3 px where rows meet. `check-tool-rows.sh` measures it.
+- **What a call was for is one line (infosec over 8b530fac, L-1; older than this work).** A Grep pattern with a line end was drawn over the rows beside it, and U+202E turned `fdp.exe` round to read
+  `exe.pdf`. Core now makes every row's target with the approval cards' escaping (`ServerText.OnOneLine`), so the thread, Stages, the tooltip and the spoken name have the same text. The event keeps it as it
+  came.
+- **A turn's model line is always drawn.** Every agent turn begins with a drawn row (the message, "Retried", a step's header or "asked again"), so its first reply never follows a call.
+- **A tool's name (infosec over e79b6919, L-3; older than this work).** A tool there is none of has the name the agent wrote. The row and the event log show it on one line with the same escaping, at most
+  64 characters; the event keeps it whole, and everything that decides by a name reads that one. In the row a name of over 5 characters makes its own column wider than the frames' 40, up to 12 characters,
+  the longest of the CLI's own; past that it is cut, whole in its tooltip. "WebFetch" ran over its target before.
+- **A hidden row at the very top (code review of 8b530fac).** With the call above it gone, a model line to be drawn got no view: rows of no height lie above the first row of the range.
+  `VirtualListLayout.Range` now begins at the first of them that is to be measured. `ToolRunRandomTests` changes rows at random from fixed seeds and compares them with a plain walk.
+- **For the designer:** no frame has a name of over 5 characters: is a wider column in that row alone right? Under such a name the tail and the opened output still start at 52, not
+  under the target.
+- **For the designer:** 16 are under a box, as the delta's table says, but 14 stay above one, the transcript's own gap; the frames that draw a box have 14 on both sides.
 
 ## Privacy screening
 

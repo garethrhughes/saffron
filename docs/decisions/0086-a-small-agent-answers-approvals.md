@@ -26,7 +26,7 @@ Called *the checker* here. The name the user sees is for the designer.
    have been a card, and it can't loosen a fixed rule: the git guard, the folder check and the sandbox stay as they are.
 3. **It answers one of three things:** allow this once, deny with a short reason, or ask the user. It never gives Always allow or
    an allowance. No answer in time, an answer that can't be read, a provider that fails: the user is asked, with today's card.
-4. **It is a separate call to the provider's smallest model,** as 0070's is: no tools, no bridge, no project files, no session, and
+4. **It is a separate call to a model set for each provider** (point 11), made as 0070's is: no tools, no bridge, no project files, no session, and
    no memory of its earlier answers. The agent that does the work never sees it or speaks to it, except through what it asks to run.
 5. **What it is given:** the user's own messages in the thread, the command or input whole, the start folder and what the sandbox
    allows. The agent's stated reason is given as marked, untrusted text. It is not given the agent's replies, command output or file
@@ -48,6 +48,30 @@ Called *the checker* here. The name the user sees is for the designer.
    is on. The thread's log has who decided and the outcome, never the command or the reason.
 10. **Limits.** A thread that keeps asking is stopped for the user after a set number of answers (the brief gives the number, from
    the owner's own threads).
+11. **The model is a setting of each provider, never a name in Saffron's core** (Gareth Hughes, 2026-12-27: "You are thinking too anthropic based, if
+   we add another provider that isn't anthropic we need a way to configure this").
+   - Each provider in Settings has its own choice of the model that answers approvals, from the models that provider lists. The adapter may
+     name a default only if that exact model has passed; otherwise there is none until the user chooses. None has passed yet.
+   - A thread's requests go to the model of the thread's own provider, so what a thread holds never goes to a provider it doesn't use.
+   - A provider that can't make such a call, or has no model set, doesn't offer the switch: the user is asked, as today.
+   - The question, its three answers and the test set are the same for every provider. An adapter turns its own ways to fail, a reply its provider
+     declined to give included, into Core's words for them; each of those asks the user.
+   - A pass of the test set is for one provider, one exact model as the provider's own metadata reports it (never an alias, or what the model says of
+     itself), one version of the instructions and one way of calling. The list of passes ships in Saffron; no file can claim one. Settings
+     shows it with its date, since a provider can change a model and keep its name.
+   - Only the user changes the setting, in Settings: no project file, workflow, agent, connection or import. It applies from the next request;
+     an answer under way is dropped. Between two passed models threads go on; after any other change each thread asks the user until they
+     confirm it there. Saffron never falls back to another model: when one is out of reach the user is asked.
+   - Before an allow is used, the model that answered is compared with the one the user confirmed. Another one: the user is asked. No name, or
+     more than one: it counts as not tested.
+   - An adapter offers the switch only when its call has no tools, the provider's own included, no memory, and Saffron's instructions apart from
+     the message, by the same contract tests for each.
+   - If a model's answers go to another company than the thread's own, the user is asked before the first call.
+   - **A model that hasn't been tested** can be chosen after a warning, is marked on the thread and is never a default. It then answers everything a
+     tested one would, the network and My checkout included (Gareth Hughes, 2026-12-27: "Allow it, warning only"; infosec advised keeping those
+     two for the user: a security exception, for R-100). The warning says that it hasn't passed Saffron's test, that it may allow commands that
+     lose or change files or send them away, and that files git ignores can't be brought back.
+   - **One that was tested and failed** can't be chosen (infosec's advice; told to the owner the same day, who can change it).
 
 ## What it does not protect against
 

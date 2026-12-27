@@ -63,6 +63,24 @@ public sealed class OutputFilterTests
         Passed("a" + output.Replace(Esc + "\\", "\u009c", StringComparison.Ordinal) + "b").ShouldBe("ab", what + ", ended with the one character");
     }
 
+    /// <summary>What a shell says of its prompts and commands is told, in order, and nothing with it: a command's own text can be as long as it likes.</summary>
+    [Fact]
+    public void A_shells_marks_are_told_and_not_passed()
+    {
+        OutputFilter filter = new();
+        List<ShellMark> told = [];
+        filter.Marked += told.Add;
+        string output = Esc + "]133;A;click_events=1\a" + Esc + "]133;B\a" + Esc + "]133;C;cmdline_url=" + new string('x', 5000) + Esc + "\\" + Esc + "]133;D;0\a" + Esc + "]133;A" + Esc + "\\"
+            + Esc + "]133;AB\a" + Esc + "]633;A\a" + Esc + "P133;A" + Esc + "\\";
+
+        foreach (byte one in Encoding.UTF8.GetBytes(output))
+        {
+            filter.Pass([one]).Length.ShouldBe(0);
+        }
+
+        told.ShouldBe([ShellMark.Prompt, ShellMark.Command, ShellMark.Prompt]);
+    }
+
     /// <summary>A link's address is dropped, so that no link is ever kept or opened; its text is only text.</summary>
     [Fact]
     public void A_link_is_its_text() =>

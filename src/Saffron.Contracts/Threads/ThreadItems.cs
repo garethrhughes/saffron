@@ -282,8 +282,11 @@ public enum ToolCallDecision { None, AllowedOnce, AlwaysAllowed, DeniedByYou, Al
 public enum ToolKind { File, Command, Other, Connection }
 
 /// <summary>One tool call, keyed by the seq of its <c>tool_call</c> event. Its result is not an item: it sets <paramref name="Status"/>.</summary>
-/// <param name="Tool">The tool's name as the runtime gives it; drawn in Geist Mono.</param>
-/// <param name="Target">A relative path, a pattern or a first line; drawn in Geist Mono. At most 200 characters.</param>
+/// <param name="Tool">The tool's name as the runtime gives it, to be shown and never decided by: on one line as <paramref name="Target"/> is, at most 64 characters; drawn in Geist Mono.</param>
+/// <param name="Target">
+/// A relative path, a pattern or a command, at most its first 200 characters; drawn in Geist Mono. On one line, each hidden character, line end and tab as a code
+/// (<c>\u{202E}</c>), which makes it longer.
+/// </param>
 /// <param name="Tail">Only for Failed and Denied: up to two lines that say why.</param>
 /// <param name="Decision">Who decided the call, when the user was asked or a thread rule the user made allowed it (DQ-41).</param>
 /// <param name="Network">Feature 0024, AC-6: the run had the network, which the user allowed for it.</param>

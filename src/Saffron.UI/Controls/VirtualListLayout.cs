@@ -169,7 +169,7 @@ public sealed class VirtualListLayout(double estimate, double overscan)
             return RowRange.Empty;
         }
 
-        int first = RowAt(Math.Max(0, offset - overscan));
+        int first = FirstToMeasure(RowAt(Math.Max(0, offset - overscan)));
         double bottom = offset + viewport + overscan;
         int last = first;
         double top = TopOf(first) + _heights[first];
@@ -266,6 +266,20 @@ public sealed class VirtualListLayout(double estimate, double overscan)
 
     /// <summary>True within one viewport of the top: time to page older rows in.</summary>
     public static bool IsNearTop(double offset, double viewport) => offset <= viewport;
+
+    /// <summary>
+    /// <paramref name="first"/>, or the first row to be measured among those of no height right above it: its top is the same, so <see cref="RowAt"/> passes over it, and at
+    /// the top of the list no scrolling would ever reach it.
+    /// </summary>
+    private int FirstToMeasure(int first)
+    {
+        for (int index = first - 1; index >= 0 && _heights[index] == 0; index--)
+        {
+            first = _dirty[index] ? index : first;
+        }
+
+        return first;
+    }
 
     /// <summary>The last row whose top is at or above <paramref name="offset"/>.</summary>
     private int RowAt(double offset)

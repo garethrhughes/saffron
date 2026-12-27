@@ -352,4 +352,17 @@ public sealed class ReplyLinkStopsTests : IDisposable
 
         label.FormattedText!.Spans.Where(span => Equals(span.TextColor, Colors.Lime)).Select(span => span.Text).ShouldBe(["the ", "plan", "notes"]);
     }
+
+    /// <summary>DELTA-2026-12-27-tool-rows: blue is for what can be pressed.</summary>
+    [Fact]
+    public void Code_in_a_sentence_is_in_the_ink_of_titles()
+    {
+        TextBlock block = new(TextBlockKind.Paragraph, [new TextSpan("Run "), new TextSpan("make check", SpanStyle.Code), new TextSpan(" first.")]);
+        Label label = TextIn(Show(new ReplyBlockView(TextBlockKind.Paragraph), Row(block)));
+
+        label.Resources = new ResourceDictionary { ["Color.TitleInk"] = Colors.Lime, ["Color.Accent"] = Colors.Red };
+
+        label.FormattedText!.Spans.Where(span => Equals(span.TextColor, Colors.Lime)).Select(span => span.Text).ShouldBe(["make check"]);
+        label.FormattedText.Spans.ShouldAllBe(span => !Equals(span.TextColor, Colors.Red));
+    }
 }

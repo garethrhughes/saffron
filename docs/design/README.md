@@ -2,6 +2,14 @@
 
 Saffron is a desktop app for running coding agents and multi-step workflows against project folders. These files are the design, exported from the design canvas. First export 2026-11-25; updated 2026-11-30, 2026-12-01, twice on 2026-12-07, 2026-12-08, 2026-12-14 and 2026-12-27. Read this file first, then open the frame you are building.
 
+## Selecting and copying text, 2026-12-27
+
+From the owner: all text in a thread can be selected in one go, across rows. The rule, the keys, the menu, what is copied and notes for the build are in `DELTA-2026-12-27-text-selection.md`; the frame is `TextSelection`.
+
+## Tool calls are one box, 2026-12-27
+
+From the owner's screenshot: consecutive tool calls share one box, with no line and no gap inside it. The rule, how a row draws its part and what to check are in `DELTA-2026-12-27-tool-rows.md`; the frame is `ToolRows`. Corrected with it: `CommandRows` and `LoopsAndStages` (refused, denied and "doesn't load" are `warn`), `TerminalMessages` and `WsTerminal` ("open in terminal" stands before the outcome).
+
 ## Answered on 2026-12-27: loops, many threads and Markdown replies
 
 The last three rounds of that day. New answer sheets: `LoopsAndStages`, `ManyThreads` and `ReplyMarkdown`.
@@ -73,7 +81,7 @@ Superseded by the above: the "Terminal" build notes that name node-pty and xterm
 
 The frames do not render on their own: they load a `support.js` runtime that is not included here. Treat them as source to read, not pages to open.
 
-Fifty-five frames are exported: the eighteen screens and the thirty-seven answer frames. They match the reference renders. `canvas.json` also lists six `TopBar*` option frames and the `Icon` options frame; they are not exported here.
+Fifty-seven frames are exported: the eighteen screens and the thirty-nine answer frames. They match the reference renders. `canvas.json` also lists six `TopBar*` option frames and the `Icon` options frame; they are not exported here.
 
 ## Decisions already made
 

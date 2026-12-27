@@ -77,7 +77,7 @@ internal static class ReplyText
         {
             run.FontFamily = span.Style.HasFlag(SpanStyle.Strong) ? Fonts.GeistMono600 : Fonts.GeistMono400;
             run.FontSize = codeSize;
-            run.SetDynamicResource(Span.TextColorProperty, "Color.Accent");
+            run.SetDynamicResource(Span.TextColorProperty, "Color.TitleInk");
         }
         else if (span.Style.HasFlag(SpanStyle.Strong))
         {

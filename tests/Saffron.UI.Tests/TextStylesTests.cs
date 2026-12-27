@@ -113,14 +113,15 @@ public sealed class TextStylesTests
     }
 
     [Fact]
-    public void A_tool_rows_tail_is_mono_eleven_and_a_half_at_seventeen_and_a_quarter_a_line()
+    public void A_tool_rows_tail_is_mono_eleven_and_a_half_at_seventeen_a_line()
     {
-        // States, DQ-31/39: 11.5px at line height 1.5; the status word is 11.5px in the row's 1.6.
+        // DELTA-2026-12-27-tool-rows: 17, not the 17.25 of 11.5px at line height 1.5; the status word is 11.5px in the row's 1.6.
         ResolvedTextStyle tail = TextStyles.Resolve(Spec(TextStyles.ToolTail), TextRendering.Gtk4Pango);
         ResolvedTextStyle status = TextStyles.Resolve(Spec(TextStyles.ToolStatus), TextRendering.Gtk4Pango);
 
         (tail.FontFamily, tail.FontSize).ShouldBe(("GeistMono400", 11.5));
-        tail.HeightRequest!.Value.ShouldBe(Metrics.ToolBox.TailLineHeight, Tolerance);
+        Metrics.ToolBox.TailLineHeight.ShouldBe(17);
+        tail.HeightRequest!.Value.ShouldBe(17, Tolerance);
         (status.FontFamily, status.FontSize).ShouldBe(("GeistMono400", 11.5));
     }
 }

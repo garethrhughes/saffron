@@ -207,7 +207,7 @@ internal sealed partial class ThreadEngine
         return new Completed(Returned: returned);
     }
 
-    /// <summary>What the command's row shows: its first line, at most 200 characters, as an agent's command call's target is.</summary>
+    /// <summary>What the event of the command keeps for its row: the command, all its lines, at most 200 characters. The row shows it on one line.</summary>
     private static string TargetOf(string command)
     {
         const int MostTarget = 200;

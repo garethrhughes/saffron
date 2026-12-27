@@ -135,7 +135,7 @@ public static partial class Fixtures
     [
         WsNew, Main, Providers, Agents, AgentsMarkdown, Skills, AgentsLongFile, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
         Streaming, ReplyForms, ReplyTables, ReplyNested, ReplyLinks, ReplyLong, ReplySlow, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
-        Tools, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
+        Tools, ToolRows, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
         WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork, WaitingConnection, WaitingConnectionLong, WaitingConnectionNumbered, ConnectionRows, RegistryRow, RunRowSource, CardAfterScroll, MessageBox, MessageBoxNewThread,
         NewThreadProject, NewThreadNotARepo, ThreadInWorktree, ProjectMissing, DeleteWorktreeThread,
         ThreadWithChanges, ThreadMoreMenu, ChangesScratchpad, ChangesNothingYet, ChangesNoChanges, ChangesNotRecorded, ChangesBinary, ChangesCut, ChangesNotes, Changes20000Lines,
@@ -197,6 +197,7 @@ public static partial class Fixtures
             DatabaseNewer => new FakeWorld(time, new EngineStart(EngineStartOutcome.DatabaseNewerThanApp, FakeEngineHost.FixtureLogDirectory)),
             StorageUnavailable => new FakeWorld(time, new EngineStart(EngineStartOutcome.StorageUnavailable, FakeEngineHost.FixtureLogDirectory)),
             Tools => WithTools(time),
+            ToolRows => WithToolRows(time),
             ToolsDenied => WithDeniedTools(time),
             FailedAfterTools => FailedPartWay(time),
             RuntimeChanged => UntrustedRuntime(time, RuntimeTrust.Changed),

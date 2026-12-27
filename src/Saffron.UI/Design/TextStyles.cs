@@ -159,7 +159,7 @@ public static class TextStyles
     /// <summary>A tool row's status word (States, DQ-34): Geist Mono 11.5 in the row's 1.6.</summary>
     public const string ToolStatus = "Text.ToolStatus";
 
-    /// <summary>A tool row's last lines (States, DQ-31/39): Geist Mono 11.5 at 1.5.</summary>
+    /// <summary>A tool row's last lines (States, DQ-31/39): Geist Mono 11.5 in lines of 17 (DELTA-2026-12-27-tool-rows).</summary>
     public const string ToolTail = "Text.ToolTail";
     public const string FailureTitle = "Text.FailureTitle";
 
@@ -247,6 +247,8 @@ public static class TextStyles
     /// <summary>The Commit panel's message box (WsDone): Geist Mono 12.</summary>
     public const string CommitEditor = "Control.CommitEditor";
 
+    private const double ToolTailSize = 11.5;
+
     /// <summary>The Commit panel's message box's line height (WsDone: 1.6).</summary>
     public const double CommitEditorLineHeight = 1.6;
 
@@ -331,7 +333,7 @@ public static class TextStyles
         new(ReturnedMono, Fonts.GeistMono400, 12.5, LooseLineHeight, SingleLine: false),
         new(ReturnedToggle, Fonts.Geist400, 11, InheritedLineHeight),
         new(ToolStatus, Fonts.GeistMono400, 11.5, 1.6),
-        new(ToolTail, Fonts.GeistMono400, 11.5, 1.5),
+        new(ToolTail, Fonts.GeistMono400, ToolTailSize, Metrics.ToolBox.TailLineHeight / ToolTailSize),
         new(FailureTitle, Fonts.Geist600, 14, InheritedLineHeight),
         new(CommandBox, Fonts.GeistMono400, 12.5, InheritedLineHeight, SingleLine: false),
         new(OutsideText, Fonts.GeistMono400, 12.5, 1.6, SingleLine: false),

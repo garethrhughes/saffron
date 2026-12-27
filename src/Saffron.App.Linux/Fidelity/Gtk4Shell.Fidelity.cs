@@ -503,6 +503,10 @@ public sealed partial class Gtk4Shell
             {
                 await CardAfterScrollAsync(readBack, world, directory);
             }
+            else if (world is not null && options.FidelityFixture == Fixtures.ToolRows && FindTranscript(page) is { } calls)
+            {
+                await ShowToolRowsAsync(page, window, calls, world, directory);
+            }
             else
             {
                 world?.Start();

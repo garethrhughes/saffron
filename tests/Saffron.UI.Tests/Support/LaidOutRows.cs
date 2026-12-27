@@ -11,6 +11,8 @@ internal sealed class LaidOutRows : IVirtualRowTemplate
 
     public double? GuessHeight(object row) => ((IVirtualRowTemplate)TranscriptRowTemplate.Instance).GuessHeight(row);
 
+    public bool DrawsNothing(object row) => TranscriptRowTemplate.Instance.DrawsNothing(row);
+
     public View Create(object key)
     {
         View view = TranscriptRowTemplate.Instance.Create(key);

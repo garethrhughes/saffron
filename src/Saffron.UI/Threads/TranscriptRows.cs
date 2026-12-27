@@ -12,6 +12,9 @@ public abstract class TranscriptRow(long seq) : ObservableObject
 {
     /// <summary>The sequence number of the item this row belongs to.</summary>
     public long Seq { get; } = seq;
+
+    /// <summary>The row takes no room (<see cref="ToolRuns"/>): it is of a reply that has no words.</summary>
+    internal bool DrawsNothing { get; set; }
 }
 
 public sealed class UserMessageRow(long seq, string text) : TranscriptRow(seq)
