@@ -217,6 +217,10 @@ leaves them out. The long drive fails when a turn of the UI thread is longer tha
 the geometry of the thread's frames (87 comparisons, 0 outside, 0 missing). Found by the drive and fixed: a menu with a dimmed entry opened far above the press, and the thread moved as the keyboard went back to a row that was
 scrolled past.
 
+**Checked again** after the reviews' points and the merge of round B (2026-12-28): the UI, Core, Engine, Platform.Linux, Terminal and Architecture tests, none failed; the drive as above, with 4,998 items: Ctrl+A 203 ms, copy 81 ms, the
+UI thread away 18 ms at most; `check-tool-rows.sh` at two sizes, three themes and three scales; `check-shell-page.sh`; the geometry of the thread's frames (87 comparisons, 0 outside, 0 missing). The whole solution's tests were not run
+on the merge.
+
 **Review record**
 
 - **Infosec** at e6551ae3 (2026-12-28): REQUIRES CHANGES. All four are done, each with its test:
