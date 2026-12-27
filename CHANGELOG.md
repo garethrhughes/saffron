@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **All threads says who stopped a thread.** One you stopped is under Done, with "Stopped by you", not under Needs you. Resume for a paused queue is a link that moves no row, and Settings, General in the footer opens that page. A waiting commit message says "Not drafted yet.", with Draft a message.
 - **Your own shell in a thread.** "+" in the terminal drawer opens bash, fish or your login shell in the thread's folder, beside the agent's commands, or next to one with Split. It runs as you, outside the sandbox. Agents don't see it; lines you select go to one only when you send them.
 - **Run an agent's command in your shell.** Run again in my shell puts it on your prompt; it runs only when you press Return. Saffron shows you anything unusual in it first, and opens a new shell if yours is busy or in another folder.
 - **A terminal drawer for what agents run.** Terminal in a thread's header, or Ctrl+Shift+T, opens a tab for each command: its output live, in colour, and how it ended. A row's "open in terminal" does the same. A stopped command's output is now kept until you delete the thread.

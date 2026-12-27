@@ -26,6 +26,9 @@ public enum StatusMarkKind
     /// <summary>Failed or stopped: a 12 px cross, stroke 3, in the danger colour.</summary>
     Stopped,
 
+    /// <summary>A thread the user stopped, on All threads: a hollow square of 8 px in secondary text colour (DQ-261).</summary>
+    StoppedByUser,
+
     /// <summary>A connected provider: an 8 px dot in the ok colour.</summary>
     Connected,
 

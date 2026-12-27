@@ -145,6 +145,7 @@ internal sealed partial class ThreadEngine
                 {
                     // Stop: the thread stops where it is; a later message runs one more round.
                     SetRestingState(entry, from, ThreadState.Stopped, ThreadStateReason.None, ops);
+                    entry.StoppedByUser = true;
                 }
                 else
                 {
@@ -497,6 +498,7 @@ internal sealed partial class ThreadEngine
         private readonly WorkflowMemory _memory = new(workflow);
         private readonly ThreadState _state = entry.State;
         private readonly ThreadStateReason _reason = entry.Reason;
+        private readonly bool _stoppedByUser = entry.StoppedByUser;
         private readonly FailureCard? _failure = entry.Failure;
         private readonly GateCard? _gate = entry.GateCard;
         private readonly string? _gateExecution = entry.GateExecution;
@@ -513,6 +515,7 @@ internal sealed partial class ThreadEngine
             _memory.Restore();
             entry.State = _state;
             entry.Reason = _reason;
+            entry.StoppedByUser = _stoppedByUser;
             entry.Failure = _failure;
             entry.GateCard = _gate;
             entry.GateExecution = _gateExecution;

@@ -236,6 +236,16 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_thread_stopped_where_its_rounds_ran_out_says_the_user_stopped_it()
+    {
+        ThreadId thread = await ExhaustAsync("ask", ThreadState.NeedsYou);
+        (await Threads.AnswerRoundsAsync(thread, Asked(), RoundsAnswer.Stop, note: null, Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Stopped);
+
+        await AllThreadsRows.SaysWhoStoppedItAsync(_fixture, thread, byUser: true, Token);
+    }
+
+    [Fact]
     public async Task An_answer_when_the_thread_is_not_waiting_for_one_is_refused()
     {
         ThreadId thread = await ExhaustAsync("ask", ThreadState.NeedsYou);

@@ -323,7 +323,7 @@
    "tag": "action",
    "label": "Model calls behind a Provider",
    "x": 873,
-   "y": 161.8,
+   "y": 162,
    "w": 63,
    "h": 27
   },
@@ -355,7 +355,7 @@
    "tag": "action",
    "label": "Cover photo for the spring issue",
    "x": 873,
-   "y": 209.8,
+   "y": 210,
    "w": 63,
    "h": 27
   },
@@ -387,7 +387,7 @@
    "tag": "action",
    "label": "Tighten the storage meter copy",
    "x": 883,
-   "y": 258.3,
+   "y": 259,
    "w": 53,
    "h": 27
   },
@@ -427,7 +427,7 @@
    "tag": "action",
    "label": "Document the workflow file",
    "x": 883,
-   "y": 351.3,
+   "y": 352,
    "w": 53,
    "h": 27
   },
@@ -467,7 +467,7 @@
    "tag": "action",
    "label": "Infosec sweep of the provider layer",
    "x": 859,
-   "y": 444.3,
+   "y": 445,
    "w": 77,
    "h": 27
   },
@@ -507,7 +507,7 @@
    "tag": "action",
    "label": "Print order question",
    "x": 883,
-   "y": 536.8,
+   "y": 537,
    "w": 53,
    "h": 27
   },
@@ -518,6 +518,14 @@
    "y": 602.6,
    "w": 656,
    "h": 37
+  },
+  {
+   "tag": "button",
+   "label": "Settings, General",
+   "x": 592,
+   "y": 612.6,
+   "w": 96,
+   "h": 17
   }
  ]
 }

@@ -1,6 +1,6 @@
 {
  "frame": "ThreadQueued (no frame)",
- "title": "Feature 0037. Regression guard measured from the app, not a designer frame. A queued thread's own view (DQ-264, provisional): Queued in the header, the line above the composer and Start now beside it.",
+ "title": "Feature 0037. Regression guard measured from the app, not a designer frame. A queued thread's own view (DQ-264): Queued in the header, the line above the composer and Start now beside it.",
  "viewport": {
   "w": 1440,
   "h": 900

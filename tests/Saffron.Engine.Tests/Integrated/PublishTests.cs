@@ -5,6 +5,7 @@ using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Notifications;
 using Saffron.Core.Providers;
+using Saffron.Core.Secrets;
 using Saffron.Core.Storage;
 using Saffron.Core.Threads;
 using Saffron.Engine.Testing;
@@ -375,6 +376,28 @@ public sealed class PublishTests : IAsyncDisposable
         Fixture.Column("SELECT json_extract(payload_json, '$.outcome') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'publish'")
             .ShouldBe(["interrupted"]);
         (await Commits.ReadStateAsync(thread, Token)).PublishStep.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Stopped_at_the_stop_the_thread_says_the_user_stopped_it()
+    {
+        ThreadId thread = await HeldAsync();
+        (await Commits.StopAtPublishAsync(thread, Token)).ShouldBe(SendBlock.None);
+        await WaitForStateAsync(thread, ThreadState.Stopped);
+
+        await AllThreadsRows.SaysWhoStoppedItAsync(Fixture, thread, byUser: true, Token);
+    }
+
+    [Fact]
+    public async Task Stopped_after_the_stop_because_the_next_step_cannot_start_the_thread_does_not_say_the_user_did()
+    {
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), "name: Published\nsteps:\n  - agent: developer\n  - agent: reviewer\n  - id: publish\n    publish: {}\n  - agent: reviewer\n    id: after\n");
+        ThreadId thread = await HeldAsync();
+        await Fixture.Secrets.DeleteAsync(Fixture.Provider.CredentialKind.Key, SecretPrompt.Never, Token);
+        await Commits.FinishWithoutPublishingAsync(thread, Token);
+        await WaitForStateAsync(thread, ThreadState.Stopped);
+
+        await AllThreadsRows.SaysWhoStoppedItAsync(Fixture, thread, byUser: false, Token);
     }
 
     [Fact]

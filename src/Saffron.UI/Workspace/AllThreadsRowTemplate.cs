@@ -42,7 +42,7 @@ public sealed class AllThreadsRowTemplate : IVirtualRowTemplate
         return new ContentButton { Variant = ButtonVariant.Raised, Content = border };
     }
 
-    /// <summary>A group's heading; the queue's has Resume at the right of its line while any of its threads is paused (AC-18; DQ-269).</summary>
+    /// <summary>A group's heading; the queue's has the link Resume at the right of its line while any of its threads is paused (AC-18; DQ-269).</summary>
     internal sealed class HeadingView : ContentView
     {
         private readonly Label _text = Text(TextStyles.Eyebrow, "Color.TextSecondary");
@@ -56,8 +56,9 @@ public sealed class AllThreadsRowTemplate : IVirtualRowTemplate
             _box = new Grid { Padding = Metrics.AllThreads.HeadingPadding, Children = { _text } };
             Label resume = Text(TextStyles.CaptionMedium, "Color.TitleInk");
             resume.Text = AllThreadsSentences.Resume;
-            _resume = Action(resume);
-            _resume.IsVisible = false;
+            resume.TextDecorations = TextDecorations.Underline;
+            AutomationProperties.SetIsInAccessibleTree(resume, false);
+            _resume = new ContentButton { Variant = ButtonVariant.Link, Content = resume, IsVisible = false };
             SemanticProperties.SetDescription(_resume, AllThreadsSentences.ResumeName);
             DesignId.SetId(_resume, "button:" + AllThreadsSentences.ResumeName);
             AllThreadsLine line = [_box, _resume];

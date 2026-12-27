@@ -1,6 +1,6 @@
 {
  "frame": "AllThreadsEmpty",
- "note": "Feature 0037. Regression guard measured from the app, not a designer frame. All threads with the Done filter chosen and no thread done (DQ-262, provisional): one sentence where the first heading would be; the header and the footer stay.",
+ "note": "Feature 0037. Regression guard measured from the app, not a designer frame. All threads with the Done filter chosen and no thread done (DQ-262): one sentence where the first heading would be; the header and the footer stay.",
  "elements": [
   {
    "id": "header:top-bar"
@@ -113,6 +113,9 @@
   },
   {
    "id": "p:cap"
+  },
+  {
+   "id": "button:Settings, General"
   }
  ]
 }

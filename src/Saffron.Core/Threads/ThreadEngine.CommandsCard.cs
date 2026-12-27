@@ -348,6 +348,7 @@ internal sealed partial class ThreadEngine
         private readonly WorkflowMemory? _memory = entry.Workflow is ThreadWorkflow workflow ? new WorkflowMemory(workflow) : null;
         private readonly ThreadState _state = entry.State;
         private readonly ThreadStateReason _reason = entry.Reason;
+        private readonly bool _stoppedByUser = entry.StoppedByUser;
         private readonly GateCard? _gate = entry.GateCard;
         private readonly CommandsAsked? _asked = entry.CommandsAsked;
         private readonly ProjectCommandSet _set = entry.CommandSet;
@@ -359,6 +360,7 @@ internal sealed partial class ThreadEngine
             _memory?.Restore();
             entry.State = _state;
             entry.Reason = _reason;
+            entry.StoppedByUser = _stoppedByUser;
             entry.GateCard = _gate;
             entry.CommandsAsked = _asked;
             entry.CommandSet = _set;

@@ -9,7 +9,7 @@ namespace Saffron.UI.Controls;
 
 /// <summary>
 /// One status mark, drawn from shapes (docs/design/WsStates.dc.html): the ring, the bar, the dot, the
-/// diamond, the tick and the cross. <c>SemanticProperties.Description</c> on it is the mark's accessible name.
+/// diamond, the tick, the cross and the square. <c>SemanticProperties.Description</c> on it is the mark's accessible name.
 /// </summary>
 public sealed class StatusMark : ContentView
 {
@@ -45,6 +45,7 @@ public sealed class StatusMark : ContentView
         StatusMarkKind.Queued => new Size(Metrics.Marks.BarWidth, Metrics.Marks.BarHeight),
         StatusMarkKind.NeedsYou => new Size(Metrics.SidePanel.DiamondBox, Metrics.SidePanel.DiamondBox),
         StatusMarkKind.Done or StatusMarkKind.Stopped => new Size(glyphSize, glyphSize),
+        StatusMarkKind.StoppedByUser => new Size(Metrics.Marks.Square, Metrics.Marks.Square),
         StatusMarkKind.Caution => new Size(Metrics.Marks.Caution, Metrics.Marks.Caution),
         _ => new Size(Metrics.Marks.Dot, Metrics.Marks.Dot),
     };
@@ -64,6 +65,7 @@ public sealed class StatusMark : ContentView
             StatusMarkKind.NeedsYou => Filled(Diamond, Metrics.SidePanel.DiamondBox, "Color.Warn"),
             StatusMarkKind.Done => Stroked(Tick, "Color.Ok"),
             StatusMarkKind.Stopped => Stroked(Cross, "Color.Danger"),
+            StatusMarkKind.StoppedByUser => Square(),
             StatusMarkKind.Caution => Caution(),
             _ => null,
         };
@@ -94,6 +96,19 @@ public sealed class StatusMark : ContentView
         ring.StrokeThickness = Metrics.Marks.RingStroke;
         ring.SetDynamicResource(Border.StrokeProperty, "Color.TextSecondary");
         return ring;
+    }
+
+    private static Border Square()
+    {
+        Border square = new()
+        {
+            WidthRequest = Metrics.Marks.Square,
+            HeightRequest = Metrics.Marks.Square,
+            StrokeThickness = Metrics.Marks.SquareStroke,
+            StrokeShape = new RoundRectangle { CornerRadius = Metrics.Marks.SquareRadius },
+        };
+        square.SetDynamicResource(Border.StrokeProperty, "Color.TextSecondary");
+        return square;
     }
 
     private static BoxView Bar()

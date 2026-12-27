@@ -72,6 +72,29 @@ public sealed class CommitPrimaryGuardTests : IDisposable
 
     private ContentButton Button(string id) => _harness.Ui.Run(() => ((IVisualTreeElement)_view).GetVisualTreeDescendants().OfType<ContentButton>().Single(button => DesignId.GetId(button) == id));
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_held_draft_has_a_link_under_the_box_that_starts_it(bool key)
+    {
+        // Feature 0047, DQ-268.
+        _harness.Ui.Post(_panel.HoldDrafts);
+        await ShowAsync(WithChanges());
+        ContentButton link = Button("button:Draft a message");
+        View line = (View)link.Parent;
+        Layout form = (Layout)line.Parent;
+        Label drafted = form[form.IndexOf(line) - 1].ShouldBeOfType<Label>();
+        _harness.Ui.Run(() => (drafted.IsVisible, drafted.Text)).ShouldBe((false, string.Empty));
+        _harness.Ui.Run(() => (link.Variant, SemanticProperties.GetDescription(link), line.IsVisible)).ShouldBe((ButtonVariant.Link, "Draft a message", true));
+        ((IVisualTreeElement)line).GetVisualTreeDescendants().OfType<Label>().Select(label => label.Text).ShouldBe(["Not drafted yet.", "Draft a message"]);
+
+        _harness.Ui.Post(key ? link.ActivateFromKeyboard : link.Activate);
+
+        await _harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        await _harness.Ui.Until(() => _panel.DraftLine == CommitSentences.Drafted);
+        _harness.Ui.Run(() => (line.IsVisible, drafted.IsVisible, drafted.Text)).ShouldBe((false, true, CommitSentences.Drafted));
+    }
+
     private void Click(string id)
     {
         ContentButton button = Button(id);

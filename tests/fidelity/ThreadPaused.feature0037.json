@@ -1,6 +1,6 @@
 {
  "frame": "ThreadPaused",
- "note": "Feature 0037. Regression guard measured from the app, not a designer frame. A paused thread's own view (AC-18; DQ-269, provisional): its line, Start now and Resume queue above the composer. The input's height is not settled (issue #7), so it, the transcript's and the two buttons' own y are not compared: the buttons are placed against the input.",
+ "note": "Feature 0037. Regression guard measured from the app, not a designer frame. A paused thread's own view (AC-18; DQ-269): its line, Start now and Resume queue above the composer. The input's height is not settled (issue #7), so it, the transcript's and the two buttons' own y are not compared: the buttons are placed against the input.",
  "elements": [
   {
    "id": "header:top-bar"

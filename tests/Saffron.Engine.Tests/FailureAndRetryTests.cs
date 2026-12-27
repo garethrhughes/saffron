@@ -154,6 +154,26 @@ public sealed class FailureAndRetryTests : IAsyncDisposable
         _fixture.Provider.Requests.Count.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task A_failed_thread_the_user_stopped_says_so_and_a_paused_one_does_not()
+    {
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(BrokenAfterOneWrite());
+        ThreadId failed = await _fixture.RunThreadAsync(state: ThreadState.Failed);
+        (await AllThreadsRows.RowAsync(_fixture, failed, Token)).StoppedByUser.ShouldBeFalse();
+        await _fixture.Engine.Threads.StopAsync(failed, Token);
+        TurnGate never = new();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(never));
+        ThreadId paused = await _fixture.StartThreadAsync();
+        await never.Reached.WaitAsync(Patience.Limit, Token);
+        await _fixture.Engine.Threads.PauseAsync(paused, Token);
+
+        await AllThreadsRows.SaysWhoStoppedItAsync(_fixture, failed, byUser: true, Token);
+
+        Contracts.Workspace.AllThreadsRow row = await AllThreadsRows.RowAsync(_fixture, paused, Token);
+        (row.State, row.Reason, row.StoppedByUser).ShouldBe((ThreadState.Stopped, ThreadStateReason.Paused, false));
+    }
+
     /// <summary>AC-17: Stop the thread is Failed to Stopped with reason none; the card goes and the error row stays. A later message continues the session.</summary>
     [Fact]
     public async Task Stop_the_thread_moves_failed_to_stopped_and_removes_the_card()
