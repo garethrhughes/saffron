@@ -188,6 +188,29 @@ public sealed class PushPanelTests : IDisposable
             .ShouldBe((true, "The remote refused the push: a hook there, or a protected branch.", "pre-receive hook declined"));
     }
 
+    // ADR 0075, amendment 8 (issue #72): Push without hooks.
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Push_without_hooks_pushes_the_refused_commit_once_without_them(bool afterACommit)
+    {
+        await ShowAsync(afterACommit ? WithChanges(ToOrigin, pushOn: true) : NothingToCommit(ToOrigin));
+        _harness.World.Commits.NextPushRefusal = new PushRefused(PushRefusal.HooksChanged) { OffersWithoutHooks = true };
+        await _harness.Ui.RunAsync(() => (afterACommit ? _panel.CommitCommand : _panel.PushCommand).ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.WithoutHooksText.Length > 0 && _panel.CanGoWithoutHooks);
+        _harness.Ui.Run(() => _panel.WithoutHooksText).ShouldBe("Push without hooks");
+        string refused = _harness.World.Commits.Pushes.Single().Commit;
+        _harness.Time.Advance(CardPointerGuard.Length);
+
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.PushedLine.Length > 0);
+
+        PushRequest pushed = _harness.World.Commits.Pushes[^1];
+        (pushed.WithoutHooks, pushed.Commit, pushed.PullRequest).ShouldBe((true, refused, null));
+        _harness.Ui.Run(() => (_panel.WithoutHooksText, _panel.Refusal)).ShouldBe((string.Empty, null));
+    }
+
     // AC-10: Push with nothing to commit.
 
     [Fact]

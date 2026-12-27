@@ -252,6 +252,102 @@ public sealed class CommitPanelTests : IDisposable
         _harness.Ui.Run(() => _panel.RefusalLine).ShouldBe(line);
     }
 
+    // ADR 0075, amendment 8 (issue #72).
+
+    private async Task RefuseForHooksAsync(bool offers = true)
+    {
+        _harness.World.Commits.NextRefusal = new CommitRefused(CommitRefusal.HooksChanged) { OffersWithoutHooks = offers };
+        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.ShowsRefusal && !_panel.IsBusy);
+    }
+
+    [Fact]
+    public async Task Commit_without_hooks_sends_the_refused_commit_once_more_without_them_and_the_next_with_them()
+    {
+        await ShowAsync(State(met: true) with { Hooks = HooksAnswer.Run, HooksWillRun = true, PushOn = true, Push = PushFacts.None with { Unavailable = PushUnavailable.None, Remote = "origin" } });
+        await RefuseForHooksAsync();
+        _harness.Ui.Run(() => _panel.WithoutHooksText).ShouldBe("Commit without hooks");
+        _harness.Time.Advance(CardPointerGuard.Length);
+
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.CommittedLine.Length > 0);
+
+        _harness.World.Commits.Requests.Select(asked => (asked.Request.Tree, asked.Request.WithoutHooks, asked.Request.PullRequest)).ShouldBe([(Tree, false, null), (Tree, true, null)]);
+        (_harness.World.Commits.Pushes.Count, _harness.Dialogs.Current).ShouldBe((0, null));
+        (await _harness.World.Commits.ReadStateAsync(Thread, CancellationToken.None)).Hooks.ShouldBe(HooksAnswer.Run);
+        _harness.Ui.Run(() => (_panel.WithoutHooksText, _panel.Refusal)).ShouldBe((string.Empty, null));
+
+        await ShowAsync(State(met: true) with { Tree = "tree-2", Hooks = HooksAnswer.Run });
+        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null));
+        _harness.World.Commits.Requests[^1].Request.WithoutHooks.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Commit_without_hooks_of_a_refused_commit_without_review_is_without_review_too_and_asks_nothing_more()
+    {
+        await ShowAsync(State(met: false, new ReviewerCheck("reviewer", ReviewRuleView.DefaultCondition, ReviewerStatus.NotReviewed, null)));
+        _harness.World.Commits.NextRefusal = new CommitRefused(CommitRefusal.HooksChanged) { OffersWithoutHooks = true };
+        Task commit = _harness.Ui.RunAsync(() => _panel.CommitWithoutReviewCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+        _harness.Ui.Post(() => _harness.Dialogs.Choose(1));
+        await commit;
+        await _harness.Ui.Until(() => _panel.WithoutHooksText.Length > 0 && !_panel.IsBusy);
+        _harness.Time.Advance(CardPointerGuard.Length);
+
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+
+        _harness.World.Commits.Requests.Select(asked => (asked.WithoutReview, asked.Request.WithoutHooks)).ShouldBe([(true, false), (true, true)]);
+        _harness.Dialogs.Current.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Without_hooks_is_offered_by_no_other_refusal_nor_where_a_hook_cannot_be_left_out()
+    {
+        await ShowAsync(State(met: true));
+        await RefuseForHooksAsync(offers: false);
+        _harness.Ui.Run(() => _panel.WithoutHooksText).ShouldBeEmpty();
+        foreach (CommitRefusal reason in Enum.GetValues<CommitRefusal>().Where(reason => reason != CommitRefusal.HooksChanged))
+        {
+            await RefuseForHooksAsync();
+            _harness.World.Commits.NextRefusal = new CommitRefused(reason) { OffersWithoutHooks = true };
+            await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null));
+            await _harness.Ui.Until(() => _panel.ShowsRefusal && !_panel.IsBusy);
+
+            _harness.Ui.Run(() => _panel.WithoutHooksText).ShouldBeEmpty(reason.ToString());
+        }
+    }
+
+    [Fact]
+    public async Task The_offer_goes_with_its_refusal_and_takes_no_press_begun_before_it_was_drawn()
+    {
+        await ShowAsync(State(met: true));
+        await RefuseForHooksAsync();
+
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+        _harness.World.Commits.Requests.Count.ShouldBe(1);
+
+        _harness.Time.Advance(CardPointerGuard.Length);
+        _harness.Ui.Post(_panel.Withdraw);
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+        (_harness.World.Commits.Requests.Count, _harness.Ui.Run(() => _panel.WithoutHooksText)).ShouldBe((1, string.Empty));
+    }
+
+    [Fact]
+    public async Task Read_them_again_reads_the_changes_the_read_after_a_commit_could_not()
+    {
+        await ShowAsync(State(met: true));
+        _harness.World.Commits.ReadFailure = new IOException("The fake was told to fail.");
+        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.ShowsReadFailed);
+        _harness.World.Commits.ReadFailure = null;
+        _harness.World.Commits.Set(State(met: true) with { Tree = "tree-2" });
+
+        await _harness.Ui.RunAsync(() => _panel.ReadChangesAgainCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.CanCommit);
+
+        _harness.Ui.Run(() => _panel.ReadFailed).ShouldBeNull();
+    }
+
     [Fact]
     public void A_refusal_for_a_program_names_its_setting_and_the_way_out()
     {

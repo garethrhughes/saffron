@@ -2233,6 +2233,26 @@ public static class Metrics
     }
 
     /// <summary>
+    /// A refusal in its parts (CommitMessages, DQ-277): the mark 9 before the words, 4 down (the triangle 3); what happened, the setting, what to do and Why 5 apart;
+    /// Why's chevron 10 at 2.6, 4 before the word; the button 3 further down.
+    /// </summary>
+    public static class Refusal
+    {
+        public const double MarkGap = 9;
+        public const double CrossSize = 12;
+        public const double CrossStroke = 3;
+        public const double WarnSize = 13;
+        public const double WarnStroke = 2.2;
+        public static readonly Thickness MarkMargin = new(0, 4, 0, 0);
+        public const double Gap = 5;
+        public const double ChevronSize = 10;
+        public const double ChevronStroke = 2.6;
+        public const double ChevronGap = 4;
+        public const double LiteralSize = 12;
+        public static readonly Thickness ActionMargin = new(0, 3, 0, 0);
+    }
+
+    /// <summary>
     /// The Commit panel (feature 0020; WsDone lines 113 to 139), 420 wide as the diff panel. Sizes the frame does not draw (the
     /// reviewers, the rule, the report row, the status strip) follow its body's rhythm and are provisional (DQ-210 onwards).
     /// </summary>

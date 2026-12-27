@@ -782,7 +782,7 @@ public sealed class CommitPanelLateReadTests : IDisposable
         await WithinAsync(_harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null)));
         end.SetResult();
         await WithinAsync(older);
-        _harness.Ui.Run(() => (_panel.CanCommit, _panel.ReadFailedLine)).ShouldBe((false, CommitSentences.ReadAfterCommitFailed));
+        _harness.Ui.Run(() => (_panel.CanCommit, _panel.ReadFailedLine)).ShouldBe((false, CommitSentences.ReadAfterCommitFailed.Line));
         _harness.World.Commits.ReadFailure = null;
         _harness.World.Commits.Set(State("tree-2") with { PushOn = false });
         int reads = _harness.World.Commits.Reads;

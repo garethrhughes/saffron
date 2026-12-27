@@ -298,8 +298,9 @@
                 <!-- Feature 0036 (AC-17; DQ-258): the changes hold GitHub Actions files. -->
                 <Label d:DesignId.Id="span:commit actions line" Text="{Binding ActionsWarning}" IsVisible="{Binding ShowsActionsWarning}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Warn}" />
                 <Label Text="{Binding CommittedLine}" IsVisible="{Binding ShowsCommitted}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Ok}" />
-                <!-- Placeholder (DQ-288): why Commit is off after a commit. -->
-                <Label d:DesignId.Id="span:commit read failed line" Text="{Binding ReadFailedLine}" IsVisible="{Binding ShowsReadFailed}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Warn}" />
+                <!-- DQ-288: why Commit is off after a commit, and the button that reads them again. -->
+                <c:RefusalView d:DesignId.Id="div:commit read failed" Refusal="{Binding ReadFailed}"
+                               ActionText="{x:Static m:CommitSentences.ReadAgain}" ActionCommand="{Binding ReadChangesAgainCommand}" />
                 <Label Text="{Binding PushedLine}" IsVisible="{Binding ShowsPushed}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Ok}" />
                 <!-- Feature 0036 (DQ-254, DQ-255): the pull request opened or found, its link, opened through the engine (AC-14). -->
                 <Label d:DesignId.Id="span:pull request opened line" Text="{Binding OpenedLine}" IsVisible="{Binding ShowsOpenedLine}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Ok}" />
@@ -340,7 +341,9 @@
                         </DataTrigger>
                     </Label.Triggers>
                 </Label>
-                <Label d:DesignId.Id="span:commit refusal line" Text="{Binding RefusalLine}" IsVisible="{Binding ShowsRefusal}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Danger}" />
+<!-- DQ-277, DQ-278, DQ-220: a refusal in its parts, with Commit or Push without hooks where only the hooks changed (ADR 0075, amendment 8). -->
+                <c:RefusalView d:DesignId.Id="div:commit refusal" Refusal="{Binding Refusal}" ActionText="{Binding WithoutHooksText}"
+                               ActionCommand="{Binding GoWithoutHooksCommand}" IsActionEnabled="{Binding CanGoWithoutHooks}" />
                 <!-- DQ-246: git's own reason for a refused push, under its sentence; redacted by the engine, never logged. -->
                 <Label d:DesignId.Id="span:push git reason" Text="{Binding RefusalDetail}" IsVisible="{Binding ShowsRefusalDetail}" Style="{StaticResource Text.Mono12Wrap}"
                        TextColor="{DynamicResource Color.TextSecondary}" />

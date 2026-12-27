@@ -423,7 +423,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>The message box. What the user types is never replaced by a draft.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanCommit), nameof(CanCommitWithoutReview))]
+    [NotifyPropertyChangedFor(nameof(CanCommit), nameof(CanCommitWithoutReview), nameof(CanGoWithoutHooks))]
     public partial string Message { get; set; } = string.Empty;
 
     partial void OnMessageChanged(string value)
@@ -476,11 +476,43 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     public bool ShowsCommandsWarning => CommandsWarning.Length > 0;
 
+    /// <summary>Why the last thing asked for was not done, in its parts (DQ-277); null: nothing to say.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsRefusal), nameof(ShowsStatus))]
-    public partial string RefusalLine { get; private set; } = string.Empty;
+    [NotifyPropertyChangedFor(nameof(RefusalLine), nameof(ShowsRefusal), nameof(ShowsStatus))]
+    public partial RefusalText? Refusal { get; private set; }
 
-    public bool ShowsRefusal => RefusalLine.Length > 0;
+    /// <summary><see cref="Refusal"/> as it is said to a screen reader; empty: nothing to say.</summary>
+    public string RefusalLine => Refusal?.Line ?? string.Empty;
+
+    public bool ShowsRefusal => Refusal is not null;
+
+    /// <summary>
+    /// The commit or push refused for hooks that changed, which the user may press through without them (ADR 0075, amendment 8). It lives as long as its refusal does and is
+    /// kept nowhere else: whatever is asked for next is judged afresh.
+    /// </summary>
+    private sealed record Refused(string Tree, bool WithoutReview, string? PushHead);
+
+    private Refused? _refusedForHooks;
+
+    partial void OnRefusalChanged(RefusalText? value) => OfferWithoutHooks(null);
+
+    private void OfferWithoutHooks(Refused? refused)
+    {
+        _refusedForHooks = refused;
+        WithoutHooksText = refused is null ? string.Empty : refused.PushHead is null ? CommitRefusals.CommitWithoutHooks : CommitRefusals.PushWithoutHooks;
+        if (refused is not null)
+        {
+            // It takes the place of something else over the footer: a press begun before it was drawn is not for it.
+            WatchPrimary(isNew: true);
+        }
+    }
+
+    /// <summary>"Commit without hooks" or "Push without hooks", on the refusal that offers it and no other; empty: not offered.</summary>
+    [ObservableProperty]
+    public partial string WithoutHooksText { get; private set; } = string.Empty;
+
+    /// <summary>It takes a press: nothing under way, and a commit has a message.</summary>
+    public bool CanGoWithoutHooks => !IsBusy && !IsPushing && (_refusedForHooks is { PushHead: not null } || HasMessage);
 
     /// <summary>
     /// Git's own reason for a refused push, under its sentence (DQ-246): already stripped of any URL's user name and password and at
@@ -584,7 +616,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>A push is under way: the footer shows its progress and Cancel (DQ-246).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsPushOffer), nameof(ShowsCommitButton), nameof(ShowsStatus), nameof(CanAnswerPublish), nameof(ShowsOpenOffer))]
+    [NotifyPropertyChangedFor(nameof(ShowsPushOffer), nameof(ShowsCommitButton), nameof(ShowsStatus), nameof(CanAnswerPublish), nameof(ShowsOpenOffer), nameof(CanGoWithoutHooks))]
     [NotifyCanExecuteChangedFor(nameof(CancelPushCommand))]
     public partial bool IsPushing { get; private set; }
 
@@ -622,15 +654,25 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>Why nothing can be committed after a commit: the read that would say what is left failed (issue #65). Empty otherwise.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsReadFailed), nameof(ShowsStatus))]
-    public partial string ReadFailedLine { get; private set; } = string.Empty;
+    [NotifyPropertyChangedFor(nameof(ReadFailedLine), nameof(ShowsReadFailed), nameof(ShowsStatus))]
+    public partial RefusalText? ReadFailed { get; private set; }
 
-    public bool ShowsReadFailed => ReadFailedLine.Length > 0;
+    public string ReadFailedLine => ReadFailed?.Line ?? string.Empty;
+
+    public bool ShowsReadFailed => ReadFailed is not null;
+
+    /// <summary>"Read them again" (DQ-288): the read that failed after a commit, once more.</summary>
+    [RelayCommand]
+    private Task ReadChangesAgainAsync()
+    {
+        AllowDrafts();
+        return RefreshAsync();
+    }
 
     private void FollowReadFailed()
     {
         bool before = ShowsReadFailed;
-        ReadFailedLine = _readFailed && _awaitsRead && HasChanges ? CommitSentences.ReadAfterCommitFailed : string.Empty;
+        ReadFailed = _readFailed && _awaitsRead && HasChanges ? CommitSentences.ReadAfterCommitFailed : null;
         if (ShowsReadFailed && !before)
         {
             Announced?.Invoke(ReadFailedLine);
@@ -638,7 +680,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanCommit), nameof(CanCommitWithoutReview), nameof(CanAnswerPublish))]
+    [NotifyPropertyChangedFor(nameof(CanCommit), nameof(CanCommitWithoutReview), nameof(CanAnswerPublish), nameof(CanGoWithoutHooks))]
     public partial bool IsBusy { get; private set; }
 
     /// <summary>Commit: the rule met for this very tree and a message to commit with (AC-3).</summary>
@@ -878,7 +920,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     {
         _outdatedRead = Volatile.Read(ref _reads);
         CommittedLine = string.Empty;
-        RefusalLine = string.Empty;
+        Refusal = null;
         RefusalDetail = string.Empty;
         PushedLine = string.Empty;
         OpenedLine = string.Empty;
@@ -1118,6 +1160,19 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         return CommitCoreAsync(withoutReview: false);
     }
 
+    /// <summary>
+    /// "Commit without hooks" or "Push without hooks" (ADR 0075, amendment 8; issue #72): what was refused, once more and as it was, for this press alone. Without another
+    /// question: the refusal is the question, and it runs less. A commit is not pushed and a push opens nothing: neither says so on its button, and each is offered next.
+    /// </summary>
+    [RelayCommand]
+    private Task GoWithoutHooksAsync()
+    {
+        AllowDrafts();
+        return _refusedForHooks is not { } refused || !CanGoWithoutHooks || !_primary.AcceptsPointerPress() ? Task.CompletedTask
+            : refused.PushHead is { } head ? PushCoreAsync(head, withoutHooks: true)
+            : CommitCoreAsync(refused.WithoutReview, refused);
+    }
+
     /// <summary>"Commit without review" (AC-5): asks first, in the window's dialog, and says the thread records it.</summary>
     [RelayCommand]
     private Task CommitWithoutReviewAsync()
@@ -1126,7 +1181,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         return CommitCoreAsync(withoutReview: true);
     }
 
-    private async Task CommitCoreAsync(bool withoutReview)
+    private async Task CommitCoreAsync(bool withoutReview, Refused? withoutHooks = null)
     {
         if (_commits is null || _state is not { Tree: { } tree } state || IsBusy || _awaitsRead)
         {
@@ -1135,12 +1190,15 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
         PullRequestRefused? refused = null;
 
+        // Only the tree that was refused goes without hooks: the engine refuses it when the folder holds another by now.
+        tree = withoutHooks?.Tree ?? tree;
         string message = Message;
         // Decided on record (review of stream C, Major 2): Commit without review never pushes; the Push offer follows the commit.
         bool push = !withoutReview && PushOn && ShowsPushSwitch;
+        bool pushesNow = push && withoutHooks is null;
 
         // Feature 0036, AC-7: so it never opens a pull request either. What is opened is exactly the editor's text (AC-5).
-        PullRequestEdit? pullRequest = push && WantsPullRequest ? EditorText() : null;
+        PullRequestEdit? pullRequest = pushesNow && WantsPullRequest ? EditorText() : null;
         PushShown? shown = push ? state.Push.Shown : null;
         IsBusy = true;
         ClearOutcome();
@@ -1153,22 +1211,22 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             }
 
             state = answered;
-            if (withoutReview && await _dialogs.ShowFromAnyThreadAsync(_ui, WithoutReviewDialog(state)).ConfigureAwait(false) != 1)
+            if (withoutReview && withoutHooks is null && await _dialogs.ShowFromAnyThreadAsync(_ui, WithoutReviewDialog(state)).ConfigureAwait(false) != 1)
             {
                 return;
             }
 
             // Commit and push (AC-9): the push's progress and Cancel show from the start, as the call is one; Cancel kills git.
-            cancel = push ? StartPushing(state.Push.Remote, opens: pullRequest is not null) : null;
+            cancel = pushesNow ? StartPushing(state.Push.Remote, opens: pullRequest is not null) : null;
             CancellationToken token = cancel?.Token ?? CancellationToken.None;
-            CommitRequest request = new(_thread, tree, message) { Push = push, PushShown = shown, PullRequest = pullRequest };
+            CommitRequest request = new(_thread, tree, message) { Push = push, PushShown = shown, PullRequest = pullRequest, WithoutHooks = withoutHooks is not null };
             CommitResult result = await Task.Run(() => withoutReview
                 ? _commits.CommitWithoutReviewAsync(request, token)
                 : _commits.CommitAsync(request, token)).ConfigureAwait(false);
 
             // Counted here and not in the post, which may run after the read that follows has begun.
             int begun = Volatile.Read(ref _reads);
-            _ui.Post(() => ApplyResult(result, begun));
+            _ui.Post(() => ApplyResult(result, begun, tree, withoutReview));
             refused = (result as Committed)?.PullRequest as PullRequestRefused;
         }
         finally
@@ -1215,7 +1273,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// <summary>Clears the last action's lines before another (on the UI thread).</summary>
     private void ClearOutcome()
     {
-        RefusalLine = string.Empty;
+        Refusal = null;
         RefusalDetail = string.Empty;
         PushedLine = string.Empty;
         OpenedLine = string.Empty;
@@ -1390,7 +1448,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     private void ShowSwitchProblem(string sentence)
     {
-        RefusalLine = sentence;
+        Refusal = CommitRefusals.Switch(sentence);
         RefusalDetail = string.Empty;
         Announced?.Invoke(sentence);
     }
@@ -1398,9 +1456,9 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// <summary>A switch is turned again: the line of a save that failed goes; another refusal's stays.</summary>
     private void ClearSwitchProblem()
     {
-        if (RefusalLine is CommitSentences.SwitchNotSaved or CommitSentences.SwitchNotSavedOff)
+        if (Refusal?.What is CommitSentences.SwitchNotSaved or CommitSentences.SwitchNotSavedOff)
         {
-            RefusalLine = string.Empty;
+            Refusal = null;
         }
     }
 
@@ -1416,21 +1474,21 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// pre-push hook would run and the project has not answered. Cancel cancels the call's token, which kills git.
     /// </summary>
     [RelayCommand]
-    private async Task PushAsync()
+    private Task PushAsync()
     {
         AllowDrafts();
-        if (_commits is null || _state is not { Push: { CanPush: true, Commit: { } head } } state || IsBusy || IsPushing)
-        {
-            return;
-        }
+        return _state?.Push.Commit is { } head && CanSendPullRequest ? PushCoreAsync(head, withoutHooks: false) : Task.CompletedTask;
+    }
 
-        if (!CanSendPullRequest)
+    private async Task PushCoreAsync(string head, bool withoutHooks)
+    {
+        if (_commits is null || _state is not { Push.CanPush: true } state || IsBusy || IsPushing)
         {
             return;
         }
 
         // Feature 0036, AC-7: "Push and open PR" opens from exactly the editor's text once pushed.
-        PullRequestEdit? pullRequest = WantsPullRequest ? EditorText() : null;
+        PullRequestEdit? pullRequest = WantsPullRequest && !withoutHooks ? EditorText() : null;
         PushShown shown = state.Push.Shown;
         PullRequestRefused? refused = null;
         IsBusy = true;
@@ -1445,9 +1503,9 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
             cancel = StartPushing(state.Push.Remote, opens: pullRequest is not null);
             CancellationToken token = cancel.Token;
-            PushRequest request = new(_thread, head) { Shown = shown, PullRequest = pullRequest };
+            PushRequest request = new(_thread, head) { Shown = shown, PullRequest = pullRequest, WithoutHooks = withoutHooks };
             PushResult result = await Task.Run(() => _commits.PushAsync(request, token)).ConfigureAwait(false);
-            _ui.Post(() => ApplyPushResult(result));
+            _ui.Post(() => ApplyPushResult(result, head));
             refused = (result as BranchPushed)?.PullRequest as PullRequestRefused;
         }
         finally
@@ -1510,7 +1568,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 IsBusy = false;
                 if (block != SendBlock.None)
                 {
-                    RefusalLine = CommitSentences.PublishAnswerRefused(block);
+                    Refusal = new RefusalText(CommitSentences.PublishAnswerRefused(block));
                     Announced?.Invoke(RefusalLine);
                 }
             });
@@ -1523,12 +1581,12 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void ApplyPushResult(PushResult result)
+    private void ApplyPushResult(PushResult result, string head)
     {
         switch (result)
         {
             case BranchPushed pushed:
-                RefusalLine = string.Empty;
+                Refusal = null;
                 RefusalDetail = string.Empty;
                 PushedLine = CommitSentences.Pushed(pushed.Push);
                 Announced?.Invoke(PushedLine);
@@ -1540,7 +1598,12 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
                 break;
             case PushRefused refused:
-                RefusalLine = CommitSentences.RefusedPush(refused);
+                Refusal = CommitRefusals.Of(refused);
+                if (refused is { Reason: PushRefusal.HooksChanged, OffersWithoutHooks: true })
+                {
+                    OfferWithoutHooks(new Refused(string.Empty, WithoutReview: false, head));
+                }
+
                 RefusalDetail = refused.GitReason ?? string.Empty;
                 Announced?.Invoke(RefusalLine);
                 break;
@@ -1550,12 +1613,12 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>What a commit came to (on the UI thread); <paramref name="begun"/>: the reads begun before it was known, which may not know of it.</summary>
-    private void ApplyResult(CommitResult result, int begun)
+    private void ApplyResult(CommitResult result, int begun, string tree, bool withoutReview)
     {
         switch (result)
         {
             case Committed committed:
-                RefusalLine = string.Empty;
+                Refusal = null;
                 CommittedLine = CommitSentences.Committed(committed.Commit);
                 Announced?.Invoke(CommittedLine);
                 _outdatedRead = Math.Max(_outdatedRead, begun);
@@ -1567,7 +1630,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 if (committed.Push is { } push)
                 {
                     // A push refused after the commit leaves the commit made: both lines show (AC-9).
-                    ApplyPushResult(push);
+                    ApplyPushResult(push, committed.Commit.Commit);
                 }
 
                 if (committed.PullRequest is { } pullRequest)
@@ -1578,7 +1641,12 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
                 break;
             case CommitRefused refused:
-                RefusalLine = CommitSentences.Refusal(refused);
+                Refusal = CommitRefusals.Of(refused);
+                if (refused is { Reason: CommitRefusal.HooksChanged, OffersWithoutHooks: true })
+                {
+                    OfferWithoutHooks(new Refused(tree, withoutReview, PushHead: null));
+                }
+
                 Announced?.Invoke(RefusalLine);
                 break;
             default:
@@ -1798,7 +1866,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 Announced?.Invoke(OpenedLine);
                 break;
             case PullRequestRefused refused:
-                RefusalLine = CommitSentences.RefusedPullRequest(refused, _state?.Push.Unavailable ?? PushUnavailable.None);
+                Refusal = CommitRefusals.Of(refused, _state?.Push.Unavailable ?? PushUnavailable.None);
                 Announced?.Invoke(RefusalLine);
                 break;
             default:
@@ -1948,7 +2016,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         {
             _ui.Post(() =>
             {
-                RefusalLine = CommitSentences.LinkNotOpened;
+                Refusal = new RefusalText(CommitSentences.LinkNotOpened);
                 Announced?.Invoke(RefusalLine);
             });
         }
@@ -1999,7 +2067,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             }
             else
             {
-                RefusalLine = CommitSentences.TokenNotSaved(result);
+                Refusal = new RefusalText(CommitSentences.TokenNotSaved(result));
                 Announced?.Invoke(RefusalLine);
             }
         });

@@ -79,6 +79,22 @@
 - **B-5.** The review rule's editor writes what the text box wrote, in the user's own settings. A project's own agent never counts without the user's own choice, as today.
 - **B-6.** No setting's value, address, token or message is logged. A refusal shows a setting's name, and its value only where it does today.
 
+### Round B: as built
+
+In progress (2026-12-27). What is done, so that the work can be taken up again:
+
+- [x] The files in their places (B-1).
+- [x] Amendment 8: Commit without hooks, Push without hooks (B-3; delta 2).
+- [x] A refusal in three parts in the Commit panel, with Read them again (delta 1 and 12). The security sentences keep their built words, split into the parts, until infosec
+      says otherwise: `SecurityWords` turns each group to the frame's.
+- [ ] The workflow strip at 46 and WsDone's geometry (delta 13).
+- [ ] The warnings' strip and the waiting strip (delta 5, 6).
+- [ ] The switches, the pull request's fields, the token (delta 7, 8, 11).
+- [ ] "This branch", the publish stop's strip, the progress in the footer (delta 9, 10).
+- [ ] The review rule in rows, and in Settings › Projects; Add it / Don't add (delta 3, 4).
+- [ ] The worktree refusals: new thread, delete, merged and kept (delta 1).
+- [ ] The final checks: solution tests, geometry in three themes, 960 by 640, the keyboard, Semgrep.
+
 ## Round C: the terminal
 
 - **C-1.** First the files in [`docs/design/queued/round-c`](../design/queued/README.md) go to their place, with `term-danger` taken out of the generator's derived roles. Its colours don't change.

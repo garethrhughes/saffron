@@ -187,13 +187,21 @@ public sealed class FakeCommitService : ICommitService
             IReadOnlyList<ReviewRef> reviews = withoutReview ? [] : [.. state.Review.Reviewers.Select(reviewer => reviewer.Review).OfType<ReviewRef>()];
             CommitMade made = new(commit, commit[..7], "saffron/fixture", message.Split('\n', 2)[0], withoutReview, reviews, DateTimeOffset.UnixEpoch.AddDays(_made))
             {
-                HooksRan = state.Hooks == HooksAnswer.Run,
+                HooksRan = state.Hooks == HooksAnswer.Run && !request.WithoutHooks,
+                WithoutHooks = request.WithoutHooks,
             };
             _states[request.Thread] = state with { Files = [], MoreFiles = 0, LastCommit = made };
             if (!request.Push)
             {
                 // As the engine: a commit at a publish stop ends the step.
                 _states[request.Thread] = _states[request.Thread] with { PublishStep = null };
+                return Task.FromResult<CommitResult>(new Committed(made));
+            }
+
+            if (request.WithoutHooks)
+            {
+                // As the engine: it never pushes, and at a publish stop the step waits for the push.
+                _states[request.Thread] = _states[request.Thread] with { Push = state.Push with { Commit = commit, SomethingToPush = true } };
                 return Task.FromResult<CommitResult>(new Committed(made));
             }
 
