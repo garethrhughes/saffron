@@ -189,6 +189,83 @@ public sealed class ToolRunTests : IDisposable
         ShouldBeBoxes(1, 1);
     }
 
+    /// <summary>What can stand between two calls or after them, each with a reply of no words on both sides of it: it is drawn, and the box ends there.</summary>
+    public static TheoryData<string> Drawn => ["step", "error"];
+
+    [Theory]
+    [MemberData(nameof(Drawn))]
+    public void What_is_drawn_between_two_calls_ends_the_box_whatever_wordless_replies_are_beside_it(string what)
+    {
+        ThreadItem between = what == "step"
+            ? new StepHeaderItem(4, 1, "review", "reviewer", "sonnet")
+            : new RunErrorItem(4, RunErrorKind.TimedOut, Retryable: true, RetryAfter: null);
+
+        Load(User(1), Call(2), Said(3, " "), between, Said(5, " "), Call(6), Call(7));
+
+        ShouldBeBoxes(1, 2);
+        ShouldBeDrawn(4);
+    }
+
+    [Theory]
+    [MemberData(nameof(Drawn))]
+    public void What_is_drawn_after_a_call_ends_the_box_as_it_comes(string what)
+    {
+        Load(User(1), Call(2), Call(3), Said(4, " "));
+
+        Apply(new ItemsAppended([what == "step"
+            ? new StepHeaderItem(5, 1, "review", "reviewer", "sonnet")
+            : new RunErrorItem(5, RunErrorKind.TimedOut, Retryable: true, RetryAfter: null)]));
+        Apply(new ItemsAppended([Said(6, " "), Call(7)]));
+
+        ShouldBeBoxes(2, 1);
+        ShouldBeDrawn(5);
+    }
+
+    [Fact]
+    public void An_approval_card_after_a_call_is_drawn_and_the_call_that_follows_its_answer_goes_on_with_the_box()
+    {
+        Load(User(1), Call(2), Said(3, " "), Call(4) with { Status = ToolCallStatus.Running }, Said(5, " "));
+
+        Apply(new ApprovalChanged(new ApprovalCard(6, 4, "Read", ToolKind.File, "notes.md", null, "Every command asks first in this thread.", ApprovalOfferKind.None, OfferLabel: null, 0)));
+
+        ApprovalCardRow card = _thread.Rows.Rows.OfType<ApprovalCardRow>().ShouldHaveSingleItem();
+        ShouldBeBoxes(2);
+        ShouldBeDrawn(card.Seq);
+
+        Apply(new ApprovalChanged(null), new ItemReplaced(Call(4)), new ItemsAppended([Call(7)]));
+        ShouldBeBoxes(3);
+    }
+
+    /// <summary>A character that was hidden, and one that draws nothing by itself, are something the agent said: only white space is nothing.</summary>
+    [Theory]
+    [InlineData("\uFFFD")]
+    [InlineData("\u200D\u200C")]
+    [InlineData("\u2060")]
+    public void A_reply_of_characters_that_cannot_be_seen_has_words(string said)
+    {
+        Load(User(1), Call(2), Said(3, said), Call(4));
+
+        ShouldBeBoxes(1, 1);
+        ShouldBeDrawn(3);
+    }
+
+    [Fact]
+    public void A_refused_and_a_failed_call_in_a_box_keep_what_they_say()
+    {
+        Load(User(1), Call(2), Call(3) with { Status = ToolCallStatus.Denied, Tail = "Not allowed here." }, Said(4, " "), Call(5) with { Status = ToolCallStatus.Running }, Call(6));
+
+        Apply(new ItemReplaced(Call(5) with { Status = ToolCallStatus.Failed, Tail = "No such file." }));
+
+        ShouldBeBoxes(4);
+        _thread.Rows.Rows.OfType<ToolCallRow>().Select(row => (row.Position, row.Status, row.Tail)).ShouldBe(
+        [
+            (GroupPosition.First, ToolCallStatus.Succeeded, null),
+            (GroupPosition.Middle, ToolCallStatus.Denied, "Not allowed here."),
+            (GroupPosition.Middle, ToolCallStatus.Failed, "No such file."),
+            (GroupPosition.Last, ToolCallStatus.Succeeded, null),
+        ]);
+    }
+
     // The dots' pulse needs a platform.
     private void NotShown() => _harness.Ui.Run(() => _list.Source = null);
 
@@ -213,6 +290,13 @@ public sealed class ToolRunTests : IDisposable
         ((IView)_list.Content).Arrange(new Rect(0, 0, 600, _list.Extent));
         return true;
     });
+
+    private void ShouldBeDrawn(long seq)
+    {
+        int[] rows = [.. Enumerable.Range(0, _thread.Rows.Count).Where(index => _thread.Rows[index].Seq == seq)];
+        rows.ShouldNotBeEmpty();
+        rows.ShouldAllBe(index => !_thread.Rows[index].DrawsNothing && _list.RealisedViewAt(index)!.Frame.Height > 0);
+    }
 
     /// <summary>The rows of each box, counted where one begins under the end of the one before: a row's frame is what is drawn of it.</summary>
     private void ShouldBeBoxes(params int[] rows) => ShouldBeBoxes(_thread.Rows, rows);

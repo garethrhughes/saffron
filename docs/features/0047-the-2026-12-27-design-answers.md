@@ -98,6 +98,10 @@ A fault in what is built, from the owner's screenshot of 2026-12-27: consecutive
 - **A reply without words** after a call draws nothing, its model line and its dots too, until its first word. After anything else it shows both, as before. Code, a table, a rule, a bullet and "Interrupted" count as drawn.
 - **T-2 is met at 100%.** At 125 and 150% a row lies 1 px over the one before (its fill 2), instead of having its edges rounded to device pixels: which pixel an edge falls on changes with every scroll. No line shows between
   rows; the half-covered second pixel of a side line is up to 9 of 255 off for up to 3 px where rows meet. `check-tool-rows.sh` measures it.
+- **What a call was for is one line (infosec over 8b530fac, L-1; older than this work).** A Grep pattern with a line end was drawn over the rows beside it, and U+202E turned `fdp.exe` round to read
+  `exe.pdf`. Core now makes every row's target with the approval cards' escaping (`ServerText.OnOneLine`), so the thread, Stages, the tooltip and the spoken name have the same text. The event keeps it as it
+  came.
+- **A turn's model line is always drawn.** Every agent turn begins with a drawn row (the message, "Retried", a step's header or "asked again"), so its first reply never follows a call.
 - **For the designer:** 16 are under a box, as the delta's table says, but 14 stay above one, the transcript's own gap; the frames that draw a box have 14 on both sides.
 
 ## Privacy screening

@@ -90,7 +90,7 @@ public static class EventProjection
                         error.RetryAfter is long at ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null);
                 case EventKinds.ToolCall:
                     ToolCallPayload call = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.ToolCallPayload)!;
-                    return new ToolCallItem(stored.Seq, call.Tool, KindOf(call), call.Target, ToolCallStatus.Running, Tail: null)
+                    return new ToolCallItem(stored.Seq, call.Tool, KindOf(call), Text.ServerText.OnOneLine(call.Target), ToolCallStatus.Running, Tail: null)
                     {
                         // Feature 0034, AC-9: a run step's project command's source, as its call recorded it.
                         CommandOrigin = Projects.ProjectCommandSets.OriginNamed(call.Source),

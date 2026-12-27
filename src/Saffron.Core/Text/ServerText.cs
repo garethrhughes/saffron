@@ -10,7 +10,7 @@ namespace Saffron.Core.Text;
 
 /// <summary>
 /// A text from outside as the approval card for a connection's tool draws it (feature 0039; security over 87db6154, M-1 and L-3): whole, with
-/// hidden characters as codes, and with no gap in it long enough to push what follows out of sight.
+/// hidden characters as codes, and with no gap in it long enough to push what follows out of sight. What a call was for is drawn so too, on one line.
 /// </summary>
 internal static partial class ServerText
 {

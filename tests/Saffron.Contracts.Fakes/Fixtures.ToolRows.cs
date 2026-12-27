@@ -77,6 +77,7 @@ public static partial class Fixtures
             new("after-words", [new MessageClosed(8, WasInterrupted: false), new ItemsAppended([ToolCall(9, "Read", ToolKind.File, "README.md"), ToolCall(10, "Read", ToolKind.File, "Makefile")])], [3, 2]),
             new("opened", [Loaded([asked, .. tails])], [4]) { Press = 5 },
             new("closed", [], [4]) { Press = 5 },
+            new("hidden", [Loaded(asked, words, EightCalls[0], ToolCall(4, "Grep", ToolKind.File, @"first line\u{A}second line\u{A}third line"), ToolCall(5, "Read", ToolKind.File, @"notes/\u{202E}fdp.exe"), EightCalls[3])], [4]),
             new("scrolled", [Loaded([.. Enumerable.Range(0, ToolRowsAbove).Select(index => new UserMessageItem(index - ToolRowsAbove, "Look again.")), asked, words, .. EightCalls])], [8]) { ScrollsAway = true },
         ];
     }

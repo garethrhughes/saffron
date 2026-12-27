@@ -59,6 +59,22 @@ public sealed class EventProjectionTests
         returned.Fields[0].Lines.ShouldBe(["docs/a\uFFFDb.md", "docs/\uFFFDc.md", "d\uFFFDe.md"]);
     }
 
+    /// <summary>The rows of the thread and of a step in Stages are both made here (infosec over feature 0047's tool rows, L-1).</summary>
+    [Theory]
+    [InlineData("Grep", "reads")]
+    [InlineData("Glob", "reads")]
+    [InlineData("Read", "reads")]
+    [InlineData("Bash", "runs")]
+    [InlineData("Task", "other")]
+    public void What_any_call_was_for_is_one_line_with_hidden_characters_as_codes(string tool, string effect)
+    {
+        string payload = $$"""{"call_id":"c1","tool":"{{tool}}","effect":"{{effect}}","target":"a\nb\r\u202Ec\u200D d","verdict":"allowed","input_chars":2,"input":"{}","truncated":false}""";
+
+        ToolCallItem call = EventProjection.ToItem(Event(EventKinds.ToolCall, payload)).ShouldBeOfType<ToolCallItem>();
+
+        call.Target.ShouldBe("a\\u{A}b\\u{000D}\\u{202E}c\\u{200D} d");
+    }
+
     [Theory]
     [InlineData("approved", ReturnedMeaning.Ok)]
     [InlineData("done", ReturnedMeaning.Ok)]

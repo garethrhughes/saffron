@@ -689,7 +689,7 @@ internal sealed partial class ThreadEngine(
 
             if (stored.BlobRef is string hash && await blobs.ReadAsync(threadId, hash, cancellationToken).ConfigureAwait(false) is string input)
             {
-                run = run with { Text = CommandRuns.Asked(input, call.Target, run.Actor, run.ActorName).Text };
+                run = run with { Text = CommandRuns.Asked(input, run.Text, run.Actor, run.ActorName).Text };
             }
 
             if (stored.StepExecutionId is string step && byStep.TryGetValue(step, out StepStartedPayload? ranIn))
