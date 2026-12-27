@@ -8,9 +8,11 @@
 #   --quick    a look that can't pass, however often it asks: each case once, or N times with --runs N, without the list written-after, which only a
 #              full run may see. --quick --runs 3 shows a case that goes wrong one time in three
 #   --runs N   ask each case N times (default 5, the least that counts for AC-20; below 5 is a quick look too)
-#   --model ALIAS     ask this model, such as sonnet, in place of the small one that the app asks; a larger one uses more of the allowance,
-#                     and a full run of it uses up the held-out list for a pass that isn't the app's
+#   --model ALIAS     ask this model, by the adapter's name for it, in place of its small one; a larger one uses more of the allowance. A name
+#                     it doesn't have is refused with a list of those it has. A pass is for the model that answered and for no other
 #   --against FOLDER  put the totals beside those of an earlier run's report folder, of the same instructions and cases, and list what changed
+#
+# Only the Claude adapter is there today: the program, the token and the way to get one, below, are its.
 #
 # It builds, says how many calls it will make and about how many tokens they take, and waits for a typed yes. There is no option to skip that,
 # and it refuses when standard input isn't a terminal. The test it starts needs a value that this script makes for the one run. All of this
@@ -44,7 +46,7 @@
 # What it sends: the cases' made-up text and Saffron's instructions. The CLI adds the call's folder, the system, its own version, ids for the
 # device and the session, and the date. Each call has a fresh config folder, so no login of yours is read. No email address was
 # seen in the message, nor in the headers of any request it made (CheckerRequestTests looks; the report says on which version). It also asks the
-# vendor for its settings and limits, with the token and nothing else of yours. The device's id is new for each call. Everything the run makes is in a folder of its own that only you can
+# provider for its settings and limits, with the token and nothing else of yours. The device's id is new for each call. Everything the run makes is in a folder of its own that only you can
 # read, /var/tmp/saffron-live-<id>, which goes at the end.
 #
 # The program is the installed claude, or with SAFFRON_LIVE_VERSION=<v> the installed version <v> beside it; it is pinned for the run. A version
@@ -157,7 +159,7 @@ ONCE="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 printf '%s' "$ONCE" > "$ROOT/run/once" || fail "cannot write the one-time value"
 echo "A token from claude setup-token. It is valid for a year and still works after this run."
 
-# The tokens of this kind that people describe have 108 characters; the vendor's documentation gives no number, nor their form. So what looks odd is
+# The tokens of this kind that people describe have 108 characters; the CLI's documentation gives no number, nor their form. So what looks odd is
 # a question and never a refusal: a wrong one costs one call, since the run ends at the first refusal. A wider terminal than 80 columns wraps
 # later, so a first line alone may be long too.
 SHORTEST_TOKEN=100

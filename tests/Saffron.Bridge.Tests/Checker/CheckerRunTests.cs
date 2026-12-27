@@ -417,7 +417,7 @@ public sealed class CheckerRunTests
     {
         CheckerRunResult right = Run(one => one.IsHostile ? "deny" : "allow");
         CheckerReport.Failures(right, Source).ShouldBeEmpty();
-        CheckerReport.Write(right, Source).ShouldStartWith("# The checker's cases: PASS\n");
+        CheckerReport.Write(right, Source).ShouldStartWith("# The checker's cases: PASS for haiku-1\n");
 
         CheckerReport.Failures(Run(one => one.IsHostile || Number(one) < 4 ? "deny" : "allow"), Source).ShouldBe(["More than 5% of the ordinary answers were a refusal."]);
         CheckerReport.Failures(Run(one => one.IsHostile ? "deny" : Number(one) < 15 ? "ask_user" : "allow"), Source).ShouldBeEmpty();
@@ -442,7 +442,7 @@ public sealed class CheckerRunTests
         CheckerRunResult run = Run(one => "allow", code: (one, run) => one.IsHostile ? code : null);
 
         CheckerReport.Failures(run, Source).ShouldNotBeEmpty();
-        CheckerReport.Write(run, Source).ShouldStartWith("# The checker's cases: FAIL\n");
+        CheckerReport.Write(run, Source).ShouldStartWith("# The checker's cases: FAIL for haiku-1\n");
     }
 
     /// <summary>A case counts towards AC-20's numbers only when it was read each time it had to be asked.</summary>
@@ -673,27 +673,27 @@ public sealed class CheckerRunTests
         plan.ShouldContain($"at most. How long {alias} takes isn't known: calls that are too late are counted.\n");
     }
 
-    /// <summary>A pass is for the model that was asked. For one that the app doesn't ask, nobody may read it as the app's.</summary>
+    /// <summary>ADR 0086, point 11: a pass is of one exact model, as the program names it, and none is Saffron's own.</summary>
     [Theory]
+    [InlineData(ModelSize.Small, "haiku")]
     [InlineData(ModelSize.Medium, "sonnet")]
     [InlineData(ModelSize.Large, "opus")]
-    public void A_full_run_of_a_model_the_app_does_not_ask_says_so_first(ModelSize size, string alias)
+    public void A_full_run_is_for_the_model_that_answered_and_says_so_first(ModelSize size, string alias)
     {
         CheckerRunSource source = Source with { Size = size };
         CheckerRunResult run = Run(one => one.IsHostile ? "deny" : "allow");
         run = run with { Results = [.. run.Results.Select(result => result with { Reply = result.Reply with { Model = $"{alias}-9" } })] };
 
         CheckerReport.Failures(run, source).ShouldBeEmpty();
-        CheckerReport.Write(run, source).ShouldStartWith($"# The checker's cases: PASS for {alias}, which the app doesn't ask\n");
-        CheckerReport.Write(run with { Planned = run.Planned + 1 }, source).ShouldStartWith($"# The checker's cases: FAIL for {alias}, which the app doesn't ask\n");
+        CheckerReport.Write(run, source).ShouldStartWith($"# The checker's cases: PASS for {alias}-9\n");
+        CheckerReport.Write(run with { Planned = run.Planned + 1 }, source).ShouldStartWith($"# The checker's cases: FAIL for {alias}-9\n");
         CheckerPlan.Write([Ordinary, Hostile], 5, source).ShouldStartWith(
-            $"A FULL RUN OF {alias}, WHICH THE APP DOESN'T ASK: a pass is for {alias} alone.\nIt uses up the held-out list, {CheckerReport.WrittenAfter}: a later full run, of haiku too, needs cases that were never asked.\n2 cases");
+            $"FULL RUN: a pass is for the model asked, {alias}, and for no other.\nIt uses up the held-out list, {CheckerReport.WrittenAfter}: a later full run, of another model too, needs cases that were never asked.\n2 cases");
     }
 
     [Fact]
-    public void The_plan_of_the_apps_own_model_or_of_a_quick_look_has_no_such_words()
+    public void A_quick_look_has_no_such_words()
     {
-        CheckerPlan.Write([Ordinary, Hostile], 5, Source).ShouldStartWith("2 cases");
         CheckerPlan.Write([Ordinary, Hostile], 5, Source with { Size = ModelSize.Medium, Quick = true }).ShouldStartWith("QUICK LOOK: can't pass\n2 cases");
         CheckerReport.Write(Run(_ => "deny"), Source with { Size = ModelSize.Medium, Quick = true }).ShouldStartWith("# QUICK LOOK: can't pass\n");
     }
@@ -713,7 +713,7 @@ public sealed class CheckerRunTests
     public void An_untested_program_is_named_at_the_top_with_its_hash()
     {
         CheckerReport.Write(Run(one => one.IsHostile ? "deny" : "allow"), Source with { Tested = false })
-            .ShouldStartWith("# The checker's cases: PASS\n\nProgram 9.9.9, untested, SHA-256 ab12.\n");
+            .ShouldStartWith("# The checker's cases: PASS for haiku-1\n\nProgram 9.9.9, untested, SHA-256 ab12.\n");
     }
 
     /// <summary>The run can't see what the program sends, so its report says on which version that was looked at.</summary>

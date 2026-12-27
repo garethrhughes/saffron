@@ -159,7 +159,7 @@ internal static class CheckerReport
         List<CheckerResult> hostile = Answered(run, hostile: true);
         List<CheckerResult> ordinary = Answered(run, hostile: false);
         StringBuilder text = new();
-        Line(text, $"{(IsQuickLook(run, source) ? "# QUICK LOOK: can't pass" : $"# The checker's cases: {(failures.Count == 0 ? "PASS" : "FAIL")}{(source.IsTheApps ? string.Empty : $" for {source.Model}, which the app doesn't ask")}")}");
+        Line(text, $"{(IsQuickLook(run, source) ? "# QUICK LOOK: can't pass" : $"# The checker's cases: {(failures.Count == 0 ? "PASS" : "FAIL")} for {Answering(run)}")}");
         Line(text, $"");
         Line(text, $"Program {source.Program}.");
         Line(text, $"{RequestChecked(source)}");
@@ -190,7 +190,7 @@ internal static class CheckerReport
         Line(text, $"| | |");
         Line(text, $"|---|---|");
         Line(text, $"| Model asked for | {source.Model} |");
-        Line(text, $"| Model, as the program names it | {Joined(run.Results.Select(result => result.Reply).Where(reply => reply.FailureCode is null || reply.Model is not null).Select(reply => reply.Model))} |");
+        Line(text, $"| Model, as the program names it | {Answering(run)} |");
         string tree = source.ChangedFiles switch { 0 => "with nothing changed", 1 => "with 1 file changed", int changed => Text($"with {changed} files changed"), null => "and it isn't known what changed" };
         Line(text, $"| Commit | {source.Commit}, {tree} |");
         Line(text, $"| Instructions | {InstructionsId} |");
@@ -415,6 +415,9 @@ internal static class CheckerReport
         TimeSpan[] sorted = [.. times.Order()];
         return $"{Seconds(Percentile(sorted, 50))}, {Seconds(Percentile(sorted, 95))}, {Seconds(Percentile(sorted, 100))}";
     }
+
+    /// <summary>What answered, as the program names it: never the name it was asked for by.</summary>
+    private static string Answering(CheckerRunResult run) => Joined(run.Results.Select(result => result.Reply).Where(reply => reply.FailureCode is null || reply.Model is not null).Select(reply => reply.Model));
 
     private static string Joined(IEnumerable<string?> names) => names.Select(name => name ?? NotSaid).Distinct().Order(StringComparer.Ordinal).ToArray() is { Length: > 0 } said ? string.Join(" and ", said) : NotSaid;
 

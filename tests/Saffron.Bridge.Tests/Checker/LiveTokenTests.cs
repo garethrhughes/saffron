@@ -76,7 +76,7 @@ public sealed class LiveTokenTests
         int came = (await File.ReadAllLinesAsync(Path.Combine(folder.Path, CheckerAnswersFile.FileName), Token)).Length - 1;
         came.ShouldBeInRange(1, 99);
         string report = await File.ReadAllTextAsync(Path.Combine(folder.Path, "report.md"), Token);
-        report.ShouldStartWith("# The checker's cases: FAIL\n");
+        report.ShouldStartWith("# The checker's cases: FAIL for ");
         report.ShouldContain($"| Calls | {came} of 100 |\n");
     }
 
