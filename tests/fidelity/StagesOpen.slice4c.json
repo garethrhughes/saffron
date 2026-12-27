@@ -5,7 +5,7 @@
     { "id": "button:Architectplan", "reference": "button:Architectplan", "compare": ["x", "w", "h"] },
     { "id": "button:Reviewerapproved", "reference": "button:Reviewerapproved", "compare": ["x", "w", "h"] },
     { "id": "button:Reviewerchanges requested", "reference": "button:Reviewerchanges requested", "compare": ["x", "w", "h"] },
-    { "id": "button:Infosecskipped, condition false", "reference": "button:Infosecskipped, condition false", "compare": ["x", "w", "h"] },
+    { "id": "button:Infosecskipped, branch not taken", "reference": "button:Infosecskipped, condition false", "compare": ["x", "w", "h"] },
     { "id": "button:Reportwritten", "reference": "button:Reportwritten", "compare": ["x", "w", "h"] },
     { "id": "button:Doneready to commit", "reference": "button:Doneready to commit", "compare": ["x", "w", "h"] },
     { "id": "section:Stage detail", "reference": "section:Stage detail", "compare": ["x", "w"] },

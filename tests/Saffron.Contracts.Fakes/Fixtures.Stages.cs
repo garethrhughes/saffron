@@ -81,7 +81,7 @@ public static partial class Fixtures
             ]),
             new StageSection(StageSectionKind.If, "If · Security check needed?", [], "Security check needed?",
             [
-                new StageRow("skipped:27", StageKind.Skipped, "security", "Infosec", 4, null, StageMark.Skipped, "skipped, condition false"),
+                new StageRow("skipped:27", StageKind.Skipped, "security", "Infosec", 4, null, StageMark.Skipped, "skipped, branch not taken"),
             ]),
             new StageSection(StageSectionKind.Finish, "Finish", [], null,
             [

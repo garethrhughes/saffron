@@ -31,7 +31,7 @@ public enum StageSectionKind { Steps, LoopRound, If, Else, Finish }
 /// <param name="Round">The round of the innermost loop the execution ran in; null outside a loop.</param>
 /// <param name="RightLabel">
 /// The label at the row's right (DQ-191): "working", "needs you"; once done, an agent's first <c>one_of</c> value, a gate's
-/// decision (both with <c>_</c> as spaces), a run's "exit n" or "timed out", "written"; "skipped, condition false";
+/// decision (both with <c>_</c> as spaces), a run's "exit n" or "timed out", "written"; "skipped, branch not taken";
 /// "ready to commit"; null for none (a failed or stopped row, an agent with no <c>one_of</c>).
 /// </param>
 /// <param name="LabelMeaning">

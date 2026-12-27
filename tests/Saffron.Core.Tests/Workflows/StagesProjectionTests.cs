@@ -190,7 +190,7 @@ public sealed class StagesProjectionTests
             ("reviewer", 3, 1, StageMark.Done, "changes requested"),
             ("developer", 2, 2, StageMark.Done, null),
             ("reviewer", 3, 2, StageMark.Done, "approved"),
-            ("infosec", 4, null, StageMark.Skipped, "skipped, condition false"),
+            ("infosec", 4, null, StageMark.Skipped, "skipped, branch not taken"),
             ("report", null, null, StageMark.Done, "written"),
             ("Done", null, null, StageMark.Done, "ready to commit"),
         ]);
@@ -291,6 +291,14 @@ public sealed class StagesProjectionTests
         StagesView view = StagesProjection.Build(log.Events, workflow);
 
         view.Pills.Single(pill => pill.Step == step).Note.ShouldBe("Skipped: its branch wasn't taken.");
+        view.Sections.SelectMany(section => section.Rows).Single(row => row.Step == step).RightLabel.ShouldBe("skipped, branch not taken");
+    }
+
+    [Fact]
+    public void A_step_skipped_for_a_reason_this_build_does_not_know_says_only_that_it_was()
+    {
+        StagesProjection.Build(NoCheckCommand(reason: "of_a_later_build").Events, Parse(OptionalCheck)).Sections.SelectMany(section => section.Rows)
+            .Single(row => row.Step == "check").RightLabel.ShouldBe("skipped");
     }
 
     [Fact]
@@ -322,7 +330,7 @@ public sealed class StagesProjectionTests
     {
         StageRow check = StagesProjection.Build(NoCheckCommand(reason: null).Events, Parse(OptionalCheck)).Sections.SelectMany(section => section.Rows).Single(row => row.Step == "check");
 
-        (check.RightLabel, check.Note).ShouldBe(("skipped, condition false", (string?)null));
+        (check.RightLabel, check.Note).ShouldBe(("skipped, branch not taken", (string?)null));
     }
 
     [Fact]

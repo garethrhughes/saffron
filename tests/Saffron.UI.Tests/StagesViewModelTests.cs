@@ -82,7 +82,7 @@ public sealed class StagesViewModelTests
                 "Developer | Done | diff",
                 "Reviewer | Done | approved",
                 "# IF · SECURITY CHECK NEEDED?",
-                "Infosec | Queued | skipped, condition false",
+                "Infosec | Queued | skipped, branch not taken",
                 "# FINISH",
                 "Report | Done | written",
                 "Done | Done | ready to commit",
@@ -191,7 +191,7 @@ public sealed class StagesViewModelTests
                 "Reviewer, step 3, round 1, done, changes requested",
                 "Developer, step 2, round 2, done, diff",
                 "Reviewer, step 3, round 2, done, approved",
-                "Infosec, step 4, skipped, skipped, condition false",
+                "Infosec, step 4, skipped, skipped, branch not taken",
                 "Report, done, written",
                 "Done, done, ready to commit, open",
             ]);
@@ -372,7 +372,7 @@ public sealed class StagesViewModelTests
             harness.Ui.Post(() => thread.OpenStages(skipped.Key));
             await harness.Ui.Until(() => thread.Stages.Detail is not null);
 
-            harness.Ui.Run(() => (thread.Stages.Detail!.HasFields, thread.Stages.Detail.ResultNote)).ShouldBe((false, "Skipped, condition false."));
+            harness.Ui.Run(() => (thread.Stages.Detail!.HasFields, thread.Stages.Detail.ResultNote)).ShouldBe((false, "Skipped, branch not taken."));
         }
     }
 
@@ -380,7 +380,7 @@ public sealed class StagesViewModelTests
     [InlineData(StageMark.Working, null, "Nothing returned yet.")]
     [InlineData(StageMark.Done, null, "Nothing returned.")]
     [InlineData(StageMark.Failed, null, "Nothing returned.")]
-    [InlineData(StageMark.Skipped, "skipped, condition false", "Skipped, condition false.")]
+    [InlineData(StageMark.Skipped, "skipped, branch not taken", "Skipped, branch not taken.")]
     public void A_row_that_returned_nothing_says_so_and_yet_while_it_runs(StageMark mark, string? label, string note)
     {
         // DQ-197: "Nothing returned yet." while the step is still running.

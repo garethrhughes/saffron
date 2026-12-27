@@ -101,8 +101,14 @@ internal sealed class StageExecution(string key, string step, WorkflowBlock? blo
 /// </summary>
 public sealed class StagesFold
 {
-    /// <summary>A skip's right label (DQ-191 placeholder).</summary>
-    public const string SkippedLabel = "skipped, condition false";
+    /// <summary>
+    /// The right label of a step of a branch not taken: never that a condition was false, as an <c>else</c> is passed over because it was true (infosec of round E of
+    /// feature 0047). RunView and StagesDetails write "skipped, condition false" (DQ-480).
+    /// </summary>
+    public const string BranchNotTakenLabel = "skipped, branch not taken";
+
+    /// <summary>A skip's right label for a reason this build does not know.</summary>
+    public const string SkippedLabel = "skipped";
 
     /// <summary>The right label of an optional step skipped for want of its command (ADR 0064); its row's note says the rest.</summary>
     public const string NoCommandLabel = "skipped, no command";
@@ -659,6 +665,7 @@ public sealed class StagesFold
             return execution.SkipReason switch
             {
                 SkipReasons.NothingToPublish => NothingToPublishLabel,
+                null => BranchNotTakenLabel,
                 _ => execution.SkipLine is null ? SkippedLabel : NoCommandLabel,
             };
         }
