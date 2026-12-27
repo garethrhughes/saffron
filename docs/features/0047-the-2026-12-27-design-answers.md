@@ -45,30 +45,30 @@
 - **An opened call says who allowed it**, also where nothing of it was kept.
 - **A connection's opened row is as high as its boxes**, whose texts wrap; every other tool row's height is still counted, never measured.
 
-**Open questions for the designer** (built as said here; numbered when they are sent):
+**Open questions for the designer, DQ-412 to DQ-429** (built as said here):
 
 - The page
-  - A project's name in a list heading is in capitals, as the heading is. Is that right for a name?
-  - A list row gives its reason in its accessible name only. Is that enough?
-  - Left over's page stays open, with "Nothing is left over any more."
-  - An agent's chip keeps its cross, which the frame doesn't have.
-  - A tool's description folds at 125 characters or two lines.
+  - **DQ-412.** A project's name in a list heading is in capitals, as the heading is. Is that right for a name?
+  - **DQ-413.** A list row gives its reason in its accessible name only. Is that enough?
+  - **DQ-414.** Left over's page stays open, with "Nothing is left over any more."
+  - **DQ-415.** An agent's chip keeps its cross, which the frame doesn't have.
+  - **DQ-416.** A tool's description folds at 125 characters or two lines.
 - Add, and values
-  - The keyboard begins in Name, though Transport stands first.
-  - Each refused folder has a warned card, and the reason line above them is hidden then.
-  - "Enter a key" shows only when exactly one kept key waits.
-  - The client id is entered in a second card, under the sign-in card.
+  - **DQ-417.** The keyboard begins in Name, though Transport stands first.
+  - **DQ-418.** Each refused folder has a warned card, and the reason line above them is hidden then.
+  - **DQ-419.** "Enter a key" shows only when exactly one kept key waits.
+  - **DQ-420.** The client id is entered in a second card, under the sign-in card.
 - In a thread
-  - DQ-313 gives each box a heading and Copy; the frame's plain card has neither on its input. Should it?
-  - "The project's whole name: …" is the build's sentence, for a name cut at 30 characters.
-  - An opened row's boxes are indented in the block. Its tail keeps the command rows' rule and 11.5; the frame has no rule and 12.5.
-  - "failed" and "cut off" don't say who allowed the call; the opened row does.
-  - The 45 short reasons (`ConnectionCodes.Reason`) are the build's words.
+  - **DQ-421.** DQ-313 gives each box a heading and Copy; the frame's plain card has neither on its input. Should it?
+  - **DQ-422.** "The project's whole name: …" is the build's sentence, for a name cut at 30 characters.
+  - **DQ-423.** An opened row's boxes are indented in the block. Its tail keeps the command rows' rule and 11.5; the frame has no rule and 12.5.
+  - **DQ-424.** "failed" and "cut off" don't say who allowed the call; the opened row does.
+  - **DQ-425.** The 45 short reasons (`ConnectionCodes.Reason`) are the build's words.
 - A project's file, and Import
-  - "Before, as you accepted it" stands at the end of the card, and there is no "Now" heading.
-  - "Undo", "… goes to your keychain when you add this one." and "… is added as it is." are the build's words.
-  - The room said to be left is what remains after what is chosen.
-  - Points are marked "·", and "•" in a warned box.
+  - **DQ-426.** "Before, as you accepted it" stands at the end of the card, and there is no "Now" heading.
+  - **DQ-427.** "Undo", "… goes to your keychain when you add this one." and "… is added as it is." are the build's words.
+  - **DQ-428.** The room said to be left is what remains after what is chosen.
+  - **DQ-429.** Points are marked "·", and "•" in a warned box.
 
 ## Round B: committing, pushing and pull requests
 
@@ -142,9 +142,10 @@ A fault in what is built, from the owner's screenshot of 2026-12-27: consecutive
   the longest of the CLI's own; past that it is cut, whole in its tooltip. "WebFetch" ran over its target before.
 - **A hidden row at the very top (code review of 8b530fac).** With the call above it gone, a model line to be drawn got no view: rows of no height lie above the first row of the range.
   `VirtualListLayout.Range` now begins at the first of them that is to be measured. `ToolRunRandomTests` changes rows at random from fixed seeds and compares them with a plain walk.
-- **For the designer:** no frame has a name of over 5 characters: is a wider column in that row alone right? Under such a name the tail and the opened output still start at 52, not
+- **For the designer, DQ-430:** no frame has a name of over 5 characters: is a wider column in that row alone right? Under such a name the tail and the opened output still start at 52, not
   under the target.
-- **For the designer:** 16 are under a box, as the delta's table says, but 14 stay above one, the transcript's own gap; the frames that draw a box have 14 on both sides.
+- **For the designer, DQ-431:** 16 are under a box, as the delta's table says, but 14 stay above one, the transcript's own gap; the frames that draw a box have 14 on both sides.
+- **For the designer, DQ-432:** a long search pattern is cut at its start, as a path is; the delta says that a long command ends in "…". Which is right for a pattern?
 
 ## Privacy screening
 
