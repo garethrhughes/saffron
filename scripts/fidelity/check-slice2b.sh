@@ -51,6 +51,8 @@ drive() {
   # connection-long and the +min forms are drawn in the smallest window the app has, 960 by 640: a screen of that size.
   local width=1700 height=1100
   case "$1" in connection-long|*+min) width=960 height=640 ;; esac
+  # connection needs a card that doesn't fit: one that is in view whole has been seen, and may be answered at once.
+  case "$1" in connection) width=1200 height=760 ;; esac
   GTK_A11Y=atspi WM=kwin_x11 SCREEN_W="$width" SCREEN_H="$height" \
     AFTER_READY="python3 '$HERE/drive_slice2b.py' \"\$OUT\" $1" \
     "$HERE/run-headless.sh" "$OUT/$1" --fidelity-fixture "$(fixture_of "$1")" --theme dark > "$OUT/$1.log" 2>&1
