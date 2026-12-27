@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Saffron.Contracts.Shells;
+using Saffron.Contracts.Threads;
 using Saffron.Core.Shells;
 using Shouldly;
 using Xunit;
@@ -107,6 +108,19 @@ public sealed class ShellTextTests
     [InlineData("rm\u00a0x", "rm\u00a0\\u{00A0}x")]
     [InlineData("\U0001f44d", "\U0001f44d\\u{1F44D}")]
     public void Every_other_character_is_named(string cleaned, string drawn) => ShellText.Draw(cleaned).ShouldBe(drawn);
+
+    /// <summary>Infosec, IS-8: each code's place is told as it is put there. One the command wrote itself has none.</summary>
+    [Fact]
+    public void The_places_of_the_codes_are_only_of_those_saffron_put_there()
+    {
+        List<TextMark> codes = [];
+
+        string drawn = ShellText.Draw("a\\u{0430} \u0430\U0001f44d\nb\u00a0", codes);
+
+        drawn.ShouldBe("a\\u{0430} \u0430\\u{0430}\U0001f44d\\u{1F44D}\nb\u00a0\\u{00A0}");
+        codes.ShouldBe([new TextMark(11, 8), new TextMark(21, 9), new TextMark(33, 8)]);
+        codes.Select(code => drawn.Substring(code.Start, code.Length)).ShouldBe(["\\u{0430}", "\\u{1F44D}", "\\u{00A0}"]);
+    }
 
     [Theory]
     [InlineData("vim", "vim")]

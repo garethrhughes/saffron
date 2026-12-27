@@ -51,7 +51,8 @@ public sealed partial class Gtk4Shell
                 WhenOpenThread(workspace, thread => OpenTerminal(thread, () => OpenAShell(thread.Terminal, () =>
                 {
                     world.Shells.NextRunAgain = new RunAgainAsksText(
-                        "text", Fixtures.ShellRunAgainText, RunAgainReasons.SeveralLines | RunAgainReasons.NotAscii | RunAgainReasons.HistoryExpansion, thread.Terminal.Shells.Tabs[0].Id);
+                        "text", Fixtures.ShellRunAgainText, RunAgainReasons.SeveralLines | RunAgainReasons.NotAscii | RunAgainReasons.HistoryExpansion, thread.Terminal.Shells.Tabs[0].Id)
+                    { Codes = Fixtures.ShellRunAgainCodes };
                     thread.Terminal.RunAgainCommand.Execute(null);
                 })));
                 break;
@@ -136,7 +137,7 @@ public sealed partial class Gtk4Shell
                     Shells.NextPasteAsks = true;
                     break;
                 case "/again":
-                    Shells.NextRunAgain = new RunAgainAsksText("text", Fixtures.ShellRunAgainText, RunAgainReasons.SeveralLines, shell);
+                    Shells.NextRunAgain = new RunAgainAsksText("text", Fixtures.ShellRunAgainText, RunAgainReasons.SeveralLines, shell) { Codes = Fixtures.ShellRunAgainCodes };
                     break;
                 case "/folder":
                     Shells.NextOpen = new ShellFolderAsks(new ShellFolderQuestion("folder", ShellFolderFinding.Repository, "~/orchard", OffersHome: true));

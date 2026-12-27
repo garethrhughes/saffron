@@ -282,6 +282,11 @@ public sealed class DialogHost : ContentView
                 _parts.Add(Paragraph(request.Body));
             }
 
+            foreach (string point in request.Points)
+            {
+                _parts.Add(PointRow(point));
+            }
+
             AddWarnings(request);
         }
 
@@ -293,6 +298,11 @@ public sealed class DialogHost : ContentView
         if (request.Text is { } text)
         {
             AddText(text);
+        }
+
+        if (request.Closing is { } closing)
+        {
+            _parts.Add(Paragraph([new DialogRun(closing)]));
         }
 
         if (request.Field is { } field)
@@ -336,6 +346,26 @@ public sealed class DialogHost : ContentView
         }
 
         _parts.Add(row);
+    }
+
+    private static Grid PointRow(string words)
+    {
+        Label mark = Words("\u2022"), text = Words(words);
+        mark.HorizontalOptions = LayoutOptions.End;
+        mark.Margin = Metrics.Dialog.PointMarkMargin;
+        AutomationProperties.SetIsInAccessibleTree(mark, false);
+        Grid row = new() { ColumnSpacing = 0, ColumnDefinitions = [new ColumnDefinition(Metrics.Dialog.PointIndent), new ColumnDefinition(GridLength.Star)] };
+        row.Add(mark);
+        row.Add(text, 1);
+        return row;
+
+        static Label Words(string words)
+        {
+            Label label = new() { Text = words };
+            label.SetDynamicResource(StyleProperty, TextStyles.DialogPoint);
+            label.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
+            return label;
+        }
     }
 
     private void AddWarnings(DialogRequest request)

@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Saffron.Contracts.Input;
+using Saffron.Contracts.Threads;
 using Saffron.UI.Infrastructure;
 using Saffron.UI.Threads;
 
@@ -60,7 +61,11 @@ public enum DialogWidth
 /// </summary>
 /// <param name="Text">The line as drawn, its cut marker included.</param>
 /// <param name="CutCharacters">How many characters of the line are not shown; 0 for a line shown whole.</param>
-public sealed record FileLine(string Text, int CutCharacters = 0);
+public sealed record FileLine(string Text, int CutCharacters = 0)
+{
+    /// <summary>The places of the codes that Saffron put in it, drawn in the warning's ink: a text can hold the same letters itself. None in a file.</summary>
+    public IReadOnlyList<TextMark> Codes { get; init; } = [];
+}
 
 /// <summary>
 /// A file's text shown read-only in a dialog (feature 0018, section 4; WorkflowCards, DQ-193, DQ-198): drawn under a header
@@ -170,24 +175,48 @@ public sealed record DialogText(IReadOnlyList<FileLine> Rows)
     private const int RowCharacters = 1_000;
 
     /// <summary>A text cut into rows, never inside a character.</summary>
-    public static DialogText Of(string text)
+    /// <param name="codes">The places of the codes that are in it already; those put in here are added (infosec, IS-8).</param>
+    public static DialogText Of(string text, IReadOnlyList<TextMark>? codes = null)
     {
         ArgumentNullException.ThrowIfNull(text);
+        (string seen, IReadOnlyList<TextMark> places) = SeenText.Of(text, codes ?? []);
         List<FileLine> rows = [];
-        foreach (string line in SeenText.Of(text.ReplaceLineEndings("\n")).Split('\n'))
+        int at = 0, next = 0;
+        foreach (string line in seen.Split('\n'))
         {
             int from = 0;
             while (line.Length - from > RowCharacters)
             {
                 int length = char.IsHighSurrogate(line[from + RowCharacters - 1]) ? RowCharacters - 1 : RowCharacters;
-                rows.Add(new FileLine(line.Substring(from, length)));
+                Add(line, from, length);
                 from += length;
             }
 
-            rows.Add(new FileLine(line[from..]));
+            Add(line, from, line.Length - from);
+            at += line.Length + 1;
         }
 
         return new DialogText(rows);
+
+        void Add(string line, int from, int length)
+        {
+            int start = at + from, end = start + length;
+            List<TextMark> here = [];
+            while (next < places.Count && places[next].Start < end)
+            {
+                (int first, int last) = (Math.Max(places[next].Start, start), Math.Min(places[next].Start + places[next].Length, end));
+                here.Add(new TextMark(first - start, last - first));
+                if (places[next].Start + places[next].Length > end)
+                {
+                    // It goes on in the next row.
+                    break;
+                }
+
+                next++;
+            }
+
+            rows.Add(new FileLine(line.Substring(from, length)) { Codes = here });
+        }
     }
 
     /// <summary>Its name alone: a log or an exception must never hold the text.</summary>
@@ -235,6 +264,12 @@ public sealed record DialogRequest(
     /// them (feature 0045, AC-10a): what is typed goes on to the shell, and answers nothing.
     /// </summary>
     public bool IsAskedFor { get; init; }
+
+    /// <summary>Under the body, each with a bullet: reasons of which there are several (TerminalMessages, DQ-405).</summary>
+    public IReadOnlyList<string> Points { get; init; } = [];
+
+    /// <summary>A sentence between <see cref="Text"/> and the buttons.</summary>
+    public string? Closing { get; init; }
 
     public IReadOnlyList<DialogFinding> FindingRows => Findings ?? [];
 }

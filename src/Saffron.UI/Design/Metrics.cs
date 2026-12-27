@@ -1948,6 +1948,10 @@ public static class Metrics
 
         public static readonly Thickness Padding = new(PaddingHorizontal, PaddingVertical);
         public static readonly Thickness ButtonsMargin = new(0, ButtonsTopMargin, 0, 0);
+
+        /// <summary>A point of several (TerminalMessages, DQ-405): its words 18 in, its bullet before them.</summary>
+        public const double PointIndent = 18;
+        public static readonly Thickness PointMarkMargin = new(0, 0, 7, 0);
         public static readonly Thickness WarningIconMargin = new(0, WarningIconTop, 0, 0);
     }
 

@@ -128,6 +128,9 @@ public static class TextStyles
     /// <summary>A sentence of a connections page or box that has a name or a path in it (ConnectionsAdd): 13 px at 1.5, wrapped.</summary>
     public const string BodyLoose = "Text.BodyLoose";
 
+    /// <summary>One of several reasons in a dialog (TerminalMessages, DQ-405): 13 px at 1.55, wrapped.</summary>
+    public const string DialogPoint = "Text.DialogPoint";
+
     /// <summary>A box's own title, which can have names in it and wraps (ConnectionsAdd): <see cref="BodyMedium"/>.</summary>
     public const string BodyMediumWrap = "Text.BodyMediumWrap";
 
@@ -320,6 +323,7 @@ public static class TextStyles
         new(CaptionLoose, Fonts.Geist400, 12, LooseLineHeight, SingleLine: false),
         new(SaidWrap, Fonts.Geist400, 12.5, LooseLineHeight, SingleLine: false),
         new(BodyLoose, Fonts.Geist400, 13, LooseLineHeight, SingleLine: false),
+        new(DialogPoint, Fonts.Geist400, 13, 1.55, SingleLine: false),
         new(BodyMediumWrap, Fonts.Geist500, 13, InheritedLineHeight, SingleLine: false),
         new(StepWrap, Fonts.Geist400, 12.5, 1.6, SingleLine: false),
         new(BodySemiboldWrap, Fonts.Geist600, 13, InheritedLineHeight, SingleLine: false),
