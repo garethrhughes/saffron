@@ -1,17 +1,33 @@
 using System.Buffers;
 using System.Globalization;
 using System.Text;
+using Saffron.Contracts.Threads;
 using Saffron.Contracts.Windowing;
 
 namespace Saffron.UI.Selecting;
 
 /// <summary>A row of the selection, for <see cref="PlainText"/>.</summary>
 /// <param name="FollowsTheLast">Nothing that is drawn is between it and the row before.</param>
-internal readonly record struct SelectedRow(RowText Text, RowSelection Selection, bool FollowsTheLast);
+internal readonly record struct SelectedRow(RowText Text, RowSelection Selection, bool FollowsTheLast)
+{
+    /// <summary>The reply's block that the row draws, once it has closed.</summary>
+    public ReplyBlock? Block { get; init; }
+
+    /// <summary>A reply's blocks with no text that are between it and the row before: rules.</summary>
+    public IReadOnlyList<ReplyBlock> Passed { get; init; } = [];
+}
+
+/// <summary>A closed block and the reply it is of.</summary>
+internal sealed record ReplyBlock(long Reply, TextBlock Block)
+{
+    public override string ToString() => nameof(ReplyBlock);
+}
 
 /// <summary>What a selection comes to. Its text is never in its name.</summary>
 internal sealed record PlainSelection(string Text, int Lines, int Words)
 {
+    public static PlainSelection Of(string text) => new(text, text.Length == 0 ? 0 : text.AsSpan().Count('\n') + 1, PlainText.Words(text));
+
     public override string ToString() => nameof(PlainSelection);
 }
 
@@ -56,8 +72,7 @@ internal static class PlainText
             (last, follows) = (row.Shape, true);
         }
 
-        string made = text.ToString();
-        return new PlainSelection(made, made.Length == 0 ? 0 : made.AsSpan().Count('\n') + 1, Words(made));
+        return PlainSelection.Of(text.ToString());
     }
 
     /// <summary>How many words: what stands between spaces and line ends.</summary>

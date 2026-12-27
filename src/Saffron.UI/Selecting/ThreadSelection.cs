@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Saffron.Contracts.Threads;
 using Saffron.Contracts.Windowing;
 using Saffron.UI.Controls;
 using Saffron.UI.Infrastructure;
@@ -11,6 +12,14 @@ namespace Saffron.UI.Selecting;
 internal readonly record struct SelectionEnd(TranscriptRow Row, TextPlace Place)
 {
     public override string ToString() => nameof(SelectionEnd);
+}
+
+/// <summary>What a copy came to.</summary>
+/// <param name="Text">Empty when there is nothing to copy.</param>
+/// <param name="Notice">What the user has to know of it, in fixed words; empty for nothing.</param>
+internal sealed record ThreadCopy(string Text, string Notice = "")
+{
+    public override string ToString() => nameof(ThreadCopy);
 }
 
 /// <summary>
@@ -48,6 +57,9 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     // What was taken since: a text that was still being put together then isn't what the user has now.
     private int _turn;
     private int _copies;
+
+    // Lines that left it, with the live window of an output.
+    private int _textChanges;
     private ITimer? _noticeEnds;
 
     /// <param name="primary">Null where the desktop has none.</param>
@@ -185,65 +197,115 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>Copies it, as plain text. The user's own copy alone comes here (AC-8).</summary>
+    /// <summary>Copies it, as plain text, or as Markdown.</summary>
     /// <param name="isMoreThanShown">Some of it isn't on the screen.</param>
-    internal async Task CopyAsync(bool isMoreThanShown)
+    /// <param name="markdown">Writes it as Markdown; null for plain text.</param>
+    internal Task CopyAsync(bool isMoreThanShown, IReplyMarkdown? markdown = null) => !Exists ? Task.CompletedTask : CopyAsync(async () =>
     {
-        if (!Exists || _clipboard is null)
+        (Outcome outcome, PlainSelection? made) = await MakeAsync(markdown).ConfigureAwait(false);
+        return Copy(outcome, made, isMoreThanShown);
+    });
+
+    /// <summary>Copies rows, all of each, whatever is selected (AC-4f): a reply, a message.</summary>
+    internal Task CopyRowsAsync(IReadOnlyList<TranscriptRow> rows, bool isMoreThanShown, IReplyMarkdown? markdown = null)
+    {
+        List<SelectedRow> gathered = Gather(rows, static _ => new RowSelection(TextPlace.Start, TextPlace.End));
+        return CopyAsync(async () =>
+        {
+            (Outcome outcome, PlainSelection? made) = await PutTogetherAsync(gathered, markdown).ConfigureAwait(false);
+            return Copy(outcome, made, isMoreThanShown);
+        });
+    }
+
+    /// <summary>
+    /// The one way to the clipboard from a thread (AC-4e): what the user asked for last wins, there is a most to it, and what goes wrong is said, with its type alone in the
+    /// log. The user's own copy alone comes here (AC-8). <paramref name="make"/> begins at once, with what there is now.
+    /// </summary>
+    internal async Task CopyAsync(Func<Task<ThreadCopy>> make)
+    {
+        if (_clipboard is null)
         {
             return;
         }
 
         int copy = ++_copies;
-        (Outcome outcome, PlainSelection? made) = await MakeAsync().ConfigureAwait(false);
+        ThreadCopy made;
+        try
+        {
+            made = await make().ConfigureAwait(false);
+        }
+        catch (Exception failure)
+        {
+            Failed?.Invoke(failure.GetType().Name);
+            made = new ThreadCopy(string.Empty, SelectionSentences.NotCopied);
+        }
+
         _ui.Post(() =>
         {
-            if (copy != _copies)
+            if (copy == _copies)
             {
-                return;
-            }
-
-            if (outcome != Outcome.Made)
-            {
-                Say(outcome == Outcome.TooLarge ? SelectionSentences.TooLarge : SelectionSentences.NotCopied);
-                return;
-            }
-
-            // It went while it was put together.
-            if (made is not { Text.Length: > 0 })
-            {
-                return;
-            }
-
-            try
-            {
-                _clipboard.SetText(made.Text);
-            }
-            catch (Exception failure)
-            {
-                Failed?.Invoke(failure.GetType().Name);
-                Say(SelectionSentences.NotCopied);
-                return;
-            }
-
-            Announced?.Invoke(SelectionSentences.Copied);
-            if (isMoreThanShown)
-            {
-                Say(SelectionSentences.CopiedMoreThanShown(made.Lines));
-            }
-            else
-            {
-                Notice = string.Empty;
+                Put(made);
             }
         });
     }
 
-    /// <summary>Something else in the thread is copied: a selection still being put together doesn't take its place.</summary>
+    /// <summary>Copies a text that is at hand: a box's, a table's.</summary>
     internal void CopyInstead(string text)
     {
         _copies++;
-        _clipboard?.SetText(text);
+        Put(new ThreadCopy(text));
     }
+
+    private void Put(ThreadCopy copy)
+    {
+        // Nothing to copy, and why; no reason when what was selected went while it was put together.
+        if (copy.Text.Length == 0)
+        {
+            if (copy.Notice.Length > 0)
+            {
+                Say(copy.Notice);
+            }
+
+            return;
+        }
+
+        if (copy.Text.Length > MostCharacters)
+        {
+            Say(SelectionSentences.TooLarge);
+            return;
+        }
+
+        try
+        {
+            _clipboard?.SetText(copy.Text);
+        }
+        catch (Exception failure)
+        {
+            Failed?.Invoke(failure.GetType().Name);
+            Say(SelectionSentences.NotCopied);
+            return;
+        }
+
+        Announced?.Invoke(SelectionSentences.Copied);
+        if (copy.Notice.Length > 0)
+        {
+            Say(copy.Notice);
+        }
+        else
+        {
+            Notice = string.Empty;
+        }
+    }
+
+    private static ThreadCopy Copy(Outcome outcome, PlainSelection? made, bool isMoreThanShown) => outcome switch
+    {
+        Outcome.Made when made is not null => new ThreadCopy(made.Text, isMoreThanShown && made.Text.Length > 0 ? SelectionSentences.CopiedMoreThanShown(made.Lines) : string.Empty),
+        Outcome.TooLarge => new ThreadCopy(string.Empty, SelectionSentences.TooLarge),
+        _ => new ThreadCopy(string.Empty, SelectionSentences.NotCopied),
+    };
+
+    /// <summary>Another value once what is selected is another text, or none: a menu that was opened on it asks (AC-4f).</summary>
+    internal (int, int) Version => (_turn, _textChanges);
 
     /// <summary>Several changes are one: what goes and comes back in between has not gone. Undone by <see cref="EndChange"/>.</summary>
     internal void BeginChange() => _changes++;
@@ -457,6 +519,8 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
             _held[row] = now;
             if (kept != selection)
             {
+                _textChanges++;
+
                 // Lines left the live window: the selection begins at the first there is.
                 _anchor = From(_anchor);
                 _moving = From(_moving);
@@ -622,13 +686,13 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     }
 
     // Puts the text together off the UI thread: only which rows, and what each has now, is taken on it. Never throws: nobody waits for it who could say so.
-    private async Task<(Outcome Outcome, PlainSelection? Text)> MakeAsync()
+    private async Task<(Outcome Outcome, PlainSelection? Text)> MakeAsync(IReplyMarkdown? markdown = null)
     {
         try
         {
             if (!_isAll || LoadAll is not { } load)
             {
-                return await PutTogetherAsync(Gather()).ConfigureAwait(false);
+                return await PutTogetherAsync(Gather(), markdown).ConfigureAwait(false);
             }
 
             // In turns of the UI thread that this comes back to.
@@ -647,7 +711,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
                     gathered.SetException(failure);
                 }
             });
-            return await gathered.Task.ConfigureAwait(false) is { } rows ? await PutTogetherAsync(rows).ConfigureAwait(false) : (Outcome.NotAll, null);
+            return await gathered.Task.ConfigureAwait(false) is { } rows ? await PutTogetherAsync(rows, markdown).ConfigureAwait(false) : (Outcome.NotAll, null);
         }
         catch (Exception failure)
         {
@@ -656,11 +720,11 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         }
     }
 
-    private async Task<(Outcome Outcome, PlainSelection? Text)> PutTogetherAsync(IReadOnlyList<SelectedRow> rows)
+    private async Task<(Outcome Outcome, PlainSelection? Text)> PutTogetherAsync(IReadOnlyList<SelectedRow> rows, IReplyMarkdown? markdown)
     {
         try
         {
-            return await Task.Run(() => PlainText.Of(rows, MostCharacters)).ConfigureAwait(false) is { } made ? (Outcome.Made, made) : (Outcome.TooLarge, null);
+            return await Task.Run(() => markdown is null ? PlainText.Of(rows, MostCharacters) : MarkdownParts.Of(rows, markdown, MostCharacters)).ConfigureAwait(false) is { } made ? (Outcome.Made, made) : (Outcome.TooLarge, null);
         }
         catch (OutOfMemoryException)
         {
@@ -669,21 +733,29 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         }
     }
 
-    private List<SelectedRow> Gather()
+    private List<SelectedRow> Gather() => Gather(_selected, static row => row.Selected!.Value);
+
+    /// <param name="chosen">In the thread's order.</param>
+    private List<SelectedRow> Gather(IReadOnlyList<TranscriptRow> chosen, Func<TranscriptRow, RowSelection> selectionOf)
     {
-        List<SelectedRow> rows = new(_selected.Count);
+        List<SelectedRow> rows = new(chosen.Count);
         int last = -1;
-        int index = Exists ? IndexOf(_selected[0]) : 0;
-        foreach (TranscriptRow row in _selected)
+        int index = chosen.Count > 0 ? IndexOf(chosen[0]) : 0;
+        foreach (TranscriptRow row in chosen)
         {
             bool follows = true;
+            List<ReplyBlock> passed = [];
             for (; !ReferenceEquals(_rows[index], row); index++)
             {
                 follows &= last < 0 || _rows[index].DrawsNothing;
+                if (last >= 0 && _rows[index] is AgentBlockRow { Block: { } between } reply)
+                {
+                    passed.Add(new ReplyBlock(reply.Seq, between));
+                }
             }
 
             last = index++;
-            rows.Add(new SelectedRow(TextOf(row)!, row.Selected!.Value, follows));
+            rows.Add(new SelectedRow(TextOf(row)!, selectionOf(row), follows) { Passed = passed, Block = row is AgentBlockRow { Block: { } block } ? new ReplyBlock(row.Seq, block) : null });
         }
 
         return rows;

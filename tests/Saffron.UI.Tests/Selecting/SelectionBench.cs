@@ -133,3 +133,19 @@ internal sealed class SelectionBench : IDisposable
 
     private static IReadOnlyList<TableCell> Cells(string[] texts) => [.. texts.Select(text => new TableCell([new TextSpan(text)]))];
 }
+
+/// <summary>Writes down which parts it was given: how Markdown looks is Core's.</summary>
+internal sealed class MarkdownDouble : IReplyMarkdown
+{
+    public string? Write(IReadOnlyList<CopiedPart> parts, int most)
+    {
+        string made = string.Join('|', parts.Select(part => part switch
+        {
+            CopiedBlock block => $"{(block.FollowsTheLast ? "+" : string.Empty)}block:{block.Block.Kind}:{string.Concat(block.Block.Spans.Select(span => span.Text))}",
+            Contracts.Threads.CopiedText text => "text:" + text.Text,
+            CopiedLines lines => "lines:" + lines.Text,
+            _ => throw new ArgumentOutOfRangeException(nameof(parts)),
+        }));
+        return made.Length > most ? null : made;
+    }
+}
