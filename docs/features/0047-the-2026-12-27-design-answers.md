@@ -8,13 +8,13 @@
 | Round | Delta | Questions | Status |
 |---|---|---|---|
 | A, connections | [DELTA-2026-12-27-connections-answers](../design/DELTA-2026-12-27-connections-answers.md) | DQ-289 to DQ-342, DQ-345 to DQ-353, DQ-372 to DQ-390 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of 0bdf1dd2: see "As built" below |
-| B, committing, pushing and pull requests | [DELTA-2026-12-27-commit-answers](../design/DELTA-2026-12-27-commit-answers.md) | DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to DQ-280, DQ-285, DQ-288 | Queued: starts when round A is merged |
+| B, committing, pushing and pull requests | [DELTA-2026-12-27-commit-answers](../design/DELTA-2026-12-27-commit-answers.md) | DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to DQ-280, DQ-285, DQ-288 | Queued: starts after feature 0048 (select text across a thread) |
 | C, the terminal | [DELTA-2026-12-27-terminal-answers](../design/DELTA-2026-12-27-terminal-answers.md) | DQ-391 to DQ-411 and the unnumbered items of 0044 and 0045 | Queued: starts when round B is merged |
 | D, commands, the sandbox and the network | [DELTA-2026-12-27-commands-answers](../design/DELTA-2026-12-27-commands-answers.md) | DQ-226 to DQ-234, DQ-237 to DQ-239, DQ-241, DQ-242, DQ-270, DQ-272 to DQ-276, DQ-282, DQ-286 | Queued: starts when round C is merged |
 | E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Queued: starts when round D is merged |
 | F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Queued: starts when round E is merged |
 | G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Queued: starts when round F is merged |
-| Tool rows | [DELTA-2026-12-27-tool-rows](../design/DELTA-2026-12-27-tool-rows.md) | none: a fault from the owner's screenshot | Built 2026-12-27, not yet reviewed: see "As built" below |
+| Tool rows | [DELTA-2026-12-27-tool-rows](../design/DELTA-2026-12-27-tool-rows.md) | none: a fault from the owner's screenshot | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, their points fixed: see "As built" below |
 
 ## For every round
 
