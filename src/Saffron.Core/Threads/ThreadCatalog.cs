@@ -277,9 +277,20 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
         set
         {
             _state = value;
+            if (value != ThreadState.Stopped)
+            {
+                StoppedByUser = false;
+            }
+
             slots.Follow(this, value);
         }
     }
+
+    /// <summary>
+    /// The thread is Stopped by the user's own Stop, not paused and not stopped by Saffron (feature 0047, DQ-261). Only All threads reads
+    /// it. Not stored: read from the thread's events at load (<see cref="ThreadEngine"/>), and gone once the thread leaves Stopped.
+    /// </summary>
+    public bool StoppedByUser { get; set; }
 
     /// <summary>
     /// A deletion the store refused left the thread as it was (feature 0037, AC-7): the place in the queue it gave up as the deletion

@@ -252,6 +252,21 @@ public sealed class GateTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_thread_stopped_at_a_gate_says_the_user_stopped_it_until_it_runs_again()
+    {
+        ThreadId thread = await AtGateAsync();
+        (await Threads.AnswerGateAsync(thread, await AskedAsync(thread), new GateAnswer(GateAnswers.Stop), Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Stopped);
+
+        await AllThreadsRows.SaysWhoStoppedItAsync(_fixture, thread, byUser: true, Token);
+
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Planned));
+        (await Threads.SendAsync(thread, "One more thing", Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.NeedsYou);
+        (await AllThreadsRows.RowAsync(_fixture, thread, Token)).StoppedByUser.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task A_message_to_a_thread_stopped_at_a_gate_goes_to_the_step_that_ran_last_and_the_gate_asks_again()
     {
         ThreadId thread = await AtGateAsync();
