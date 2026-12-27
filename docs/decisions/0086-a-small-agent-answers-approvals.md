@@ -51,13 +51,24 @@ Called *the checker* here. The name the user sees is for the designer.
 11. **The model is a setting of each provider, never a name in Saffron's core** (Gareth Hughes, 2026-12-27: "You are thinking too anthropic based, if
    we add another provider that isn't anthropic we need a way to configure this").
    - Each provider in Settings has its own choice of the model that answers approvals, from the models that provider lists. The adapter may
-     name one as its default; one that names none has none until the user chooses.
+     name a default only if that exact model has passed; otherwise there is none until the user chooses. None has passed yet.
    - A thread's requests go to the model of the thread's own provider, so what a thread holds never goes to a provider it doesn't use.
    - A provider that can't make such a call, or has no model set, doesn't offer the switch: the user is asked, as today.
    - The question, its three answers and the test set are the same for every provider. An adapter turns its own ways to fail, a reply its provider
      declined to give included, into Core's words for them; each of those asks the user.
-   - A pass of the test set is for one provider, one model and one version of the instructions. Settings says of each model whether it has
-     passed. What Saffron does with one that hasn't waits for the owner.
+   - A pass of the test set is for one provider, one exact model as the provider's own metadata reports it (never an alias, or what the model says of
+     itself), one version of the instructions and one way of calling. The list of passes ships in Saffron; no file can claim one. Settings
+     shows it with its date, since a provider can change a model and keep its name.
+   - Only the user changes the setting, in Settings: no project file, workflow, agent, connection or import. It applies from the next request;
+     an answer under way is dropped. Between two passed models threads go on; after any other change each thread asks the user until they
+     confirm it there. Saffron never falls back to another model: when one is out of reach the user is asked.
+   - Before an allow is used, the model that answered is compared with the one the user confirmed. Another one: the user is asked. No name, or
+     more than one: it counts as not tested.
+   - An adapter offers the switch only when its call has no tools, the provider's own included, no memory, and Saffron's instructions apart from
+     the message, by the same contract tests for each.
+   - If a model's answers go to another company than the thread's own, the user is asked before the first call.
+   - **A model that hasn't been tested** (infosec's advice, waits for the owner): it can be chosen after a warning, is marked on the thread, and is
+     never a default. Network commands and threads in My checkout stay with the user. **One that was tested and failed** can't be chosen.
 
 ## What it does not protect against
 
