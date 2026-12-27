@@ -20,6 +20,12 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>The design id of a tool row's tail rule (States, DQ-31/39).</summary>
     public const string ToolTailRuleId = "box:tool-tail-rule";
 
+    /// <summary>The design id of the part of the box that one row draws (DELTA-2026-12-27-tool-rows).</summary>
+    public const string ToolBoxId = "div:tool-box";
+
+    /// <summary>The design id of the fill in it.</summary>
+    public const string ToolBoxFillId = "div:tool-box-fill";
+
     /// <summary>The design id of a command row's button, which opens its output (feature 0022, AC-3).</summary>
     public const string CommandRowId = "button:command-row";
 
@@ -47,18 +53,17 @@ public sealed partial class TranscriptRowTemplate
     }
 
     /// <summary>
-    /// One tool call: its slice of the box its neighbours share (Main lines 163 to 169). The box is one bordered,
-    /// filled shape per row: the first row rounds its top corners, the last its bottom, and a strip of the fill
-    /// covers the border where a row meets the next, so the rows read as one box. Its height is the row's,
+    /// One tool call: its own part of the box its neighbours share (Main lines 163 to 169; DELTA-2026-12-27-tool-rows), all of
+    /// the row high: the border's colour, and the fill on it, which leaves the border at the sides and only where the box ends
+    /// at the top and the bottom, with its corners. Nothing is drawn between two rows to be covered again. Its height is the row's,
     /// fixed, never measured from the text. Under the line, the tail (States, DQ-31/39): Geist Mono 11.5 behind a
     /// 2px border-color rule, indented to the target. A command's line and tail are a button that opens its output under
     /// them (feature 0022, AC-3): a bordered box indented to the target, its lines a virtual list of their own.
     /// </summary>
     private sealed class ToolRowView : ContentView
     {
-        private readonly Border _box = new() { StrokeThickness = Metrics.ToolBox.Border };
-        private readonly BoxView _joinAbove = Join(LayoutOptions.Start);
-        private readonly BoxView _joinBelow = Join(LayoutOptions.End);
+        private readonly Border _box = Part(ToolBoxId, "Color.BorderColor");
+        private readonly Border _fill = Part(ToolBoxFillId, "Color.TermBg");
         private readonly Grid _body;
         private readonly Grid _lines;
         private readonly ContentButton? _button;
@@ -106,8 +111,6 @@ public sealed partial class TranscriptRowTemplate
         {
             // A named element of its own (AC-24): on GTK the platform layer makes it a group so the name is read.
             AutomationProperties.SetIsInAccessibleTree(this, true);
-            _box.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
-            _box.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
             BoxView rule = new() { WidthRequest = Metrics.ToolBox.TailRule, InputTransparent = true };
             rule.SetDynamicResource(BoxView.ColorProperty, "Color.BorderColor");
             DesignId.SetId(rule, ToolTailRuleId);
@@ -144,12 +147,13 @@ public sealed partial class TranscriptRowTemplate
             _network.Text = RunSentences.NetworkLabel;
             _network.Margin = new Thickness(Metrics.ToolBox.ColumnGap, 0, 0, 0);
             _network.IsVisible = false;
+            _network.TranslationY = Metrics.ToolBox.StatusDrop;
             DesignId.SetId(_network, ToolNetworkId);
             AutomationProperties.SetIsInAccessibleTree(_network, false);
             _targetCell.Add(_target, 0, 0);
             _targetCell.Add(_network, 1, 0);
             _lines.Add(_targetCell, 1, 0);
-            _lines.Add(new HorizontalStackLayout { Spacing = Metrics.ToolBox.StatusMarkGap, Children = { _workingDot, _waitingDiamond, _status } }, 2, 0);
+            _lines.Add(new HorizontalStackLayout { Spacing = Metrics.ToolBox.StatusMarkGap, TranslationY = Metrics.ToolBox.StatusDrop, Children = { _workingDot, _waitingDiamond, _status } }, 2, 0);
             _lines.Add(_tailBlock, 0, 1);
             Grid.SetColumnSpan(_tailBlock, 3);
             DesignId.SetId(_reached, ToolReachedId);
@@ -196,7 +200,7 @@ public sealed partial class TranscriptRowTemplate
             }
 
             _body.Add(_outputBox, 0, 1);
-            Content = new Grid { Children = { _box, _joinAbove, _joinBelow, _body } };
+            Content = new Grid { Children = { _box, _fill, _body } };
         }
 
         /// <summary>
@@ -260,18 +264,15 @@ public sealed partial class TranscriptRowTemplate
             return shape;
         }
 
-        private static BoxView Join(LayoutOptions edge)
+        private static Border Part(string id, string colourRole)
         {
-            BoxView join = new()
-            {
-                HeightRequest = Metrics.ToolBox.Border,
-                Margin = new Thickness(Metrics.ToolBox.Border, 0),
-                VerticalOptions = edge,
-                InputTransparent = true,
-            };
-            join.SetDynamicResource(BoxView.ColorProperty, "Color.TermBg");
-            return join;
+            Border part = new() { StrokeThickness = 0, InputTransparent = true };
+            part.SetDynamicResource(BackgroundColorProperty, colourRole);
+            DesignId.SetId(part, id);
+            return part;
         }
+
+        private static RoundRectangle Corners(double top, double bottom) => new() { CornerRadius = new CornerRadius(top, top, bottom, bottom) };
 
         /// <summary>The target cut to the characters its column holds (DQ-30); whole until the column has a width.</summary>
         private void ShowTarget()
@@ -382,6 +383,7 @@ public sealed partial class TranscriptRowTemplate
                     HorizontalOptions = LayoutOptions.End,
                     VerticalOptions = LayoutOptions.Start,
                     HeightRequest = Metrics.ToolBox.LineHeight,
+                    TranslationY = Metrics.ToolBox.StatusDrop,
                     Content = _terminalText,
                 };
                 DesignId.SetId(_terminal, OpenInTerminalId);
@@ -418,18 +420,18 @@ public sealed partial class TranscriptRowTemplate
             SemanticProperties.SetDescription(_output, row.OutputDescription);
         }
         // The whole height is the row's: the box's edge at the top of the first row, the lines, then the box's
-        // edge and the transcript's gap under the last row, or the 3 between rows on any other.
+        // edge and the gap under the last row, or the 3 between rows on any other.
         private void ShowPosition(ToolCallRow row)
         {
             bool top = row.Position is GroupPosition.Only or GroupPosition.First;
             bool bottom = row.Position is GroupPosition.Only or GroupPosition.Last;
-            double topRadius = top ? Metrics.ToolBox.Radius : 0;
-            double bottomRadius = bottom ? Metrics.ToolBox.Radius : 0;
-            _box.StrokeShape = new RoundRectangle { CornerRadius = new CornerRadius(topRadius, topRadius, bottomRadius, bottomRadius) };
-            _joinAbove.IsVisible = !top;
-            _joinBelow.IsVisible = !bottom;
+            const double inner = Metrics.ToolBox.Radius - Metrics.ToolBox.Border;
+            _box.StrokeShape = Corners(top ? Metrics.ToolBox.Radius : 0, bottom ? Metrics.ToolBox.Radius : 0);
+            _box.Margin = new Thickness(0, top ? 0 : -Metrics.ToolBox.Overlap, 0, 0);
+            _fill.StrokeShape = Corners(top ? inner : 0, bottom ? inner : 0);
+            _fill.Margin = new Thickness(Metrics.ToolBox.Border, top ? Metrics.ToolBox.Border : -Metrics.ToolBox.FillOverlap, Metrics.ToolBox.Border, bottom ? Metrics.ToolBox.Border : 0);
             _body.Padding = new Thickness(Metrics.ToolBox.SideInset, row.Top, Metrics.ToolBox.SideInset, 0);
-            Padding = new Thickness(Metrics.Transcript.PaddingHorizontal, 0, Metrics.Transcript.PaddingHorizontal, bottom ? Metrics.Transcript.RowGap : 0);
+            Padding = new Thickness(Metrics.Transcript.PaddingHorizontal, 0, Metrics.Transcript.PaddingHorizontal, bottom ? Metrics.ToolBox.GapUnder : 0);
             HeightRequest = row.Height;
         }
     }

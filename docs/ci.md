@@ -42,6 +42,7 @@ GDK_BACKEND=x11 xvfb-run --auto-servernum dotnet test --project $R/tests/Saffron
 $R/scripts/fidelity/check-geometry.sh $R/out/fidelity/$(date +%s)        # Xvfb; shows nothing on the desktop
 $R/scripts/fidelity/check-slice1.sh   $R/out/slice1/$(date +%s)          # input, AT-SPI, frame time, 2x captures; local only
 $R/scripts/fidelity/check-engine.sh   $R/out/engine/$(date +%s)          # the app on the real engine, end to end; local only
+$R/scripts/fidelity/check-tool-rows.sh $R/out/tool-rows/$(date +%s)     # tool rows as one box, in the pixels, at 100, 125 and 150%; needs KWin; local only
 $R/scripts/fidelity/window-frame/check.sh $R/out/window-frame/$(date +%s) # nested headless KWin; local only
 ```
 
@@ -150,7 +151,7 @@ What the runs of 2026-11-30 to 2026-12-03 settled; the rest is still a guess.
   (`check-engine.sh`, part `twice`).
 - A box in `tests/fidelity/known-design-defects.tsv` is reported by `check-geometry.sh` as a known design
   defect and does not fail the job; every other miss does.
-- The window-frame transparency check, which needs KWin.
+- The window-frame transparency check and the tool rows check, which need KWin.
 - Publishing and releases (slice 9).
 
 ## Live checks (local, by hand)

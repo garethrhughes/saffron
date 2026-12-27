@@ -1,0 +1,246 @@
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
+using Saffron.Contracts.Threads;
+using Saffron.UI.Controls;
+using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.UI.Tests;
+
+/// <summary>
+/// Consecutive calls are one box (docs/design/DELTA-2026-12-27-tool-rows.md): the thread's own rows in a real list, however they came. The list measures a row
+/// as it is told of it, so a row told of before it had its place in the box kept the height of a box of its own, and nothing was drawn in what was over.
+/// </summary>
+public sealed class ToolRunTests : IDisposable
+{
+    private static readonly ThreadId Id = new("t1");
+    private static readonly ComposerState Free = new(SendBlock.None, []);
+    private readonly Harness _harness = new();
+    private readonly ThreadViewModel _thread;
+    private readonly VirtualList _list;
+
+    static ToolRunTests() => PopoverHeightTests.Prepare();
+
+    public ToolRunTests()
+    {
+        _thread = new ThreadViewModel(_harness.Services, Id);
+        _list = new VirtualList { RowTemplate = new LaidOutRows(), Post = static action => action(), Overscan = 0, Source = _thread.Rows };
+        LaidOut.Attach(_list);
+    }
+
+    public void Dispose()
+    {
+        _thread.Dispose();
+        _harness.Dispose();
+    }
+
+    [Fact]
+    public void Calls_that_were_there_when_the_thread_opened_are_one_box()
+    {
+        // Another thread's rows were shown: the list has its size, and measures what it is told of at once.
+        Load(User(1));
+
+        Load(User(1), Call(2), Call(3), Call(4), Call(5));
+
+        ShouldBeBoxes(4);
+    }
+
+    [Fact]
+    public void Calls_that_come_together_go_on_with_the_box()
+    {
+        Load(User(1), Call(2), Call(3));
+
+        Apply(new ItemsAppended([Call(4), Call(5), Call(6)]));
+
+        ShouldBeBoxes(5);
+    }
+
+    [Fact]
+    public void Each_call_that_comes_goes_on_with_the_box()
+    {
+        Load(User(1), Call(2));
+
+        for (long seq = 3; seq < 8; seq++)
+        {
+            Apply(new ItemsAppended([Call(seq)]));
+            ShouldBeBoxes((int)seq - 1);
+        }
+    }
+
+    [Fact]
+    public void An_older_page_goes_on_with_the_box_it_ends_in()
+    {
+        Load(Call(5), Call(6));
+
+        Do(() => _thread.Rows.InsertRange(0, [.. new[] { Call(2), Call(3), Call(4) }.Select(call => new ToolCallRow(call, GroupPosition.Only))]));
+
+        ShouldBeBoxes(5);
+    }
+
+    [Fact]
+    public void The_calls_of_a_step_opened_in_Stages_are_one_box()
+    {
+        StageRow run = new("a1", StageKind.Agent, "developer", "Developer", 2, null, StageMark.Working, null);
+        StageDetailViewModel detail = new(new StageDetail(run, null, null, [Call(1), Call(2)], [], null), item => [new ToolCallRow((ToolCallItem)item, GroupPosition.Only)]);
+
+        Do(() => _list.Source = detail.ToolRows);
+        ShouldBeBoxes(detail.ToolRows, 2);
+
+        Do(() => detail.Update(new StageDetail(run, null, null, [Call(1), Call(2), Call(3), Call(4)], [], null)));
+        ShouldBeBoxes(detail.ToolRows, 4);
+    }
+
+    /// <summary>The blocks an agent sends between two calls when it says nothing, a bar between them.</summary>
+    public static TheoryData<string> Wordless => ["none", "", "\n ", " |\n\n"];
+
+    [Theory]
+    [MemberData(nameof(Wordless))]
+    public void A_reply_with_no_words_between_two_calls_takes_no_room_when_the_thread_is_loaded(string said)
+    {
+        string[] blocks = said == "none" ? [] : said.Split('|');
+        Load(User(1), Call(2), Said(3, blocks), Call(4), Said(5, blocks), Said(6, blocks), Call(7));
+
+        ShouldBeBoxes(3);
+    }
+
+    [Theory]
+    [MemberData(nameof(Wordless))]
+    public void A_reply_with_no_words_between_two_calls_takes_no_room_while_it_comes(string said)
+    {
+        string[] blocks = said == "none" ? [] : said.Split('|');
+        Load(User(1), Call(2), Call(3));
+        double before = _list.Extent;
+
+        Apply(new ItemsAppended([Said(4) with { IsStreaming = true, Model = "sonnet" }]));
+        _list.Extent.ShouldBe(before);
+        for (int index = 0; index < blocks.Length; index++)
+        {
+            Apply(new BlockOpened(4, index, TextBlockKind.Paragraph));
+            _list.Extent.ShouldBe(before);
+            Apply(new TailTextAppended(4, index, blocks[index]));
+            _list.Extent.ShouldBe(before);
+            Apply(new BlockClosed(4, index, Block(blocks[index])));
+            _list.Extent.ShouldBe(before);
+        }
+
+        Apply(new MessageClosed(4, WasInterrupted: false));
+        _list.Extent.ShouldBe(before);
+        Apply(new ItemReplaced(Said(4, blocks)));
+        _list.Extent.ShouldBe(before);
+        ShouldBeBoxes(2);
+
+        Apply(new ItemsAppended([Call(5)]));
+        ShouldBeBoxes(3);
+    }
+
+    /// <summary>The box ends there, with the first word.</summary>
+    [Fact]
+    public void A_reply_that_gets_its_first_word_ends_the_box_and_the_call_after_it_starts_another()
+    {
+        NotShown();
+        Load(User(1), Call(2), Call(3), Said(4) with { IsStreaming = true, Model = "sonnet" });
+        Apply(new BlockOpened(4, 0, TextBlockKind.Paragraph), new TailTextAppended(4, 0, " "));
+        _thread.Rows.Rows.Skip(3).ShouldAllBe(row => row.DrawsNothing);
+
+        Apply(new TailTextAppended(4, 0, "So"));
+
+        _thread.Rows.Rows.ShouldAllBe(row => !row.DrawsNothing);
+        _thread.Rows.Rows.Select(row => row.GetType()).ShouldBe([typeof(UserMessageRow), typeof(ToolCallRow), typeof(ToolCallRow), typeof(ModelLineRow), typeof(AgentBlockRow), typeof(WritingRow)]);
+
+        Apply(new MessageClosed(4, WasInterrupted: false));
+        Do(() => _list.Source = _thread.Rows);
+        Apply(new ItemsAppended([Call(5), Call(6)]));
+        ShouldBeBoxes(2, 2);
+    }
+
+    [Fact]
+    public void A_reply_cut_off_before_its_first_word_ends_the_box_as_it_says_so()
+    {
+        Load(User(1), Call(2), Said(3) with { IsStreaming = true });
+
+        Apply(new BlockOpened(3, 0, TextBlockKind.Paragraph), new MessageClosed(3, WasInterrupted: true));
+        Apply(new ItemsAppended([Call(4)]));
+
+        ShouldBeBoxes(1, 1);
+    }
+
+    /// <summary>The agent is at work: a reply that follows no call has its model line and its dots from the start, as before.</summary>
+    [Fact]
+    public void A_reply_that_follows_no_call_shows_that_it_is_written()
+    {
+        NotShown();
+        Load(User(1), Said(2) with { IsStreaming = true, Model = "sonnet" });
+
+        Apply(new BlockOpened(2, 0, TextBlockKind.Paragraph));
+
+        _thread.Rows.Rows.ShouldAllBe(row => !row.DrawsNothing);
+    }
+
+    [Theory]
+    [InlineData(TextBlockKind.Code)]
+    [InlineData(TextBlockKind.Rule)]
+    public void What_is_drawn_without_words_ends_a_box(TextBlockKind kind)
+    {
+        Load(User(1), Call(2), new AgentMessageItem(3, [new TextBlock(kind, [])], IsStreaming: false, WasInterrupted: false), Call(4));
+
+        ShouldBeBoxes(1, 1);
+    }
+
+    // The dots' pulse needs a platform.
+    private void NotShown() => _harness.Ui.Run(() => _list.Source = null);
+
+    private static TextBlock Block(string text) => new(TextBlockKind.Paragraph, [new TextSpan(text)]);
+
+    private static AgentMessageItem Said(long seq, params string[] blocks) => new(seq, [.. blocks.Select(Block)], IsStreaming: false, WasInterrupted: false);
+
+    private static UserMessageItem User(long seq) => new(seq, "Look again.");
+
+    private static ToolCallItem Call(long seq) => new(seq, "Read", ToolKind.File, "notes.md", ToolCallStatus.Succeeded, null);
+
+    private void Load(params ThreadItem[] items) => Apply(new ThreadReset(new ThreadSnapshot(
+        new ThreadHeader(Id, "Notes", new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.Working, ThreadStateReason.None, CanPause: true),
+        items, items[0].Seq, HasOlder: false, Free)));
+
+    private void Apply(params ThreadDelta[] deltas) => Do(() => _thread.Apply(new ThreadDeltaBatch(deltas)));
+
+    private void Do(Action change) => _harness.Ui.Run(() =>
+    {
+        change();
+        ((IView)_list).Arrange(new Rect(0, 0, 600, 2_000));
+        ((IView)_list.Content).Arrange(new Rect(0, 0, 600, _list.Extent));
+        return true;
+    });
+
+    /// <summary>The rows of each box, counted where one begins under the end of the one before: a row's frame is what is drawn of it.</summary>
+    private void ShouldBeBoxes(params int[] rows) => ShouldBeBoxes(_thread.Rows, rows);
+
+    private void ShouldBeBoxes(VirtualRows<TranscriptRow> source, params int[] rows)
+    {
+        List<int> boxes = [];
+        double end = double.NaN;
+        for (int index = 0; index < source.Count; index++)
+        {
+            if (source[index] is not ToolCallRow row)
+            {
+                continue;
+            }
+
+            Rect frame = _list.RealisedViewAt(index)!.Frame;
+            if (frame.Top == end && row.Position is GroupPosition.Middle or GroupPosition.Last)
+            {
+                boxes[^1]++;
+            }
+            else
+            {
+                boxes.Add(1);
+            }
+
+            end = frame.Bottom;
+        }
+
+        boxes.ToArray().ShouldBe(rows, string.Join("; ", Enumerable.Range(0, source.Count).Select(index => _list.RealisedViewAt(index)?.Frame)));
+    }
+}

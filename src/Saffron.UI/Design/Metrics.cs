@@ -948,6 +948,16 @@ public static class Metrics
         public const double PaddingHorizontal = 14;
         public const double Gap = 3;
 
+        /// <summary>From a box to what comes after it (DELTA-2026-12-27-tool-rows).</summary>
+        public const double GapUnder = 16;
+
+        /// <summary>
+        /// How far a row that goes on from another lies over it. The rows meet at whole pixels, which are parts of the screen's own at 125 and 150%: two edges that
+        /// each cover a part of one pixel let the background through. The fill goes further, over the edge of the border's colour under it.
+        /// </summary>
+        public const double Overlap = 1;
+        public const double FillOverlap = 2;
+
         /// <summary>12.5px at line height 1.6.</summary>
         public const double LineHeight = 20;
         public const double NameColumn = 40;
@@ -964,10 +974,11 @@ public static class Metrics
         public const double MonoAdvanceEm = 0.6;
 
         /// <summary>
-        /// States, DQ-31/39: the tail under a row, 11.5px at line height 1.5, 1 above and 4 under, indented 52 (the name's
+        /// States, DQ-31/39: the tail under a row, 11.5px in lines of 17 (not the 17.25 of line height 1.5: a row is never a fraction of a pixel high,
+        /// DELTA-2026-12-27-tool-rows), 1 above and 4 under, indented 52 (the name's
         /// column and its gap), behind a 2px border-color rule with 10 between the rule and the text.
         /// </summary>
-        public const double TailLineHeight = 17.25;
+        public const double TailLineHeight = 17;
         public const double TailMarginTop = 1;
         public const double TailMarginBottom = 4;
         public const double TailRule = 2;
@@ -985,6 +996,9 @@ public static class Metrics
         /// status column and the opened output's width are counted in it): the word is never cut (feature 0022, AC-7).
         /// </summary>
         public const double StatusFontSize = 11.5;
+
+        /// <summary>How far lower the words at a row's right are drawn than in its middle: their smaller type then ends on the command's baseline (DELTA-2026-12-27-tool-rows).</summary>
+        public const double StatusDrop = 2;
 
         /// <summary>
         /// Feature 0022, AC-3 (no frame yet; DQ-226): a command's opened output under its line and tail, indented to the

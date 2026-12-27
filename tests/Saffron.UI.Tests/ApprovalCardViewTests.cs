@@ -145,7 +145,7 @@ public sealed class ApprovalCardViewTests
         Label[] labels = [.. Tree(view).OfType<Label>().Where(label => label.IsVisible)];
 
         labels.Select(label => label.Text).ShouldBe(["Bash", "npm test", "done", "12 passing", "0 failing"]);
-        view.HeightRequest.ShouldBe(11 + 20 + 3 + 1 + 17.25 + 17.25 + 4 + 11 + 14);
+        view.HeightRequest.ShouldBe(11 + 20 + 3 + 1 + 17 + 17 + 4 + 11 + 16);
     }
 
     [Fact]

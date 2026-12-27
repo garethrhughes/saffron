@@ -14,7 +14,7 @@
 | E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Queued: starts when round D is merged |
 | F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Queued: starts when round E is merged |
 | G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Queued: starts when round F is merged |
-| Tool rows | [DELTA-2026-12-27-tool-rows](../design/DELTA-2026-12-27-tool-rows.md) | none: a fault from the owner's screenshot | In build beside round A: it isn't in the queue |
+| Tool rows | [DELTA-2026-12-27-tool-rows](../design/DELTA-2026-12-27-tool-rows.md) | none: a fault from the owner's screenshot | Built 2026-12-27, not yet reviewed: see "As built" below |
 
 ## For every round
 
@@ -88,6 +88,17 @@ A fault in what is built, from the owner's screenshot of 2026-12-27: consecutive
 - **T-3.** The cause of the gaps is found and named, not covered up. A test holds it.
 - **T-4.** The delta's "To check" list, in the pixels: a column down the middle of a box has one colour but for text.
 - **T-5.** Inline code in a reply is `title-ink`. "open in terminal" before the outcome (DQ-394) stays in round C, and the new words of a refused row in round D.
+
+**As built** (2026-12-27):
+
+- **The cause of the gaps (T-3).** The list was told of new rows before they had their place in the box, and it measures a row as it is told of it. So every new call was measured as a box of its own, 56 high, and
+  drawn 23 (or 34, or 45) high in the middle of that room: 16.5, 33 and 22 px of nothing between rows. A place given afterwards was measured again only for rows that were there before. A step's Tool calls
+  tab in Stages had the same fault. Now `ToolRuns` places the rows before the list hears of them (`VirtualRows.Placing`); `ToolRunTests` holds it.
+- **The cause of the lines.** Each row drew a whole outline and covered it again where rows met; a tail line of 17.25 put the cover between two pixels.
+- **A reply without words** after a call draws nothing, its model line and its dots too, until its first word. After anything else it shows both, as before. Code, a table, a rule, a bullet and "Interrupted" count as drawn.
+- **T-2 is met at 100%.** At 125 and 150% a row lies 1 px over the one before (its fill 2), instead of having its edges rounded to device pixels: which pixel an edge falls on changes with every scroll. No line shows between
+  rows; the half-covered second pixel of a side line is up to 9 of 255 off for up to 3 px where rows meet. `check-tool-rows.sh` measures it.
+- **For the designer:** 16 are under a box, as the delta's table says, but 14 stay above one, the transcript's own gap; the frames that draw a box have 14 on both sides.
 
 ## Privacy screening
 

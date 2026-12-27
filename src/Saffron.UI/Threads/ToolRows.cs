@@ -321,8 +321,8 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// <summary>The space above the first line: the box's top edge, on its first row.</summary>
     public double Top => Position is GroupPosition.Only or GroupPosition.First ? Metrics.ToolBox.Inset : 0;
 
-    /// <summary>The space under the last line: the box's bottom edge and the transcript's gap, or the gap to the next row.</summary>
-    public double Bottom => Position is GroupPosition.Only or GroupPosition.Last ? Metrics.ToolBox.Inset + Metrics.Transcript.RowGap : Metrics.ToolBox.Gap;
+    /// <summary>The space under the last line: the box's bottom edge and the gap to what comes after it, or the gap to the next row.</summary>
+    public double Bottom => Position is GroupPosition.Only or GroupPosition.Last ? Metrics.ToolBox.Inset + Metrics.ToolBox.GapUnder : Metrics.ToolBox.Gap;
 
     /// <summary>The tail's block under the line (States, DQ-31/39): the 3 between lines, 1 above, its lines, 4 under; none without a tail.</summary>
     public double TailHeight => TailLines.Count == 0 ? 0
