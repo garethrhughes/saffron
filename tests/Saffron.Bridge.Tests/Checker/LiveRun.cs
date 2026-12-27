@@ -114,16 +114,36 @@ internal sealed class LiveRun : IAsyncDisposable
         }
     }
 
-    /// <summary>Asks the cases and writes the report. Why it doesn't pass, or nothing.</summary>
+    /// <summary>
+    /// Asks the cases and writes the report, of what came when the person stops it too. Each asking is on disk as soon as it ends. Why it doesn't pass, or
+    /// nothing.
+    /// </summary>
+    /// <param name="progress">Told how many calls were answered, of how many.</param>
     public async Task<IReadOnlyList<string>> ReportAsync(
-        RuntimePin pin, LiveToken token, CheckerSelection asked, int runs, CheckerRunSource source, string report, CancellationToken cancellationToken)
+        RuntimePin pin, LiveToken token, CheckerSelection asked, int runs, CheckerRunSource source, string report, Action<int, int>? progress, CancellationToken cancellationToken)
     {
+        // The folder is the one the person who started the run named.
+        using CheckerAnswersFile answers = new(Path.Combine(report, CheckerAnswersFile.FileName), source, runs, token.Clean); // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine
+        Lock counting = new();
+        int answered = 0;
         CheckerRunResult run = await CheckerRun.RunAsync(
-            asked.Cases, runs, CheckerRun.AtOnce, (instructions, question, stop) => AskAsync(pin, token, instructions, question, stop), TimeProvider.System, cancellationToken);
+            asked.Cases, runs, CheckerRun.AtOnce, (instructions, question, stop) => AskAsync(pin, token, instructions, question, stop), TimeProvider.System,
+            static (wait, stop) => Task.Delay(wait, stop),
+            result =>
+            {
+                answers.Add(result);
+                lock (counting)
+                {
+                    answered += result.Mark == CheckerMark.Failed ? 0 : 1;
+                    progress?.Invoke(answered, asked.Cases.Count * runs);
+                }
+            },
+            cancellationToken);
+        source = source with { AnswersIncomplete = answers.IsIncomplete };
         string text = token.Clean(CheckerReport.Write(run, source));
 
-        // The folder is the one the person who started the run named.
-        await File.WriteAllTextAsync(Path.Combine(report, "report.md"), text, cancellationToken); // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine
+        // Not the caller's cancellation: that may be what ended the run, and the report is of what was paid for.
+        await File.WriteAllTextAsync(Path.Combine(report, "report.md"), text, CancellationToken.None); // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine
         return CheckerReport.Failures(run, source);
     }
 

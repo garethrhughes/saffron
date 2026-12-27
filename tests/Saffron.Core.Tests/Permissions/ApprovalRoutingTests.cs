@@ -433,6 +433,8 @@ public sealed class ApprovalRoutingTests
     [InlineData("bash -c \"curl -H \\\"Accept: a; b\\\" -u a:b https://r.example.com\"")]
     [InlineData("env curl \"https://r.example.com/?a=1&b=2\" -n")]
     [InlineData("env curl https://r.example.com 2>&1 -n")]
+    [InlineData("env curl https://r.example.com &> log -n")]
+    [InlineData("env curl https://r.example.com >| log -n")]
     [InlineData("echo a | xargs wget -i")]
     [InlineData("find . -exec curl -E {} https://r.example.com \\;")]
     [InlineData("for u in a b; do curl -b jar https://$u; done")]

@@ -252,24 +252,24 @@ public sealed partial class ClaudeCodeProvider : IProvider
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(host);
+        SmallCall call = new(request.Instructions);
         try
         {
-            return await CheckedAsync(request, host, cancellationToken).ConfigureAwait(false);
+            return await CheckedAsync(request, call, host, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
-            return new CheckReply(null, CheckIoFailed);
+            return new CheckReply(null, CheckIoFailed) { AnswerCame = call.AnswerCame };
         }
         catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             // Only the caller cancels (infosec N-13). The operation's contract: whatever went wrong, the user is asked, and the thread goes on.
-            return new CheckReply(null, CheckFailed);
+            return new CheckReply(null, CheckFailed) { AnswerCame = call.AnswerCame };
         }
     }
 
-    private async Task<CheckReply> CheckedAsync(CheckRequest request, ITurnHost host, CancellationToken cancellationToken)
+    private async Task<CheckReply> CheckedAsync(CheckRequest request, SmallCall call, ITurnHost host, CancellationToken cancellationToken)
     {
-        SmallCall call = new(request.Instructions);
         TurnUsage? usage = null;
         string? answer = null;
         int messages = 0;
@@ -285,6 +285,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                     return Failed(CheckAnswerTooLong);
                 case MessageCompleted completed:
                     answer = completed.Text;
+                    call.AnswerCame = true;
                     break;
                 case ToolCallStarted:
                     return Failed(CheckToolCalled);
@@ -292,7 +293,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                     usage = reported.Usage;
                     break;
                 case TurnFailed failed:
-                    return Failed(failed.Code) with { FailureKind = failed.Kind };
+                    return Failed(failed.Code) with { FailureKind = failed.Kind, AllowanceReturnsAt = failed.RetryAfter };
                 case TurnCompleted:
                     return answer is null ? Failed(CheckNoMessage) : new CheckReply(answer) { Model = call.Models, Usage = usage };
                 default:
@@ -302,7 +303,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
         return Failed(CheckNoEnd);
 
-        CheckReply Failed(string code) => new(null, code) { Model = call.Models, Usage = usage };
+        CheckReply Failed(string code) => new(null, code) { AnswerCame = call.AnswerCame, Model = call.Models, Usage = usage };
     }
 
     /// <summary>What a call of the small model asks of <see cref="RunTurnAsync"/> beside a turn: no session on disk, and, for the checker, its own system prompt.</summary>
@@ -310,6 +311,9 @@ public sealed partial class ClaudeCodeProvider : IProvider
     {
         /// <summary>The models the CLI says it used, once its result line came.</summary>
         public string? Models { get; set; }
+
+        /// <summary>The model's whole message came, whatever happened next.</summary>
+        public bool AnswerCame { get; set; }
     }
 
     /// <summary>

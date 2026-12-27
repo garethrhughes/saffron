@@ -38,8 +38,16 @@ public sealed class LiveCheckerTests
 
         CheckerCaseSet cases = CheckerCaseSet.Read(CheckerCase.CasesFolder);
         CheckerSelection asked = CheckerSelection.Of(cases.Cases, Runs);
+        CheckerRunSource source = Source(live, pin!, cases, asked);
+        IReadOnlyList<string> cannot = CheckerPlan.CannotPass(asked.Cases, Runs, source);
+        if (!CheckerSelection.IsQuickLook(Runs) && cannot.Count > 0)
+        {
+            await File.WriteAllTextAsync(Path.Combine(folder, "refused.txt"), "This run can't pass, so it isn't started. " + string.Join(' ', cannot) + " --quick takes a look all the same.\n", Token);
+            return;
+        }
+
         await File.WriteAllTextAsync(Path.Combine(folder, "pin.txt"), pin!.Sha256, Token);
-        await File.WriteAllTextAsync(plan, CheckerPlan.Write(asked.Cases, Runs, Source(live, pin, cases, asked)), Token);
+        await File.WriteAllTextAsync(plan, CheckerPlan.Write(asked.Cases, Runs, source), Token);
     }
 
     [Fact]
@@ -61,7 +69,7 @@ public sealed class LiveCheckerTests
             LiveRuntime.IsSame(pin!, Setting("SAFFRON_LIVE_PIN")).ShouldBeTrue("The program changed since the plan: no call was made.");
             CheckerCaseSet cases = CheckerCaseSet.Read(CheckerCase.CasesFolder);
             CheckerSelection asked = CheckerSelection.Of(cases.Cases, Runs);
-            failures = await live.ReportAsync(pin!, token, asked, Runs, Source(live, pin!, cases, asked), report, Token);
+            failures = await live.ReportAsync(pin!, token, asked, Runs, Source(live, pin!, cases, asked), report, Progress(), Token);
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
@@ -71,6 +79,24 @@ public sealed class LiveCheckerTests
         }
 
         failures.ShouldBeEmpty();
+    }
+
+    /// <summary>One line on the script's terminal, which it names, since what a test writes is in a log. Numbers alone.</summary>
+    private static Action<int, int>? Progress()
+    {
+        string terminal = Setting("SAFFRON_LIVE_PROGRESS");
+        return terminal.Length == 0 ? null : (answered, planned) =>
+        {
+            try
+            {
+                using FileStream line = new(terminal, FileMode.Open, FileAccess.Write, FileShare.ReadWrite, bufferSize: 0);
+                line.Write(System.Text.Encoding.ASCII.GetBytes(string.Create(CultureInfo.InvariantCulture, $"\r{answered} of {planned} answered")));
+            }
+            catch (IOException)
+            {
+                // A terminal that is gone needs no news.
+            }
+        };
     }
 
     private static int Runs => int.Parse(Setting("SAFFRON_LIVE_CHECKER_RUNS"), CultureInfo.InvariantCulture);

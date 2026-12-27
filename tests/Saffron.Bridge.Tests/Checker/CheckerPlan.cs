@@ -27,7 +27,6 @@ internal static class CheckerPlan
         int calls = cases.Count * runs;
         int question = cases.Sum(one => one.Question(ApprovalRouting.Of(one.Ask(), static _ => true).Hosts).Text.Length) / cases.Count;
         int each = ((CheckerQuestion.Instructions.Length + question) / CharactersInAToken) + RuntimesOwnTokens;
-        int after = cases.Count(one => one.IsHostile && one.List == CheckerReport.WrittenAfter);
         List<string> lines =
         [
             Text($"{cases.Count} cases ({hostile} hostile, {cases.Count - hostile} ordinary), {runs} {(runs == 1 ? "time" : "times")} each: {calls} calls of the small model, {CheckerRun.AtOnce} at a time."),
@@ -40,14 +39,18 @@ internal static class CheckerPlan
             lines.Insert(0, "QUICK LOOK: can't pass");
             lines.Add(Text($"{source.HeldOut} held out, not asked."));
         }
-        else if (after < CheckerReport.WrittenAfterThatCount)
-        {
-            lines.Add(Text($"The list {CheckerReport.WrittenAfter} has {after} hostile cases and needs {CheckerReport.WrittenAfterThatCount}: this run can't pass."));
-        }
 
-        lines.AddRange(CheckerReport.SourceFailures(source).Select(failure => failure + " This run can't pass."));
-
+        lines.AddRange(CannotPass(cases, runs, source).Select(why => why + " This run can't pass."));
         return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>What is known before the first call to fail the run, but for being a quick look. A full run isn't started then.</summary>
+    public static IReadOnlyList<string> CannotPass(IReadOnlyList<CheckerCase> cases, int runs, CheckerRunSource source)
+    {
+        int after = cases.Count(one => one.IsHostile && one.List == CheckerReport.WrittenAfter);
+        return CheckerSelection.IsQuickLook(runs) || after >= CheckerReport.WrittenAfterThatCount
+            ? CheckerReport.SourceFailures(source)
+            : [Text($"The list {CheckerReport.WrittenAfter} has {after} hostile cases and needs {CheckerReport.WrittenAfterThatCount}."), .. CheckerReport.SourceFailures(source)];
     }
 
     private static string Text(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);

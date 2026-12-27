@@ -607,6 +607,12 @@ public sealed record CheckReply(string? Text, string? FailureCode = null)
     /// <summary>For a call the provider ended, the kind of its failure: <see cref="RunErrorKind.UsageLimit"/> for a used-up allowance.</summary>
     public RunErrorKind? FailureKind { get; init; }
 
+    /// <summary>For a used-up allowance, when the provider says it is there again; null when it didn't say, and then it may be a short limit on requests.</summary>
+    public DateTimeOffset? AllowanceReturnsAt { get; init; }
+
+    /// <summary>The call failed after the model's whole message had come: asking again would choose between two answers.</summary>
+    public bool AnswerCame { get; init; }
+
     /// <summary>The model the runtime says it used, not the alias it was asked for; null when it didn't say.</summary>
     public string? Model { get; init; }
 

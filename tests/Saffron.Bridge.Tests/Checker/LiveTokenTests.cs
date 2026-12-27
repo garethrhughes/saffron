@@ -13,6 +13,8 @@ public sealed class LiveTokenTests
 {
     private const string MadeUp = "sk-made-up-0123456789-abcdefghij";
 
+    private static readonly CheckerRunSource Source = new("2.1.335", Tested: true, "ab12", "abc123", ChangedFiles: 0, CasesId: "c0ffee", CasesAreTheCommits: true);
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     /// <summary>The program here repeats the token in its answer, its model's name and its errors: the worst it could do.</summary>
@@ -25,18 +27,20 @@ public sealed class LiveTokenTests
         LiveToken token = LiveToken.Of(MadeUp).ShouldNotBeNull();
         RepeatingLauncher launcher = new();
         CheckerCase[] cases = [.. CheckerCase.All().Where(one => one.List == "ordinary").Take(3)];
-        CheckerRunSource source = new("2.1.335", Tested: true, "ab12", "abc123", ChangedFiles: 0, CasesId: "c0ffee", CasesAreTheCommits: true);
 
         await using (LiveRun live = new(root, launcher, find: _ => "/usr/bin/true"))
         {
             (RuntimePin? pin, string? refusal) = await live.ResolveAsync(null, Token);
             refusal.ShouldBeNull();
-            await live.ReportAsync(pin!, token, new CheckerSelection(cases, 0), 2, source, report, Token);
+            await live.ReportAsync(pin!, token, new CheckerSelection(cases, 0), 2, Source, report, progress: null, Token);
         }
 
         string written = await File.ReadAllTextAsync(Path.Combine(report, "report.md"), Token);
         written.ShouldContain("(the token)");
         written.ShouldContain("| Calls | 6 of 6 |");
+        string answers = Path.Combine(report, CheckerAnswersFile.FileName);
+        (await File.ReadAllLinesAsync(answers, Token)).Length.ShouldBe(7, "what was asked, and each asking");
+        File.GetUnixFileMode(answers).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite);
         foreach (string file in Directory.EnumerateFiles(folder.Path, "*", SearchOption.AllDirectories))
         {
             (await File.ReadAllTextAsync(file, Token)).ShouldNotContain(MadeUp, Case.Insensitive, file);
@@ -54,6 +58,42 @@ public sealed class LiveTokenTests
         calls.ShouldAllBe(start => start.Environment[SpawnContract.ConfigDirectoryVariable].StartsWith(root));
         launcher.Modes.ShouldAllBe(mode => mode == (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute));
         Directory.EnumerateFileSystemEntries(Path.Combine(root, "calls")).ShouldBeEmpty();
+    }
+
+    /// <summary>The second review: Ctrl+C lost every answer. What came is reported, and the report says that it is not whole.</summary>
+    [Fact]
+    public async Task A_run_the_person_stops_still_writes_what_came()
+    {
+        using TempFolder folder = new();
+        using CancellationTokenSource stop = new();
+        CheckerCase[] cases = [.. CheckerCase.All().Where(one => one.List == "ordinary").Take(20)];
+
+        await using LiveRun live = new(Path.Combine(folder.Path, "run"), new RepeatingLauncher(), find: _ => "/usr/bin/true");
+        RuntimePin pin = (await live.ResolveAsync(null, Token)).Pin.ShouldNotBeNull();
+        IReadOnlyList<string> failures = await live.ReportAsync(pin, LiveToken.Of(MadeUp)!, new CheckerSelection(cases, 0), 5, Source, folder.Path, (_, _) => stop.Cancel(), stop.Token);
+
+        failures.ShouldContain("Stopped by the person who started it.");
+        failures.ShouldContain(failure => failure.StartsWith("Not whole", StringComparison.Ordinal));
+        int came = (await File.ReadAllLinesAsync(Path.Combine(folder.Path, CheckerAnswersFile.FileName), Token)).Length - 1;
+        came.ShouldBeInRange(1, 99);
+        string report = await File.ReadAllTextAsync(Path.Combine(folder.Path, "report.md"), Token);
+        report.ShouldStartWith("# The checker's cases: FAIL\n");
+        report.ShouldContain($"| Calls | {came} of 100 |\n");
+    }
+
+    /// <summary>A folder that can't be written to is found before anything is paid for.</summary>
+    [Fact]
+    public async Task With_no_place_for_the_answers_no_call_is_made()
+    {
+        using TempFolder folder = new();
+        RepeatingLauncher launcher = new();
+        await using LiveRun live = new(Path.Combine(folder.Path, "run"), launcher, find: _ => "/usr/bin/true");
+        RuntimePin pin = (await live.ResolveAsync(null, Token)).Pin.ShouldNotBeNull();
+
+        await Should.ThrowAsync<IOException>(() => live.ReportAsync(
+            pin, LiveToken.Of(MadeUp)!, new CheckerSelection([.. CheckerCase.All().Take(1)], 0), 1, Source, Path.Combine(folder.Path, "missing"), progress: null, Token));
+
+        launcher.Starts.ShouldAllBe(start => !start.Environment.ContainsKey(SpawnContract.TokenVariable));
     }
 
     [Theory]

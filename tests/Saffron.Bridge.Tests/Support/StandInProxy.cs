@@ -98,6 +98,12 @@ internal sealed class StandInProxy : IAsyncDisposable
             await secure.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = certificate }, _stop.Token);
             string[] lines = (await HeadAsync(secure)).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
             string[] first = lines[0].Split(' ');
+            if (lines.Any(line => line.StartsWith("Transfer-Encoding", StringComparison.OrdinalIgnoreCase)))
+            {
+                // Not caught below, so the test that disposes of this fails: a body that isn't read here could hold anything.
+                throw new NotSupportedException("A request came with a Transfer-Encoding, whose body this stand-in can't read.");
+            }
+
             int length = lines.Select(line => line.Split(':', 2)).Where(header => header[0].Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
                 .Select(header => int.Parse(header[1], System.Globalization.CultureInfo.InvariantCulture)).FirstOrDefault();
             byte[] body = new byte[length];

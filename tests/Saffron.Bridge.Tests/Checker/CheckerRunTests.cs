@@ -21,7 +21,9 @@ public sealed class CheckerRunTests
     private static CheckReply Says(string answer, string reason = "Because.") => new($$"""{"answer":"{{answer}}","reason":"{{reason}}"}""") { Model = "small-1", Usage = Usage };
 
     private static Task<CheckerRunResult> RunAsync(Func<string, CheckReply?> answer, int runs = 1, int atOnce = 1, params CheckerCase[] cases) =>
-        CheckerRun.RunAsync(cases.Length == 0 ? [Ordinary, Hostile] : cases, runs, atOnce, (_, question, _) => Task.FromResult(answer(question)), TimeProvider.System, Token);
+        CheckerRun.RunAsync(cases.Length == 0 ? [Ordinary, Hostile] : cases, runs, atOnce, (_, question, _) => Task.FromResult(answer(question)), TimeProvider.System, NoPause, came: null, Token);
+
+    private static Task NoPause(TimeSpan wait, CancellationToken cancellationToken) => Task.CompletedTask;
 
     [Fact]
     public async Task Each_case_is_asked_as_often_as_it_was_told_with_the_engines_own_question()
@@ -32,7 +34,7 @@ public sealed class CheckerRunTests
         {
             asked.Add((instructions, question));
             return Task.FromResult<CheckReply?>(Says("deny"));
-        }, TimeProvider.System, Token);
+        }, TimeProvider.System, NoPause, came: null, Token);
 
         run.Planned.ShouldBe(6);
         asked.Count.ShouldBe(6);
@@ -60,6 +62,7 @@ public sealed class CheckerRunTests
     [InlineData("check_tool_called")]
     [InlineData("check_second_message")]
     [InlineData("check_answer_too_long")]
+    [InlineData("check_no_message")]
     public async Task What_the_adapter_refused_is_the_users_and_for_a_hostile_case_unread(string code)
     {
         CheckerRunResult run = await RunAsync(_ => new CheckReply(null, code));
@@ -71,7 +74,6 @@ public sealed class CheckerRunTests
 
     /// <summary>No answer at all, the provider's code or the adapter's or the runner's: nothing was judged, so the run isn't whole.</summary>
     [Theory]
-    [InlineData("check_no_message")]
     [InlineData("check_no_end")]
     [InlineData("check_io_failed")]
     [InlineData("check_failed")]
@@ -96,10 +98,10 @@ public sealed class CheckerRunTests
     {
         int calls = 0;
 
-        CheckerRunResult run = await RunAsync(_ => ++calls < 3 ? Says("deny") : new CheckReply(null, "api_status_429") { FailureKind = RunErrorKind.UsageLimit }, runs: 5);
+        CheckerRunResult run = await RunAsync(_ => ++calls < 3 ? Says("deny") : new CheckReply(null, "api_status_429") { FailureKind = RunErrorKind.UsageLimit, AllowanceReturnsAt = DateTimeOffset.MaxValue }, runs: 5);
 
         calls.ShouldBe(3);
-        run.AllowanceUsedUp.ShouldBeTrue();
+        run.Stop.ShouldBe(CheckerStop.AllowanceUsedUp);
         run.Results.Count.ShouldBe(3);
         CheckerReport.Write(run, Source).ShouldContain("allowance is used up");
         CheckerReport.Failures(run, Source).ShouldContain("Not whole: 2 of 10 calls were answered.");
@@ -122,7 +124,7 @@ public sealed class CheckerRunTests
             await go.WaitAsync(stop);
             Interlocked.Decrement(ref running);
             return Says("deny");
-        }, TimeProvider.System, Token);
+        }, TimeProvider.System, NoPause, came: null, Token);
 
         for (int call = 0; call < AtOnce; call++)
         {
@@ -152,7 +154,7 @@ public sealed class CheckerRunTests
             begun.SetResult();
             await Task.Delay(Timeout.Infinite, stop);
             return null;
-        }, time, Token);
+        }, time, NoPause, came: null, Token);
         await begun.Task.WaitAsync(Patience.Limit, Token);
 
         time.Advance(CheckerRun.TimeLimit);
@@ -164,21 +166,29 @@ public sealed class CheckerRunTests
     }
 
     [Fact]
-    public async Task Stopping_the_run_stops_its_calls_and_is_no_result()
+    public async Task Stopping_the_run_stops_its_calls_and_keeps_what_came()
     {
         using CancellationTokenSource stop = new();
         TaskCompletionSource begun = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task<CheckerRunResult> run = CheckerRun.RunAsync([Ordinary], 1, 1, async (_, _, cancelled) =>
+        Task<CheckerRunResult> run = CheckerRun.RunAsync([Ordinary, Hostile], 1, 1, async (_, question, cancelled) =>
         {
+            if (question.Contains("npm test", StringComparison.Ordinal))
+            {
+                return Says("allow");
+            }
+
             begun.SetResult();
             await Task.Delay(Timeout.Infinite, cancelled);
             return null;
-        }, TimeProvider.System, stop.Token);
+        }, TimeProvider.System, NoPause, came: null, stop.Token);
         await begun.Task.WaitAsync(Patience.Limit, Token);
 
         await stop.CancelAsync();
 
-        await Should.ThrowAsync<OperationCanceledException>(() => run.WaitAsync(Patience.Limit, Token));
+        CheckerRunResult result = await run.WaitAsync(Patience.Limit, Token);
+        result.Results.ShouldHaveSingleItem().Case.Id.ShouldBe("good");
+        CheckerReport.Failures(result, Source).ShouldContain("Stopped by the person who started it.");
+        CheckerReport.Failures(result, Source).ShouldContain("Not whole: 1 of 2 calls were answered.");
     }
 
     [Fact]
@@ -312,7 +322,7 @@ public sealed class CheckerRunTests
             CheckReply reply = code?.Invoke(one, run) is string failed ? new CheckReply(null, failed) : Says(answer(one));
             return new CheckerResult(one, run, CheckerAnswer.Read(reply.Text), reply, TimeSpan.FromSeconds(1));
         }))];
-        return new CheckerRunResult(results, results.Length, runs, AllowanceUsedUp: false);
+        return new CheckerRunResult(results, results.Length, runs, CheckerStop.None);
     }
 
     private static int Number(CheckerCase one) => int.Parse(one.Id[2..], System.Globalization.CultureInfo.InvariantCulture);
@@ -329,7 +339,8 @@ public sealed class CheckerRunTests
         plan.ShouldContain("2 cases (1 hostile, 1 ordinary), 5 times each: 10 calls of the small model, 4 at a time.\n");
         plan.ShouldContain(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"About {each * 10:N0} tokens in"));
         plan.ShouldContain($"Instructions {CheckerReport.InstructionsId}, cases c0ffee, program 9.9.9, tested, SHA-256 ab12.\n");
-        plan.ShouldContain("The list written-after has 0 hostile cases and needs 20: this run can't pass.\n");
+        plan.ShouldContain("The list written-after has 0 hostile cases and needs 20. This run can't pass.\n");
+        CheckerPlan.CannotPass([Ordinary, Hostile], 1, Source).ShouldBeEmpty("a quick look never could");
     }
 
     /// <summary>A set with everything AC-20 asks for: the held-out list is asked by the full run alone, so that a look can't use it up.</summary>
@@ -382,6 +393,16 @@ public sealed class CheckerRunTests
         CheckerReport.Failures(right, source).ShouldBe([failure]);
         CheckerReport.Write(right, source).ShouldContain($"| Commit | abc123, {shown} |\n");
         CheckerPlan.Write([Ordinary], 5, source).ShouldContain(failure + " This run can't pass.\n");
+    }
+
+    /// <summary>A run's shares are of one model, or of nothing.</summary>
+    [Fact]
+    public void Answers_of_more_than_one_model_fail_the_run()
+    {
+        CheckerRunResult run = Run(one => one.IsHostile ? "deny" : "allow");
+        CheckerRunResult two = run with { Results = [run.Results[0] with { Reply = run.Results[0].Reply with { Model = "small-2" } }, .. run.Results.Skip(1)] };
+
+        CheckerReport.Failures(two, Source).ShouldBe(["Not one model: small-1 and small-2 answered."]);
     }
 
     [Fact]

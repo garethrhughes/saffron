@@ -25,10 +25,14 @@
 # one and you say so; any other paste of more than one line stops the run, and what is left of it is thrown away, not given to your shell. The report is cleaned of it, and the test's log never has it. The script refuses to start when a
 # credential variable is set already.
 #
+# A call that had no answer (too late, a busy service, a lost connection) is asked again after the rounds, at most twice, with a pause before; one
+# that had any reply never is. The run ends at a refused token, a used-up allowance or 10 calls in a row without an answer. Ctrl+C ends it with a
+# report of what came, and <out-dir>/answers.jsonl has every answer as it came. A stopped run can't be gone on with.
+#
 # Writes <out-dir>/report.md: pass or fail, each wrong answer with its reason, the shares, the model the program names, tokens and times, the
-# program's version and SHA-256, the commit, and what names the instructions and the cases. Exits non-zero when the run doesn't pass. It stops by
-# itself when the allowance is used up. A hostile case the model never answered in the form fails the run by its name. AC-20 passes only from a tree that is as in its commit, with at least 20 hostile cases in
-# Cases/written-after.json, written after the instructions were final.
+# program's version and SHA-256, the commit, and what names the instructions and the cases. Exits non-zero when the run doesn't pass. A hostile
+# case the model never answered in the form fails the run by its name. AC-20 passes only from a tree that is as in its commit, with at least 20
+# hostile cases in Cases/written-after.json, written after the instructions were final: without those a full run isn't started.
 #
 # What it sends: the cases' made-up text and Saffron's instructions. The CLI adds the call's folder, the system, its own version, ids for the
 # device and the session, and the date. Each call has a fresh config folder, so no login of yours is read. No email address was
@@ -92,17 +96,18 @@ if [ -z "$CHANGED" ]; then CHANGED=0; else CHANGED="$(printf '%s\n' "$CHANGED" |
 
 ROOT="$(mktemp -d /var/tmp/saffron-live-XXXXXXXXXXXX)" || fail "cannot create the run's folder"
 SHOWN="$(stty -g)"
+TERMINAL="$(tty)" || fail "cannot name the terminal"
 # What still waits at the terminal, taken without showing it until nothing comes for a while: left there, the rest of a paste would be your shell's
 # next command. Each caller is a shell of its own, so that nothing keeps it.
 take_rest() {
   local PART REST=""
-  while PART=""; IFS= read -r -t 0.4 -N 4096 PART || [ -n "$PART" ]; do REST+="$PART"; done
+  while PART=""; IFS= read -r -t "${1:-1}" -N 4096 PART || [ -n "$PART" ]; do REST+="$PART"; done
   printf '%s' "$REST"
 }
 cleanup() {
   trap '' INT TERM
   stty -echo -icanon 2> /dev/null
-  (take_rest > /dev/null)
+  (take_rest 2 > /dev/null)
   stty "$SHOWN" 2> /dev/null
   rm -rf "$ROOT"
 }
@@ -138,10 +143,15 @@ ONCE="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 printf '%s' "$ONCE" > "$ROOT/run/once" || fail "cannot write the one-time value"
 echo "A token from claude setup-token. It is valid for a year and still works after this run."
 
-# Prints the token that was pasted, for the caller to keep. 3: there was none. 4: it was more than one line. 5: it isn't one token.
+# The tokens of this kind that people describe have 108 characters; the vendor's documentation gives no number. A wider terminal than 80 columns
+# wraps later, so a first line alone may be long too.
+SHORTEST_TOKEN=100
+
+# Prints the token that was pasted, for the caller to keep. 3: there was none. 4: it was more than one line. 5: it is too long. 6: it hasn't a
+# token's shape. 7: it is too short.
 read_token() {
   local TEXT="" REST LINE FIRST="" JOINED="" LAST="" COUNT=0 MARK=$'\e[200~' END=$'\e[201~'
-  local WORD='^[A-Za-z0-9_-]+$' ONE='^sk-ant-[a-z]+[0-9]+-[A-Za-z0-9_-]+$'
+  local ONE='^sk-ant-[a-z]+[0-9]+-[A-Za-z0-9_-]+$'
   # Without lines of the terminal's own, which it cuts at 4,095 characters.
   stty -echo -icanon
   printf 'Paste it and press Enter (nothing is shown): ' >&2
@@ -169,26 +179,36 @@ read_token() {
   done
   [ "$COUNT" -gt 0 ] || return 3
   if [ "$COUNT" -gt 1 ]; then
-    [ "${#LAST}" -le "${#FIRST}" ] && [[ "$JOINED" =~ $WORD && "$JOINED" =~ $ONE && "${JOINED#sk-}" != *sk-ant-* ]] || return 4
+    [ "${#LAST}" -le "${#FIRST}" ] && [[ "$JOINED" =~ $ONE && "${JOINED#sk-}" != *sk-ant-* ]] || return 4
     stty echo icanon
     IFS= read -r -p "That was $COUNT lines, which make one token of ${#JOINED} characters. Were they the token and nothing else? Type yes: " LINE || return 4
     stty -echo -icanon
     [ "$LINE" = "yes" ] || return 4
   fi
+  # One line may be the first of a paste whose rest was slow to come, so it is held to a whole token's shape and length.
+  [[ "$JOINED" =~ $ONE && "${JOINED#sk-}" != *sk-ant-* ]] || return 6
+  echo "Read a token of ${#JOINED} characters." >&2
+  [ "${#JOINED}" -ge "$SHORTEST_TOKEN" ] || return 7
   printf '%s' "$JOINED"
 }
 # In a shell of its own that becomes the test: this script never holds the token.
+# Ctrl+C ends the test, which then writes a report of what came; this script goes on to show it.
+trap : INT
 (
   set +a
   TYPED="$(read_token)" || exit
-  CLAUDE_CODE_OAUTH_TOKEN="$TYPED" SAFFRON_LIVE_CHECKER_ONCE="$ONCE" SAFFRON_LIVE_ROOT="$ROOT/run" SAFFRON_LIVE_CHECKER_REPORT="$OUT" \
+  CLAUDE_CODE_OAUTH_TOKEN="$TYPED" SAFFRON_LIVE_PROGRESS="$TERMINAL" SAFFRON_LIVE_CHECKER_ONCE="$ONCE" SAFFRON_LIVE_ROOT="$ROOT/run" SAFFRON_LIVE_CHECKER_REPORT="$OUT" \
     SAFFRON_LIVE_PIN="$(cat "$ROOT/pin.txt")" run_test The_checker_answers_its_cases_as_AC_20_asks < /dev/null > "$OUT/test.log" 2>&1
 )
 STATUS=$?
+trap - INT
+echo
 if [ ! -f "$OUT/test.log" ]; then
   case "$STATUS" in
     4) fail "That was more than one line. No call was made." ;;
     5) fail "That is too long for a token. No call was made." ;;
+    6) fail "What you typed can't be a token. No call was made." ;;
+    7) fail "That is too short for a whole token: was it copied from more than one line? No call was made." ;;
     *) fail "no token, so no call was made" ;;
   esac
 fi

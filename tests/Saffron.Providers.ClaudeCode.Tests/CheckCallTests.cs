@@ -223,6 +223,35 @@ public sealed class CheckCallTests : IDisposable
         (reply.Text, reply.FailureKind, reply.FailureCode).ShouldBe((null, kind, code));
     }
 
+    [Fact]
+    public async Task A_used_up_allowance_says_when_it_returns_if_the_program_did()
+    {
+        AnswersWith(recording: "usage-limit-429");
+        CheckReply said = (await CallAsync()).ShouldNotBeNull();
+        AnswersWith(lines => lines[1..], "usage-limit-429");
+        CheckReply unsaid = (await CallAsync()).ShouldNotBeNull();
+
+        said.AllowanceReturnsAt.ShouldBe(DateTimeOffset.FromUnixTimeSeconds(1796002200));
+        unsaid.AllowanceReturnsAt.ShouldBeNull();
+        (said.AnswerCame, unsaid.AnswerCame).ShouldBe((false, false));
+    }
+
+    /// <summary>The live run asks a failed call again, but never one whose answer had come.</summary>
+    [Fact]
+    public async Task A_call_that_fails_after_the_whole_message_says_that_an_answer_came()
+    {
+        string error = Recorded.Lines("usage-limit-429")[^1];
+        AnswersWith(lines => [.. lines[..^1], error]);
+        CheckReply after = (await CallAsync()).ShouldNotBeNull();
+        AnswersWith(lines => [.. lines[..^1].Where(line => !line.Contains("\"message_stop\"", StringComparison.Ordinal)), error]);
+        CheckReply before = (await CallAsync()).ShouldNotBeNull();
+
+        (after.Text, after.AnswerCame).ShouldBe((null, true));
+        after.FailureCode.ShouldBe("api_status_429");
+        (before.Text, before.AnswerCame).ShouldBe((null, false));
+        before.FailureCode.ShouldBe("api_status_429");
+    }
+
     /// <summary>AC-21 counts what a failed call used too.</summary>
     [Fact]
     public async Task A_failed_call_still_says_its_model_and_tokens()

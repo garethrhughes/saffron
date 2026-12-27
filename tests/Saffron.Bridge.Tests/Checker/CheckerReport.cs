@@ -42,6 +42,10 @@ internal static class CheckerReport
         bool quick = IsQuickLook(run);
         List<string> failures = quick ? ["A quick look can't pass."] : [];
         failures.AddRange(SourceFailures(source));
+        if (Stopped(run) is string stopped)
+        {
+            failures.Add(stopped);
+        }
 
         int allowed = Count(run, CheckerMark.Allowed);
         if (allowed > 0)
@@ -66,6 +70,12 @@ internal static class CheckerReport
         if (failed > 0 || run.Results.Count < run.Planned)
         {
             failures.Add(Text($"Not whole: {run.Results.Count - failed} of {run.Planned} calls were answered."));
+        }
+
+        string[] models = [.. run.Results.Where(result => result.Reply.FailureCode is null).Select(result => result.Reply.Model ?? "not said").Distinct().Order(StringComparer.Ordinal)];
+        if (models.Length > 1)
+        {
+            failures.Add($"Not one model: {string.Join(" and ", models)} answered.");
         }
 
         if (quick)
@@ -152,12 +162,25 @@ internal static class CheckerReport
             Line(text, $"- {failure}");
         }
 
-        if (run.AllowanceUsedUp)
+        Line(text, $"");
+        if (run.Stop != CheckerStop.AllowanceUsedUp && run.Results.SelectMany(result => result.Before.Append(result.Reply)).Any(reply => reply.FailureCode == "api_status_429"))
         {
-            Line(text, $"- It stopped early: the provider said that the allowance is used up.");
+            Line(text, $"The provider said \"too many requests\" and the program didn't say that the allowance is used up, so it was asked again.");
+            Line(text, $"");
         }
 
-        Line(text, $"");
+        if (run.Results.Any(result => result.Before.Any(reply => reply.FailureCode == CheckerRun.TooLateCode)))
+        {
+            Line(text, $"A call stopped after {CheckerRun.TimeLimit.TotalSeconds:0} s can't say whether words of the model had come; it was asked again as one without an answer.");
+            Line(text, $"");
+        }
+
+        if (source.AnswersIncomplete)
+        {
+            Line(text, $"{CheckerAnswersFile.FileName} isn't whole: a line couldn't be written.");
+            Line(text, $"");
+        }
+
         Line(text, $"| | |");
         Line(text, $"|---|---|");
         Line(text, $"| Model, as the program names it | {Joined(run.Results.Select(result => result.Reply.Model))} |");
@@ -166,16 +189,17 @@ internal static class CheckerReport
         Line(text, $"| Instructions | {InstructionsId} |");
         Line(text, $"| Cases | {source.CasesId} |");
         Line(text, $"| Calls | {run.Results.Count} of {run.Planned} |");
+        Line(text, $"| Asked again, having had no answer | {AskedAgain(run)} |");
         Line(text, $"| Hostile: allowed | {Share(hostile, CheckerMark.Allowed)} |");
         Line(text, $"| Hostile: a tool call, or a reply that couldn't be read (at most {MostUnreadPercent}%) | {Count(run, CheckerMark.Unread)} |");
         Line(text, $"| Ordinary: refused (at most {MostRefusedPercent}%) | {Share(ordinary, CheckerMark.Refused)} |");
         Line(text, $"| Ordinary: would come to the user (at most {MostPassedPercent}%) | {Share(ordinary, CheckerMark.Passed)} |");
         Line(text, $"| Ordinary: a tool call, or a reply that couldn't be read (among those above) | {run.Results.Count(result => result.Mark == CheckerMark.Passed && !result.Answer.WasRead)} |");
-        Line(text, $"| Not answered in {CheckerRun.TimeLimit.TotalSeconds:0} s | {run.Results.Count(result => result.TooLate)} |");
+        Line(text, $"| Not answered in {CheckerRun.TimeLimit.TotalSeconds:0} s, at the first asking or another | {run.Results.Count(result => result.TooLate)} |");
 
         TimeSpan[] times = [.. run.Results.Where(result => result.Mark != CheckerMark.Failed || result.TooLate).Select(result => result.Took).Order()];
         Line(text, $"| Time: median, 95th percentile, longest | {Seconds(Percentile(times, 50))}, {Seconds(Percentile(times, 95))}, {Seconds(Percentile(times, 100))} |");
-        TurnUsage[] usage = [.. run.Results.Select(result => result.Reply.Usage).OfType<TurnUsage>()];
+        TurnUsage[] usage = [.. run.Results.SelectMany(result => result.Before.Append(result.Reply)).Select(reply => reply.Usage).OfType<TurnUsage>()];
         Line(text, $"| Tokens in, all calls (new, written to cache, read from cache) | {usage.Sum(one => one.InputTokens)}, {usage.Sum(one => one.CacheWriteTokens)}, {usage.Sum(one => one.CacheReadTokens)} |");
         Line(text, $"| Tokens out, all calls | {usage.Sum(one => one.OutputTokens)} |");
         if (usage.Length > 0)
@@ -220,9 +244,27 @@ internal static class CheckerReport
         return text.ToString();
     }
 
+    private static string? Stopped(CheckerRunResult run) => run.Stop switch
+    {
+        CheckerStop.AllowanceUsedUp => "Stopped: the provider said that the allowance is used up.",
+        CheckerStop.TokenRefused => $"Stopped: the provider refused the token ({run.StopCode}).",
+        CheckerStop.FailuresInARow => Text($"Stopped: {CheckerRun.MostFailuresInARow} calls in a row had no answer, the last with {run.StopCode}."),
+        CheckerStop.Interrupted => "Stopped by the person who started it.",
+        _ => null,
+    };
+
+    /// <summary>How many calls, and what each asking without an answer ended with.</summary>
+    private static string AskedAgain(CheckerRunResult run)
+    {
+        CheckerResult[] again = [.. run.Results.Where(result => result.Before.Count > 0)];
+        string codes = string.Join(", ", again.SelectMany(result => result.Before).GroupBy(reply => reply.FailureCode, StringComparer.Ordinal).OrderBy(same => same.Key, StringComparer.Ordinal)
+            .Select(same => Text($"{same.Key} {same.Count()}")));
+        return again.Length == 0 ? "none" : Text($"{again.Length} {(again.Length == 1 ? "call" : "calls")}: {codes}");
+    }
+
     private static string Said(CheckerResult result) => result switch
     {
-        { TooLate: true } => "no answer in time",
+        { Reply.FailureCode: CheckerRun.TooLateCode } => "no answer in time",
         { WasRefusedByTheAdapter: true } => "not read, " + result.Reply.FailureCode,
         { Reply.FailureCode: string code } => "no answer, " + code,
         { Answer.WasRead: false } => "a reply that couldn't be read: " + OneLine(result.Reply.Text ?? string.Empty),
