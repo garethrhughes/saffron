@@ -1,0 +1,169 @@
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Windowing;
+using Saffron.UI.Controls;
+using Saffron.UI.Design;
+using Saffron.UI.Selecting;
+using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
+using Shouldly;
+using Xunit;
+using static Saffron.UI.Tests.Selecting.SelectionBench;
+
+namespace Saffron.UI.Tests.Selecting;
+
+/// <summary>Feature 0048, AC-4: what is copied is the string that a label draws, for each kind of row at each width; and a label draws no letters but those selected.</summary>
+[Collection(nameof(KeyboardStopTests))]
+public sealed class DrawnTextTests : IDisposable
+{
+    private static readonly TextLink Link = new("https://example.test/a", "example.test", Title: "T");
+
+    static DrawnTextTests() => PopoverHeightTests.Prepare();
+
+    public void Dispose() => KeyboardStop.Reset();
+
+    public static TheoryData<string, double> Rows
+    {
+        get
+        {
+            TheoryData<string, double> rows = [];
+            foreach (string row in Makers.Keys)
+            {
+                foreach (double width in new[] { 420.0, 700, 1200 })
+                {
+                    rows.Add(row, width);
+                }
+            }
+
+            return rows;
+        }
+    }
+
+    private static Dictionary<string, Func<TranscriptRow>> Makers { get; } = new()
+    {
+        ["message"] = () => new UserMessageRow(1, "Do\nit \u202Enow"),
+        ["linked"] = () => new AgentBlockRow(1, 0, new TextBlock(TextBlockKind.Paragraph, [new TextSpan("see "), new TextSpan("this", SpanStyle.Strong, Link), new TextSpan(".")])),
+        ["link that opens"] = () => new AgentBlockRow(1, 0, new TextBlock(TextBlockKind.Paragraph, [new TextSpan("see "), new TextSpan("this", Link: Link)])) { OpenLink = (_, _) => { } },
+        ["item"] = () => Item(1, 0, "one"),
+        ["numbered task"] = () => Item(1, 0, "one", "3.", done: true),
+        ["code"] = () => new AgentBlockRow(1, 0, new TextBlock(TextBlockKind.Code, [new TextSpan("a = 1\nb = 2")])),
+        ["table"] = () => Table(1, ["State", "Means"], ["on", "runs"], ["", "none"]),
+        ["streaming"] = () =>
+        {
+            AgentBlockRow row = new(1, 0, TextBlockKind.Paragraph);
+            row.Append("**half");
+            return row;
+        },
+        ["call"] = () => Call(1, new string('x', 300), ToolCallStatus.Failed, new string('y', 300) + "\nlast"),
+        ["wide call"] = () => Call(1, string.Concat(Enumerable.Repeat("日本語 👩‍👩‍👧 é ", 30)), ToolCallStatus.Failed, string.Concat(Enumerable.Repeat("漢字", 90))),
+        ["path"] = () => new ToolCallRow(new ToolCallItem(1, "Read", ToolKind.File, "src/" + string.Concat(Enumerable.Repeat("folder/", 30)) + "name.ts", ToolCallStatus.Succeeded, null), GroupPosition.Only),
+        ["short path"] = () => new ToolCallRow(new ToolCallItem(1, "Read", ToolKind.File, new string('d', 90) + "/name.ts", ToolCallStatus.Succeeded, null), GroupPosition.Only),
+        ["network call"] = () => new ToolCallRow(Command(1, "curl " + new string('u', 200)) with { Network = true }, GroupPosition.Only),
+        ["long tool"] = () => new ToolCallRow(new ToolCallItem(1, "mcp__a_very_long_server__and_tool", ToolKind.Other, "x", ToolCallStatus.Succeeded, null), GroupPosition.Only),
+        ["opened"] = () => Opened(1, "ls", "a.txt", "", "b.txt"),
+    };
+
+    [Theory]
+    [MemberData(nameof(Rows))]
+    public void A_row_copies_what_its_labels_draw(string kind, double width)
+    {
+        TranscriptRow row = Makers[kind]();
+        View view = Laid(row, width);
+
+        PartLabel[] labels = [.. ((IDrawsSelection)view).Texts];
+        RowText text = row.TextAt(width)!;
+
+        labels.Select(label => label.Part).ShouldBe(text.Parts.Select(part => part.Id));
+        labels.Select(TextOf).ShouldBe(text.Parts.Select(part => part.Text));
+        labels.Select(label => label.Length).ShouldBe(text.Parts.Select(part => part.Text.Length));
+        labels.ShouldAllBe(label => label.Label.IsPartOfSelection);
+    }
+
+    /// <summary>A label with less room than was reckoned with would cut again, and draw what isn't copied.</summary>
+    [Theory]
+    [InlineData("call", 420)]
+    [InlineData("call", 733.5)]
+    [InlineData("network call", 900)]
+    [InlineData("long tool", 700)]
+    [InlineData("path", 700)]
+    public void A_calls_labels_have_the_room_its_text_was_cut_to(string kind, double width)
+    {
+        ToolCallRow row = (ToolCallRow)Makers[kind]();
+        View view = Laid(row, width);
+
+        foreach (PartLabel label in ((IDrawsSelection)view).Texts)
+        {
+            double room = label.Part switch
+            {
+                CallTexts.Name => row.NameWidth,
+                CallTexts.Target => CallTexts.TargetRoom(row, width),
+                CallTexts.Tail or CallTexts.Tail + 1 => CallTexts.TailRoom(width),
+                _ => 0,
+            };
+            label.Label.Width.ShouldBeGreaterThanOrEqualTo(Math.Floor(room), $"part {label.Part}");
+            if (room > 0)
+            {
+                double size = label.Part is CallTexts.Name or CallTexts.Target ? Metrics.ToolBox.TargetFontSize : Metrics.ToolBox.StatusFontSize;
+                (TextOf(label).Length * size * Metrics.ToolBox.MonoAdvanceEm).ShouldBeLessThanOrEqualTo(label.Label.Width + 0.01);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("table")]
+    [InlineData("call")]
+    [InlineData("opened")]
+    [InlineData("linked")]
+    public void A_view_draws_what_its_row_is_told_and_nothing_once_it_has_another(string kind)
+    {
+        TranscriptRow row = Makers[kind]();
+        View view = Laid(row, 700);
+        PartLabel[] labels = [.. ((IDrawsSelection)view).Texts];
+
+        row.Selected = new RowSelection(new TextPlace(labels[0].Part, 1), TextPlace.End);
+
+        labels[0].Label.SelectedPart.ShouldBe(labels[0].Length > 1 ? new TextPart(1, labels[0].Length - 1) : null);
+        labels[1..].ShouldAllBe(label => label.Length == 0 ? label.Label.SelectedPart == null : label.Label.SelectedPart == new TextPart(0, label.Length));
+
+        TranscriptRow other = Makers[kind]();
+        view.BindingContext = other;
+        ((IDrawsSelection)view).Texts.ShouldAllBe(label => label.Label.SelectedPart == null);
+        row.Selected = null;
+        row.Selected = new RowSelection(TextPlace.Start, TextPlace.End);
+        ((IDrawsSelection)view).Texts.ShouldAllBe(label => label.Label.SelectedPart == null);
+    }
+
+    /// <summary>Until part 3 of the feature, the rows of a stage's detail select by themselves.</summary>
+    [Fact]
+    public void A_stages_detail_keeps_its_own_labels()
+    {
+        TranscriptRow row = Makers["linked"]();
+        View view = TranscriptRowTemplate.Details.Create(TranscriptRowTemplate.Details.KeyOf(row));
+        view.BindingContext = row;
+
+        ((IDrawsSelection)view).Texts.ShouldAllBe(label => !label.Label.IsPartOfSelection);
+    }
+
+    private static View Laid(TranscriptRow row, double width)
+    {
+        View view = TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(row));
+        view.BindingContext = row;
+        SeenCard.Lay(view, width);
+
+        // A row that knows its height is laid out again at the width it has now, as a list does.
+        ((IView)view).Arrange(new Rect(0, 0, width, view.Height));
+        (view as IPartlyShown)?.ShowPart(0, double.PositiveInfinity);
+        SeenCard.Lay(view, width);
+        return view;
+    }
+
+    private static string TextOf(PartLabel part)
+    {
+        string text = part.Label.FormattedText is { } styled ? string.Concat(styled.Spans.Select(span => span.Text)) : part.Label.Text ?? string.Empty;
+
+        // An empty line of an output is drawn as a space, for its height.
+        return part.Length == 0 ? text.Trim() : text;
+    }
+}

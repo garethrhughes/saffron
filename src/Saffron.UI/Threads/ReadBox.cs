@@ -7,6 +7,7 @@ using Saffron.Contracts.Threads;
 using Saffron.Contracts.Windowing;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Threads;
 
@@ -15,14 +16,14 @@ namespace Saffron.UI.Threads;
 /// so high and scrolls in itself, with a bar that stays, and wraps, so nothing of it is ever to the side or cut. One stop for the keyboard, before Copy: the arrows, Page Up
 /// and Page Down, Home and End scroll it, with Control too. Saffron's own marks in it are in the quieter ink by their places alone. UI thread only.
 /// </summary>
-internal sealed class ReadBox : Border, IHoldsStops
+internal sealed class ReadBox : Border, IHoldsStops, ISelectionBox
 {
     /// <summary>The most lines of a text that can be selected: with more, the window hangs for seconds when it is.</summary>
     private const int SelectableLines = 2_000;
 
     private readonly Label _heading = new() { VerticalOptions = LayoutOptions.Center };
     private readonly ContentButton _copy;
-    private readonly SelectableLabel _text = new() { LineBreakMode = LineBreakMode.CharacterWrap };
+    private readonly SelectableLabel _text;
 
     /// <summary>
     /// The room around the text: the backend gives what a scroll view holds no margin of its own. What is under the text is a part, as GTK scrolls to the end of the last part
@@ -33,9 +34,13 @@ internal sealed class ReadBox : Border, IHoldsStops
     private MarkedText _shown = MarkedText.Empty;
     private Action<string>? _copyText;
     private double _asked = -1;
+    private readonly int? _part;
 
-    public ReadBox(string designId)
+    /// <param name="part">Its place among the parts of a call's text, when it is part of the thread's selection; null on a card, where it selects by itself.</param>
+    public ReadBox(string designId, int? part = null)
     {
+        _part = part;
+        _text = new SelectableLabel { LineBreakMode = LineBreakMode.CharacterWrap, IsPartOfSelection = part is not null };
         StrokeThickness = Metrics.ReadBox.Border;
         StrokeShape = new RoundRectangle { CornerRadius = Metrics.ReadBox.Radius };
         this.SetDynamicResource(StrokeProperty, "Color.BorderColor");
@@ -86,6 +91,18 @@ internal sealed class ReadBox : Border, IHoldsStops
 
     /// <summary>What the content shows through.</summary>
     public View Pane => _scroller;
+
+    bool ISelectionBox.Scrolls => IsScrolling;
+
+    public IEnumerable<PartLabel> Texts => _part is { } part && _shown.Text.Length > 0 ? [new PartLabel(part, _text, _shown.Text.Length)] : [];
+
+    (int First, int Last) ISelectionBox.Parts => (_part ?? 0, _part ?? 0);
+
+    bool ISelectionBox.ScrollBy(double x, double y)
+    {
+        double before = _scroller.ScrollY;
+        return ShowFrom(before + y) != before;
+    }
 
     /// <summary>How high all of the content is, laid out as it is.</summary>
     public double ContentHeight { get; private set; }

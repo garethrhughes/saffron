@@ -19,6 +19,7 @@ public sealed partial class ThreadView : ContentView
     // Where focus was as the panel opened, for the panel its shortcut opened (DQ-114); null when it was nowhere known.
     private View? _focusBeforePanel;
     private readonly WaitingCardReveal _reveal;
+    private readonly Selecting.ThreadSelector _selector;
 
     // How high the thread has to be for the waiting card the user asked for; 0 when none was, or the user set the drawer's height since.
     private double _cardNeeds;
@@ -27,6 +28,7 @@ public sealed partial class ThreadView : ContentView
     {
         InitializeComponent();
         _reveal = new WaitingCardReveal(Transcript);
+        _selector = new Selecting.ThreadSelector(Transcript);
         ChangesPanel.ViewSwitch = _changesSwitch;
         ChangesPanel.CloseButton = _changesClose;
         CommitPanel.CloseButton = _commitClose;
@@ -63,6 +65,7 @@ public sealed partial class ThreadView : ContentView
         _panelWasOpen = false;
         _focusBeforePanel = null;
         LetWaitingCardGo();
+        _selector.Follow(_thread);
         if (_thread is not null)
         {
             _thread.Composer.PropertyChanged += OnComposerChanged;

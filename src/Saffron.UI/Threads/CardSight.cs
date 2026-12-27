@@ -45,6 +45,12 @@ public sealed class CardSight
     /// <summary>What is above the card changed its height and the list is still to follow: for a frame or two the buttons may be somewhere else, and no press counts.</summary>
     internal bool IsSettling { get; set; }
 
+    /// <summary>The user holds a selection in the thread, and may move the card with it (feature 0048, AC-6): no press counts, a key's neither.</summary>
+    internal bool IsSelecting { get; set; }
+
+    /// <summary>The buttons may be somewhere else than where the user last saw them.</summary>
+    internal bool MayMove => IsSettling || IsSelecting;
+
     /// <summary>The first part not seen yet, from the top of what is asked about; its end when all of it was, whatever is still unseen in its boxes.</summary>
     internal double FirstUnseen => _card.FirstUnseen;
 

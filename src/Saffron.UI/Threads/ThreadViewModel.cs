@@ -11,6 +11,7 @@ using Saffron.UI.Commits;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Infrastructure;
+using Saffron.UI.Selecting;
 using Saffron.UI.Terminal;
 
 namespace Saffron.UI.Threads;
@@ -49,6 +50,9 @@ public sealed record ThreadServices(
 
     /// <summary>For Ctrl+C on a reply's table (feature 0041); null: the key does nothing there.</summary>
     public IClipboardWriter? Clipboard { get; init; }
+
+    /// <summary>What a middle press puts in another program (feature 0048, AC-8); null where the desktop has no such thing.</summary>
+    public IPrimarySelection? PrimarySelection { get; init; }
 
     /// <summary>Opens a reply's link in the browser, from its dialog alone (feature 0041, AC-13); null: links are text with their address, and nothing presses.</summary>
     public IReplyLinkOpener? LinkOpener { get; init; }
@@ -148,6 +152,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     {
         _services = services;
         Id = id;
+        Selection = new ThreadSelection(Rows, services.Ui, services.Time, services.Clipboard, services.PrimarySelection) { LoadAll = LoadAllOlderAsync };
+        Selection.Announced += OnChangesAnnounced;
         ChangesPanel = changesPanel ?? new ChangesPanelState();
         Changes = new ChangesViewModel(services.Changes, services.Ui, services.Time, id);
         Changes.Announced += OnChangesAnnounced;
@@ -203,6 +209,14 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     public Action<DefinitionRef>? OpenAgent { get; init; }
 
     public VirtualRows<TranscriptRow> Rows { get; } = ToolRuns.Follow(new());
+
+    /// <summary>The thread's one selection, over all its rows (feature 0048).</summary>
+    public ThreadSelection Selection { get; }
+
+    /// <summary>The keys of the window, for what the thread's view does with them.</summary>
+    internal IKeyboardService Keyboard => _services.Keyboard;
+
+    internal TimeProvider Time => _services.Time;
 
     public ComposerViewModel Composer { get; }
 
@@ -567,6 +581,19 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// <summary>Applies one batch, in order. A delta of a kind this build does not know is ignored.</summary>
     public void Apply(ThreadDeltaBatch batch)
     {
+        Selection.BeginChange();
+        try
+        {
+            ApplyDeltas(batch);
+        }
+        finally
+        {
+            Selection.EndChange();
+        }
+    }
+
+    private void ApplyDeltas(ThreadDeltaBatch batch)
+    {
         foreach (ThreadDelta delta in batch.Deltas)
         {
             switch (delta)
@@ -861,6 +888,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
         if (fold.IsExpanded)
         {
+            // What is selected in them goes with them.
             Rows.RemoveRange(index + 1, fold.Folded.Count);
         }
         else
@@ -1306,12 +1334,12 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>Pages older items in above the ones shown. Called when the list is scrolled near its top.</summary>
     [RelayCommand]
-    public async Task LoadOlderAsync()
+    public Task LoadOlderAsync() => HasOlder && !_isLoadingOlder ? _loadingOlder = LoadOlderPageAsync() : Task.CompletedTask;
+
+    private Task? _loadingOlder;
+
+    private async Task LoadOlderPageAsync()
     {
-        if (!HasOlder || _isLoadingOlder)
-        {
-            return;
-        }
 
         _isLoadingOlder = true;
         long before = _oldestLoadedSeq;
@@ -1328,6 +1356,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
         _services.Ui.Post(() =>
         {
+            Selection.BeginChange();
             Rows.InsertRange(0, [.. page.Items.SelectMany(RowsFor)]);
             if (page.Items.Count > 0)
             {
@@ -1340,7 +1369,30 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             FoldRounds();
             MarkRunningStep();
             _isLoadingOlder = false;
+            Selection.EndChange();
         });
+    }
+
+    /// <summary>Everything older, a page at a time, for as long as all of the thread is selected (feature 0048, Ctrl+A): each is read off the UI thread and shown in a turn of its own.</summary>
+    private async Task LoadAllOlderAsync()
+    {
+        while (true)
+        {
+            if (_loadingOlder is { IsCompleted: false } loading)
+            {
+                await loading.ConfigureAwait(false);
+            }
+
+            // After the turn that shows that page. One that never came, as Saffron is closing, isn't asked for again.
+            TaskCompletionSource<Task?> next = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _services.Ui.Post(() => next.SetResult(HasOlder && !_isLoadingOlder && Selection.WantsAll ? LoadOlderAsync() : null));
+            if (await next.Task.ConfigureAwait(false) is not { } page)
+            {
+                return;
+            }
+
+            await page.ConfigureAwait(false);
+        }
     }
 
     public void Dispose()
@@ -1359,6 +1411,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _terminalKey = null;
         _shellKey?.Dispose();
         _shellKey = null;
+        Selection.Dispose();
         Terminal.Leave();
         Terminal.Dispose();
         Terminal.PropertyChanged -= OnTerminalChanged;
@@ -2134,7 +2187,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// <summary>How many of the things two blocks sit in are the same, outermost first.</summary>
     private static int Shared(TextBlock block, TextBlock next) => block.Within.Zip(next.Within).TakeWhile(pair => pair.First == pair.Second).Count();
 
-    private Action<string>? CopyText => _services.Clipboard is { } clipboard ? clipboard.SetText : null;
+    private Action<string>? CopyText => _services.Clipboard is null ? null : Selection.CopyInstead;
 
     private void RemoveWritingRow(long seq)
     {

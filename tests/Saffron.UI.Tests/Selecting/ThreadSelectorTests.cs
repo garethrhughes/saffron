@@ -1,0 +1,398 @@
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
+using Saffron.Contracts.Input;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Windowing;
+using Saffron.UI.Controls;
+using Saffron.UI.Selecting;
+using Saffron.UI.Threads;
+using Shouldly;
+using Xunit;
+using static Saffron.UI.Tests.Selecting.SelectionBench;
+
+namespace Saffron.UI.Tests.Selecting;
+
+/// <summary>Feature 0048, AC-2, AC-4b, AC-6 and AC-6a: what the pointer and the keys do, over the thread's own rows in its own list.</summary>
+[Collection(nameof(KeyboardStopTests))]
+public sealed class ThreadSelectorTests : IDisposable
+{
+    private const double High = 900;
+
+    public void Dispose() => KeyboardStop.Reset();
+
+    private static UserMessageItem Message(long seq, string text) => new(seq, text);
+
+    private static ApprovalCard Card(long seq) => new(seq, CallSeq: seq - 1, "Bash", ToolKind.Command, "npm install", null, "Every command asks first in this thread.", ApprovalOfferKind.Exact, OfferLabel: null, 0);
+
+    [Fact]
+    public async Task A_drag_selects_from_letter_to_letter_over_rows()
+    {
+        using ShownThread thread = new(High, Message(1, "first message"), Command(2, "npm test"), Message(3, "second message"));
+
+        thread.Press(thread.PointOf(0, 6)).ShouldBe(TextPress.MayBecome);
+        thread.Move(thread.PointOf(2, 6)).ShouldBeTrue();
+        thread.Primary.Taken.ShouldBeEmpty("the button is still down");
+        await thread.ReleaseAsync();
+
+        const string text = "message\n\nBash  npm test  done\n\nsecond";
+        thread.Primary.Taken.ShouldBe([text]);
+        (await thread.CopyAsync()).ShouldBe(text);
+        thread.Said.ShouldContain("6 words selected");
+        thread.Said.ShouldContain("Copied");
+        thread.Selection.HasNotice.ShouldBeFalse("all of it is on the screen");
+    }
+
+    [Fact]
+    public async Task A_press_within_eight_pixels_selects_nothing_and_is_left_to_what_it_is_on()
+    {
+        using ShownThread thread = new(High, Message(1, "first message"));
+        Point at = thread.PointOf(0, 3);
+
+        thread.Press(at).ShouldBe(TextPress.MayBecome);
+        thread.Move(new Point(at.X + 8, at.Y - 8)).ShouldBeFalse();
+        await thread.ReleaseAsync();
+
+        thread.Selection.Exists.ShouldBeFalse();
+        thread.Primary.Taken.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_press_on_text_lets_go_and_Shift_with_a_press_moves_the_nearer_end()
+    {
+        using ShownThread thread = new(High, Message(1, "0123456789"));
+        await thread.DragAsync(thread.PointOf(0, 2), thread.PointOf(0, 6));
+
+        thread.Press(thread.PointOf(0, 9), shift: true).ShouldBe(TextPress.Selects);
+        await thread.ReleaseAsync();
+        thread.Primary.Taken.ShouldBe(["2345", "2345678"]);
+
+        thread.Press(thread.PointOf(0, 1));
+        thread.Selection.Exists.ShouldBeFalse();
+        thread.Primary.Cleared.ShouldBeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task A_double_press_takes_the_word_and_leaves_the_commands_row_as_it_was()
+    {
+        using ShownThread thread = new(High, Command(1, "cat src/a/b.ts --all"));
+        ToolCallRow row = (ToolCallRow)thread.Row(0);
+        Point at = thread.PointOf(0, 7, CallTexts.Target);
+
+        thread.Press(at).ShouldBe(TextPress.MayBecome);
+        await thread.ReleaseAsync();
+        thread.Do(() => row.ToggleCommand.Execute(null));
+        row.IsOpen.ShouldBeTrue("the first press is the row's, as ever");
+
+        thread.Press(at, count: 2).ShouldBe(TextPress.Selects);
+        row.IsOpen.ShouldBeFalse();
+        await thread.ReleaseAsync();
+        thread.Primary.Taken.ShouldBe(["src/a/b.ts"]);
+
+        thread.Press(at, count: 3).ShouldBe(TextPress.Selects);
+        await thread.ReleaseAsync();
+        thread.Primary.Taken[^1].ShouldBe("Bash  cat src/a/b.ts --all  done");
+        row.IsOpen.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_drag_after_a_double_press_goes_on_by_words_both_ways()
+    {
+        using ShownThread thread = new(High, Message(1, "one two three four"));
+
+        thread.Press(thread.PointOf(0, 9), count: 2);
+        thread.Move(thread.PointOf(0, 5));
+        await thread.ReleaseAsync();
+        thread.Primary.Taken[^1].ShouldBe("two three");
+
+        thread.Press(thread.PointOf(0, 5), count: 2);
+        thread.Move(thread.PointOf(0, 15));
+        await thread.ReleaseAsync();
+        thread.Primary.Taken[^1].ShouldBe("two three four");
+    }
+
+    [Fact]
+    public async Task A_triple_press_takes_a_line_of_the_users_message()
+    {
+        using ShownThread thread = new(High, Message(1, "one\ntwo words\nthree"));
+
+        thread.Press(thread.PointOf(0, 6), count: 3);
+        await thread.ReleaseAsync();
+
+        thread.Primary.Taken.ShouldBe(["two words"]);
+    }
+
+    [Fact]
+    public void A_drag_that_begins_on_a_commands_row_is_taken_from_it_and_one_that_begins_on_a_button_of_its_own_is_not_a_selection()
+    {
+        using ShownThread thread = new(High, Command(1, "npm run build", ToolCallStatus.Running) with { Run = new CommandRun("npm run build", CommandState.Running, null, CommandActor.Agent, null) }, Message(2, "text"));
+        thread.Press(thread.PointOf(0, 1, CallTexts.Target)).ShouldBe(TextPress.MayBecome);
+        thread.Move(thread.PointOf(1, 2)).ShouldBeTrue();
+        ((ToolCallRow)thread.Row(0)).IsOpen.ShouldBeFalse();
+        thread.Break();
+
+        ContentButton button = ((IVisualTreeElement)thread.ViewOf(0)).GetVisualTreeDescendants().OfType<ContentButton>()
+            .Single(one => one.IsVisible && Saffron.UI.Design.DesignId.GetId(one) == TranscriptRowTemplate.OpenInTerminalId);
+        Rect at = new TextOnScreen(thread.List).BoundsOf(button);
+        thread.Press(at.Center).ShouldBe(TextPress.Passed);
+        thread.Move(new Point(at.Center.X, at.Center.Y + 60)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_press_on_a_card_changes_nothing_and_a_selection_passes_over_it()
+    {
+        using ShownThread thread = new(High, Message(1, "before"));
+        thread.Apply(new ApprovalChanged(Card(5)));
+        thread.Settle();
+        await thread.DragAsync(thread.PointOf(0, 0), thread.PointOf(0, 6));
+
+        View card = thread.ViewOf(1);
+        thread.Press(new Point(200, card.Y - thread.List.ScrollY + 20)).ShouldBe(TextPress.Passed);
+        thread.Selection.Exists.ShouldBeTrue();
+
+        thread.Press(thread.PointOf(0, 2));
+        thread.Move(new Point(200, card.Y - thread.List.ScrollY + 20)).ShouldBeTrue();
+        await thread.ReleaseAsync();
+        (await thread.CopyAsync()).ShouldBe("fore");
+    }
+
+    /// <summary>AC-9: down over 200 rows and up again; nothing is missing and nothing is twice.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_drag_past_the_edge_scrolls_and_takes_every_row(bool down)
+    {
+        string[] texts = [.. Enumerable.Range(1, 200).Select(number => $"message number {number}")];
+        using ShownThread thread = new(400, [.. texts.Select((text, index) => Message(index + 1, text))]);
+        thread.Do(() => thread.ScrollTo(down ? 0 : thread.List.Extent));
+        thread.Settle();
+        int first = down ? 0 : 199;
+
+        thread.Press(thread.PointOf(first, down ? 0 : texts[199].Length));
+        double before = thread.List.ScrollY;
+        thread.Move(new Point(down ? ShownThread.Width : 0, down ? 700 : -300)).ShouldBeTrue();
+        thread.Frame();
+        thread.Frame();
+        thread.List.ScrollY.ShouldNotBe(before);
+        thread.Settle();
+        await thread.ReleaseAsync();
+
+        (await thread.CopyAsync()).ShouldBe(string.Join("\n\n", texts));
+        thread.Selection.Notice.ShouldBe("Copied 399 lines, more than the screen shows.");
+    }
+
+    [Fact]
+    public async Task While_the_button_is_down_the_thread_does_not_follow_its_end_and_afterwards_it_does()
+    {
+        using ShownThread thread = new(400, [.. Enumerable.Range(1, 30).Select(seq => Message(seq, "message " + seq))]);
+        double end = thread.List.ScrollY;
+        thread.Press(thread.PointOf(28, 0));
+        thread.Move(thread.PointOf(28, 5));
+
+        thread.Apply(new ItemsAppended([Message(31, "new\nand\nhigh")]));
+        thread.Settle();
+        thread.List.ScrollY.ShouldBe(end);
+
+        await thread.ReleaseAsync();
+        thread.Settle();
+        thread.List.ScrollY.ShouldBeGreaterThan(end);
+        thread.Selection.Exists.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_drag_that_begins_in_an_opened_output_stays_in_it_and_scrolls_it()
+    {
+        using ShownThread thread = new(High, Command(1, "build", ToolCallStatus.Running), Message(2, "after"));
+        ToolCallRow row = (ToolCallRow)thread.Row(0);
+        string[] lines = [.. Enumerable.Range(1, 100).Select(line => "line " + line)];
+        thread.Apply(new ToolOutputChanged(1, string.Join('\n', lines)));
+        thread.Open(0);
+        thread.Output!.ScrollY.ShouldBeGreaterThan(0, "it shows its end");
+        thread.Do(() => ((IScrollViewController)thread.Output).SetScrolledPosition(0, 0));
+        thread.Settle();
+        double before = thread.List.ScrollY;
+
+        thread.Press(thread.PointOf(0, 0, row.FirstLinePart)).ShouldBe(TextPress.MayBecome);
+        thread.Move(new Point(ShownThread.Width, 2_000)).ShouldBeTrue();
+        thread.Settle();
+        await thread.ReleaseAsync();
+
+        thread.List.ScrollY.ShouldBe(before);
+        (await thread.CopyAsync()).ShouldBe(string.Join('\n', lines));
+        thread.Selection.HasNotice.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Keys_move_the_end_that_was_moved_last_and_write_the_primary_selection_once()
+    {
+        using ShownThread thread = new(High, Message(1, "abcdef\nghijkl"), Message(2, "mnopqr"));
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Right).ShouldBeFalse("they start nothing");
+        await thread.DragAsync(thread.PointOf(0, 1), thread.PointOf(0, 4));
+
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Right).ShouldBeTrue();
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Down).ShouldBeTrue();
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Down).ShouldBeTrue();
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Left).ShouldBeTrue();
+        thread.Primary.Taken.ShouldBe(["bcd"]);
+        int said = thread.Said.Count;
+        thread.Do(thread.Harness.Keyboard.ReleaseShift);
+        await thread.Harness.Ui.Until(() => thread.Said.Count > said);
+
+        thread.Primary.Taken.ShouldBe(["bcd", "bcdef\nghijkl\n\nmnop"]);
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Up);
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Up);
+        (await thread.CopyAsync()).ShouldBe("bcd");
+    }
+
+    [Fact]
+    public async Task Escape_only_lets_go_and_held_does_nothing_more()
+    {
+        using ShownThread thread = new(High, Message(1, "text"));
+        int others = 0;
+        using IDisposable other = thread.Harness.Keyboard.Register(new KeyChord(KeyModifiers.None, KeyNames.Escape), () => ++others > 0);
+        await thread.DragAsync(thread.PointOf(0, 0), thread.PointOf(0, 4));
+
+        thread.Key(KeyModifiers.None, KeyNames.Escape);
+        (thread.Selection.Exists, others).ShouldBe((false, 0));
+        thread.Harness.Keyboard.IsRepeat = true;
+        thread.Key(KeyModifiers.None, KeyNames.Escape);
+        others.ShouldBe(0);
+        thread.Harness.Keyboard.IsRepeat = false;
+        thread.Key(KeyModifiers.None, KeyNames.Escape);
+        others.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task The_keys_are_the_threads_only_when_nothing_else_has_them()
+    {
+        using ShownThread thread = new(High, Message(1, "some text"));
+        thread.Key(KeyModifiers.Primary, "C").ShouldBeFalse("with nothing selected it does nothing");
+        try
+        {
+            KeyboardFocus.IsInTextInPlatform = () => true;
+            thread.Key(KeyModifiers.Primary, "A").ShouldBeFalse("in the message box it is its text");
+            thread.Selection.Exists.ShouldBeFalse();
+            await thread.DragAsync(thread.PointOf(0, 0), thread.PointOf(0, 4));
+            (await thread.CopyAsync()).ShouldBe("some", "the box keeps the thread's selection");
+        }
+        finally
+        {
+            KeyboardFocus.IsInTextInPlatform = null;
+        }
+
+        thread.Key(KeyModifiers.Primary, "A").ShouldBeTrue();
+        (await thread.CopyAsync()).ShouldBe("some text");
+        thread.Do(() => _ = thread.Harness.Dialogs.AskAsync(new DialogRequest("Delete it?", [], [], [new DialogButton("Cancel", DialogButtonKind.Ghost)], FocusedButton: 0, CancelButton: 0)));
+        thread.Key(KeyModifiers.Primary, "A").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_list_that_is_hidden_lets_go()
+    {
+        using ShownThread thread = new(High, Message(1, "some text"));
+        await thread.DragAsync(thread.PointOf(0, 0), thread.PointOf(0, 4));
+
+        thread.Do(() => thread.List.IsVisible = false);
+
+        thread.Selection.Exists.ShouldBeFalse();
+    }
+
+    /// <summary>AC-6: a press whose release nobody saw is over, and what is taken with it isn't the desktop's.</summary>
+    [Fact]
+    public async Task A_drag_that_breaks_is_over()
+    {
+        using ShownThread thread = new(High, Message(1, "some text"));
+        thread.Press(thread.PointOf(0, 0));
+        thread.Move(thread.PointOf(0, 4));
+
+        thread.Break();
+        await thread.Selection.Taking;
+
+        thread.List.IsSelecting.ShouldBeFalse();
+        thread.Primary.Taken.ShouldBeEmpty();
+        thread.Move(thread.PointOf(0, 8)).ShouldBeFalse();
+        Drawn(thread.Row(0)).ShouldBe(new TextPart(0, 4));
+    }
+
+    /// <summary>AC-6: a card isn't read under a held selection, and its 250 ms and 400 ms begin when that is over.</summary>
+    [Fact]
+    public async Task Nothing_of_a_card_is_seen_while_a_selection_is_held()
+    {
+        using ShownThread thread = new(High, Message(1, "before"));
+        thread.Press(thread.PointOf(0, 0));
+        thread.Move(thread.PointOf(0, 5));
+        thread.Apply(new ApprovalChanged(Card(5)));
+        thread.Settle();
+        thread.Harness.Time.Advance(TimeSpan.FromSeconds(2));
+        thread.Settle();
+        ApprovalCardRow card = (ApprovalCardRow)thread.Row(1);
+
+        card.Sight.IsWhole.ShouldBeFalse();
+        thread.Harness.TakesPress(() => card.AcceptsPointerPress()).ShouldBe((false, false));
+        thread.Harness.TakesPress(() => card.AcceptsKeyPress()).ShouldBe((false, false));
+
+        await thread.ReleaseAsync();
+        thread.Frame();
+        thread.Frame();
+        card.Sight.IsWhole.ShouldBeFalse("its 250 ms begin now");
+        thread.Settle();
+        card.Sight.IsWhole.ShouldBeTrue();
+        thread.Harness.Ui.Run(card.AcceptsPointerPress).ShouldBeFalse("and its 400 ms");
+        thread.Harness.Time.Advance(CardPointerGuard.Length);
+        thread.Harness.Ui.Run(card.AcceptsPointerPress).ShouldBeTrue();
+    }
+
+    /// <summary>AC-6: a card already read and ready waits again once a selection that moved it is let go of.</summary>
+    [Fact]
+    public async Task A_card_that_a_selection_moved_waits_again()
+    {
+        using ShownThread thread = new(500, [.. Enumerable.Range(1, 30).Select(seq => Message(seq, "message " + seq))]);
+        thread.Apply(new ApprovalChanged(Card(50)));
+        thread.Settle();
+        thread.Harness.Time.Advance(CardPointerGuard.Length);
+        ApprovalCardRow card = (ApprovalCardRow)thread.Row(30);
+        thread.Harness.Ui.Run(card.AcceptsPointerPress).ShouldBeTrue();
+
+        thread.Press(thread.PointOf(29, 3));
+        thread.Move(new Point(0, -40));
+        thread.Frame();
+        thread.Frame();
+        thread.Move(new Point(0, 200));
+        thread.Settle();
+        await thread.ReleaseAsync();
+        thread.Harness.Ui.Run(card.AcceptsPointerPress).ShouldBeFalse();
+
+        // From here nothing has to be laid out: letting go is enough for the wait to begin, and to end.
+        thread.Paint();
+        thread.Harness.Ui.Run(card.AcceptsPointerPress).ShouldBeFalse();
+        thread.Harness.Time.Advance(CardPointerGuard.Length);
+        thread.Harness.Ui.Run(card.AcceptsPointerPress).ShouldBeTrue();
+    }
+
+    /// <summary>AC-6: what has the keyboard lets go of it, and nothing in the thread gets it.</summary>
+    [Fact]
+    public void Selecting_gives_the_keyboard_to_nothing()
+    {
+        int left = 0;
+        List<View> focused = [];
+        KeyboardStop.FocusRequested = view =>
+        {
+            focused.Add(view);
+            return true;
+        };
+        try
+        {
+            KeyboardFocus.LeaveInPlatform = () => left++;
+            using ShownThread thread = new(High, Message(1, "before"));
+            thread.Press(thread.PointOf(0, 0));
+            thread.Move(thread.PointOf(0, 5));
+            thread.Break();
+        }
+        finally
+        {
+            KeyboardFocus.LeaveInPlatform = null;
+        }
+
+        (left, focused.Count).ShouldBe((1, 0));
+    }
+}

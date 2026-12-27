@@ -1,0 +1,305 @@
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Windowing;
+using Saffron.UI.Selecting;
+using Saffron.UI.Threads;
+using Shouldly;
+using Xunit;
+using static Saffron.UI.Tests.Selecting.SelectionBench;
+
+namespace Saffron.UI.Tests.Selecting;
+
+/// <summary>Feature 0048, AC-1, AC-5, AC-8 and AC-8a: one selection, kept in the thread's content.</summary>
+public sealed class ThreadSelectionTests
+{
+    private const string Canary = "CANARY-7f3a";
+
+    [Fact]
+    public async Task It_runs_over_rows_in_the_order_they_are_read_whichever_way_it_is_made()
+    {
+        (AgentBlockRow one, ToolCallRow call, AgentBlockRow two) = (Paragraph(1, "abcdef"), Call(2, "ls"), Paragraph(3, "ghijkl"));
+        using SelectionBench bench = new(one, call, two);
+
+        bench.Selection.Select(At(two, 2), At(one, 4));
+
+        (Drawn(one), Drawn(call, CallTexts.Target), Drawn(two)).ShouldBe((new TextPart(4, 2), new TextPart(0, 2), new TextPart(0, 2)));
+        (await bench.CopyAsync()).ShouldBe("ef\n\nBash  ls  done\n\ngh");
+    }
+
+    [Fact]
+    public void Two_ends_at_one_place_select_nothing_and_a_new_selection_takes_the_old_ones_place()
+    {
+        (AgentBlockRow one, AgentBlockRow two) = (Paragraph(1, "abcdef"), Paragraph(2, "ghijkl"));
+        using SelectionBench bench = new(one, two);
+        bench.Selection.Select(At(one, 0), At(one, 3));
+
+        bench.Selection.Select(At(two, 1), At(two, 1));
+
+        bench.Selection.Exists.ShouldBeFalse();
+        one.Selected.ShouldBeNull();
+        bench.Selection.Extend(At(two, 4));
+        Drawn(two).ShouldBe(new TextPart(1, 3));
+    }
+
+    [Fact]
+    public void Shift_with_a_press_moves_the_nearer_end()
+    {
+        AgentBlockRow row = Paragraph(1, "0123456789");
+        using SelectionBench bench = new(row);
+        bench.Selection.Select(At(row, 3), At(row, 7));
+
+        bench.Selection.MoveNearer(At(row, 4));
+        Drawn(row).ShouldBe(new TextPart(4, 3));
+        bench.Selection.MoveNearer(At(row, 9));
+        Drawn(row).ShouldBe(new TextPart(4, 5));
+        bench.Selection.MoveNearer(At(row, 1));
+        Drawn(row).ShouldBe(new TextPart(1, 8));
+    }
+
+    [Fact]
+    public async Task It_stays_while_the_thread_grows()
+    {
+        AgentBlockRow open = new(2, 0, TextBlockKind.Paragraph);
+        open.Append("The start");
+        using SelectionBench bench = new(Paragraph(1, "abc"), open);
+        bench.Selection.Select(At(bench.Rows[0], 1), At(open, 3));
+
+        open.Append(" and more");
+        bench.Rows.Add(Paragraph(3, "later"));
+        bench.Rows.InsertRange(0, [Paragraph(0, "older")]);
+        open.Close(new TextBlock(TextBlockKind.Paragraph, [new TextSpan("The start and more")]));
+
+        (await bench.CopyAsync()).ShouldBe("bc\n\nThe");
+    }
+
+    [Fact]
+    public void It_goes_when_what_is_selected_is_drawn_as_something_else()
+    {
+        AgentBlockRow open = new(2, 0, TextBlockKind.Paragraph);
+        open.Append("**bold** and");
+        using SelectionBench bench = new(open);
+        bench.Selection.Select(At(open, 0), At(open, 8));
+
+        open.Close(new TextBlock(TextBlockKind.Paragraph, [new TextSpan("bold", SpanStyle.Strong), new TextSpan(" and")]));
+
+        bench.Selection.Exists.ShouldBeFalse();
+        open.Selected.ShouldBeNull();
+        bench.Primary.Cleared.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_block_that_closes_as_another_kind_with_the_same_words_keeps_it()
+    {
+        AgentBlockRow open = new(2, 0, TextBlockKind.Paragraph);
+        open.Append("Title");
+        using SelectionBench bench = new(open, Paragraph(3, "text"));
+        bench.Selection.Select(At(open, 1), At(bench.Rows[1], 2));
+
+        AgentBlockRow heading = new(2, 0, new TextBlock(TextBlockKind.Heading, [new TextSpan("Title")], Level: 2));
+        bench.Rows.Replace(0, heading);
+
+        Drawn(heading).ShouldBe(new TextPart(1, 4));
+        (await bench.CopyAsync()).ShouldBe("itle\n\nte");
+    }
+
+    [Fact]
+    public void A_calls_status_among_what_is_selected_lets_go_of_it_and_one_after_its_end_does_not()
+    {
+        ToolCallRow call = Call(1, "ls", ToolCallStatus.Running);
+        using SelectionBench bench = new(call, Paragraph(2, "x"));
+        bench.Selection.Select(StartOf(call), At(call, 2, CallTexts.Target));
+        call.Update(Command(1, "ls"));
+        bench.Selection.Exists.ShouldBeTrue();
+
+        ToolCallRow other = Call(3, "pwd", ToolCallStatus.Running);
+        bench.Rows.Add(other);
+        bench.Selection.Select(StartOf(call), EndOf(other));
+        other.Update(Command(3, "pwd"));
+        bench.Selection.Exists.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_row_that_opens_or_closes_in_it_keeps_it_and_one_that_closes_over_its_end_lets_it_go()
+    {
+        ToolCallRow call = new(Command(1, "ls"), GroupPosition.Only, (_, show) => show(new OpenedOutput([new OutputLine("a"), new OutputLine("b")])));
+        AgentBlockRow after = Paragraph(2, "after");
+        using SelectionBench bench = new(call, after);
+        bench.Selection.Select(StartOf(call), EndOf(after));
+
+        call.ToggleCommand.Execute(null);
+        (await bench.CopyAsync()).ShouldBe("Bash  ls  done\n  a\n  b\n\nafter");
+        call.ToggleCommand.Execute(null);
+        (await bench.CopyAsync()).ShouldBe("Bash  ls  done\n\nafter");
+
+        call.ToggleCommand.Execute(null);
+        bench.Selection.Select(At(call, 0, call.FirstLinePart), At(after, 1));
+        call.ToggleCommand.Execute(null);
+        bench.Selection.Exists.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Lines_that_leave_the_live_output_leave_the_selection_and_it_never_moves_to_others()
+    {
+        ToolCallRow call = Call(1, "build", ToolCallStatus.Running);
+        call.ToggleCommand.Execute(null);
+        call.ShowLive("one\ntwo\nthree\nfour\n", null, 19);
+        using SelectionBench bench = new(call);
+        int first = call.FirstLinePart;
+        bench.Selection.Select(At(call, 1, first), At(call, 2, first + 2));
+
+        call.ShowLive("two\nthree\nfour\nfive\n", null, 24);
+        (await bench.CopyAsync()).ShouldBe("two\nth");
+
+        call.ShowLive("four\nfive\nsix\n", null, 40);
+        bench.Selection.Exists.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task What_is_selected_of_a_live_output_stays_as_the_command_ends()
+    {
+        Action<OpenedOutput>? show = null;
+        ToolCallRow call = new(Command(1, "build", ToolCallStatus.Running), GroupPosition.Only, (_, read) => show = read);
+        call.ToggleCommand.Execute(null);
+        call.ShowLive("two\nthree\nfour\n", null, 15);
+        using SelectionBench bench = new(call);
+        bench.Selection.Select(At(call, 0, call.FirstLinePart), At(call, 5, call.FirstLinePart + 1));
+
+        call.Update(Command(1, "build"));
+        show!(new OpenedOutput([new("one"), new("two"), new("three"), new("four"), new("Exit code 0", IsNote: true)]));
+
+        (await bench.CopyAsync()).ShouldBe("two\nthree");
+    }
+
+    [Fact]
+    public void A_width_that_cuts_what_is_selected_lets_it_go()
+    {
+        ToolCallRow call = Call(1, new string('x', 90));
+        using SelectionBench bench = new(call);
+        bench.Selection.Select(StartOf(call), EndOf(call));
+
+        bench.Selection.Width = 400;
+
+        bench.Selection.Exists.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Another_thread_lets_go_of_it()
+    {
+        AgentBlockRow row = Paragraph(1, "abc");
+        using SelectionBench bench = new(row);
+        bench.Selection.Select(StartOf(row), EndOf(row));
+
+        bench.Rows.Reset([]);
+
+        bench.Selection.Exists.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task The_primary_selection_has_what_was_taken_once_and_not_all_of_the_thread()
+    {
+        AgentBlockRow row = Paragraph(1, "one two three");
+        using SelectionBench bench = new(row);
+        bench.Selection.Select(At(row, 0), At(row, 7));
+        bench.Primary.Taken.ShouldBeEmpty("the button is still down");
+
+        await bench.Selection.TakenAsync();
+        bench.Primary.Taken.ShouldBe(["one two"]);
+        bench.Said.ShouldBe(["2 words selected"]);
+
+        await bench.Selection.SelectAllAsync();
+        bench.Primary.Taken.Count.ShouldBe(1);
+        bench.Said[^1].ShouldBe("3 words selected");
+        bench.Copied.ShouldBeEmpty("only a copy writes the clipboard");
+    }
+
+    [Fact]
+    public void Letting_go_clears_the_primary_selection_and_something_else_selected_only_lets_go()
+    {
+        AgentBlockRow row = Paragraph(1, "abc");
+        using SelectionBench bench = new(row);
+        bench.Selection.Select(StartOf(row), EndOf(row));
+        bench.Selection.LetGo();
+        bench.Primary.Cleared.ShouldBe(1);
+
+        bench.Selection.Select(StartOf(row), EndOf(row));
+        bench.Primary.SomethingElseIsSelected();
+        bench.Selection.Exists.ShouldBeFalse();
+        bench.Primary.Cleared.ShouldBe(1, "what is there now isn't the thread's");
+    }
+
+    [Fact]
+    public async Task A_copy_of_more_than_was_shown_says_so_for_a_while()
+    {
+        AgentBlockRow row = Paragraph(1, "a\nb\nc");
+        using SelectionBench bench = new(row);
+        bench.Selection.Select(StartOf(row), EndOf(row));
+
+        await bench.CopyAsync(isMoreThanShown: true);
+
+        bench.Selection.Notice.ShouldBe("Copied 3 lines, more than the screen shows.");
+        bench.Said.ShouldBe(["Copied", bench.Selection.Notice]);
+        bench.Time.Advance(ThreadSelection.NoticeStays);
+        bench.Selection.HasNotice.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_copy_still_being_made_does_not_take_the_place_of_a_later_one()
+    {
+        AgentBlockRow row = Paragraph(1, "abc");
+        using SelectionBench bench = new(row);
+        bench.Selection.Select(StartOf(row), EndOf(row));
+        Task late;
+        using (bench.Ui.Hold())
+        {
+            Task queued = bench.Ui.QueuedAsync();
+            late = bench.Selection.CopyAsync(false);
+            await queued;
+            bench.Selection.CopyInstead("a table");
+        }
+
+        await late;
+        bench.Copied.ShouldBe(["a table"]);
+    }
+
+    [Fact]
+    public async Task Nothing_that_names_itself_holds_what_is_selected()
+    {
+        AgentBlockRow row = Paragraph(1, Canary);
+        ToolCallRow call = Opened(2, Canary, Canary);
+        using SelectionBench bench = new(row, call);
+        bench.Selection.Select(StartOf(row), EndOf(call));
+        await bench.CopyAsync(isMoreThanShown: true);
+        await bench.Selection.TakenAsync();
+
+        RowText text = row.TextAt(Width)!;
+        object[] named =
+        [
+            bench.Selection, text, text.Parts[0], new SelectedRow(text, row.Selected!.Value, true), row.Selected.Value, StartOf(row), row, call,
+            PlainText.Of([new SelectedRow(text, row.Selected.Value, true)])!, call.OutputRows[0], At(row, 3),
+        ];
+        named.Select(one => one.ToString()).ShouldAllBe(name => !name!.Contains(Canary));
+        bench.Said.ShouldAllBe(said => !said.Contains(Canary));
+        bench.Copied.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task All_of_a_thread_has_what_is_loaded_for_it()
+    {
+        AgentBlockRow row = Paragraph(3, "new");
+        using SelectionBench bench = new(row);
+        bench.Selection.LoadAll = () =>
+        {
+            if (bench.Rows.Count == 1)
+            {
+                bench.Rows.InsertRange(0, [Paragraph(1, "old")]);
+            }
+
+            return Task.CompletedTask;
+        };
+
+        await bench.Selection.SelectAllAsync();
+
+        (await bench.CopyAsync()).ShouldBe("old\n\nnew");
+        bench.Rows.Add(Paragraph(4, "later"));
+        (await bench.CopyAsync()).ShouldBe("old\n\nnew");
+    }
+}

@@ -1,0 +1,174 @@
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Windowing;
+using Saffron.UI.Design;
+using Saffron.UI.Threads;
+
+namespace Saffron.UI.Selecting;
+
+/// <summary>The text of a reply's block and of the user's message, as their views draw it (feature 0048, AC-4).</summary>
+internal static class ReplyTexts
+{
+    private const string Step = "  ";
+    private const string Bullet = "- ";
+
+    public static RowText OfMessage(string text) => new(RowShape.Block, () => [new RowPart(0, text) { HasLines = true }]);
+
+    /// <param name="canPress">Whether links can be pressed: without that they are drawn with their address.</param>
+    public static RowText? Of(TextBlock block, bool canPress) => block.Kind == TextBlockKind.Rule ? null
+        : new RowText(block.Kind == TextBlockKind.ListItem ? RowShape.Item : RowShape.Block, () => Parts(block, canPress))
+        {
+            Mark = block.Kind != TextBlockKind.ListItem ? string.Empty : IsCounted(block) ? block.Marker + " " : block.IsDone is { } done ? ReplyText.Box(done) + " " : Bullet,
+            Indent = string.Concat(Enumerable.Repeat(Step, Math.Max(0, block.ListDepth - (block.Kind == TextBlockKind.ListItem ? 1 : 0)))),
+        };
+
+    /// <summary>The first letters of a block still arriving: its source, as it is drawn until it closes.</summary>
+    public static RowText OfTail(TextBlockKind kind, string text) => new(kind == TextBlockKind.ListItem ? RowShape.Item : RowShape.Block, () => [new RowPart(0, text) { HasLines = true }]);
+
+    /// <summary>A cell's place among a table's parts.</summary>
+    public static int CellId(int row, int column, int columns) => (row * columns) + column;
+
+    /// <summary>What is drawn of a block's words: a task's box is in them where a number is its mark.</summary>
+    public static IReadOnlyList<TextSpan> Words(TextBlock block) => block is { Kind: TextBlockKind.ListItem, IsDone: { } done } && IsCounted(block)
+        ? [new TextSpan(ReplyText.Box(done) + " "), .. block.Spans] : block.Spans;
+
+    /// <summary>The item's mark is a number.</summary>
+    public static bool IsCounted(TextBlock block) => block.Marker is { Length: > 0 } marker && char.IsAsciiDigit(marker[0]);
+
+    private static IReadOnlyList<RowPart> Parts(TextBlock block, bool canPress)
+    {
+        if (block is not { Kind: TextBlockKind.Table, Table: { Columns.Count: > 0 } table })
+        {
+            bool isSource = block.Kind is TextBlockKind.Code or TextBlockKind.Table;
+            return [Part(0, ReplyText.Shown(Words(block), canPress), string.Empty) with { IsLiteral = isSource, HasLines = isSource }];
+        }
+
+        int columns = table.Columns.Count;
+        return
+        [
+            .. table.Rows.Prepend(table.Header).SelectMany((cells, row) => cells.Select((cell, column) =>
+                Part(CellId(row, column, columns), ReplyText.Shown(cell.Spans, canPress), column > 0 ? "\t" : row > 0 ? "\n" : string.Empty))),
+        ];
+    }
+
+    private static RowPart Part(int id, IReadOnlyList<TextSpan> spans, string before)
+    {
+        List<TextPart> literals = [];
+        int at = 0;
+        foreach (TextSpan span in spans)
+        {
+            if (span.Style.HasFlag(SpanStyle.Code))
+            {
+                literals.Add(new TextPart(at, span.Text.Length));
+            }
+
+            at += span.Text.Length;
+        }
+
+        return new RowPart(id, ReplyText.Plain(spans), before) { Literals = literals };
+    }
+}
+
+/// <summary>
+/// The text of a tool call, as its view draws it at a width (feature 0048, AC-4): what doesn't fit is cut here, for the view and for the copy alike. All of a closed row is
+/// what it draws; an opened one has every line it holds too (AC-4d).
+/// </summary>
+internal static class CallTexts
+{
+    public const int Name = 0;
+    public const int Target = 1;
+    public const int Network = 2;
+    public const int Status = 3;
+    public const int Tail = 4;
+    public const int Source = 6;
+    public const int Registries = 7;
+
+    /// <summary>From here on a part comes and goes as the row opens and closes, which changes nothing else of it.</summary>
+    public const int AllowedBy = 9;
+    public const int Input = 10;
+    public const int Result = 11;
+
+    /// <summary>The first line of an output that was shown first; the ones before it leave the numbers free, for lines a later text has before these.</summary>
+    public const int FirstLine = 1 << 24;
+
+    private const string Beside = "  ";
+    private const string Under = "\n";
+
+    /// <summary>The room for a call's line in a list so wide.</summary>
+    public static double LineRoom(double width) => Math.Max(0, width - (2 * (Metrics.Transcript.PaddingHorizontal + Metrics.ToolBox.SideInset)));
+
+    public static double TargetRoom(ToolCallRow row, double width) =>
+        LineRoom(width) - row.NameWidth - row.StatusWidth - row.TerminalWidth - row.NetworkWidth - (2 * Metrics.ToolBox.ColumnGap);
+
+    /// <summary>The room for the lines behind the rule.</summary>
+    public static double TailRoom(double width) => UnderRoom(width) - Metrics.ToolBox.TailRule - Metrics.ToolBox.TailRuleGap;
+
+    /// <summary>The room for the lines under those.</summary>
+    public static double UnderRoom(double width) => LineRoom(width) - Metrics.ToolBox.TailIndent;
+
+    public static string NameOf(ToolCallRow row) => DrawnCells.CutEnd(row.ShownTool, Cells(row.NameWidth, Metrics.ToolBox.TargetFontSize));
+
+    /// <summary>A path is cut in its middle, and then at its start, so that its file's name stays; a command at its end.</summary>
+    public static string TargetOf(ToolCallRow row, double width) => TargetOf(row.Target, row.Kind, width <= 0 ? 0 : Cells(Math.Max(1, TargetRoom(row, width)), Metrics.ToolBox.TargetFontSize));
+
+    public static string TailOf(string line, double width) => DrawnCells.CutEnd(line, Cells(TailRoom(width), Metrics.ToolBox.StatusFontSize));
+
+    public static string UnderOf(string line, double width) => DrawnCells.CutEnd(line, Cells(UnderRoom(width), Metrics.ToolBox.StatusFontSize));
+
+    public static RowText Of(ToolCallRow row, double width)
+    {
+        // What the row says now; the cutting can wait for whoever needs it.
+        (string tool, double nameWidth, string target, ToolKind kind) = (row.ShownTool, row.NameWidth, row.Target, row.Kind);
+        double room = width <= 0 ? 0 : Math.Max(1, TargetRoom(row, width));
+        (bool network, string status, IReadOnlyList<string> tail, string source, IReadOnlyList<string> registries) = (row.Network, row.StatusText, row.TailLines, row.SourceLine, row.RegistryLines);
+        OpenedOutput? boxes = row.IsMeasured ? row.Boxes : null;
+        string allowedBy = boxes is null ? string.Empty : row.AllowedBy;
+        OutputLine[] lines = row.IsOpen && boxes is null ? [.. row.OutputRows.Rows] : [];
+        int first = row.FirstLinePart;
+        return new RowText(RowShape.Call, () =>
+        {
+            List<RowPart> parts =
+            [
+                Line(Name, DrawnCells.CutEnd(tool, Cells(nameWidth, Metrics.ToolBox.TargetFontSize)), string.Empty),
+                Line(Target, TargetOf(target, kind, Cells(room, Metrics.ToolBox.TargetFontSize)), Beside),
+            ];
+            if (network)
+            {
+                parts.Add(Line(Network, RunSentences.NetworkLabel, Beside));
+            }
+
+            parts.Add(Line(Status, status, Beside));
+            parts.AddRange(tail.Select((line, index) => UnderLine(Tail + index, TailOf(line, width))));
+            if (source.Length > 0)
+            {
+                parts.Add(UnderLine(Source, UnderOf(source, width)));
+            }
+
+            parts.AddRange(registries.Select((line, index) => UnderLine(Registries + index, UnderOf(line, width))));
+            if (allowedBy.Length > 0)
+            {
+                parts.Add(UnderLine(AllowedBy, allowedBy) with { IsLiteral = false });
+            }
+
+            if (boxes is { Input: { } input, Result: { } result })
+            {
+                parts.Add(UnderLine(Input, input.Text) with { HasLines = true });
+                parts.Add(UnderLine(Result, result.Text) with { HasLines = true });
+            }
+
+            parts.AddRange(lines.Select((line, index) => UnderLine(first + index, line.Text)));
+            return parts;
+        });
+    }
+
+    private static string TargetOf(string target, ToolKind kind, double cells)
+    {
+        string shown = ToolTargets.Cut(target, kind, (int)cells);
+        return kind == ToolKind.File ? DrawnCells.CutStart(shown, cells) : DrawnCells.CutEnd(shown, cells);
+    }
+
+    private static double Cells(double width, double fontSize) => ToolTargets.CharactersThatFit(Math.Floor(width), fontSize);
+
+    private static RowPart Line(int id, string text, string before) => new(id, text, before) { IsLiteral = true, IsOfLine = true };
+
+    private static RowPart UnderLine(int id, string text) => new(id, text, Under, Beside) { IsLiteral = true };
+}

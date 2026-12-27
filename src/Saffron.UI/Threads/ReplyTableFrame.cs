@@ -6,6 +6,7 @@ using Saffron.Contracts.Threads;
 using Saffron.Contracts.Windowing;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Threads;
 
@@ -13,18 +14,20 @@ namespace Saffron.UI.Threads;
 /// A reply's table with what is round it: it scrolls sideways in itself when it is wider than the thread, and is one keyboard stop, named with
 /// its columns and rows. Left and Right scroll a wide one, and Ctrl+C copies its source, so that a keyboard user can take its text out too.
 /// </summary>
-internal sealed class ReplyTableFrame : Border, IHoldsStops
+internal sealed class ReplyTableFrame : Border, IHoldsStops, ISelectionBox
 {
     private const int LongestName = 200;
 
-    private readonly ReplyTable _table = new();
+    private readonly ReplyTable _table;
     private readonly Scroller _scroller;
     private AgentBlockRow? _row;
 
     bool IHoldsStops.HoldsStops => _table.HasLinks;
 
-    public ReplyTableFrame()
+    /// <param name="inThread">Its cells are part of the thread's selection.</param>
+    public ReplyTableFrame(bool inThread = false)
     {
+        _table = new ReplyTable(inThread);
         _scroller = new Scroller(this) { Orientation = ScrollOrientation.Horizontal, StyleClass = [ControlClasses.NoStop], Content = _table };
         StrokeThickness = 0;
         Content = _scroller;
@@ -34,6 +37,28 @@ internal sealed class ReplyTableFrame : Border, IHoldsStops
     }
 
     internal ReplyTable Table => _table;
+
+    View ISelectionBox.Pane => _scroller;
+
+    bool ISelectionBox.Scrolls => _row?.TableLayout is { IsWide: true };
+
+    IEnumerable<PartLabel> ISelectionBox.Texts => _table.Texts;
+
+    (int First, int Last) ISelectionBox.Parts => (0, int.MaxValue - 1);
+
+    bool ISelectionBox.ScrollBy(double x, double y) => ScrollBy(x);
+
+    private bool ScrollBy(double step)
+    {
+        double to = _row?.TableLayout is { } layout ? Math.Clamp(_scroller.ScrollX + step, 0, Math.Max(0, layout.Width - layout.Room)) : 0;
+        if (to == _scroller.ScrollX)
+        {
+            return false;
+        }
+
+        _ = _scroller.ScrollToAsync(to, 0, false);
+        return true;
+    }
 
     public void Show(AgentBlockRow? row)
     {
@@ -70,13 +95,12 @@ internal sealed class ReplyTableFrame : Border, IHoldsStops
             return true;
         }
 
-        if (chord.Modifiers != KeyModifiers.None || chord.Key is not (KeyboardStop.Left or KeyboardStop.Right) || _row?.TableLayout is not { IsWide: true } layout)
+        if (chord.Modifiers != KeyModifiers.None || chord.Key is not (KeyboardStop.Left or KeyboardStop.Right) || _row?.TableLayout is not { IsWide: true })
         {
             return false;
         }
 
-        double step = chord.Key == KeyboardStop.Left ? -Metrics.ReplyTable.SidewaysStep : Metrics.ReplyTable.SidewaysStep;
-        _ = _scroller.ScrollToAsync(Math.Clamp(_scroller.ScrollX + step, 0, layout.Width - layout.Room), 0, false);
+        _ = ScrollBy(chord.Key == KeyboardStop.Left ? -Metrics.ReplyTable.SidewaysStep : Metrics.ReplyTable.SidewaysStep);
         return true;
     }
 

@@ -47,8 +47,7 @@ public interface IWatchesTheView
 /// which the backend's <c>CollectionView</c> cannot be. Cross-platform MAUI only. One tall canvas in a
 /// scroll view; row views are pooled and placed for the rows in and near the viewport; a row is measured
 /// when it is first shown and when its content changed, and never otherwise; the arithmetic is
-/// <see cref="VirtualListLayout"/>. Gaps recorded, not built: selection across rows, and accessibility of
-/// rows that are not realised.
+/// <see cref="VirtualListLayout"/>. A gap recorded, not built: accessibility of rows that are not realised.
 /// </summary>
 public sealed class VirtualList : ScrollView
 {
@@ -642,7 +641,76 @@ public sealed class VirtualList : ScrollView
         }
     }
 
-    private bool CanBeSeen() => IsInAShownPlace() && Height > 0 && !IsCovered && !IsBringing;
+    /// <summary>
+    /// The user holds a selection in the rows and may move the view with it (feature 0048, AC-6): what comes by isn't read, so no row counts as seen until they let go, and
+    /// then from the beginning. The list doesn't follow its end meanwhile; it does again after, unless they moved it, or when a row came that waits for them.
+    /// </summary>
+    internal bool IsSelecting
+    {
+        get;
+        set
+        {
+            if (field == value)
+            {
+                return;
+            }
+
+            field = value;
+            if (value)
+            {
+                (_followsAfter, _revealsAfter) = (StickToBottom, false);
+                StopFollowing();
+            }
+
+            TellTheView(scrolled: false);
+            if (!value && (_followsAfter || _revealsAfter))
+            {
+                OnEndRevealed();
+            }
+        }
+    }
+
+    private bool _followsAfter;
+    private bool _revealsAfter;
+
+    /// <summary>Moves the view by a step of a selection's (<see cref="IsSelecting"/>), as far as there is to go. False when it was there.</summary>
+    internal bool ScrollBySelection(double step)
+    {
+        double from = _restore is null ? ScrollY : ScrollTarget() ?? ScrollY;
+        double target = Math.Clamp(from + step, 0, Math.Max(0, Extent - Height));
+        if (Math.Abs(target - from) <= ScrollTolerance)
+        {
+            return false;
+        }
+
+        UserScrolled?.Invoke();
+        _followsAfter = false;
+        _layout.UserScrolledTo(target, Viewport);
+        _layout.StickToBottom = false;
+        _restore = AnchorAtScroll(target);
+        TellFollowing();
+        PostScroll();
+        return true;
+    }
+
+    /// <summary>The rows that have a view, by their place.</summary>
+    internal IEnumerable<(int Index, View View)> RealisedRows =>
+        new[] { _range, _reached }.SelectMany(range => Enumerable.Range(range.First, Math.Max(0, range.Last - range.First + 1))).Distinct().Order()
+            .Select(index => (index, RealisedViewAt(index))).Where(row => row.Item2 is not null).Select(row => (row.index, row.Item2!));
+
+    /// <summary>Rows got views, or lost them.</summary>
+    internal event Action? RowsPlaced;
+
+    /// <summary>The list, or what it is in, was hidden: the user is somewhere else.</summary>
+    internal event Action? Hidden;
+
+    /// <summary>The list is on the screen, whether or not something lies over it.</summary>
+    internal bool IsShown => Height > 0 && IsInAShownPlace();
+
+    /// <summary>Where a row begins, from the list's top edge, also one without a view.</summary>
+    internal double ShownTopOf(int index) => TopInset + _layout.TopOf(index) - ScrollY;
+
+    private bool CanBeSeen() => IsInAShownPlace() && Height > 0 && !IsCovered && !IsBringing && !IsSelecting;
 
     /// <summary>Neither the list nor what it is in is hidden: a page left for Settings hides the workspace, and its lists stay visible themselves.</summary>
     private bool IsInAShownPlace()
@@ -714,6 +782,10 @@ public sealed class VirtualList : ScrollView
     {
         _wasHidden = true;
         TellTheView(scrolled: false);
+        if (!IsInAShownPlace())
+        {
+            Hidden?.Invoke();
+        }
 
         // Shown again with what it is in, at the place and the size it had: without this no layout need come.
         ((IView)this).InvalidateMeasure();
@@ -735,6 +807,13 @@ public sealed class VirtualList : ScrollView
 
     private void OnEndRevealed()
     {
+        if (IsSelecting)
+        {
+            // Not from under the pointer that holds a selection.
+            _revealsAfter = true;
+            return;
+        }
+
         _layout.StickToBottom = true;
         _restore = null;
         TellFollowing();
@@ -832,6 +911,7 @@ public sealed class VirtualList : ScrollView
             ReleaseOutside(source);
             PutInOrder(source);
             ShowParts(source, offset, _layout.StickToBottom ? Math.Max(0, Extent - Height - TopInset) : _layout.OffsetOf(anchor));
+            RowsPlaced?.Invoke();
 
             if (!_layout.StickToBottom && Math.Abs(_layout.OffsetOf(anchor) - offset) > ScrollTolerance)
             {
@@ -1040,7 +1120,9 @@ public sealed class VirtualList : ScrollView
         }
     }
 
-    private static bool HoldsFocus(View view) => Holds(view, ContentButton.KeyboardFocused) || Holds(view, KeyboardStop.Focused);
+    // A text that a press gave the keyboard is neither: only the platform knows of it. Let go of, GTK would give the keyboard to what comes next, a card's button (feature 0048, AC-6).
+    private static bool HoldsFocus(View view) => Holds(view, ContentButton.KeyboardFocused) || Holds(view, KeyboardStop.Focused)
+        || (view is Selecting.IDrawsSelection && KeyboardFocus.IsInPlatform?.Invoke(view) == true);
 
     private static bool Holds(View view, Element? focus)
     {

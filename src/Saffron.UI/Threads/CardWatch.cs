@@ -68,6 +68,7 @@ internal sealed class CardWatch(View row, Func<IReadOnlyList<View>> asked, Layou
 
         Rest();
         _sight?.IsSettling = false;
+        _sight?.IsSelecting = false;
         (_sight, _frames, _restart, _rested) = (null, null, null, null);
         _view = default;
     }
@@ -75,6 +76,8 @@ internal sealed class CardWatch(View row, Func<IReadOnlyList<View>> asked, Layou
     /// <summary>What is shown of the row, after a scroll or a layout (<see cref="IWatchesTheView.InView"/>).</summary>
     public void InView((double Top, double Bottom) view, bool scrolled, bool settling)
     {
+        _sight?.IsSelecting = VirtualList.Around(row) is { IsSelecting: true };
+
         // Told the same again after a paint, the list has not followed.
         bool isStillToMove = settling && (view != _view || _placesAsked);
         _view = view;

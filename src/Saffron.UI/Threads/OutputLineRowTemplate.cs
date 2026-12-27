@@ -13,26 +13,40 @@ public sealed class OutputLineRowTemplate : IVirtualRowTemplate
 {
     private static readonly object Line = new();
 
-    public static OutputLineRowTemplate Instance { get; } = new();
+    private readonly bool _inThread;
+
+    private OutputLineRowTemplate(bool inThread) => _inThread = inThread;
+
+    public static OutputLineRowTemplate Instance { get; } = new(inThread: false);
+
+    /// <summary>In a thread, whose selection goes through the lines (feature 0048).</summary>
+    public static OutputLineRowTemplate InThread { get; } = new(inThread: true);
+
+    /// <summary>The label of a line's view.</summary>
+    internal static SelectableLabel LabelOf(View line) => ((RowView)line).Text;
 
     public object KeyOf(object row) => Line;
 
-    public View Create(object key) => new RowView();
+    public View Create(object key) => new RowView(_inThread);
 
     private sealed class RowView : ContentView
     {
-        private readonly SelectableLabel _text = new() { LineBreakMode = LineBreakMode.NoWrap };
+        private readonly SelectableLabel _text;
 
-        public RowView()
+        public RowView(bool inThread)
         {
+            _text = new SelectableLabel { LineBreakMode = LineBreakMode.NoWrap, IsPartOfSelection = inThread };
             _text.SetDynamicResource(StyleProperty, TextStyles.ToolTail);
             Content = _text;
         }
+
+        public SelectableLabel Text => _text;
 
         protected override void OnBindingContextChanged()
         {
             base.OnBindingContextChanged();
             OutputLine? line = BindingContext as OutputLine;
+            _text.SelectedPart = null;
 
             // An empty line keeps its height: a label with no text measures to nothing on GTK.
             _text.Text = line is { Text.Length: > 0 } ? line.Text : " ";

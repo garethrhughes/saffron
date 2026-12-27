@@ -6,6 +6,7 @@ using Saffron.Contracts.Threads;
 using Saffron.Contracts.Windowing;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Threads;
 
@@ -38,7 +39,18 @@ internal sealed class ReplyTable : Layout, ICellMeasure
     // The rows with a link that can be pressed, from the first to the last.
     private int[] _linkRows = [];
 
-    public ReplyTable() => AddMeasure(_headerMeasure);
+    private readonly bool _inThread;
+
+    /// <param name="inThread">Its cells are part of the thread's selection.</param>
+    public ReplyTable(bool inThread = false)
+    {
+        _inThread = inThread;
+        AddMeasure(_headerMeasure);
+    }
+
+    /// <summary>The cells that have views, in the order they are read.</summary>
+    public IEnumerable<PartLabel> Texts => _table is not { } table ? [] : _shown.OrderBy(row => row.Key)
+        .SelectMany(row => row.Value.Cells.Take(table.Columns.Count).Select((cell, column) => PartLabel.Of(ReplyTexts.CellId(row.Key, column, table.Columns.Count), cell)));
 
     private IEnumerable<SelectableLabel> Measuring => _columnMeasures.Prepend(_headerMeasure);
 
@@ -123,9 +135,9 @@ internal sealed class ReplyTable : Layout, ICellMeasure
 
     protected override ILayoutManager CreateLayoutManager() => new Manager(this);
 
-    private static SelectableLabel CellLabel(bool isHeader)
+    private static SelectableLabel CellLabel(bool isHeader, bool inThread = false)
     {
-        SelectableLabel label = new() { StyleClass = [ControlClasses.NoStop, ControlClasses.NoHyphens], LineBreakMode = LineBreakMode.CharacterWrap };
+        SelectableLabel label = new() { IsPartOfSelection = inThread, StyleClass = [ControlClasses.NoStop, ControlClasses.NoHyphens], LineBreakMode = LineBreakMode.CharacterWrap };
         label.SetDynamicResource(StyleProperty, isHeader ? TextStyles.ThreadHeading : TextStyles.ThreadText);
         label.SetDynamicResource(Label.TextColorProperty, isHeader ? "Color.TitleInk" : "Color.TextPrimary");
         return label;
@@ -227,7 +239,7 @@ internal sealed class ReplyTable : Layout, ICellMeasure
         views.Line.IsVisible = true;
         while (views.Cells.Count < columns)
         {
-            SelectableLabel cell = CellLabel(isHeader);
+            SelectableLabel cell = CellLabel(isHeader, _inThread);
             views.Cells.Add(cell);
             views.Links.Add(null);
             Add(cell);
@@ -292,6 +304,7 @@ internal sealed class ReplyTable : Layout, ICellMeasure
         foreach (SelectableLabel cell in views.Cells)
         {
             cell.IsVisible = false;
+            cell.SelectedPart = null;
             ReplyText.Clear(cell);
         }
 

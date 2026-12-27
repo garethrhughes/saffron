@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Threads;
 
@@ -26,7 +27,11 @@ public enum GroupPosition
 public enum ToolStatusMark { None, Working, NeedsYou }
 
 /// <summary>One line of a command's opened output (feature 0022, AC-3); a note ("The rest of the output wasn't kept.") in the secondary ink.</summary>
-public sealed record OutputLine(string Text, bool IsNote = false);
+public sealed record OutputLine(string Text, bool IsNote = false)
+{
+    /// <summary>Its name alone: a log or an exception must never hold the output.</summary>
+    public override string ToString() => nameof(OutputLine);
+}
 
 /// <summary>What an opened row shows: a command's lines, or for a call of a connection's tool what the agent gave it and what came back, each a text in a box of its own.</summary>
 public sealed record OpenedOutput(OutputLine[] Lines)
@@ -448,6 +453,18 @@ public sealed partial class ToolCallRow : TranscriptRow
         return Height != before;
     }
 
+    internal override bool HasText => true;
+
+    internal override bool IsTextFixed => false;
+
+    internal override RowText? TextAt(double width) => CallTexts.Of(this, width);
+
+    /// <summary>
+    /// The number of the first line there is of the opened output, among the row's parts (feature 0048): a line keeps its own while the lines before it are dropped, and
+    /// the lines of another text have others.
+    /// </summary>
+    internal int FirstLinePart { get; private set; } = CallTexts.FirstLine;
+
     private void Toggle()
     {
         if (!CanOpen)
@@ -492,7 +509,12 @@ public sealed partial class ToolCallRow : TranscriptRow
             return;
         }
 
-        ShowWhole([new OutputLine(RunSentences.ReadingOutput, IsNote: true)]);
+        // The lines a command showed as it ran stay until the kept ones are read: they are the same, and what is selected in them stays.
+        if (!_showsLive)
+        {
+            ShowWhole([new OutputLine(RunSentences.ReadingOutput, IsNote: true)]);
+        }
+
         if (_reading)
         {
             return;
@@ -532,6 +554,8 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// <summary>The kept output, or a note: the rows set whole, read from their top.</summary>
     private void ShowWhole(OutputLine[] lines)
     {
+        // The kept output of a command that has just ended has the lines that were shown, after those the live text had dropped: they are the same lines.
+        FirstLinePart = _showsLive && Selected is not null && LiveIn(OutputRows.Rows, lines) is { } before ? FirstLinePart - before : FirstLinePart + OutputRows.Count;
         _showsLive = false;
         _longestLine = lines.Length == 0 ? 0 : lines.Max(line => line.Text.Length);
         OutputRows.Reset(lines);
@@ -552,11 +576,14 @@ public sealed partial class ToolCallRow : TranscriptRow
         {
             _showsLive = true;
             _longestLine = 0;
+            FirstLinePart += OutputRows.Count;
             OutputRows.Reset([]);
         }
 
         IReadOnlyList<OutputLine> shown = OutputRows.Rows;
-        OutputRows.RemoveRange(0, DroppedAtTop(shown, lines, written));
+        int dropped = DroppedAtTop(shown, lines, written);
+        FirstLinePart += dropped;
+        OutputRows.RemoveRange(0, dropped);
         int same = 0;
         while (same < shown.Count && same < lines.Length && shown[same] == lines[same])
         {
@@ -594,6 +621,25 @@ public sealed partial class ToolCallRow : TranscriptRow
         }
 
         return 0;
+    }
+
+    private const int MostLinesSince = 32;
+
+    /// <summary>How many lines of the kept output come before the ones shown live; null when they aren't in it. The last may have been cut short.</summary>
+    private static int? LiveIn(IReadOnlyList<OutputLine> live, OutputLine[] kept)
+    {
+        // The live lines are the last of it, but for a line that has come since and what Saffron says under them.
+        int compared = Math.Max(1, live.Count - 1);
+        int last = kept.Length - compared;
+        for (int first = last; live.Count > 0 && first >= Math.Max(0, last - MostLinesSince); first--)
+        {
+            if (kept[first] == live[0] && Enumerable.Range(1, compared - 1).All(index => kept[first + index] == live[index]))
+            {
+                return first;
+            }
+        }
+
+        return null;
     }
 
     private void Changed()
