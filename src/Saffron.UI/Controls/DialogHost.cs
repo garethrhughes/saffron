@@ -1125,6 +1125,9 @@ public sealed class DialogHost : ContentView
                     span.FontSize = Metrics.ImportDialog.LiteralSize;
                     span.SetDynamicResource(Span.TextColorProperty, "Color.TitleInk");
                     break;
+                case DialogRunStyle.Warn:
+                    span.SetDynamicResource(Span.TextColorProperty, "Color.Warn");
+                    break;
                 default:
                     break;
             }

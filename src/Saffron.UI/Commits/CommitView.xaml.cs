@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Shapes;
+using Saffron.UI.Controls;
 using Saffron.UI.Design;
 
 namespace Saffron.UI.Commits;
@@ -12,6 +13,10 @@ public sealed partial class CommitView : ContentView, IRuleMenuHost
     public CommitView()
     {
         InitializeComponent();
+        foreach (RefusalView refusal in new[] { MergeKept, ReadFailed, Refused })
+        {
+            refusal.WhyButton.Clicked += (_, _) => _panel?.AllowDrafts();
+        }
     }
 
     /// <summary>A push started: the keyboard moves to Cancel, which takes the primary button's place (review of stream C, minor 10).</summary>
@@ -30,6 +35,9 @@ public sealed partial class CommitView : ContentView, IRuleMenuHost
             _panel.CancelPushFocusRequested += FocusCancelPush;
             _panel.PropertyChanged += OnPanelChanged;
             CommitButton.AcceptsPointerPress = PushButton.AcceptsPointerPress = OpenPullRequestButton.AcceptsPointerPress = _panel.AcceptsPrimaryPress;
+            Refused.ActionButton.AcceptsPointerPress = _panel.AcceptsPrimaryPress;
+            Refused.ActionButton.AcceptsKeyPress = _panel.AcceptsRefusalKey;
+            Refused.ActionButton.FocusGiven = _panel.RefusalFocusGiven;
         }
     }
 

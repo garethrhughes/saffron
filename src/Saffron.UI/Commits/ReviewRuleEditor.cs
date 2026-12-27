@@ -22,16 +22,21 @@ public sealed partial class ReviewRuleEditor : ObservableObject
     private readonly Func<CancellationToken, Task<IReadOnlyList<AgentChoice>>> _agents;
     private readonly Func<IReadOnlyList<ReviewRequirement>, Task> _save;
     private readonly Action _cancel;
+    private readonly Action? _pressed;
 
     // Each change of the rows: an answer about an earlier one is not about these.
     private int _change;
     private ReviewerRow? _choosing;
 
+    // The rule as the rows last had it from the engine.
+    private IReadOnlyList<ReviewRequirement> _rule;
+
     /// <param name="agents">The agents of the project, as its new-thread form lists them.</param>
     /// <param name="save">Sets the rule; the owner closes the editor, or gives it <see cref="Refuse"/>.</param>
+    /// <param name="pressed">Told of each press on the rows: the user acts in the window, whatever holds them.</param>
     public ReviewRuleEditor(
         IReviewRules rules, IUiDispatcher ui, IReadOnlyList<ReviewRequirement> reviewers, Func<CancellationToken, Task<IReadOnlyList<AgentChoice>>> agents,
-        Func<IReadOnlyList<ReviewRequirement>, Task> save, Action cancel)
+        Func<IReadOnlyList<ReviewRequirement>, Task> save, Action cancel, Action? pressed = null)
     {
         ArgumentNullException.ThrowIfNull(reviewers);
         _rules = rules;
@@ -39,6 +44,8 @@ public sealed partial class ReviewRuleEditor : ObservableObject
         _agents = agents;
         _save = save;
         _cancel = cancel;
+        _pressed = pressed;
+        _rule = reviewers;
         foreach (ReviewRequirement reviewer in reviewers)
         {
             Rows.Add(new ReviewerRow(this, reviewer.Agent, reviewer.Condition, reviewer.FromProject));
@@ -82,6 +89,7 @@ public sealed partial class ReviewRuleEditor : ObservableObject
     [RelayCommand(CanExecute = nameof(CanAdd))]
     private void Add()
     {
+        _pressed?.Invoke();
         Rows.Add(new ReviewerRow(this, string.Empty, string.Empty, fromProject: false));
         _ = Changed();
     }
@@ -102,8 +110,22 @@ public sealed partial class ReviewRuleEditor : ObservableObject
     /// <summary>The engine did not take the rule: it says why, and the rows stay.</summary>
     public void Refuse(string problem) => Problem = problem;
 
+    /// <summary>The rule was given reviewers while the rows are open (a suggestion accepted): each comes in as a row, and what the user has written stays.</summary>
+    public void TakeIn(IReadOnlyList<ReviewRequirement> rule)
+    {
+        ReviewRequirement[] added = [.. rule.Except(_rule).Except(Rows.Select(row => row.Requirement))];
+        _rule = rule;
+        foreach (ReviewRequirement reviewer in added)
+        {
+            Rows.Add(new ReviewerRow(this, reviewer.Agent, reviewer.Condition, reviewer.FromProject));
+        }
+
+        _ = Changed();
+    }
+
     internal void Remove(ReviewerRow row)
     {
+        _pressed?.Invoke();
         CloseMenu();
         Rows.Remove(row);
         _ = Changed();
@@ -111,6 +133,7 @@ public sealed partial class ReviewRuleEditor : ObservableObject
 
     internal async Task ChooseAsync(ReviewerRow row)
     {
+        _pressed?.Invoke();
         if (IsMenuOpen)
         {
             CloseMenu();
@@ -156,6 +179,7 @@ public sealed partial class ReviewRuleEditor : ObservableObject
 
     private void Take(ReviewerRow row, string agent, bool fromProject)
     {
+        _pressed?.Invoke();
         CloseMenu();
         row.Take(agent, fromProject);
         _ = Changed();

@@ -47,7 +47,7 @@ internal sealed partial class ThreadEngine : ICommitService
     internal static readonly AsyncLocal<Func<Task>?> BeforeSecondLook = new();
 
     private static readonly IReadOnlyList<string> CommitEventKinds =
-        [EventKinds.StepStarted, EventKinds.StepFinished, EventKinds.Snapshot, EventKinds.CommitMade];
+        [EventKinds.StepStarted, EventKinds.StepFinished, EventKinds.Snapshot, EventKinds.CommitMade, EventKinds.BranchPushed];
 
     public async Task<CommitState> ReadStateAsync(ThreadId thread, CancellationToken cancellationToken)
     {
@@ -363,6 +363,9 @@ internal sealed partial class ThreadEngine : ICommitService
     {
         /// <summary>The sequence number of the thread's last <c>commit_made</c>, or 0 when it has made none.</summary>
         public long LastCommitSeq { get; init; }
+
+        /// <summary>The commit the thread's last push sent, when the user pressed "Push without hooks" for it; null otherwise.</summary>
+        public string? PushedWithoutHooks { get; init; }
     }
 
     private static bool Working(ThreadEntry entry)
@@ -492,6 +495,7 @@ internal sealed partial class ThreadEngine : ICommitService
             TouchesHooksOrAttributes = paths.Any(path => TouchesHooksOrAttributes(path.Span, hooks.InsideTree)),
             TouchesProjectCommands = paths.Any(path => IsProjectCommandsFile(path.Span, place)),
             Push = push,
+            PushedWithoutHooks = history.PushedWithoutHooks is { } sent && string.Equals(sent, push.Commit, StringComparison.Ordinal),
             PushOn = pushOn,
         };
         return new Prepared(state, paths, covering, history.HooksBaseline, destination);
@@ -573,6 +577,7 @@ internal sealed partial class ThreadEngine : ICommitService
         string? hooksBaseline = null;
         bool ranBefore = false;
         SessionInputs inputs = new(FreshSteps(entry));
+        string? pushedWithoutHooks = null;
         long after = 0;
         while (true)
         {
@@ -614,6 +619,9 @@ internal sealed partial class ThreadEngine : ICommitService
                     case EventKinds.CommitMade:
                         lastCommit = stored;
                         break;
+                    case EventKinds.BranchPushed:
+                        pushedWithoutHooks = ReadPayload(stored.PayloadJson, EventJson.Default.BranchPushedPayload) is { WithoutHooks: true } pushed ? pushed.Commit : null;
+                        break;
                     default:
                         break;
                 }
@@ -637,7 +645,11 @@ internal sealed partial class ThreadEngine : ICommitService
         }
 
         string? committedTree = commit is { ChangedByHooks: true, ReviewedTree: not null } ? commit.Tree : null;
-        return new CommitHistory(executions, failed, made, commit?.ReviewedTree ?? commit?.Tree, hooksBaseline, committedTree) { LastCommitSeq = lastCommit?.Seq ?? 0 };
+        return new CommitHistory(executions, failed, made, commit?.ReviewedTree ?? commit?.Tree, hooksBaseline, committedTree)
+        {
+            LastCommitSeq = lastCommit?.Seq ?? 0,
+            PushedWithoutHooks = pushedWithoutHooks,
+        };
     }
 
     /// <summary>The steps with <c>context: fresh</c> in the thread's own copy of its workflow; none for a copy that cannot be read.</summary>

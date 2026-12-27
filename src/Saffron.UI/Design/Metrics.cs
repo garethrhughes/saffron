@@ -1885,6 +1885,7 @@ public static class Metrics
         /// <summary>A connection's Restart and Remove (Connections): 12 px in 5 by 10.</summary>
         public const double SmallPaddingVertical = 5;
         public const double SmallPaddingHorizontal = 10;
+        public static readonly Thickness SmallPadding = new(SmallPaddingHorizontal, SmallPaddingVertical);
         public const double SmallFontSize = 12;
     }
 

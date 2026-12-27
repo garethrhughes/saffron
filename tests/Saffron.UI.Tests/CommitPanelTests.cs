@@ -310,6 +310,45 @@ public sealed class CommitPanelTests : IDisposable
         await _harness.Ui.Until(() => _panel.ShowsRefusal && !_panel.IsBusy);
     }
 
+    /// <summary>Infosec, L-1: "your hooks run" beside "Saffron won't run them" contradicts it. The lines come back, and are said again, once the refusal is over.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task While_changed_hooks_are_refused_no_line_says_that_hooks_run(bool offers)
+    {
+        PushFacts push = PushFacts.None with { Unavailable = PushUnavailable.None, Remote = "origin", DestinationBranch = "b", Commit = "c1", SomethingToPush = true, PrePushHookWillRun = true };
+        await ShowAsync(State(met: true) with { Hooks = HooksAnswer.Run, HooksWillRun = true, PushOn = true, Push = push });
+        string[] before = _harness.Ui.Run(() => new[] { _panel.HooksLine, _panel.PrePushLine });
+        before.ShouldAllBe(line => line.Length > 0);
+
+        await RefuseForHooksAsync(offers);
+
+        _harness.Ui.Run(() => (_panel.HooksLine, _panel.PrePushLine, _panel.ShowsWarnings)).ShouldBe((string.Empty, string.Empty, false));
+        List<string> said = [];
+        _panel.Announced += said.Add;
+        _harness.World.Commits.NextRefusal = new CommitRefused(CommitRefusal.IndexLocked);
+        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.ShowsRefusal && _panel.HooksLine.Length > 0);
+
+        _harness.Ui.Run(() => new[] { _panel.HooksLine, _panel.PrePushLine }).ShouldBe(before);
+        _harness.Ui.Run(() => said.ToArray()).ShouldBe([_panel.RefusalLine, .. before]);
+    }
+
+    [Fact]
+    public async Task A_commit_made_without_hooks_is_never_said_to_run_them()
+    {
+        await ShowAsync(State(met: true) with { Hooks = HooksAnswer.Run, HooksWillRun = true });
+        await RefuseForHooksAsync();
+        List<string> said = [];
+        _panel.Announced += said.Add;
+        _harness.Time.Advance(CardPointerGuard.Length);
+
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.CommittedLine.Length > 0 && !_panel.IsBusy);
+
+        _harness.Ui.Run(() => said.ToArray()).ShouldNotContain(CommitWarnings.HooksRun);
+    }
+
     [Fact]
     public async Task Commit_without_hooks_sends_the_refused_commit_once_more_without_them_and_the_next_with_them()
     {
@@ -736,6 +775,42 @@ public sealed class CommitPanelTests : IDisposable
         await _harness.Ui.Until(() => !panel.ShowsSuggestion);
 
         (await _harness.World.ReviewRules.ReadAsync(Project, CancellationToken.None)).IsDefault.ShouldBeTrue();
+    }
+
+    /// <summary>Code review, minor: the rows the user has not saved are never dropped by another press on the same section.</summary>
+    [Fact]
+    public async Task Change_pressed_again_keeps_the_rows_as_they_are()
+    {
+        CommitViewModel panel = WithRules();
+        ReviewRuleEditor editor = await EditRuleAsync(panel);
+        _harness.Ui.Run(() => editor.Rows[0].Condition = "mine == true");
+        int brought = 0;
+        panel.PropertyChanged += (_, changed) => brought += changed.PropertyName == nameof(CommitViewModel.RuleEditor) ? 1 : 0;
+
+        await _harness.Ui.RunAsync(() => panel.EditRuleCommand.ExecuteAsync(null));
+
+        _harness.Ui.Run(() => (ReferenceEquals(panel.RuleEditor, editor), editor.Rows[0].Condition, brought)).ShouldBe((true, "mine == true", 1));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Answering_the_suggestion_keeps_the_rows_and_Add_it_adds_its_reviewers_to_them(bool accept)
+    {
+        CommitViewModel panel = WithRules();
+        _harness.World.ReviewRules.Suggest(Project, new RuleSuggestion("s1", [new("infosec", "verdict == \"approved\"")], Problem: null));
+        ReviewRuleEditor editor = await EditRuleAsync(panel);
+        _harness.Ui.Run(() => editor.Rows[0].Condition = "mine == true");
+
+        await _harness.Ui.RunAsync(() => (accept ? panel.AcceptSuggestionCommand : panel.RefuseSuggestionCommand).ExecuteAsync(null));
+        await _harness.Ui.Until(() => !panel.ShowsSuggestion);
+
+        _harness.Ui.Run(() => (ReferenceEquals(panel.RuleEditor, editor), string.Join(", ", editor.Rows.Select(row => row.Agent + ": " + row.Condition))))
+            .ShouldBe((true, accept ? "reviewer: mine == true, infosec: verdict == \"approved\"" : "reviewer: mine == true"));
+        await CheckedAsync(editor);
+        await _harness.Ui.RunAsync(() => editor.SaveCommand.ExecuteAsync(null));
+        _harness.Ui.Run(() => panel.IsEditingRule).ShouldBeFalse();
+        (await _harness.World.ReviewRules.ReadAsync(Project, CancellationToken.None)).Reviewers.Count.ShouldBe(accept ? 2 : 1);
     }
 
     [Fact]

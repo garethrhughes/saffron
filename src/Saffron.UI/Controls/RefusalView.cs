@@ -27,6 +27,7 @@ public sealed class RefusalView : ContentView
 
     private readonly ContentView _mark = new() { VerticalOptions = LayoutOptions.Start, Margin = Metrics.Refusal.MarkMargin };
     private readonly Label _why = Line(TextStyles.CaptionLoose, "Color.TextSecondary");
+    private readonly Label _action = new() { TextType = TextType.Text, VerticalOptions = LayoutOptions.Center };
     private readonly Path _chevron = new() { VerticalOptions = LayoutOptions.Center };
 
     public RefusalView()
@@ -46,9 +47,20 @@ public sealed class RefusalView : ContentView
             Content = new HorizontalStackLayout { Spacing = Metrics.Refusal.ChevronGap, Children = { _chevron, word } },
         };
         WhyButton.Clicked += (_, _) => ShowWhy(!_why.IsVisible);
-        ActionButton = new Button { HorizontalOptions = LayoutOptions.Start, Margin = Metrics.Refusal.ActionMargin };
-        ActionButton.SetDynamicResource(StyleProperty, TextStyles.SmallTextButton);
-        ControlClasses.SetClass(ActionButton, ControlClasses.TextSmallRaised);
+        _action.SetDynamicResource(StyleProperty, TextStyles.CaptionMedium);
+        _action.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
+        Border face = new()
+        {
+            StrokeThickness = Metrics.TextButton.Border,
+            StrokeShape = new RoundRectangle { CornerRadius = Metrics.TextButton.Radius },
+            Padding = Metrics.TextButton.SmallPadding,
+            Content = _action,
+        };
+        face.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
+        face.SetDynamicResource(BackgroundColorProperty, "Color.SurfaceRaised");
+
+        // Not a stock button: what it does can't be taken back, so its owner says which presses count (infosec of 0047 round B, L-3).
+        ActionButton = new ContentButton { Variant = ButtonVariant.Raised, HorizontalOptions = LayoutOptions.Start, Margin = Metrics.Refusal.ActionMargin, Content = face };
         DesignId.SetId(ActionButton, "button:refusal action");
 
         Grid row = new() { ColumnSpacing = Metrics.Refusal.MarkGap, ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)] };
@@ -75,7 +87,7 @@ public sealed class RefusalView : ContentView
 
     public ContentButton WhyButton { get; }
 
-    public Button ActionButton { get; }
+    public ContentButton ActionButton { get; }
 
     public RefusalText? Refusal
     {
@@ -131,7 +143,8 @@ public sealed class RefusalView : ContentView
 
     private void ShowAction()
     {
-        ActionButton.Text = ActionText;
+        _action.Text = ActionText;
+        SemanticProperties.SetDescription(ActionButton, ActionText);
         ActionButton.IsVisible = ActionText.Length > 0;
         ActionButton.Command = ActionCommand;
         ActionButton.IsEnabled = IsActionEnabled;

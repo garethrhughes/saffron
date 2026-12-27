@@ -110,9 +110,51 @@ public sealed class CommitPanelAnswersTests : IDisposable
     {
         await ShowAsync(NothingLeft(Open12));
 
-        _harness.Ui.Run(() => (_panel.ShowsNothingToCommit, _panel.ShowsBranchList, Said(_panel.CommittedRuns), _panel.PushedRow, _panel.PullRequestLinkText, _panel.IsDraftPullRequest, _panel.ShowsCommitButton))
+        _harness.Ui.Run(() => (_panel.ShowsNothingToCommit, _panel.ShowsBranchList, Said(_panel.CommittedRuns), Said(_panel.PushedRuns), _panel.PullRequestLinkText, _panel.IsDraftPullRequest, _panel.ShowsCommitButton))
             .ShouldBe((true, true, "Committed a1b2c3d on feat/provider-interface", "Pushed to origin as feat/provider-interface", "#12 on GitHub", true, false));
         _harness.Ui.Run(() => _panel.CommittedRuns.Single(run => run.Style == DialogRunStyle.Literal).Text).ShouldBe("a1b2c3d");
+    }
+
+    /// <summary>Infosec, L-4: the marks of the thread's own rows, in the same warn ink.</summary>
+    [Theory]
+    [InlineData(false, false, "", "")]
+    [InlineData(true, false, "without review", "")]
+    [InlineData(false, true, "without hooks", "without hooks")]
+    [InlineData(true, true, "without review, without hooks", "without hooks")]
+    public async Task What_was_left_out_of_a_commit_and_a_push_is_marked_in_warn(bool withoutReview, bool withoutHooks, string committed, string pushed)
+    {
+        await ShowAsync(NothingLeft() with { LastCommit = Made with { WithoutReview = withoutReview, WithoutHooks = withoutHooks }, PushedWithoutHooks = withoutHooks });
+
+        _harness.Ui.Run(() => (Marks(_panel.CommittedRuns), Marks(_panel.PushedRuns))).ShouldBe((committed, pushed));
+        _harness.Ui.Run(() => Said(_panel.CommittedRuns)).ShouldBe("Committed a1b2c3d on feat/provider-interface" + (committed.Length > 0 ? ", " + committed : string.Empty));
+        _harness.Ui.Run(() => Said(_panel.PushedRuns)).ShouldBe("Pushed to origin as feat/provider-interface" + (pushed.Length > 0 ? ", " + pushed : string.Empty));
+
+        static string Marks(IReadOnlyList<DialogRun> runs) => string.Join(", ", runs.Where(run => run.Style == DialogRunStyle.Warn).Select(run => run.Text));
+    }
+
+    [Fact]
+    public async Task A_push_just_made_without_hooks_is_marked_before_any_state_says_so()
+    {
+        await ShowAsync(NothingLeft(pushed: false));
+        _harness.World.Commits.NextPushRefusal = new PushRefused(PushRefusal.HooksChanged) { OffersWithoutHooks = true };
+        await _harness.Ui.RunAsync(() => _panel.PushCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.CanGoWithoutHooks && _panel.WithoutHooksText.Length > 0);
+        _harness.Time.Advance(CardPointerGuard.Length);
+
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.PushedLine.Length > 0);
+
+        _harness.Ui.Run(() => (_panel.PushedRuns[^1], _panel.PushedLine.EndsWith(", without hooks", StringComparison.Ordinal))).ShouldBe((new DialogRun("without hooks", DialogRunStyle.Warn), true));
+    }
+
+    /// <summary>Infosec, L-2: a project's own agent is never read as the user's of the same name.</summary>
+    [Fact]
+    public void A_projects_own_reviewer_is_marked_wherever_the_rule_is_said()
+    {
+        CommitSentences.Reviewer(Reviewer("triage", ReviewerStatus.Passed) with { FromProject = true }).ShouldBe("triage · project passed these changes");
+        CommitSentences.Reviewer(Reviewer("triage", ReviewerStatus.Passed)).ShouldBe("triage passed these changes");
+        CommitSentences.RuleSummary(new ReviewRuleView("p", [new("reviewer", "ok == true"), new("triage", "ok == true", FromProject: true)], IsDefault: false, null, null))
+            .ShouldBe("reviewer, triage · project");
     }
 
     [Fact]
@@ -120,7 +162,7 @@ public sealed class CommitPanelAnswersTests : IDisposable
     {
         await ShowAsync(NothingLeft(pushed: false));
 
-        _harness.Ui.Run(() => (Said(_panel.CommittedRuns).Length > 0, _panel.PushedRow, _panel.ShowsPushOffer)).ShouldBe((true, string.Empty, true));
+        _harness.Ui.Run(() => (Said(_panel.CommittedRuns).Length > 0, Said(_panel.PushedRuns), _panel.ShowsPushOffer)).ShouldBe((true, string.Empty, true));
     }
 
     [Fact]

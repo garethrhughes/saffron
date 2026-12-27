@@ -246,7 +246,20 @@ public static class CommitSentences
     public static string Pushed(PushMade made)
     {
         ArgumentNullException.ThrowIfNull(made);
-        return PushedTo(made.Remote, made.DestinationBranch);
+        return string.Concat(PushedRuns(made.Remote, made.DestinationBranch, made.WithoutHooks).Select(run => run.Text));
+    }
+
+    /// <summary>The push made, in the list under "This branch", with what was left out of it.</summary>
+    public static IReadOnlyList<DialogRun> PushedRuns(string remote, string destination, bool withoutHooks) =>
+        [new DialogRun(PushedTo(remote, destination)), .. Marks(withoutReview: false, withoutHooks)];
+
+    private static IEnumerable<DialogRun> Marks(bool withoutReview, bool withoutHooks)
+    {
+        foreach (string mark in new[] { withoutReview ? WithoutReviewMark : null, withoutHooks ? WithoutHooksMark : null }.OfType<string>())
+        {
+            yield return new DialogRun(", ");
+            yield return new DialogRun(mark, DialogRunStyle.Warn);
+        }
     }
 
     /// <summary>The Push button's accessible name, naming the destination (review of stream C, Major 1): "Push to origin, as saffron/…".</summary>
@@ -664,17 +677,21 @@ public static class CommitSentences
     public static string MoreFiles(int count) =>
         string.Create(CultureInfo.InvariantCulture, $"and {count:N0} more {(count == 1 ? "file" : "files")}");
 
+    /// <summary>An agent's name, marked when it is the project's own: it can have the name of the user's (infosec of 0047 round B, L-2).</summary>
+    private static string Owned(string agent, bool fromProject) => fromProject ? $"{agent} {ProjectMark}" : agent;
+
     /// <summary>Provisional (DQ-211): where one reviewer of the rule stands, in plain words.</summary>
     public static string Reviewer(ReviewerCheck check)
     {
         ArgumentNullException.ThrowIfNull(check);
+        string agent = Owned(check.Agent, check.FromProject);
         return check.Status switch
         {
-            ReviewerStatus.Passed => $"{check.Agent} passed these changes",
-            ReviewerStatus.ChangedSinceReview => $"{check.Agent} passed an earlier version, and the files changed since",
-            ReviewerStatus.NotTrusted => $"{check.Agent} reviewed them, but from this project, not trusted",
-            ReviewerStatus.DidNotPass => $"{check.Agent} didn't pass these changes",
-            _ => $"{check.Agent} hasn't reviewed these changes",
+            ReviewerStatus.Passed => $"{agent} passed these changes",
+            ReviewerStatus.ChangedSinceReview => $"{agent} passed an earlier version, and the files changed since",
+            ReviewerStatus.NotTrusted => $"{agent} reviewed them, but from this project, not trusted",
+            ReviewerStatus.DidNotPass => $"{agent} didn't pass these changes",
+            _ => $"{agent} hasn't reviewed these changes",
         };
     }
 
@@ -697,7 +714,8 @@ public static class CommitSentences
         return
         [
             new DialogRun("Committed "), new DialogRun(made.ShortCommit, DialogRunStyle.Literal),
-            new DialogRun($" on {Visible(made.Branch)}" + (made.ChangedByHooks ? ". " + ChangedByHooks : string.Empty)),
+            new DialogRun($" on {Visible(made.Branch)}"), .. Marks(made.WithoutReview, made.WithoutHooks),
+            .. made.ChangedByHooks ? [new DialogRun(". " + ChangedByHooks)] : Array.Empty<DialogRun>(),
         ];
     }
 
@@ -819,6 +837,6 @@ public static class CommitSentences
     public static string RuleSummary(ReviewRuleView view)
     {
         ArgumentNullException.ThrowIfNull(view);
-        return view.Reviewers.Count == 0 ? "No reviewer can be read." : string.Join(", ", view.Reviewers.Select(reviewer => reviewer.Agent)) + (view.IsDefault ? " (the default)" : string.Empty);
+        return view.Reviewers.Count == 0 ? "No reviewer can be read." : string.Join(", ", view.Reviewers.Select(reviewer => Owned(reviewer.Agent, reviewer.FromProject))) + (view.IsDefault ? " (the default)" : string.Empty);
     }
 }

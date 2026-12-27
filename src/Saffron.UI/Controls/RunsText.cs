@@ -25,6 +25,10 @@ internal static class RunsText
             {
                 span.FontFamily = Fonts.Geist600;
             }
+            else if (run.Style == DialogRunStyle.Warn)
+            {
+                span.SetDynamicResource(Span.TextColorProperty, "Color.Warn");
+            }
             else if (run.Style != DialogRunStyle.Plain)
             {
                 span.FontFamily = Fonts.GeistMono400;

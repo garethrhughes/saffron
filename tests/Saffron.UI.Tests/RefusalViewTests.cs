@@ -67,10 +67,10 @@ public sealed class RefusalViewTests
         view.ActionCommand = new RelayCommand(() => pressed++);
         view.ActionText = "Commit without hooks";
 
-        view.ActionButton.Command.Execute(null);
+        view.ActionButton.Command!.Execute(null);
         view.IsActionEnabled = false;
 
-        (view.ActionButton.IsVisible, view.ActionButton.Text, view.ActionButton.IsEnabled, pressed).ShouldBe((true, "Commit without hooks", false, 1));
-        ControlClasses.GetClass(view.ActionButton).ShouldBe(ControlClasses.TextSmallRaised);
+        (view.ActionButton.IsVisible, SemanticProperties.GetDescription(view.ActionButton), view.ActionButton.IsEnabled, pressed).ShouldBe((true, "Commit without hooks", false, 1));
+        view.ActionButton.Content.ShouldNotBeNull().ShouldBeOfType<Border>().Content.ShouldNotBeNull().ShouldBeOfType<Label>().Text.ShouldBe("Commit without hooks");
     }
 }

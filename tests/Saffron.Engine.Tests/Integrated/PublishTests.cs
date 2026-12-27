@@ -877,6 +877,8 @@ public sealed class PublishTests : IAsyncDisposable
         await view.WaitForStateAsync(ThreadState.Done);
         view.Items.OfType<PushItem>().Single().WithoutHooks.ShouldBeTrue();
         JsonElement.Parse(PublishOutputOf()).GetProperty("without_hooks").GetBoolean().ShouldBeTrue();
+        CommitState done = await Commits.ReadStateAsync(thread, Token);
+        (after.PushedWithoutHooks, done.PushedWithoutHooks, done.LastCommit!.WithoutHooks).ShouldBe((false, true, true));
     }
 
     [Fact]

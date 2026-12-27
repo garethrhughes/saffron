@@ -211,6 +211,23 @@ public sealed class PushPanelTests : IDisposable
         _harness.Ui.Run(() => (_panel.WithoutHooksText, _panel.Refusal)).ShouldBe((string.Empty, null));
     }
 
+    /// <summary>Code review, minor: a press that would do nothing is not offered as one that does.</summary>
+    [Fact]
+    public async Task Push_without_hooks_is_disabled_when_the_read_after_the_refusal_finds_nothing_to_push()
+    {
+        await ShowAsync(NothingToCommit(ToOrigin));
+        _harness.World.Commits.NextPushRefusal = new PushRefused(PushRefusal.HooksChanged) { OffersWithoutHooks = true };
+        await _harness.Ui.RunAsync(() => _panel.PushCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.WithoutHooksText.Length > 0 && _panel.CanGoWithoutHooks);
+        List<string?> changed = [];
+        _panel.PropertyChanged += (_, property) => changed.Add(property.PropertyName);
+
+        _harness.World.Commits.Set(NothingToCommit(ToOrigin with { Unavailable = PushUnavailable.Failed }));
+        await _harness.Ui.RunAsync(_panel.RefreshAsync);
+
+        _harness.Ui.Run(() => (_panel.CanGoWithoutHooks, changed.Contains(nameof(CommitViewModel.CanGoWithoutHooks)))).ShouldBe((false, true));
+    }
+
     // AC-10: Push with nothing to commit.
 
     [Fact]

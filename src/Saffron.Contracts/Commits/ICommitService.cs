@@ -188,6 +188,9 @@ public sealed record CommitState(
     /// <summary>Where a push of the thread's branch would go, and whether there is anything to push (feature 0035, AC-5 and AC-10).</summary>
     public PushFacts Push { get; init; } = PushFacts.None;
 
+    /// <summary>The thread's last push sent the commit the branch is at, and the user pressed "Push without hooks" for it (ADR 0075, amendment 8).</summary>
+    public bool PushedWithoutHooks { get; init; }
+
     /// <summary>
     /// The push switch as the user last left it in the thread's project; off the first time (feature 0035, AC-9). On at a <c>publish</c>
     /// step whose <c>pull_request:</c> asks for one (feature 0036, AC-9), whatever the project's value, which is not saved by it.
@@ -249,7 +252,11 @@ public enum ReviewerStatus
 /// <param name="Agent">The reviewer agent's name.</param>
 /// <param name="Condition">What it must return, as the rule writes it, such as <c>verdict in ["pass", "pass_with_comments"]</c>.</param>
 /// <param name="Review">The review this status is about: the one that covers the tree, the newest that passed another, or the one that did not pass. Null for <see cref="ReviewerStatus.NotReviewed"/>.</param>
-public sealed record ReviewerCheck(string Agent, string Condition, ReviewerStatus Status, ReviewRef? Review);
+public sealed record ReviewerCheck(string Agent, string Condition, ReviewerStatus Status, ReviewRef? Review)
+{
+    /// <summary>The rule names the project's own agent of that name (<see cref="ReviewRequirement"/>): whoever can change the project can change it.</summary>
+    public bool FromProject { get; init; }
+}
 
 /// <summary>One reviewer execution in the thread.</summary>
 /// <param name="StepExecutionId">The execution, as the thread's events name it.</param>

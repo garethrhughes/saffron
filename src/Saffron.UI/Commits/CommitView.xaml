@@ -204,7 +204,7 @@
                         <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.SectionGap}" IsVisible="{Binding ShowsBranchList}" d:DesignId.Id="div:this branch">
                             <Label Text="{x:Static m:CommitSentences.ThisBranch}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
                             <c:StatusLine d:DesignId.Id="div:committed" Mark="Done" Runs="{Binding CommittedRuns}" />
-                            <c:StatusLine d:DesignId.Id="div:pushed" Mark="Done" Text="{Binding PushedRow}" />
+                            <c:StatusLine d:DesignId.Id="div:pushed" Mark="Done" Runs="{Binding PushedRuns}" />
                             <!-- Feature 0036 (DQ-254, DQ-255): the pull request opened or found, its link, opened through the engine (AC-14). -->
                             <Grid ColumnDefinitions="Auto,Auto,Auto" ColumnSpacing="{x:Static d:Metrics+StatusLine.Gap}" IsVisible="{Binding HasPullRequest}"
                                   d:DesignId.Id="div:pull request link line">
@@ -240,7 +240,7 @@
                         </VerticalStackLayout>
                         <!-- Feature 0036 (AC-11; DQ-257): how the merge ended. -->
                         <c:StatusLine d:DesignId.Id="span:merge watch line" Mark="{Binding MergeWatchMark}" Text="{Binding MergeWatchLineText}" />
-                        <c:RefusalView d:DesignId.Id="div:worktree kept" Refusal="{Binding MergeKept}" />
+                        <c:RefusalView x:Name="MergeKept" d:DesignId.Id="div:worktree kept" Refusal="{Binding MergeKept}" />
 
                         <!-- Feature 0036 (AC-11; DQ-257): Remove the worktree once merged, for this thread only; with no
                              switch, saying why, for a thread with no worktree. While the merge is watched for, its caption says so. -->
@@ -301,10 +301,10 @@
                     <BoxView HeightRequest="{x:Static d:Metrics+CommitPanel.Rule}" Color="{DynamicResource Color.BorderColor}" />
                     <VerticalStackLayout Padding="{x:Static d:Metrics+CommitPanel.StripPadding}" Spacing="{x:Static d:Metrics+CommitPanel.StripGap}">
                         <!-- DQ-288: why Commit is off after a commit, and the button that reads them again. -->
-                        <c:RefusalView d:DesignId.Id="div:commit read failed" Refusal="{Binding ReadFailed}"
+                        <c:RefusalView x:Name="ReadFailed" d:DesignId.Id="div:commit read failed" Refusal="{Binding ReadFailed}"
                                        ActionText="{x:Static m:CommitSentences.ReadAgain}" ActionCommand="{Binding ReadChangesAgainCommand}" />
                         <!-- DQ-277, DQ-278, DQ-220: a refusal in its parts, with Commit or Push without hooks where only the hooks changed (ADR 0075, amendment 8). -->
-                        <c:RefusalView d:DesignId.Id="div:commit refusal" Refusal="{Binding Refusal}" ActionText="{Binding WithoutHooksText}"
+                        <c:RefusalView x:Name="Refused" d:DesignId.Id="div:commit refusal" Refusal="{Binding Refusal}" ActionText="{Binding WithoutHooksText}"
                                        ActionCommand="{Binding GoWithoutHooksCommand}" IsActionEnabled="{Binding CanGoWithoutHooks}" />
                         <!-- DQ-246: git's own reason for a refused push, under its sentence; redacted by the engine, never logged. -->
                         <Label d:DesignId.Id="span:push git reason" Text="{Binding RefusalDetail}" IsVisible="{Binding ShowsRefusalDetail}" Style="{StaticResource Text.Mono12Wrap}"

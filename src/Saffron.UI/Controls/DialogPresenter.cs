@@ -14,6 +14,9 @@ public enum DialogRunStyle
 
     /// <summary>A name or a path the sentence is about, in Geist Mono 12.5 in the title ink (the import dialog, DQ-87).</summary>
     Literal,
+
+    /// <summary>What was left out, in the warn ink: "without review", "without hooks" (infosec of 0047 round B, L-4).</summary>
+    Warn,
 }
 
 /// <summary>A run of a dialog's text (frame Dialogs: "<b>Compare embedding models</b>. Its messages…").</summary>

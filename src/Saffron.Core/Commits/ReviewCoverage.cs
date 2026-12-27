@@ -70,26 +70,28 @@ internal static class ReviewCoverage
         {
             // A review from a root the rule does not trust is named, so the panel can say why it does not count.
             return reviews.MaxBy(execution => execution.FinishedSeq) is { } untrusted
-                ? (new ReviewerCheck(requirement.Agent, requirement.Condition, ReviewerStatus.NotTrusted, new ReviewRef(untrusted.Id, untrusted.Step, untrusted.At)), null)
-                : (new ReviewerCheck(requirement.Agent, requirement.Condition, ReviewerStatus.NotReviewed, Review: null), null);
+                ? (Of(ReviewerStatus.NotTrusted, new ReviewRef(untrusted.Id, untrusted.Step, untrusted.At)), null)
+                : (Of(ReviewerStatus.NotReviewed, null), null);
         }
 
         if (newest.InputSeq is null)
         {
             // It speaks for the reviewer all the same: an older pass doesn't count in its place.
-            return (new ReviewerCheck(requirement.Agent, requirement.Condition, ReviewerStatus.NotReviewed, Review: null), null);
+            return (Of(ReviewerStatus.NotReviewed, null), null);
         }
 
-        ReviewRef review = new(newest.Id, newest.Step, newest.At);
+        ReviewRef reviewed = new(newest.Id, newest.Step, newest.At);
         if (ReviewedTree(newest, history) != tree)
         {
-            return (new ReviewerCheck(requirement.Agent, requirement.Condition, ReviewerStatus.ChangedSinceReview, review), null);
+            return (Of(ReviewerStatus.ChangedSinceReview, reviewed), null);
         }
 
         bool meets = ReviewRequirements.Parse(requirement, out _) is { } condition && ReviewRequirements.Meets(condition, newest.Output);
         return meets
-            ? (new ReviewerCheck(requirement.Agent, requirement.Condition, ReviewerStatus.Passed, review), newest)
-            : (new ReviewerCheck(requirement.Agent, requirement.Condition, ReviewerStatus.DidNotPass, review), null);
+            ? (Of(ReviewerStatus.Passed, reviewed), newest)
+            : (Of(ReviewerStatus.DidNotPass, reviewed), null);
+
+        ReviewerCheck Of(ReviewerStatus status, ReviewRef? review) => new(requirement.Agent, requirement.Condition, status, review) { FromProject = requirement.FromProject };
     }
 
     /// <summary>

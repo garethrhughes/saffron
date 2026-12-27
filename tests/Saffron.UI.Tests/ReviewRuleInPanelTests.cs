@@ -41,6 +41,74 @@ public sealed class ReviewRuleInPanelTests : IDisposable
         _harness.Dispose();
     }
 
+    private async Task ShowAsync(ReviewCheck check)
+    {
+        _harness.World.Commits.Set(new CommitState(Thread, CommitUnavailable.None, "tree-1", [new("1", ChangeKind.Modified, "a.txt")], MoreFiles: 0, check, LastCommit: null) { ProjectId = Project });
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
+        await _harness.Ui.RunAsync(_panel.RefreshAsync);
+        await _harness.Ui.Until(() => _panel.HasArrived && !_panel.IsDrafting);
+    }
+
+    /// <summary>Infosec of round B, L-3: what the button does is never answered by a key that was down before it was there, nor by one or a click that came too soon.</summary>
+    [Fact]
+    public async Task A_held_key_never_presses_Commit_without_hooks_and_a_click_does_though_a_key_repeats()
+    {
+        await ShowAsync(new ReviewCheck(Met: true, [new ReviewerCheck("reviewer", "ok == true", ReviewerStatus.Passed, null)]));
+        _harness.World.Commits.NextRefusal = new CommitRefused(CommitRefusal.HooksChanged) { OffersWithoutHooks = true };
+        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.ShowsRefusal && !_panel.IsBusy);
+        ContentButton button = _harness.Ui.Run(() => All<RefusalView>().Single(view => DesignId.GetId(view) == "div:commit refusal").ActionButton);
+
+        _harness.Ui.Run(() => (button.AcceptsPointerPress!(), button.AcceptsKeyPress!())).ShouldBe((false, false));
+        _harness.Time.Advance(CardPointerGuard.Length);
+        _harness.Keyboard.IsRepeat = true;
+        _harness.Ui.Post(button.BeginKeyboardPress);
+        _harness.Ui.Post(button.ActivateFromKeyboard);
+        _harness.Ui.Run(() => (button.AcceptsPointerPress!(), button.AcceptsKeyPress!(), _harness.World.Commits.Requests.Count)).ShouldBe((true, false, 1));
+        _harness.Keyboard.IsRepeat = false;
+        _harness.Ui.Run(() => button.AcceptsKeyPress!()).ShouldBeTrue();
+
+        _harness.Ui.Post(() => button.SetKeyboardFocus(true, byUser: false));
+
+        _harness.Ui.Run(() => (button.AcceptsPointerPress!(), button.AcceptsKeyPress!())).ShouldBe((false, false));
+    }
+
+    /// <summary>Code review, minor: as every command of the panel, for a tool that presses no key and no pointer button.</summary>
+    [Theory]
+    [InlineData("Why")]
+    [InlineData("Add")]
+    [InlineData("Remove")]
+    [InlineData("Choose")]
+    public async Task Why_and_each_press_on_the_rules_rows_start_a_held_draft(string press)
+    {
+        await ShowAsync(new ReviewCheck(Met: true, [new ReviewerCheck("reviewer", "ok == true", ReviewerStatus.Passed, null)]));
+        await _harness.Ui.RunAsync(() => _panel.EditRuleCommand.ExecuteAsync(null));
+        ReviewRuleEditor editor = _harness.Ui.Run(() => _panel.RuleEditor).ShouldNotBeNull();
+        int allowed = 0;
+        _panel.DraftsAllowed += () => allowed++;
+
+        _harness.Ui.Post(() =>
+        {
+            switch (press)
+            {
+                case "Why":
+                    All<RefusalView>().ToList().ForEach(view => view.WhyButton.Activate());
+                    break;
+                case "Add":
+                    editor.AddCommand.Execute(null);
+                    break;
+                case "Remove":
+                    editor.Rows[0].RemoveCommand.Execute(null);
+                    break;
+                default:
+                    editor.Rows[0].ChooseCommand.Execute(null);
+                    break;
+            }
+        });
+
+        _harness.Ui.Run(() => allowed).ShouldBe(press == "Why" ? 3 : 1);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -305,10 +305,13 @@ public sealed class FakeCommitService : ICommitService
         }
 
         PushFacts facts = state.Push;
-        _states[request.Thread] = state with { Push = facts with { SomethingToPush = false, UpstreamSet = true }, PublishStep = null };
+        _states[request.Thread] = state with { Push = facts with { SomethingToPush = false, UpstreamSet = true }, PushedWithoutHooks = request.WithoutHooks, PublishStep = null };
         return new BranchPushed(new PushMade(
             facts.Remote!, facts.Branch!, facts.DestinationBranch!, request.Commit, request.Commit[..Math.Min(7, request.Commit.Length)],
-            state.Hooks == HooksAnswer.Run, SetUpstream: !facts.UpstreamSet, DateTimeOffset.UnixEpoch.AddDays(_pushes.Count)));
+            state.Hooks == HooksAnswer.Run && !request.WithoutHooks, SetUpstream: !facts.UpstreamSet, DateTimeOffset.UnixEpoch.AddDays(_pushes.Count))
+        {
+            WithoutHooks = request.WithoutHooks,
+        });
     }
 
     /// <summary>Holds the next push switch before it is kept, once, until it completes (issue #64).</summary>
