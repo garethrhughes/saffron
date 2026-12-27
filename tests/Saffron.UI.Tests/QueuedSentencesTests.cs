@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Saffron.UI.Tests;
 
-/// <summary>Feature 0037, AC-9 and AC-13: what the form's line and a queued thread's composer say (DQ-264, DQ-265, provisional).</summary>
+/// <summary>Feature 0037, AC-9 and AC-13: what the form's line and a queued thread's composer say (DQ-264, DQ-265).</summary>
 public sealed class QueuedSentencesTests
 {
     [Theory]

@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Saffron.UI.Tests;
 
-/// <summary>Feature 0037, AC-12: a row's sentence. WsAll's own are the designer's; every other is provisional (DQ-260).</summary>
+/// <summary>Feature 0037, AC-12: a row's sentence. WsAll's own are the designer's; every other is DQ-260.</summary>
 public sealed class AllThreadsSentencesTests
 {
     private static readonly ProviderWords Words = new("Anthropic", "Claude token", "Claude Code", "2.1.332");

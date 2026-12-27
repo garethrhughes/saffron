@@ -14,7 +14,7 @@ using Xunit;
 
 namespace Saffron.UI.Tests;
 
-/// <summary>Feature 0037, AC-10 and AC-12: getting to All threads and away from it (ADR 0077, point 11; the way back is DQ-263, provisional).</summary>
+/// <summary>Feature 0037, AC-10 and AC-12: getting to All threads and away from it (ADR 0077, point 11; the way back is DQ-263).</summary>
 public sealed class AllThreadsNavigationTests
 {
     private sealed class Chrome : Saffron.Contracts.Windowing.IWindowChrome

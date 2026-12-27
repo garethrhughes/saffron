@@ -14,6 +14,9 @@ public static partial class Fixtures
     /// </summary>
     public const string WsDone = "changes-ws-done";
 
+    /// <summary>WsDone opened from a notification: its draft waits until the user acts, and the panel says so (feature 0047, DQ-268).</summary>
+    public const string HeldDraft = "held-draft";
+
     /// <summary>WsDone's message (lines 128 to 130).</summary>
     public const string WsDoneMessage =
         "Put model calls behind a Provider interface\n\nCore asks the provider for its models and streams through it.\nAdds a contract suite every provider must pass, including cancel.";

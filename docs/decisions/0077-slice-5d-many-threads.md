@@ -102,6 +102,9 @@ needs the user, and clicking it does nothing: `app.open-thread` was never regist
 
     The pill still counts `needs_you` only.
 
+    *Amended 2026-12-27 (the designer's DQ-261, [feature 0047](../features/0047-the-2026-12-27-design-answers.md), round F):* a thread the user stopped is
+    under Done, with Open. One that Saffron stopped, that the user paused or that failed stays under Needs you. Who stopped it is read from its events; nothing new is stored.
+
 ### Notifications
 
 13. **A notification is sent when a thread comes to need the user, finishes, or fails**, while the window is not focused. Its title is

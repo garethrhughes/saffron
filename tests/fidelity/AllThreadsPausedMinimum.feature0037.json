@@ -1,6 +1,6 @@
 {
  "frame": "AllThreadsPausedMinimum",
- "note": "Feature 0037. Regression guard measured from the app, not a designer frame. AllThreadsPaused at the minimum window (960x640): Resume keeps its place and the rows' titles and sentences give way (AC-18; DQ-269, provisional).",
+ "note": "Feature 0037. Regression guard measured from the app, not a designer frame. AllThreadsPaused at the minimum window (960x640): Resume keeps its place and the rows' titles and sentences give way (AC-18; DQ-269).",
  "elements": [
   {
    "id": "header:top-bar"
@@ -205,7 +205,22 @@
    "id": "h2:Done"
   },
   {
+   "id": "row:Rename the export menu"
+  },
+  {
+   "id": "mark:Rename the export menu"
+  },
+  {
+   "id": "sentence:Rename the export menu"
+  },
+  {
+   "id": "action:Rename the export menu"
+  },
+  {
    "id": "p:cap"
+  },
+  {
+   "id": "button:Settings, General"
   }
  ]
 }

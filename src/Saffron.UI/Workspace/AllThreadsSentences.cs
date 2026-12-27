@@ -115,7 +115,7 @@ public static class AllThreadsSentences
         SendBlock.IsolationNotChecked => $"Waits: Saffron can't check {words.Runtime} yet",
         SendBlock.ProjectMissing => "Waits: the project's folder is missing",
 
-        // Feature 0037, AC-18. Provisional (DQ-269): it does not wait for anything but the user.
+        // Feature 0037, AC-18. DQ-269: it does not wait for anything but the user.
         SendBlock.PausedSinceReopened => "Paused when Saffron closed",
         _ => "Waits: Saffron can't start it yet",
     };

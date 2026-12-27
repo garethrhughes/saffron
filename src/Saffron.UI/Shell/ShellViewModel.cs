@@ -317,7 +317,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     /// <summary>
     /// A destination pressed in the rail. The way back to All threads (feature 0037, ADR 0077 point 11): Workspace pressed while
-    /// already in the Workspace. Provisional (DQ-263), and only here: another way in calls <see cref="WorkspaceViewModel.ShowAllThreadsAsync"/>.
+    /// already in the Workspace. DQ-263, and only here: another way in calls <see cref="WorkspaceViewModel.ShowAllThreadsAsync"/>.
     /// </summary>
     private void PressRail(RailDestination destination)
     {
