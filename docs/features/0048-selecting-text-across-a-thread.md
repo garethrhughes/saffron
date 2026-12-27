@@ -1,7 +1,7 @@
 # 0048 — Selecting and copying text across a thread
 
 **Date:** 2026-12-27
-**Status:** Part 1 is built and reviewed (2026-12-27, at 7a22b0e2: code review PASS WITH COMMENTS, infosec APPROVED; the comments are taken up with part 2). Part 2, the menu, is built (2026-12-27; not yet reviewed). Part 3 is planned. Built after round A of feature 0047 and its tool rows, as both change the same rows. Infosec's design review, 2026-12-27: REQUIRES CHANGES (1 High, 5 Medium, 2 Low), all taken into the criteria below.
+**Status:** Part 1 is built and reviewed (2026-12-27, at 7a22b0e2: code review PASS WITH COMMENTS, infosec APPROVED; the comments are taken up with part 2). Part 2, the menu, is built and reviewed (2026-12-28, at e6551ae3: code review PASS WITH COMMENTS, infosec REQUIRES CHANGES with 1 Medium and 3 Low; all fixed since, the fixes not yet re-checked). Part 3 is planned. Built after round A of feature 0047 and its tool rows, as both change the same rows. Infosec's design review, 2026-12-27: REQUIRES CHANGES (1 High, 5 Medium, 2 Low), all taken into the criteria below.
 **Asked for by the owner** (Gareth Hughes, 2026-12-27, to the designer): "ideally all text should be highlightable but currently only one row at a time"
 **Specification:** [DELTA-2026-12-27-text-selection](../design/DELTA-2026-12-27-text-selection.md) and its answer sheet `docs/design/TextSelection.dc.html`. It replaces feature 0041's known limit that one cell or one block is selected at a time.
 
@@ -139,20 +139,20 @@ leaves them out. The long drive fails when a turn of the UI thread is longer tha
 **Open questions for the designer** (built as said here)
 
 - Copying
-  - A bullet is copied as "- ", a task as its box as it is drawn (`☐ `, `☑ `), an inner item two spaces further in. A quote has no mark. Is that right?
-  - A code block's language, the headings of an opened call's boxes ("Input", "Result") and an attachment's chip are passed over. "network" on a call is copied. Is that right?
-  - An opened call has its last line twice, as it is drawn twice. Should the line in the row go while it is open?
+  - DQ-460: A bullet is copied as "- ", a task as its box as it is drawn (`☐ `, `☑ `), an inner item two spaces further in. A quote has no mark. Is that right?
+  - DQ-461: A code block's language, the headings of an opened call's boxes ("Input", "Result") and an attachment's chip are passed over. "network" on a call is copied. Is that right?
+  - DQ-462: An opened call has its last line twice, as it is drawn twice. Should the line in the row go while it is open?
 - The look
-  - The notice of a copy stands over the message box, at the bottom of the thread, for 6 s. No frame draws it.
-  - The notice also says what failed, and that a selection is too large, in the words under "How it works". Are they right?
-  - The notice counts lines. Is that what the user needs after Ctrl+A?
-  - A selection shows on two texts of one line at two heights, as the status is smaller than the command. Is that right?
+  - DQ-463: The notice of a copy stands over the message box, at the bottom of the thread, for 6 s. No frame draws it.
+  - DQ-464: The notice also says what failed, and that a selection is too large, in the words under "How it works". Are they right?
+  - DQ-465: The notice counts lines. Is that what the user needs after Ctrl+A?
+  - DQ-466: A selection shows on two texts of one line at two heights, as the status is smaller than the command. Is that right?
 - Behaviour
-  - With the keyboard alone, part of a reply can no longer be selected: Shift with an arrow moves the end of a selection, and starts none. Before, a paragraph in focus took it. Should it begin one there, and what shows where?
-  - A press on text takes the focus from what is outside the thread, the message box too, as before; Tab then begins at the window's first stop. Is there a better place?
-  - Ctrl+C with a paragraph in focus and nothing selected does nothing.
-  - A selection in the terminal stays drawn beside the thread's, as features 0044 and 0045 say, though the delta gives the window one at a time.
-  - A change of width lets go of the selection where a line of it is cut elsewhere than before. Is that felt?
+  - DQ-467: With the keyboard alone, part of a reply can no longer be selected: Shift with an arrow moves the end of a selection, and starts none. Before, a paragraph in focus took it. Should it begin one there, and what shows where?
+  - DQ-468: A press on text takes the focus from what is outside the thread, the message box too, as before; Tab then begins at the window's first stop. Is there a better place?
+  - DQ-469: Ctrl+C with a paragraph in focus and nothing selected does nothing.
+  - DQ-470: A selection in the terminal stays drawn beside the thread's, as features 0044 and 0045 say, though the delta gives the window one at a time.
+  - DQ-471: A change of width lets go of the selection where a line of it is cut elsewhere than before. Is that felt?
 
 **Review record**
 
@@ -187,7 +187,7 @@ leaves them out. The long drive fails when a turn of the UI thread is longer tha
 - **Cards (AC-6b).** The list itself is told that its menu is open, not the view, so it counts as covered whoever draws the menu. No card is watched or takes a press or a key; both waits begin anew when it closes.
 - **As it closes** the keyboard goes back where it was before the menu is hidden, as with a dialog; if that is gone, nothing has it. When the user has taken it elsewhere, as to the side panel, it stays there. The thread stays where it is, also when what had
   the keyboard was scrolled past; a dialog that closes does the same from here on. Escape closes it alone, and a held one does nothing more. It closes too when the thread is
-  switched or hidden, or a dialog opens.
+  switched or hidden, or a dialog opens. Enter or Space still held from choosing an entry presses nothing else.
 - **A card out of view.** As nothing scrolls then, a button of a card can have the keyboard while nobody sees it. A key on a button that lets something go on counts only while that button itself is in view, on
   the approval card and on the question cards; otherwise it answers nothing and brings the card into view, whose wait begins again. Deny, Not now and Stop answer from anywhere, as before.
 
@@ -217,6 +217,22 @@ leaves them out. The long drive fails when a turn of the UI thread is longer tha
 the geometry of the thread's frames (87 comparisons, 0 outside, 0 missing). Found by the drive and fixed: a menu with a dimmed entry opened far above the press, and the thread moved as the keyboard went back to a row that was
 scrolled past.
 
+**Review record**
+
+- **Infosec** at e6551ae3 (2026-12-28): REQUIRES CHANGES. All four are done, each with its test:
+  - M-1: where a reply's styles couldn't be written, `<` at the end of one span and `img src=...` at the start of the next were copied as an image tag. It was real, as were a split `www.` and a split entity name.
+    `A_copy_holds_no_image_no_html_and_no_bare_address` now runs on every reply, also those with code, and
+    `A_made_up_reply_is_copied_with_no_image_no_html_and_no_bare_address` on 8,000 more.
+  - L-1: Enter on a card's button that was out of view allowed. `A_key_on_a_button_out_of_view_shows_the_card_and_answers_nothing`, `A_button_out_of_view_beside_one_in_view_takes_no_key`,
+    `A_key_on_a_button_that_refuses_answers_also_out_of_view`, and the drive with a real Enter.
+  - L-2: the colon of `ftp://` is escaped, in any letter case (the tests of M-1). L-3: the known limit below, and the words of PIA 0001 and the inventory, which wait for the owner.
+- **Code review** at e6551ae3 (2026-12-28): PASS WITH COMMENTS. Done:
+  - On a switch of thread the view forgot how to tell where the keyboard is before the menu closed: `The_menu_of_a_thread_that_is_left_takes_the_keyboard_from_itself_alone`.
+  - Copy address in a link's dialog went round the one way to the clipboard: `A_slow_copy_does_not_take_the_place_of_a_links_address`.
+  - A held Enter that chose an entry opened and closed the row under it, four times in two seconds in the drive: `The_key_that_chose_an_entry_presses_nothing_else_while_it_is_held`, the drive.
+  - The two notes under "What differs from the delta".
+- **With main's round C** (0d2d5c31): a command's words were cut for a link that takes no room, with every test green; `A_commands_words_have_all_the_room_the_link_leaves_them`.
+
 **Known limits of the copies**
 
 - Markdown is checked with Saffron's own parser. Another program may read more into plain text, such as a link in a bare e-mail address;
@@ -225,11 +241,12 @@ scrolled past.
 
 **Open questions for the designer** (part 2; built as said here)
 
-- Are Copy message and Copy call wanted, and are they named right?
-- With the Menu key and nothing in focus, the menu is that of the newest text in view. Is that expected, or should it do nothing?
-- "Copy reply": is it the text between two calls, or everything the agent said since the user's message?
-- The reason under a dimmed entry, and the words of the notices above: are they right?
-- Calls as a code block in Copy as Markdown: does that need saying anywhere?
+- DQ-472: Are Copy message and Copy call wanted, and are they named right?
+- DQ-473: With the Menu key and nothing in focus, the menu is that of the newest text in view. Is that expected, or should it do nothing?
+- DQ-474: "Copy reply": is it the text between two calls, or everything the agent said since the user's message?
+- DQ-475: The reason under a dimmed entry, and the words of the notices above: are they right?
+- DQ-476: Calls as a code block in Copy as Markdown: does that need saying anywhere?
+- DQ-477: The menu is the app's own, 240 wide, where the sheet draws 236. Is that right?
 
 ## Privacy screening
 
