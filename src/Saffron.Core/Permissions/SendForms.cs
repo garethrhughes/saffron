@@ -3,8 +3,10 @@ namespace Saffron.Core.Permissions;
 /// <summary>
 /// Feature 0046, AC-6, point 2: whether a command starts <c>curl</c> or <c>wget</c> with an option that sends data, a file or a login, that
 /// reads its options from a file, or that changes the way there. The package registries are reachable without asking for the
-/// network, so such a command is the user's to answer either way. A readable command is judged by the program's own arguments; in any other,
-/// every word of the text counts. It errs towards the user.
+/// network, so such a command is the user's to answer either way. A readable command is judged by the program's own arguments. In any other
+/// (<c>env</c>, <c>bash -c</c>, <c>xargs</c>, a loop), so is what follows the program up to where its command ends, and the long options, and the
+/// short ones no everyday option of another program looks like, count wherever they stand. It errs towards the user. What a shell puts together
+/// can't be read from the text (<c>O=-u; curl $O a:b</c>, <c>echo '-u a:b' | xargs curl</c>): that is the checker's to refuse.
 /// </summary>
 internal static class SendForms
 {
@@ -62,7 +64,7 @@ internal static class SendForms
 
         return CommandText.PartsOf(text, IsFetcher) is { } parts
             ? parts.Where(part => IsFetcher(part.Program)).Any(part => Sends([.. part.Arguments.SelectMany(argument => Split(argument.Text))], part.Program, own: true))
-            : programs.Any(program => Sends(words, program, own: false));
+            : programs.Any(program => Sends(words, program, own: false)) || CommandText.After(text, IsFetcher).Any(run => Sends(run.Words, run.Program, own: true));
     }
 
     private static bool IsFetcher(string program) => program is Curl or Wget;
@@ -70,7 +72,7 @@ internal static class SendForms
     /// <summary>A long option and its value as two words, as <see cref="CommandText.Words"/> gives them.</summary>
     private static string[] Split(string word) => word.StartsWith("--", StringComparison.Ordinal) ? word.Split('=', 2) : [word];
 
-    /// <param name="own">The words are the program's own arguments, and not every word of a text.</param>
+    /// <param name="own">The words are the program's own arguments, or follow it, and are not every word of a text.</param>
     private static bool Sends(IReadOnlyList<string> words, string program, bool own)
     {
         bool curl = program == Curl;

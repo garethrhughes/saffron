@@ -6,7 +6,8 @@ namespace Saffron.Core.Permissions;
 /// Feature 0046, AC-5 (R-080): whether a command could publish, or be a package manager's login or token form, which is the user's to
 /// answer: a registry is reachable without the network, and what is published can't be taken back. Read by the words of the command and not
 /// their order. Where Saffron can read the whole of it, a program answers for its own words only; otherwise every word of the text
-/// counts, so <c>echo publish | xargs npm</c> and <c>C=publish; npm $C</c> do. It errs towards the user.
+/// counts, so <c>echo publish | xargs npm</c> and <c>C=publish; npm $C</c> do. It errs towards the user. What a script does behind its name
+/// (<c>npm run release</c>, <c>make publish</c>), and a name the shell puts together, can't be read from the text: those are the checker's to refuse.
 /// </summary>
 internal static partial class PublishForms
 {
@@ -42,6 +43,13 @@ internal static partial class PublishForms
         (["docker", "podman", "nerdctl", "buildah", "helm", "oras", "crane"], Any("push", "--push", "login")),
         (["mvn", "mvnw", "mvnd"], IsMavenRelease),
         (["gradle", "gradlew"], IsGradleRelease),
+        (["sbt"], IsSbtRelease),
+        (["goreleaser"], Any("release", "publish")),
+        (["conan", "conda", "anaconda", "luarocks", "cabal"], Any("upload")),
+        (["melos"], Any("publish")),
+        (["swift"], Any("package-registry")),
+        (["nx"], Any("release")),
+        (["lerna"], Any("version")),
     ];
 
     public static bool Matches(string command)
@@ -90,6 +98,10 @@ internal static partial class PublishForms
     private static bool IsGradleRelease(string word) =>
         !word.StartsWith('-') && word.Split(':').Any(task => task.Contains("publish", StringComparison.Ordinal) || task.Contains("upload", StringComparison.Ordinal)
             || task.StartsWith("release", StringComparison.Ordinal) || (task.Length >= 2 && "publish".StartsWith(task, StringComparison.Ordinal)));
+
+    /// <summary>A task that publishes, for one project or every Scala version; <c>publishLocal</c> and <c>publishM2</c> stay on the machine.</summary>
+    private static bool IsSbtRelease(string word) =>
+        word[(word.LastIndexOf('/') + 1)..].TrimStart('+') is "publish" or "publishsigned" or "release" || word.StartsWith("sonatype", StringComparison.Ordinal);
 
     /// <summary><c>np</c> where a command starts.</summary>
     [GeneratedRegex(@"(?:^|[\n;&|(])\s*np(?:\s|$)", RegexOptions.CultureInvariant)]

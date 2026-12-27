@@ -30,6 +30,72 @@ internal static class CommandText
     }
 
     /// <summary>
+    /// What follows each program <paramref name="isProgram"/> names, wherever it stands in a text that can't be read whole, up to the end of its
+    /// command: a <c>;</c>, <c>|</c>, <c>&amp;</c> or line's end that isn't in quotes deeper than the program's own. Quotes that can't be paired only make
+    /// it longer.
+    /// </summary>
+    public static IReadOnlyList<(string Program, IReadOnlyList<string> Words)> After(string text, Func<string, bool> isProgram)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(isProgram);
+        int[] depth = QuoteDepth(text);
+        List<(string Program, IReadOnlyList<string> Words)> found = [];
+        for (int start = 0; start < text.Length; start++)
+        {
+            int end = start;
+            while (end < text.Length && !Separators.Contains(text[end]))
+            {
+                end++;
+            }
+
+            if (end > start && Words(text[start..end]) is [string word] && ProgramOf(word) is string program && isProgram(program))
+            {
+                int stop = end;
+                while (stop < text.Length && !(depth[stop] <= depth[end - 1] && EndsCommand(text, stop)))
+                {
+                    stop++;
+                }
+
+                found.Add((program, Words(text[end..stop])));
+            }
+
+            start = end;
+        }
+
+        return found;
+    }
+
+    /// <summary>A separator that isn't escaped, and no part of a redirection (<c>2&gt;&amp;1</c>, <c>&amp;&gt;f</c>, <c>&gt;|f</c>).</summary>
+    private static bool EndsCommand(string text, int index) =>
+        (text[index] is ';' or '|' or '&' or '\n') && (index == 0 || text[index - 1] is not ('\\' or '>' or '<')) && !(text[index] == '&' && index + 1 < text.Length && text[index + 1] == '>');
+
+    /// <summary>In how many quotes each character stands. A quote ends the innermost one of its kind and escaping, and any other begins one.</summary>
+    private static int[] QuoteDepth(string text)
+    {
+        int[] depth = new int[text.Length];
+        Stack<(char Quote, bool Escaped)> open = [];
+        for (int index = 0; index < text.Length; index++)
+        {
+            if (text[index] is '\'' or '"')
+            {
+                (char, bool) quote = (text[index], index > 0 && text[index - 1] == '\\');
+                if (open.TryPeek(out (char, bool) innermost) && innermost == quote)
+                {
+                    open.Pop();
+                }
+                else
+                {
+                    open.Push(quote);
+                }
+            }
+
+            depth[index] = open.Count;
+        }
+
+        return depth;
+    }
+
+    /// <summary>
     /// The parts of a command that can be judged each on its own: all of it is readable, and a program <paramref name="isProgram"/> names stands
     /// only where a part's program does. Null when one could be started any other way (<c>xargs</c>, <c>bash -c</c>, <c>env</c>, a variable): then
     /// any word of the text could reach it.
