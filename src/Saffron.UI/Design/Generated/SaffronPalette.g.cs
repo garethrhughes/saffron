@@ -225,6 +225,24 @@ public sealed record SaffronPalette
     /// <summary>Color.WarnBorder.</summary>
     public required Color WarnBorder { get; init; }
 
+    /// <summary>Color.TermDangerBright.</summary>
+    public required Color TermDangerBright { get; init; }
+
+    /// <summary>Color.OkBright.</summary>
+    public required Color OkBright { get; init; }
+
+    /// <summary>Color.WarnBright.</summary>
+    public required Color WarnBright { get; init; }
+
+    /// <summary>Color.AccentBright.</summary>
+    public required Color AccentBright { get; init; }
+
+    /// <summary>Color.Tag3Bright.</summary>
+    public required Color Tag3Bright { get; init; }
+
+    /// <summary>Color.Tag1Bright.</summary>
+    public required Color Tag1Bright { get; init; }
+
     /// <summary>Color.TopBarFieldBorder.</summary>
     public required Color TopBarFieldBorder { get; init; }
 
@@ -316,6 +334,12 @@ public sealed record SaffronPalette
         RaisedHover = Color.FromRgba(0x4a, 0x50, 0x5d, 0xff), // --hover-wash over --surface-raised
         RaisedPress = Color.FromRgba(0x54, 0x59, 0x66, 0xff), // --press-wash over --surface-raised
         WarnBorder = Color.FromRgba(0x9a, 0x88, 0x68, 0xff), // --warn at 55% over --border-color
+        TermDangerBright = Color.FromRgba(0xdd, 0x90, 0x99, 0xff), // --term-danger at 80% over --title-ink
+        OkBright = Color.FromRgba(0xa5, 0xc8, 0x8f, 0xff), // --ok at 80% over --title-ink
+        WarnBright = Color.FromRgba(0xe2, 0xc6, 0x90, 0xff), // --warn at 80% over --title-ink
+        AccentBright = Color.FromRgba(0x79, 0xb8, 0xed, 0xff), // --accent at 80% over --title-ink
+        Tag3Bright = Color.FromRgba(0xc9, 0x8c, 0xdf, 0xff), // --tag-3 at 80% over --title-ink
+        Tag1Bright = Color.FromRgba(0x70, 0xbe, 0xc9, 0xff), // --tag-1 at 80% over --title-ink
         TopBarFieldBorder = Color.FromRgba(0xff, 0xff, 0xff, 0x29), // rgba(255, 255, 255, 0.16), command field border
         TopBarFieldFill = Color.FromRgba(0xff, 0xff, 0xff, 0x0f), // rgba(255, 255, 255, 0.06), command field fill
         TopBarPillFill = Color.FromRgba(0xff, 0xff, 0xff, 0x1a), // rgba(255, 255, 255, 0.1), status pill fill
@@ -397,6 +421,12 @@ public sealed record SaffronPalette
         RaisedHover = Color.FromRgba(0xd1, 0xd8, 0xe0, 0xff), // --hover-wash over --surface-raised
         RaisedPress = Color.FromRgba(0xc4, 0xca, 0xd4, 0xff), // --press-wash over --surface-raised
         WarnBorder = Color.FromRgba(0xb6, 0x8c, 0x74, 0xff), // --warn at 55% over --border-color
+        TermDangerBright = Color.FromRgba(0x6d, 0x19, 0x20, 0xff), // --term-danger at 80% over --title-ink
+        OkBright = Color.FromRgba(0x14, 0x6b, 0x39, 0xff), // --ok at 80% over --title-ink
+        WarnBright = Color.FromRgba(0x78, 0x38, 0x14, 0xff), // --warn at 80% over --title-ink
+        AccentBright = Color.FromRgba(0x1a, 0x43, 0xb5, 0xff), // --accent at 80% over --title-ink
+        Tag3Bright = Color.FromRgba(0x66, 0x33, 0xc6, 0xff), // --tag-3 at 80% over --title-ink
+        Tag1Bright = Color.FromRgba(0x0e, 0x61, 0x7c, 0xff), // --tag-1 at 80% over --title-ink
         TopBarFieldBorder = Color.FromRgba(0xff, 0xff, 0xff, 0x29), // rgba(255, 255, 255, 0.16), command field border
         TopBarFieldFill = Color.FromRgba(0xff, 0xff, 0xff, 0x0f), // rgba(255, 255, 255, 0.06), command field fill
         TopBarPillFill = Color.FromRgba(0xff, 0xff, 0xff, 0x1a), // rgba(255, 255, 255, 0.1), status pill fill
@@ -478,6 +508,12 @@ public sealed record SaffronPalette
         RaisedHover = Color.FromRgba(0x42, 0x41, 0x3e, 0xff), // --hover-wash over --surface-raised
         RaisedPress = Color.FromRgba(0x4d, 0x4c, 0x49, 0xff), // --press-wash over --surface-raised
         WarnBorder = Color.FromRgba(0x84, 0x6b, 0x1d, 0xff), // --warn at 55% over --border-color
+        TermDangerBright = Color.FromRgba(0xd8, 0x7e, 0x72, 0xff), // --term-danger at 80% over --title-ink
+        OkBright = Color.FromRgba(0x9a, 0xa9, 0x59, 0xff), // --ok at 80% over --title-ink
+        WarnBright = Color.FromRgba(0xd4, 0xaf, 0x3c, 0xff), // --warn at 80% over --title-ink
+        AccentBright = Color.FromRgba(0x5c, 0xb5, 0xab, 0xff), // --accent at 80% over --title-ink
+        Tag3Bright = Color.FromRgba(0x9d, 0x92, 0xcb, 0xff), // --tag-3 at 80% over --title-ink
+        Tag1Bright = Color.FromRgba(0x5c, 0xb5, 0xab, 0xff), // --tag-1 at 80% over --title-ink
         TopBarFieldBorder = Color.FromRgba(0xff, 0xff, 0xff, 0x29), // rgba(255, 255, 255, 0.16), command field border
         TopBarFieldFill = Color.FromRgba(0xff, 0xff, 0xff, 0x0f), // rgba(255, 255, 255, 0.06), command field fill
         TopBarPillFill = Color.FromRgba(0xff, 0xff, 0xff, 0x1a), // rgba(255, 255, 255, 0.1), status pill fill

@@ -50,6 +50,14 @@ public static class DerivedRoles
     [
         // The border of a box that warns (WsApproval, ThreadCards, the connections' sheets): color-mix(in srgb, warn 55%, border-color).
         ("warn-border", "warn", 55, "border-color"),
+
+        // DQ-401 (TerminalDrawer): a terminal's bright colour, 80% of its plain role over the title ink.
+        ("term-danger-bright", "term-danger", 80, "title-ink"),
+        ("ok-bright", "ok", 80, "title-ink"),
+        ("warn-bright", "warn", 80, "title-ink"),
+        ("accent-bright", "accent", 80, "title-ink"),
+        ("tag-3-bright", "tag-3", 80, "title-ink"),
+        ("tag-1-bright", "tag-1", 80, "title-ink"),
     ];
 
     /// <summary>

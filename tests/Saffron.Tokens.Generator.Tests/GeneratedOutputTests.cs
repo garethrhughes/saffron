@@ -40,6 +40,14 @@ public sealed partial class GeneratedOutputTests
 
         // Feature 0047: color-mix(in srgb, warn 55%, border-color), the border of a box that warns.
         ("WarnBorder", "#9a8868ff"),
+
+        // DQ-401: a terminal's bright colours, each role at 80% over the title ink; worked out by hand.
+        ("TermDangerBright", "#dd9099ff"),
+        ("OkBright", "#a5c88fff"),
+        ("WarnBright", "#e2c690ff"),
+        ("AccentBright", "#79b8edff"),
+        ("Tag3Bright", "#c98cdfff"),
+        ("Tag1Bright", "#70bec9ff"),
     ];
 
     // DELTA-2026-11-30-top-bar.md sections 2 and 3, and the Linux window buttons' states in
