@@ -26,7 +26,7 @@ Called *the checker* here. The name the user sees is for the designer.
    have been a card, and it can't loosen a fixed rule: the git guard, the folder check and the sandbox stay as they are.
 3. **It answers one of three things:** allow this once, deny with a short reason, or ask the user. It never gives Always allow or
    an allowance. No answer in time, an answer that can't be read, a provider that fails: the user is asked, with today's card.
-4. **It is a separate call to the provider's smallest model,** as 0070's is: no tools, no bridge, no project files, no session, and
+4. **It is a separate call to a model set for each provider** (point 11), made as 0070's is: no tools, no bridge, no project files, no session, and
    no memory of its earlier answers. The agent that does the work never sees it or speaks to it, except through what it asks to run.
 5. **What it is given:** the user's own messages in the thread, the command or input whole, the start folder and what the sandbox
    allows. The agent's stated reason is given as marked, untrusted text. It is not given the agent's replies, command output or file
@@ -48,6 +48,16 @@ Called *the checker* here. The name the user sees is for the designer.
    is on. The thread's log has who decided and the outcome, never the command or the reason.
 10. **Limits.** A thread that keeps asking is stopped for the user after a set number of answers (the brief gives the number, from
    the owner's own threads).
+11. **The model is a setting of each provider, never a name in Saffron's core** (Gareth Hughes, 2026-12-27: "You are thinking too anthropic based, if
+   we add another provider that isn't anthropic we need a way to configure this").
+   - Each provider in Settings has its own choice of the model that answers approvals, from the models that provider lists. The adapter may
+     name one as its default; one that names none has none until the user chooses.
+   - A thread's requests go to the model of the thread's own provider, so what a thread holds never goes to a provider it doesn't use.
+   - A provider that can't make such a call, or has no model set, doesn't offer the switch: the user is asked, as today.
+   - The question, its three answers and the test set are the same for every provider. An adapter turns its own ways to fail, a reply its provider
+     declined to give included, into Core's words for them; each of those asks the user.
+   - A pass of the test set is for one provider, one model and one version of the instructions. Settings says of each model whether it has
+     passed. What Saffron does with one that hasn't waits for the owner.
 
 ## What it does not protect against
 
