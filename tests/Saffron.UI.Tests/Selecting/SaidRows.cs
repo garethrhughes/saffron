@@ -36,6 +36,12 @@ internal static class SaidRows
             Allowance = ThreadAllowance.BuildsAndTests,
             MoreWaiting = 2,
         }),
+        ["command that was left to the user"] = () => Approval(Command(50) with { Checker = new CheckerCardNote(CheckerCardReason.LeftToYou, "It deletes a folder \\u{202E} nobody named.", []) }),
+        ["command after several were refused"] = () => Approval(Command(50) with
+        {
+            Checker = new CheckerCardNote(CheckerCardReason.RefusedOften, null, [.. Enumerable.Range(1, 5).Select(number => new CheckerRefusal($"rm -rf {Long}{number} \\u{{202E}}", "It removes files git ignores. " + number))]),
+        }),
+        ["network that can't be limited"] = () => Approval(Command(50) with { Offer = ApprovalOfferKind.Network, Reason = "I need the list.", Checker = new CheckerCardNote(CheckerCardReason.NoProxy, null, []) }),
         ["network"] = () => Approval(Command(50) with { Offer = ApprovalOfferKind.Network, Reason = "I need the list." }),
         ["network with nothing to say"] = () => Approval(Command(50) with { Offer = ApprovalOfferKind.Network }),
         ["network of a workflow that reaches sockets"] = () => Approval(Command(50) with

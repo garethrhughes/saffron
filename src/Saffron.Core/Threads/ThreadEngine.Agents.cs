@@ -110,7 +110,14 @@ internal sealed partial class ThreadEngine
         yaml, projects.RegularFileOpener, async cancellationToken => [.. (await provider.ModelsAsync(cancellationToken).ConfigureAwait(false)).Select(model => model.Alias)]);
 
     public Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement? placement, string? agent, CancellationToken cancellationToken) =>
-        StartWithAgentAsync(source, text, placement, agent, from: null, cancellationToken);
+        StartWithAgentAsync(source, text, placement, agent, from: null, checker: null, cancellationToken);
+
+    public Task<StartThreadResult> StartAsync(
+        ThreadSource source, string text, Placement? placement, string? agent, AgentOrigin? origin, CheckerChoice checker, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(checker);
+        return StartWithAgentAsync(source, text, placement, agent, origin, checker, cancellationToken);
+    }
 
     public Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement? placement, string agent, AgentOrigin origin, CancellationToken cancellationToken)
     {
@@ -120,24 +127,24 @@ internal sealed partial class ThreadEngine
             throw new ArgumentOutOfRangeException(nameof(origin), origin, "The built-in assistant is started without an agent.");
         }
 
-        return StartWithAgentAsync(source, text, placement, agent, origin, cancellationToken);
+        return StartWithAgentAsync(source, text, placement, agent, origin, checker: null, cancellationToken);
     }
 
     /// <param name="from">Where the user chose the agent; null takes the first root that has it (the harness's <c>--agent</c>).</param>
-    private Task<StartThreadResult> StartWithAgentAsync(ThreadSource source, string text, Placement? placement, string? agent, AgentOrigin? from, CancellationToken cancellationToken)
+    private Task<StartThreadResult> StartWithAgentAsync(ThreadSource source, string text, Placement? placement, string? agent, AgentOrigin? from, CheckerChoice? checker, CancellationToken cancellationToken)
     {
         lifecycle.EnsureReady();
         ArgumentNullException.ThrowIfNull(source);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         if (agent is null)
         {
-            return placement is null ? StartAsync(source, text, cancellationToken) : StartAsync(source, text, placement, cancellationToken);
+            return StartAsAssistantAsync(source, text, placement, checker, cancellationToken);
         }
 
         if (WorkflowKeys.FileOf(agent) is string workflow)
         {
             // Feature 0013, section 5: a workflow's key, as AgentChoice.Key carries it.
-            return Task.Run(() => StartWorkflowAsync(source, text, placement, workflow, from, cancellationToken), CancellationToken.None);
+            return Task.Run(() => StartWorkflowAsync(source, text, placement, workflow, from, checker, cancellationToken), CancellationToken.None);
         }
 
         return Task.Run(
@@ -156,7 +163,7 @@ internal sealed partial class ThreadEngine
                     return new AgentRefused(RefusalOf(load));
                 }
 
-                return await StartWithAgentAsync(source, text, placement, loaded, cancellationToken).ConfigureAwait(false);
+                return await StartWithAgentAsync(source, text, placement, loaded, checker, cancellationToken).ConfigureAwait(false);
             },
             CancellationToken.None);
     }
@@ -381,11 +388,11 @@ internal sealed partial class ThreadEngine
     private static partial void ShippedRootRefused(ILogger logger, bool inProject);
 
     /// <summary>As the start without an agent: no placement is the source's default (the Scratchpad, or the project's own).</summary>
-    private Task<StartThreadResult> StartWithAgentAsync(ThreadSource source, string text, Placement? placement, LoadedAgent agent, CancellationToken cancellationToken) =>
+    private Task<StartThreadResult> StartWithAgentAsync(ThreadSource source, string text, Placement? placement, LoadedAgent agent, CheckerChoice? checker, CancellationToken cancellationToken) =>
         (source, placement?.Kind) switch
         {
-            (ScratchpadSource, WorkspaceKind.Scratchpad or null) => StartCoreAsync(source, text, agent, cancellationToken),
-            (ProjectSource project, WorkspaceKind.Worktree or WorkspaceKind.Checkout or null) => StartProjectOrCancelAsync(project, text, placement, agent, cancellationToken),
+            (ScratchpadSource, WorkspaceKind.Scratchpad or null) => StartCoreAsync(source, text, agent, cancellationToken, checker: checker),
+            (ProjectSource project, WorkspaceKind.Worktree or WorkspaceKind.Checkout or null) => StartProjectOrCancelAsync(project, text, placement, agent, cancellationToken, checker: checker),
             _ => throw new ArgumentException("A Scratchpad thread runs in the Scratchpad, and a project thread in a worktree or the project folder.", nameof(placement)),
         };
 

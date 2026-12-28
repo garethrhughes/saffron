@@ -94,7 +94,7 @@ public sealed partial class EngineSignalsPlacementTests
     private static string Configuration => new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
 
     /// <summary>The project's own assembly, as built for each target and runtime under its <c>bin</c> folder.</summary>
-    private static string[] BuiltAssemblies(string project)
+    internal static string[] BuiltAssemblies(string project)
     {
         string projectFile = Directory.GetFiles(project, "*.csproj").Single();
         Match named = Regex.Match(File.ReadAllText(projectFile), "<AssemblyName>([^<$]+)</AssemblyName>");

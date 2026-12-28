@@ -7,6 +7,7 @@
 #   PHASES=feature scripts/fidelity/check-live.sh <empty out-dir>
 #   PHASES="many reopen" scripts/fidelity/check-live.sh <empty out-dir>
 #   PHASES=connections scripts/fidelity/check-live.sh <empty out-dir>
+#   PHASES=answers scripts/fidelity/check-live.sh <empty out-dir>
 #
 # The app runs the Debug-only live fixture (src/Saffron.App.Linux/Fidelity/LiveFixture.cs, banner "FIXTURE live: not
 # your real data"). The CLI uses its existing login: the folder in SAFFRON_LIVE_CLI (default ~/.claude) is passed to it
@@ -43,6 +44,9 @@
 # of our own test server (tests/Saffron.Mcp.Tests/Servers/server.py) under the root. The assistant calls its tool: the card,
 # Allow this tool in this thread, the next call without one, taken back, then Deny. It runs only when PHASES names it:
 # written 2026-12-23 and not yet run.
+# S46 is feature 0046: answers. The permission chip lets the model set for approvals answer; a harmless command is allowed
+# with no card, and switched off the next one asks. Each answer is one more call to Claude, to the model in Settings (the
+# tested one unless changed), not Haiku. It runs only when PHASES names it: written 2026-12-29 and not yet run.
 #   logs      no canary (task text, command, Deny note, file names and contents, the project's name), nor the project's
 #             path or the worktree's branch, in the app's logs (M-A4, M-B5, M-C6, M-D6)
 #   repo      the throwaway repository is as it was apart from the worktree, which went with its thread (M-D3, M-C4)
@@ -345,7 +349,7 @@ for phase in $PHASES; do
       launch "$phase" "$pick" "$private" ;;
     # Always a HOME of its own: the driver writes a connections.yml there, and nothing may touch the user's.
     connections) launch "$phase" "$PROJECT" 1 ;;
-    first|second|third|many|reopen) launch "$phase" ;;
+    first|second|third|many|reopen|answers) launch "$phase" ;;
     *) fail "unknown phase $phase" ;;
   esac
 done
@@ -404,7 +408,7 @@ python3 - "$OUT" "$STATE_DIR" "$STARTED" "$ROOT" "$HOME" << 'EOF'
 import json, os, sqlite3, sys, time
 out, state_dir, started, root, home = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
 checks, announcements = [], []
-for phase in ("first", "second", "third", "agents", "workflows", "feature", "many", "reopen", "connections", "disk"):
+for phase in ("first", "second", "third", "agents", "workflows", "feature", "many", "reopen", "connections", "answers", "disk"):
     path = os.path.join(state_dir, f"checks-{phase}.json")
     if os.path.exists(path):
         data = json.load(open(path))

@@ -116,6 +116,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         Status = item.Status;
         Tail = item.Tail;
         Why = item.Why;
+        Answer = item.Checker;
         Decision = item.Decision;
         Network = item.Network;
         Registries = item.Registries;
@@ -229,6 +230,20 @@ public sealed partial class ToolCallRow : TranscriptRow
     [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusColourRole), nameof(StatusWidth), nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(Height), nameof(AccessibleName), nameof(IsMeasured), nameof(WhyFirst), nameof(WhySecond))]
     public partial WhyLines? Why { get; private set; }
 
+    /// <summary>Feature 0046, AC-13 and AC-17: what the model that answers for the user does, or did, with the command; null when it wasn't asked.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusWidth), nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(AnswerLine), nameof(AnswerSites), nameof(AnswerHeight), nameof(Height), nameof(AccessibleName), nameof(IsMeasured))]
+    public partial CheckerNote? Answer { get; private set; }
+
+    /// <summary>"Allowed for you: …" or "Refused for you: …", whole: it wraps and is never cut. Empty while it decides.</summary>
+    public string AnswerLine => AnswerSentences.RowLine(Answer);
+
+    /// <summary>The sites the command was let through to; empty for one without the network.</summary>
+    public string AnswerSites => AnswerSentences.RowSites(Answer);
+
+    /// <summary>The least height of what is said of the answer: it wraps, and the view has the rest (<see cref="IsMeasured"/>).</summary>
+    public double AnswerHeight => AnswerLine.Length == 0 ? 0 : Metrics.ToolBox.Gap + ((AnswerSites.Length > 0 ? 2 : 1) * Metrics.ToolBox.WhyLineHeight);
+
     /// <summary>What is in the way, whole: it wraps and is never cut.</summary>
     public string WhyFirst => Why?.First ?? string.Empty;
 
@@ -271,7 +286,7 @@ public sealed partial class ToolCallRow : TranscriptRow
     public bool HasBoxes => IsOpen && Boxes is not null;
 
     /// <summary>The row is as high as its view: its boxes, or what Saffron says in it, hold texts that wrap.</summary>
-    public bool IsMeasured => HasBoxes || Why is not null || OpenReason is not null;
+    public bool IsMeasured => HasBoxes || Why is not null || AnswerLine.Length > 0 || OpenReason is not null;
 
     /// <summary>All of what Saffron said of a command it didn't run, the text the agent read, while the row is open (CommandRows, DQ-228); null otherwise.</summary>
     public string? OpenReason => IsOpen ? Reason : null;
@@ -347,7 +362,8 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// </summary>
     public string StatusText => Kind == ToolKind.Connection ? RunSentences.ConnectionCallStatus(Status, Decision, CallEnd)
         : IsUnknown && Status is ToolCallStatus.Succeeded or ToolCallStatus.Failed ? RunSentences.StatusUnknown(Decision)
-        : WasRefused ? RunSentences.ToolStatus(ToolCallStatus.Refused)
+        : WasRefused || Answer is { Decision: CheckerDecision.Refused } ? RunSentences.ToolStatus(ToolCallStatus.Refused)
+        : Answer is { Decision: CheckerDecision.Deciding } && Status == ToolCallStatus.Running ? AnswerSentences.Deciding
         : RunSentences.ToolStatus(Status, Decision, FileCheck);
 
     /// <summary>The status word's colour role (DQ-34): done ok, failed danger, interrupted secondary, the rest warn, a checked file that doesn't load too (feature 0038, DQ-283).</summary>
@@ -387,9 +403,10 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// (feature 0022, AC-1); nothing while it waits. A connection's call does when it did not succeed, cut off too: it may have
     /// taken effect (feature 0039, AC-18). A file call says why only when it failed or was denied (feature 0002, D-13).
     /// </summary>
+    /// <remarks>What was refused for the user says so in <see cref="AnswerLine"/>, in the tail's place.</remarks>
     public bool HasTail => TailLines.Count > 0;
 
-    private bool GivesTail => Why is null && !string.IsNullOrWhiteSpace(TailSource) && (Kind == ToolKind.Command
+    private bool GivesTail => Why is null && Answer is not { Decision: CheckerDecision.Refused } && !string.IsNullOrWhiteSpace(TailSource) && (Kind == ToolKind.Command
         ? Status is not ToolCallStatus.WaitingForYou
         : (Kind == ToolKind.Connection && Status == ToolCallStatus.Interrupted) || Status is ToolCallStatus.Failed or ToolCallStatus.Denied or ToolCallStatus.Refused);
 
@@ -479,10 +496,12 @@ public sealed partial class ToolCallRow : TranscriptRow
         : Metrics.ToolBox.Gap + Metrics.ToolBox.TailMarginTop + (TailLines.Count * Metrics.ToolBox.TailLineHeight) + Metrics.ToolBox.TailMarginBottom;
 
     /// <summary>What the transcript gives this row, in full. Never measured from the text, unless it <see cref="IsMeasured"/>.</summary>
-    public double Height => Top + Metrics.ToolBox.LineHeight + TailHeight + UnderHeight + OutputHeight + Bottom;
+    public double Height => Top + Metrics.ToolBox.LineHeight + AnswerHeight + TailHeight + UnderHeight + OutputHeight + Bottom;
 
     /// <summary>"{tool} {target}, {status}", for example "Edit notes.md, denied" (section 6.2); ", output shown" while open (AC-4), or ", reason shown" (issue #31).</summary>
     public string AccessibleName => (Kind == ToolKind.Connection ? RunSentences.ConnectionRowNamed(Target, Status, Decision, CallEnd) : $"{Tool} {Target}, {StatusText}")
+        + (AnswerLine.Length > 0 ? ", " + AnswerLine : string.Empty)
+        + (AnswerSites.Length > 0 ? ", " + AnswerSites : string.Empty)
         + (WhyFirst.Length > 0 ? ", " + WhyFirst : string.Empty)
         + (WhySecond.Length > 0 ? " " + WhySecond : string.Empty)
         + (Network ? ", " + RunSentences.WithTheNetwork : string.Empty)
@@ -504,6 +523,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         Status = item.Status;
         Tail = item.Tail;
         Why = item.Why;
+        Answer = item.Checker;
         Decision = item.Decision;
         Network = item.Network;
         Registries = item.Registries;

@@ -26,6 +26,9 @@ internal sealed class RegistrySettingsService(IThreadStore store, TimeProvider t
 
     private readonly Lock _gate = new();
 
+    /// <summary><see cref="Current"/> may be another now.</summary>
+    public event Action? Changed;
+
     /// <summary>The last change: each waits for the one before it, so two changes never write over each other.</summary>
     private Task _changing = Task.CompletedTask;
 
@@ -115,6 +118,7 @@ internal sealed class RegistrySettingsService(IThreadStore store, TimeProvider t
     {
         await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         await change(cancellationToken).ConfigureAwait(false);
+        Changed?.Invoke();
         return List(problem: null);
     }
 

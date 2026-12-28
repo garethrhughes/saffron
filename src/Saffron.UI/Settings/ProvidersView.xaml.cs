@@ -11,6 +11,13 @@ public sealed partial class ProvidersView : ContentView
         SizeChanged += (_, _) => FitContent();
     }
 
+    private void OnChooseAnswers(object? sender, EventArgs args)
+    {
+        VisualElement button = (VisualElement)sender!;
+        AnswersMenu.Anchor = button;
+        AnswersMenu.BindingContext = button.BindingContext;
+    }
+
     // The frame's column is 760 wide and starts at the left; a narrower window gets what there is.
     private void FitContent()
     {

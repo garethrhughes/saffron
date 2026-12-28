@@ -1,0 +1,21 @@
+{
+  "frame": "Settings, Providers: which model answers, its list open (no frame)",
+  "note": "Feature 0046, step 3, on the answers-setting fixture: a REGRESSION GUARD written from the build, since no frame draws it (DQ-525 to DQ-532).",
+  "elements": [
+    {
+      "id": "span:answers-standing"
+    },
+    {
+      "id": "button:answers-model"
+    },
+    {
+      "id": "div:popover-rows"
+    },
+    {
+      "id": "div:option-claude-sonnet-5-6"
+    },
+    {
+      "id": "div:option-claude-haiku-5-5"
+    }
+  ]
+}

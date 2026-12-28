@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Commands;
 using Saffron.Core.Diagnostics;
@@ -8,22 +9,6 @@ using Saffron.Core.Providers;
 using Saffron.Core.Storage;
 
 namespace Saffron.Core.Threads;
-
-/// <summary>What became of a turn of the checker's switch (feature 0046, AC-1).</summary>
-internal enum CheckerSwitchResult
-{
-    Done,
-
-    /// <summary>The thread is gone, or its provider has no model that can answer.</summary>
-    NotOffered,
-
-    /// <summary>The model hasn't passed Saffron's test: the user has to be warned first.</summary>
-    NeedsWarning,
-    ModelFailed,
-
-    /// <summary>The database refused it. Turned off, it is off until Saffron closes; turned on, it isn't on.</summary>
-    NotSaved,
-}
 
 /// <summary>
 /// Feature 0046 (ADR 0086): in a thread where the user turned it on, a model answers a command's approval before the user is asked. It is asked only of what would have been a
@@ -38,70 +23,138 @@ internal sealed partial class ThreadEngine
     /// <summary>The model that answers approvals; null where nothing offers it.</summary>
     public CheckerModels? CheckerModels { get; init; }
 
-    /// <summary>
-    /// The user turned the checker on or off in a thread, or confirmed another model for it (AC-1). Off counts at once, and an answer on its way is dropped (AC-3); on counts once it is
-    /// stored. Nothing but the user's own press may call this.
-    /// </summary>
-    /// <param name="warned">They went on after the warning that the model hasn't passed Saffron's test.</param>
-    internal async Task<CheckerSwitchResult> SetCheckerAsync(ThreadId thread, bool on, bool warned, CancellationToken cancellationToken)
+    public async Task<CheckerSwitchResult> SetCheckerAsync(ThreadId thread, CheckerChoice? choice, CancellationToken cancellationToken)
     {
+        lifecycle.EnsureReady();
         if (catalog.Find(thread) is not ThreadEntry entry)
         {
             return CheckerSwitchResult.NotOffered;
         }
 
-        if (!on)
+        if (choice is null)
         {
-            await DropCheckAsync(entry).ConfigureAwait(false);
+            return await TurnCheckerOffAsync(entry).ConfigureAwait(false);
         }
 
-        await entry.CheckerSwitching.WaitAsync(on ? cancellationToken : CancellationToken.None).ConfigureAwait(false);
+        int offs;
+        using (entry.Enter())
+        {
+            offs = entry.CheckerOffs;
+        }
+
         try
         {
-            await (on && CheckerModels is not null ? CheckerModels.RefreshAsync(cancellationToken) : Task.CompletedTask).ConfigureAwait(false);
-            return on ? await TurnCheckerOnAsync(entry, warned).ConfigureAwait(false) : await TurnCheckerOffAsync(entry).ConfigureAwait(false);
+            await entry.CheckerSwitching.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await (CheckerModels?.RefreshAsync(cancellationToken) ?? Task.CompletedTask).ConfigureAwait(false);
+                return await TurnCheckerOnAsync(entry, choice, offs, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                entry.CheckerSwitching.Release();
+            }
         }
-        finally
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            entry.CheckerSwitching.Release();
+            return CheckerSwitchResult.TurnedOff;
         }
     }
 
     /// <summary>What the thread's checker was turned on with; null when it is off.</summary>
     internal ThreadCheckerRecord? CheckerIn(ThreadId thread) => catalog.Find(thread)?.Checker;
 
-    private async Task<CheckerSwitchResult> TurnCheckerOnAsync(ThreadEntry entry, bool warned)
+    /// <summary>The model a yes given now is for: the one a reply named, when it isn't the one that was expected. Under the thread's lock, for one there is.</summary>
+    private CheckerModelCard? CheckerNow(ThreadEntry? entry)
     {
-        if (entry.ProviderId != provider.Id.Value || CheckerModels?.Current is not CheckerModel model)
+        if (CheckerModels?.Current is not CheckerModel model || (entry is not null && entry.ProviderId != provider.Id.Value))
         {
-            return CheckerSwitchResult.NotOffered;
+            return null;
         }
 
-        ThreadCheckerRecord checker;
-        ValueTask written;
+        return CheckerModels.CardOf(model.Alias, (entry is null ? null : ReportedIn(entry, model)) ?? model.Model);
+    }
+
+    /// <summary>The exact model a reply in the thread named for what is set now; null when none did, or something else is set since. Under the thread's lock.</summary>
+    private string? ReportedIn(ThreadEntry entry, CheckerModel now) =>
+        now.Standing != CheckerStanding.Failed && entry.CheckerReported is ReportedModel told && told.Set == now && told.Choices == CheckerModels!.Choices ? told.Model : null;
+
+    /// <summary>
+    /// Whether the user's yes covers the model as it is known now, so that it may be asked: the one answer to what the switch shows and to what the engine does. A model that failed
+    /// Saffron's test is covered by none. Under the thread's lock.
+    /// </summary>
+    private bool IsAgreed(ThreadEntry entry, ThreadCheckerRecord checker, CheckerModel now) =>
+        now.Standing != CheckerStanding.Failed && IsConfirmed(checker, now) && ((ReportedIn(entry, now) ?? now.Model) is not string name || IsConfirmedName(checker, now, name));
+
+    /// <summary>The switch as the thread shows it, or as a new one does before it starts; null where the provider can't answer approvals. Under the thread's lock.</summary>
+    private CheckerSwitch? CheckerSwitchOf(ThreadEntry? entry)
+    {
+        if (provider.Checker is null || CheckerModels is null || (entry is not null && entry.ProviderId != provider.Id.Value))
+        {
+            return null;
+        }
+
+        CheckerModelCard? now = CheckerNow(entry);
+        ThreadCheckerRecord? on = entry?.Checker;
+        return new CheckerSwitch(provider.DisplayName, now)
+        {
+            IsOn = on is not null,
+            IsUntested = on is { Untested: true },
+            NeedsYes = on is not null && (CheckerModels.Current is not CheckerModel model || !IsAgreed(entry!, on, model)),
+            Registries = Registries is { Current.Count: > 0 },
+            OffNotSaved = entry is { Checker: null, CheckerOffNotSaved: true },
+        };
+    }
+
+    /// <summary>What becomes of a yes to the model now, and what is kept of it when it counts.</summary>
+    private (CheckerSwitchResult Result, ThreadCheckerRecord? Checker) Agreed(ThreadEntry? entry, CheckerChoice choice)
+    {
+        if (CheckerNow(entry) is not CheckerModelCard now)
+        {
+            return (CheckerSwitchResult.NotOffered, null);
+        }
+
+        if (now.Standing == CheckerStanding.Failed)
+        {
+            return (CheckerSwitchResult.ModelFailed, null);
+        }
+
+        if (now.Name != choice.Model)
+        {
+            return (CheckerSwitchResult.ModelChanged, null);
+        }
+
+        bool untested = now.Standing != CheckerStanding.Passed || CheckerModels!.Current?.Standing != CheckerStanding.Passed;
+        return untested && !choice.Warned ? (CheckerSwitchResult.NeedsWarning, null) : (CheckerSwitchResult.Done, new ThreadCheckerRecord(now.Alias, now.Model, untested));
+    }
+
+    private WriteOp[] TurnOnOps(ThreadEntry entry, ThreadCheckerRecord checker) =>
+    [
+        new AppendEvent(Switched(entry, new CheckerSwitchedPayload(On: true, checker.Model ?? checker.Alias, checker.Untested))),
+        new TurnCheckerOn(entry.Id, checker, time.GetUtcNow()),
+    ];
+
+    /// <param name="offs">How often it had been turned off as this yes came: one more, and the yes was taken back.</param>
+    /// <param name="takenBack">Cancelled by the user's no, which can reach the engine after it, or before this yes.</param>
+    private async Task<CheckerSwitchResult> TurnCheckerOnAsync(ThreadEntry entry, CheckerChoice choice, int offs, CancellationToken takenBack)
+    {
+        CheckerSwitchResult result;
+        ThreadCheckerRecord? checker;
+        Task written;
         using (entry.Enter())
         {
-            // The name a reply gave is what the user is asked to confirm, when it isn't the one that was expected.
-            string? reported = entry.CheckerReported is { } told && told.Alias == model.Alias ? told.Model : null;
-            CheckerStanding standing = reported is null || model.Standing == CheckerStanding.Failed ? model.Standing : CheckerModels.StandingOf(reported, settings.Pin?.Version);
-            if (entry.Deleted)
+            if (takenBack.IsCancellationRequested || entry.CheckerOffs != offs)
             {
-                return CheckerSwitchResult.NotOffered;
+                return CheckerSwitchResult.TurnedOff;
             }
 
-            if (standing == CheckerStanding.Failed)
+            (result, checker) = entry.Deleted ? (CheckerSwitchResult.NotOffered, null) : Agreed(entry, choice);
+            if (checker is null)
             {
-                return CheckerSwitchResult.ModelFailed;
+                return result;
             }
 
-            bool untested = standing != CheckerStanding.Passed || model.Standing != CheckerStanding.Passed;
-            if (untested && !warned)
-            {
-                return CheckerSwitchResult.NeedsWarning;
-            }
-
-            checker = new ThreadCheckerRecord(model.Alias, reported ?? model.Model, untested);
-            written = Queue(new WriteCommand([new AppendEvent(Switched(entry, new CheckerSwitchedPayload(On: true, checker.Model ?? checker.Alias, untested))), new TurnCheckerOn(entry.Id, checker, time.GetUtcNow())], Flush: true, entry.Id));
+            written = Queue(new WriteCommand(TurnOnOps(entry, checker), Flush: true, entry.Id)).AsTask();
         }
 
         if (!await IsWrittenAsync(written).ConfigureAwait(false))
@@ -109,44 +162,106 @@ internal sealed partial class ThreadEngine
             return CheckerSwitchResult.NotSaved;
         }
 
+        Task off;
         using (entry.Enter())
         {
-            entry.Checker = checker;
+            if (entry.CheckerOffs != offs)
+            {
+                // The no has its own write behind this one's.
+                return CheckerSwitchResult.TurnedOff;
+            }
+
+            if (!takenBack.IsCancellationRequested)
+            {
+                entry.Checker = checker;
+                entry.CheckerOffNotSaved = false;
+                Post(entry, new ComposerChanged(Composer(entry)));
+                return CheckerSwitchResult.Done;
+            }
+
+            off = QueueCheckerOff(entry);
         }
 
-        return CheckerSwitchResult.Done;
+        // It is stored, and the no hasn't come yet, or never will as Saffron closes.
+        await SayWhetherOffAsync(entry, off).ConfigureAwait(false);
+        return CheckerSwitchResult.TurnedOff;
     }
 
+    /// <summary>Off in memory at once, the call under way told to stop, whose request then finds the switch gone, and a yes still on its way of no use. It waits for none: its write is behind theirs.</summary>
     private async Task<CheckerSwitchResult> TurnCheckerOffAsync(ThreadEntry entry)
     {
-        // Again: it may have been on its way on.
-        await DropCheckAsync(entry).ConfigureAwait(false);
-        for (int attempt = 0; attempt < 2; attempt++)
+        Task cancelling;
+        Task written;
+        using (entry.Enter())
         {
-            ValueTask written;
+            entry.CheckerOffs++;
+
+            // Off, stored so, and no yes is being saved, which would hold the place. One that is about to be sees the count.
+            if (entry.Checker is null && entry.CheckerOffWrite.IsCompletedSuccessfully && entry.CheckerSwitching.CurrentCount > 0)
+            {
+                return CheckerSwitchResult.Done;
+            }
+
+            entry.Checker = null;
+            entry.CheckerReported = null;
+            Post(entry, new ComposerChanged(Composer(entry)));
+            cancelling = entry.Check is { Ended: false } call ? call.Stop.CancelAsync() : Task.CompletedTask;
+            written = entry.Deleted ? Task.CompletedTask : QueueCheckerOff(entry);
+        }
+
+        await cancelling.ConfigureAwait(false);
+        if (await IsWrittenAsync(written).ConfigureAwait(false))
+        {
+            SayOffNotSaved(entry, notSaved: false);
+            return CheckerSwitchResult.Done;
+        }
+
+        // Once more, and not over a later yes.
+        await entry.CheckerSwitching.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
             using (entry.Enter())
             {
-                if (entry.Deleted)
+                if (entry.Deleted || entry.Checker is not null)
                 {
                     return CheckerSwitchResult.Done;
                 }
 
-                written = Queue(new WriteCommand([new AppendEvent(Switched(entry, new CheckerSwitchedPayload(On: false))), new TurnCheckerOff(entry.Id)], Flush: true, entry.Id));
+                written = QueueCheckerOff(entry);
             }
 
-            if (await IsWrittenAsync(written).ConfigureAwait(false))
-            {
-                return CheckerSwitchResult.Done;
-            }
+            return await SayWhetherOffAsync(entry, written).ConfigureAwait(false);
         }
+        finally
+        {
+            entry.CheckerSwitching.Release();
+        }
+    }
 
-        return CheckerSwitchResult.NotSaved;
+    /// <summary>Under the thread's lock.</summary>
+    private Task QueueCheckerOff(ThreadEntry entry) => entry.CheckerOffWrite =
+        Queue(new WriteCommand([new AppendEvent(Switched(entry, new CheckerSwitchedPayload(On: false))), new TurnCheckerOff(entry.Id)], Flush: true, entry.Id)).AsTask();
+
+    private async Task<CheckerSwitchResult> SayWhetherOffAsync(ThreadEntry entry, Task written)
+    {
+        bool saved = await IsWrittenAsync(written).ConfigureAwait(false);
+        SayOffNotSaved(entry, !saved);
+        return saved ? CheckerSwitchResult.Done : CheckerSwitchResult.NotSaved;
+    }
+
+    private void SayOffNotSaved(ThreadEntry entry, bool notSaved)
+    {
+        using (entry.Enter())
+        {
+            entry.CheckerOffNotSaved = notSaved;
+            Post(entry, new ComposerChanged(Composer(entry)));
+        }
     }
 
     private StoredEvent Switched(ThreadEntry entry, CheckerSwitchedPayload payload) =>
         NewEvent(entry, EventKinds.CheckerSwitched, JsonSerializer.Serialize(payload, EventJson.Default.CheckerSwitchedPayload), stepExecutionId: null);
 
-    private async Task<bool> IsWrittenAsync(ValueTask written)
+    private async Task<bool> IsWrittenAsync(Task written)
     {
         try
         {
@@ -158,19 +273,6 @@ internal sealed partial class ThreadEngine
             StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
             return false;
         }
-    }
-
-    /// <summary>Off in memory at once, and the call under way told to stop; its request then finds the switch gone.</summary>
-    private static async Task DropCheckAsync(ThreadEntry entry)
-    {
-        Task cancelling;
-        using (entry.Enter())
-        {
-            entry.Checker = null;
-            cancelling = entry.Check is { Ended: false } call ? call.Stop.CancelAsync() : Task.CompletedTask;
-        }
-
-        await cancelling.ConfigureAwait(false);
     }
 
     /// <summary>Stops the thread's check, if it has one, and waits until its process and its folders are gone (AC-12b).</summary>
@@ -221,6 +323,12 @@ internal sealed partial class ThreadEngine
         public IReadOnlyList<string> Hosts { get; set; } = [];
 
         public CheckerModel? Model { get; set; }
+
+        /// <summary><see cref="Providers.CheckerModels.Choices"/> before <see cref="Model"/> was read.</summary>
+        public int Choices { get; set; }
+
+        /// <summary>The exact model whose answer doesn't count, as it failed Saffron's test.</summary>
+        public string? Failed { get; set; }
 
         /// <summary>The rule it was asked under.</summary>
         public string? Rule { get; set; }
@@ -340,7 +448,7 @@ internal sealed partial class ThreadEngine
             }
         }
 
-        await IsWrittenAsync(written).ConfigureAwait(false);
+        await IsWrittenAsync(written.AsTask()).ConfigureAwait(false);
     }
 
     /// <summary>Whose the request is, and the checker's answer when it is asked. Leaves <paramref name="checking"/> with an outcome.</summary>
@@ -375,17 +483,26 @@ internal sealed partial class ThreadEngine
             await CheckerModels.RefreshAsync(cancellationToken).ConfigureAwait(false);
         }
 
+        checking.Choices = CheckerModels?.Choices ?? 0;
         CheckerModel? model = checking.Model = CheckerModels?.Current;
         bool isOn;
-        lock (entry.Gate)
+        bool isAgreed;
+        using (entry.Enter())
         {
             isOn = ReferenceEquals(entry.Checker, checking.Checker);
+            isAgreed = model is not null && IsAgreed(entry, checking.Checker, model);
+            if (isOn && !isAgreed)
+            {
+                // What is known of the model can have changed with nothing told of it.
+                Post(entry, new ComposerChanged(Composer(entry)));
+            }
         }
 
+        checking.Failed = model is { Standing: CheckerStanding.Failed } ? model.Model : null;
         string? users = !isOn ? CheckerOutcomes.SwitchedOff
             : model is null || entry.ProviderId != provider.Id.Value ? CheckerOutcomes.NoModel
             : model.Standing == CheckerStanding.Failed ? CheckerOutcomes.FailedModel
-            : !IsConfirmed(checking.Checker, model) ? CheckerOutcomes.ConfirmModel
+            : !isAgreed ? CheckerOutcomes.ConfirmModel
             : history.UsersTurn(checking.Key, network)
                 ?? (network && !await CanReachAsync(turn, route.Hosts, cancellationToken).ConfigureAwait(false) ? CheckerOutcomes.NoProxy : null);
         if (users is not null)
@@ -415,6 +532,9 @@ internal sealed partial class ThreadEngine
 
     /// <summary>The user's yes was for this model: one that passed, or the one they were warned of.</summary>
     private static bool IsConfirmed(ThreadCheckerRecord checker, CheckerModel now) => checker.Untested ? checker.Alias == now.Alias : now.Standing == CheckerStanding.Passed;
+
+    /// <summary>Whether that yes was for this exact model. One given while nobody knew a name is for the name there is now, or for any while there is none.</summary>
+    private static bool IsConfirmedName(ThreadCheckerRecord checker, CheckerModel now, string name) => (checker.Model ?? now.Model ?? name) == name;
 
     /// <summary>Where the command starts, relative to the working folder; null when that is outside it. Never an absolute path.</summary>
     private static string? StartOf(CommandFolders folders)
@@ -559,7 +679,7 @@ internal sealed partial class ThreadEngine
             return;
         }
 
-        if (ModelProblem(entry, checking.Checker, model, reply.Model, end.RuntimeVersion) is string problem)
+        if (ModelProblem(entry, checking, model, reply.Model, end.RuntimeVersion) is string problem)
         {
             checking.Outcome = problem;
             return;
@@ -587,10 +707,12 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>Why the answer of the model the reply names can't be used, whichever way it went; null when it can. Never by the alias.</summary>
-    private string? ModelProblem(ThreadEntry entry, ThreadCheckerRecord checker, CheckerModel model, string? reported, string? runtimeVersion)
+    private string? ModelProblem(ThreadEntry entry, Checking checking, CheckerModel model, string? reported, string? runtimeVersion)
     {
         string[] names = reported?.Split(CheckReply.BetweenModels, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
-        if (names.Any(name => CheckerModels!.StandingOf(name, runtimeVersion) == CheckerStanding.Failed))
+        ThreadCheckerRecord checker = checking.Checker;
+        checking.Failed = names.FirstOrDefault(name => CheckerModels!.StandingOf(name, runtimeVersion) == CheckerStanding.Failed);
+        if (checking.Failed is not null)
         {
             return CheckerOutcomes.FailedModel;
         }
@@ -600,12 +722,15 @@ internal sealed partial class ThreadEngine
             return checker.Untested ? null : CheckerOutcomes.UntestedModel;
         }
 
-        string? confirmed = checker.Untested ? checker.Model ?? model.Model : model.Model;
-        if (confirmed is not null && confirmed != one)
+        if (!IsConfirmedName(checker, model, one))
         {
             using (entry.Enter())
             {
-                entry.CheckerReported = (model.Alias, one);
+                if (ReferenceEquals(entry.Checker, checker))
+                {
+                    entry.CheckerReported = new ReportedModel(model, checking.Choices, one);
+                    Post(entry, new ComposerChanged(Composer(entry)));
+                }
             }
 
             return CheckerOutcomes.AnotherModel;
@@ -715,7 +840,8 @@ internal sealed partial class ThreadEngine
     /// <summary>The checker's decision, stored before anything runs or the agent is told (AC-12, AC-14). Under the thread's lock.</summary>
     private void DecideByChecker(ThreadEntry entry, PermissionRequest request, OpenToolCall call, PermissionEvaluation evaluation, Checking checking, bool allowed, string stepExecutionId, List<WriteOp> ops)
     {
-        CheckedPayload answer = new(allowed, checking.Reason!, AsksForNetwork(request, evaluation) ? true : null);
+        bool network = AsksForNetwork(request, evaluation);
+        CheckedPayload answer = new(allowed, checking.Reason!, network ? true : null, allowed && network && Registries is { Current.Count: > 0 } ? true : null);
         DecisionPayload decision = new(request.CallId, null, allowed ? Allow : Deny, PermissionBy.Checker, evaluation.Rule, null, 0, null) { Checker = answer, CommandKey = allowed ? null : checking.Key };
         ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, JsonSerializer.Serialize(decision, EventJson.Default.DecisionPayload), stepExecutionId, refSeq: call.Seq)));
         entry.CheckerNotes[request.CallId] = answer;
@@ -726,6 +852,19 @@ internal sealed partial class ThreadEngine
         }
 
         RepostOpenRow(entry, request.CallId);
+    }
+
+    /// <summary>The run's own registries, in place of those there were when it was allowed: the row says what it could reach.</summary>
+    private static void NoteRegistries(ThreadEntry entry, string callId, bool registries)
+    {
+        using (entry.Enter())
+        {
+            if (entry.CheckerNotes.TryGetValue(callId, out CheckedPayload? answer) && answer is not null && (answer.Registries == true) != registries)
+            {
+                entry.CheckerNotes[callId] = answer with { Registries = registries ? true : null };
+                RepostOpenRow(entry, callId);
+            }
+        }
     }
 
     private static void TakeBackAnswer(ThreadEntry entry, ActiveTurn turn, string callId)
@@ -741,9 +880,12 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>What the user's card says of it; null when it says nothing.</summary>
-    private static CheckerCardNote? CardNoteOf(string? outcome, Checking? checking) =>
+    private CheckerCardNote? CardNoteOf(ThreadEntry entry, string? outcome, Checking? checking) =>
         checking is not null && outcome is not null && CheckerOutcomes.CardReason(outcome) is CheckerCardReason why
             ? new CheckerCardNote(why, outcome is CheckerOutcomes.LeftToUser or CheckerOutcomes.RefusedStep ? checking.Reason : null, checking.Refused)
+            {
+                Model = why == CheckerCardReason.ConfirmModel ? CheckerNow(entry)?.Name : why == CheckerCardReason.ModelFailed ? checking.Failed : null,
+            }
             : null;
 
     /// <summary>Shows an open call's row again with what the checker does now. Under the thread's lock.</summary>
@@ -774,6 +916,12 @@ internal sealed partial class ThreadEngine
 /// <summary>How a check's call ended: with a reply, or with the outcome that says why there is none.</summary>
 /// <param name="RuntimeVersion">The version of the provider's program that gave the reply.</param>
 internal sealed record CheckEnd(string Outcome, CheckReply? Reply = null, string? RuntimeVersion = null);
+
+/// <summary>What a reply said answers in place of the model that was expected (feature 0046).</summary>
+/// <param name="Set">The model as it was set and known when it was asked.</param>
+/// <param name="Choices"><see cref="CheckerModels.Choices"/> then.</param>
+/// <param name="Model">The exact model that answered.</param>
+internal sealed record ReportedModel(CheckerModel Set, int Choices, string Model);
 
 /// <summary>A thread's check under way, or its last one (feature 0046).</summary>
 /// <param name="Answer">Completes with the first of its reply, its stop and the end of its time.</param>

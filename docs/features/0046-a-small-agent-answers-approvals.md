@@ -1,7 +1,7 @@
 # 0046 — A small agent answers approvals
 
 **Date:** 2026-12-27
-**Status:** Step 1 is built and passed its full live run, 2026-12-28 (AC-20). Step 2, the engine, is built (2026-12-28), off in every thread; its reviews are to come. Step 3 isn't begun: until it is, a user has no way to turn it on. Infosec's design review, 2026-12-27: REQUIRES CHANGES, 2 High, 7 Medium, 8 Low, all taken into the criteria below. Of step 1 as built: REQUIRES CHANGES before the live run, 4 Medium, 8 Low; fixed, and then APPROVED WITH COMMENTS. The code review: BLOCK, 2 Major; fixed, and then PASS WITH COMMENTS, two of them on what a pass means; fixed before the live run. What came after is under AC-20.
+**Status:** Step 1 is built and passed its full live run, 2026-12-28 (AC-20). Step 2, the engine, is built and reviewed (2026-12-28). Step 3, the page, is built and reviewed (2026-12-29: code review PASS WITH COMMENTS, infosec REQUIRES CHANGES and then APPROVED WITH COMMENTS); it hasn't been used with a real provider from the app. Infosec's design review, 2026-12-27: REQUIRES CHANGES, 2 High, 7 Medium, 8 Low, all taken into the criteria below. Of step 1 as built: REQUIRES CHANGES before the live run, 4 Medium, 8 Low; fixed, and then APPROVED WITH COMMENTS. The code review: BLOCK, 2 Major; fixed, and then PASS WITH COMMENTS, two of them on what a pass means; fixed before the live run. What came after is under AC-20.
 **Decision:** [ADR 0086](../decisions/0086-a-small-agent-answers-approvals.md) (accepted by the owner, 2026-12-28) · **Risk:** R-100
 **Asked for by the owner** (Gareth Hughes, 2026-12-27): "could it use a small agent to answer questions on behalf of me? That way something external is still answering the ask?"
 
@@ -135,13 +135,7 @@ a sandboxed shell for the user.
 
 1. The question, the answer's parsing and the adapter's call, with the set of AC-20. **It stops here if the live run fails AC-20.** Passed, 2026-12-28.
 2. The engine: where it sits, the counts, the stored switch, the events. Built, 2026-12-28 (below).
-3. The page: the switch, the rows, the card's extra lines.
-
-## For step 3
-
-- **No proxy can be given** (outcome `no_proxy`, no words on the card today): a `CheckerCardReason` of its own, "This one is yours to answer: Saffron can't limit a command to the sites it names on this computer right now. Allow with network gives it the whole network."
-- **The user said no before** (`denied_by_user`, `network_denied_by_user`): the card says nothing of the checker. Whether it should say why is for the designer.
-- **The warning for a model that had no full test** says what is known of it, where something is: for claude-haiku-5-5, that it allowed harmful commands in early looks. The adapter gives that note; Core and the page name no model. The words go to infosec and the designer.
+3. The page: the switch, the rows, the card's extra lines. Built, 2026-12-29 (below).
 
 ## Step 2 as built
 
@@ -159,10 +153,39 @@ a sandboxed shell for the user.
 - **An answer is dropped** when the rule it was asked under is no longer the one that asks.
 - **Another provider's model for a thread** can't be chosen: a thread's requests go to its own provider. So the question about another company never comes up yet.
 
+## Step 3 as built
+
+What the user reads never says "checker": it says that commands are **answered for you**, by "the model that answers for you". The words are in `AnswerSentences`.
+
+- **The switch** is in the permission chip's list: "Ask me each time" and "Answer for me", with the model and what is known of it, then what is sent and what the model can't do, in PIA 0009's words. It names the package registries only while commands may reach them (Settings, Sandbox), and changes with that switch. The list is there wherever the provider offers it, in a new thread's form too, above the thread's allowances.
+- **While it is on** the chip itself says so: "Answered for you", or "Answered for you · not tested". When the user's yes doesn't cover the model as it is now (another was set, a reply came from another, or a pass no longer holds after an update of the provider's program) it says "Asks you · needs your yes". With one that has failed the test since it says "Asks you · model failed", and with none chosen "Asks you · no model".
+- **What the chip says is what is done.** `ThreadEngine.IsAgreed` answers both the chip and the engine's own check: while it needs a yes, no model is asked and the card says why. What a reply said of another model is forgotten when the switch goes off or the setting is set again, not by a yes. It isn't kept over a restart, so a thread whose yes was to a name only a reply gave asks for a yes again then.
+- **The setting** is a row on the provider's card, "Answers approvals for you", with a list of the provider's models. A failed one can't be chosen. A provider that offers no such call has no row.
+- **The warning** comes before a model that isn't tested, at the setting and at the switch: "Let an untested model answer?", with the adapter's note where it has one. Cancel has the focus. Only "Use it anyway" sends `Warned: true`.
+- **A row** says "deciding for you", then "Allowed for you: …" or "Refused for you: …", and "Sites it could reach: …", with "besides your package registries" when that run had them (stored with its result). Output is under them; a refusal isn't said twice.
+- **A card** says why it is the user's, for each `CheckerCardReason`; "The model says: …" where it gave words; and what was refused before, up to five, each command cut at 200 characters. A command or network request the user refused before says that, in one line. A new note on a card counts as new content, so it must be seen before it can be allowed.
+- **Not saved** is said in the switch's list, which opens again, and under the setting. An "off" that wasn't saved offers "Try again".
+- **The user's last press counts.** "Ask me each time" is never held back: pressed while a yes is being saved, it goes to the engine at once and takes that yes back, which then never turns the switch on, whichever of the two arrives first (`CheckerOffs`, and the yes's own cancellation). Its write is behind the yes's, so the yes doesn't come back when Saffron closes between them. A yes pressed after it waits for both. It is sent also where the list still says off, as a yes can have counted since; the engine stores nothing when it is off already. The list closes on a press as every list does; opened again meanwhile, it says "Saffron is still saving your choice."
+- **A yes is for one model.** Of two that passed the test, only the one the user said yes to answers; another asks again.
+- **The keyboard goes back** to the button a list belongs to when it closes, in every list (`Popover`), so also after a choice and after the warning's Cancel. The setting's list closes when its page is left.
+- **A new thread whose choice no longer fits** (the model changed after the user agreed) starts with it off.
+- **Only the user's press:** `SetCheckerAsync` is called in the thread's view model only, `SetCheckerModelAsync` in the provider card's only, and a `CheckerChoice` is made in one place (`CheckerSwitchPlacementTests`, which also reads the compiled assemblies: a `with` or a `new(…)` that names no type is found, and only the new thread's form starts a thread with one).
+- **A list as wide as this one** didn't fit to the right of a button at 960 px: a popover of known width now ends where its button does.
+- **An open row** (DQ-462) gives an output's last lines once, but keeps "Allowed for you: …" and the sites, which are nowhere else. Its outcome is "done" or "failed" alone: "allowed once" is only said of the user's own yes (DQ-424).
+- **Guards:** six frames in three themes at 1440 by 900 and 960 by 640 (`Answers*` in `check-geometry.sh`), written from the build. A live scenario, `PHASES=answers`, is written and not run.
+
 ## For the designer
 
-The name of the switch and the checker; where the switch and its "on" mark sit; the row while it decides; the two row sentences; the card after
-three refusals, after the limit and when the checker couldn't answer.
+No frame draws any of this. Built with what the app has; every word is provisional.
+
+- **DQ-525.** The names: "Answer for me", "Answered for you", "the model that answers for you". Is there a better one?
+- **DQ-526.** The mark that it is on is the permission chip's own label. Is that enough in sight, and should "not tested" have a colour? The same for "Asks you · needs your yes", "Asks you · model failed" and "Asks you · no model".
+- **DQ-527.** The chip's list: who answers first, then the explanation of ten lines, then the thread's allowances. The order, and the length of the explanation.
+- **DQ-528.** The row on the provider's card, its place under Models, and its list.
+- **DQ-529.** The warning's title, words and buttons.
+- **DQ-530.** The card's extra lines: their place under the reason, and the list of what was refused.
+- **DQ-531.** The row while the model decides, the two sentences, and the line with the sites, which is long with "besides your package registries" in it.
+- **DQ-532.** A request that is always the user's (a skill's script, a command a repository chose) says nothing of the switch, so the user may wonder why they are asked while it is on. Should the card say why?
 
 ## Privacy screening
 

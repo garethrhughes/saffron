@@ -1,0 +1,43 @@
+{
+  "frame": "The same list in a new thread's form, off (no frame)",
+  "title": "The same list in a new thread's form, off at 1440 by 900, written from the build of feature 0046, step 3.",
+  "viewport": {
+    "w": 1440,
+    "h": 900
+  },
+  "units": "CSS px at 1x, origin top left",
+  "elements": [
+    {
+      "tag": "button",
+      "label": "Ask before edits",
+      "x": 595,
+      "y": 808.3,
+      "w": 128,
+      "h": 27
+    },
+    {
+      "tag": "div",
+      "label": "popover-rows",
+      "x": 599,
+      "y": 507.2,
+      "w": 330,
+      "h": 289
+    },
+    {
+      "tag": "div",
+      "label": "option-Ask me each time",
+      "x": 599,
+      "y": 507.2,
+      "w": 330,
+      "h": 32
+    },
+    {
+      "tag": "div",
+      "label": "option-Answer for me",
+      "x": 599,
+      "y": 541.05,
+      "w": 330,
+      "h": 67
+    }
+  ]
+}

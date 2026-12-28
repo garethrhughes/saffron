@@ -255,6 +255,24 @@ public sealed class FakeThreadService : IThreadService
         return StartAsync(source, text, placement, (string?)agent, cancellationToken);
     }
 
+    private readonly List<CheckerChoice> _checkerStarts = [];
+
+    /// <summary>Every start with the checker on, in order (feature 0046).</summary>
+    public IReadOnlyList<CheckerChoice> CheckerStarts => Snapshot(_checkerStarts);
+
+    public Task<StartThreadResult> StartAsync(
+        ThreadSource source, string text, Placement? placement, string? agent, AgentOrigin? origin, CheckerChoice checker, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            _checkerStarts.Add(checker);
+        }
+
+        return agent is not null && origin is AgentOrigin from
+            ? StartAsync(source, text, placement, agent, from, cancellationToken)
+            : StartAsync(source, text, placement, agent, cancellationToken);
+    }
+
     public Task<IReadOnlyList<AgentChoice>> ListAgentsAsync(ThreadSource source, CancellationToken cancellationToken) => Task.FromResult(AgentsOf?.Invoke(source) ?? Agents);
 
     /// <summary>What <see cref="PreviewImportAsync"/> returns: by default nothing to import.</summary>
@@ -846,6 +864,52 @@ public sealed class FakeThreadService : IThreadService
         }
 
         return Task.FromResult(true);
+    }
+
+    private readonly List<(ThreadId Thread, CheckerChoice? Choice)> _checkerSwitches = [];
+
+    /// <summary>Every turn of the checker's switch, in order; null for off (feature 0046).</summary>
+    public IReadOnlyList<(ThreadId Thread, CheckerChoice? Choice)> CheckerSwitches => Snapshot(_checkerSwitches);
+
+    /// <summary>What the switch answers. It changes no state by itself: the test pushes that.</summary>
+    public CheckerSwitchResult CheckerSwitchAnswer { get; set; } = CheckerSwitchResult.Done;
+
+    private readonly List<CheckerSwitchResult> _checkerSwitchResults = [];
+
+    /// <summary>What was answered to each, in the order of the answers.</summary>
+    public IReadOnlyList<CheckerSwitchResult> CheckerSwitchResults => Snapshot(_checkerSwitchResults);
+
+    /// <summary>What a turn of the switch waits for, as a slow save does; null for none.</summary>
+    public Func<CheckerChoice?, Task>? HoldCheckerSwitch { get; set; }
+
+    public async Task<CheckerSwitchResult> SetCheckerAsync(ThreadId thread, CheckerChoice? choice, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            _checkerSwitches.Add((thread, choice));
+        }
+
+        if (HoldCheckerSwitch?.Invoke(choice) is { } held)
+        {
+            await held.ConfigureAwait(false);
+        }
+
+        if (choice is not null && cancellationToken.IsCancellationRequested)
+        {
+            return Answered(CheckerSwitchResult.TurnedOff);
+        }
+
+        return Answered(CheckerSwitchAnswer);
+
+        CheckerSwitchResult Answered(CheckerSwitchResult result)
+        {
+            lock (_gate)
+            {
+                _checkerSwitchResults.Add(result);
+            }
+
+            return result;
+        }
     }
 
     private readonly List<(ThreadId Thread, ConnectionAllowance Allowance)> _withdrawnTools = [];

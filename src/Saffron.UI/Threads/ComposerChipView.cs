@@ -6,8 +6,10 @@ namespace Saffron.UI.Threads;
 /// A composer chip as drawn (DQ-20; States.dc.html, Chips): a chip with a choice is a bordered button with a chevron;
 /// a chip with one choice is static, with no border and no chevron, in <c>text-secondary</c>, and is not a button.
 /// </summary>
-public sealed record ComposerChipView(string Id, string Label, bool IsLiteral, bool HasMenu)
+public sealed record ComposerChipView(string Id, string Label, bool IsLiteral, bool HasMenu) : Controls.IKeyboardRow
 {
+    object? Controls.IKeyboardRow.Place => Id;
+
     public bool IsStatic => !HasMenu;
 
     /// <summary>What pressing the chip does: opens its list. Null for a chip whose list is not built yet.</summary>

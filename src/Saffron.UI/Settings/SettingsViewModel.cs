@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Providers;
+using Saffron.UI.Controls;
 using Saffron.UI.Threads;
 
 namespace Saffron.UI.Settings;
@@ -30,17 +31,20 @@ public sealed partial class SettingsViewModel : ObservableObject
     public const string ProjectsSection = "Projects";
 
     private readonly ProviderDirectory _directory;
+    private readonly DialogPresenter? _dialogs;
 
     /// <param name="git">The Git line's view model; null draws no Git line.</param>
     /// <param name="projects">The Projects page (feature 0047, round D); null leaves it not built.</param>
     /// <param name="sandbox">The Sandbox page: the package registries and folders of commands (feature 0047, round D); null leaves it not built.</param>
     /// <param name="general">The General page (feature 0037, AC-16); null leaves it not built.</param>
     /// <param name="connections">The Connections page (feature 0040); null leaves it not built.</param>
+    /// <param name="dialogs">Where the warning before an untested model is shown (feature 0046); without it, none can be chosen.</param>
     public SettingsViewModel(
         ProviderDirectory directory, GitLineViewModel? git = null, SandboxSettingsViewModel? sandbox = null,
-        GeneralSettingsViewModel? general = null, ConnectionsViewModel? connections = null, ProjectsSettingsViewModel? projects = null)
+        GeneralSettingsViewModel? general = null, ConnectionsViewModel? connections = null, ProjectsSettingsViewModel? projects = null, DialogPresenter? dialogs = null)
     {
         _directory = directory;
+        _dialogs = dialogs;
         Git = git;
         Sandbox = sandbox;
         General = general;
@@ -114,6 +118,11 @@ public sealed partial class SettingsViewModel : ObservableObject
     public void Select(string name)
     {
         SelectedSection = name;
+        if (!IsProviders)
+        {
+            CloseLists();
+        }
+
         if (IsGeneral)
         {
             _ = General!.RefreshAsync();
@@ -164,6 +173,15 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         Connections?.Hide();
         Projects?.Leave();
+        CloseLists();
+    }
+
+    private void CloseLists()
+    {
+        foreach (ProviderCardViewModel card in Cards)
+        {
+            card.CloseAnswersMenu();
+        }
     }
 
     /// <summary>Providers was opened: look again for each provider's program and keychain, without a prompt.</summary>
@@ -192,6 +210,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             if (!cards.Any(card => card.Id == Cards[index].Id))
             {
+                Cards[index].CloseAnswersMenu();
                 Cards.RemoveAt(index);
             }
         }
@@ -204,7 +223,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             }
             else
             {
-                Cards.Add(new ProviderCardViewModel(_directory.Settings, card));
+                Cards.Add(new ProviderCardViewModel(_directory.Settings, card, _dialogs));
             }
         }
     }

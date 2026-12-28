@@ -83,17 +83,21 @@ internal static class CallTexts
     public const int Target = 1;
     public const int Network = 2;
     public const int Status = 3;
-    public const int Tail = 4;
-    public const int Source = 6;
-    public const int Registries = 7;
+
+    /// <summary>What was allowed or refused for the user, and the sites (feature 0046).</summary>
+    public const int Answer = 4;
+    public const int AnswerSites = 5;
+    public const int Tail = 6;
+    public const int Source = 8;
+    public const int Registries = 9;
 
     /// <summary>From here on a part comes and goes as the row opens and closes (<see cref="RowPart.ComesAndGoes"/>).</summary>
-    public const int AllowedBy = 9;
-    public const int Input = 10;
-    public const int Result = 11;
+    public const int AllowedBy = 11;
+    public const int Input = 12;
+    public const int Result = 13;
 
     /// <summary>All of what Saffron said of a command it didn't run.</summary>
-    public const int Reason = 12;
+    public const int Reason = 14;
 
     /// <summary>What stands under the box of an opened output, after any line of it, and before <see cref="TextPlace.End"/>.</summary>
     public const int Foot = int.MaxValue - 1;
@@ -133,6 +137,7 @@ internal static class CallTexts
         double room = width <= 0 ? 0 : Math.Max(1, TargetRoom(row, width));
         (bool network, string status, IReadOnlyList<string> tail, string source, IReadOnlyList<string> registries) = (row.Network, row.StatusText, row.TailLines, row.SourceLine, row.RegistryLines);
         (string whyFirst, string whySecond, string reason) = (row.WhyFirst, row.WhySecond, row.OpenReason ?? string.Empty);
+        (string answer, string answerSites) = (row.AnswerLine, row.AnswerSites);
         OpenedOutput? boxes = row.HasBoxes ? row.Boxes : null;
         string allowedBy = boxes is null ? string.Empty : row.AllowedBy;
         OutputLine[] lines = row.ShowsLines ? [.. row.OutputRows.Rows] : [];
@@ -152,6 +157,17 @@ internal static class CallTexts
             }
 
             parts.Add(Line(Status, status, Beside));
+            if (answer.Length > 0)
+            {
+                // A model's words: what looks like a code in them is Saffron's, for a character that doesn't show.
+                parts.Add(UnderLine(Answer, answer) with { IsLiteral = false, MayHoldCodes = true });
+            }
+
+            if (answerSites.Length > 0)
+            {
+                parts.Add(UnderLine(AnswerSites, answerSites) with { IsLiteral = false });
+            }
+
             parts.AddRange(tail.Select((line, index) => UnderLine(Tail + index, TailOf(line, width))));
             if (whyFirst.Length > 0)
             {

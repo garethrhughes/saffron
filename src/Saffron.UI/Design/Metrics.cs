@@ -1420,6 +1420,9 @@ public static class Metrics
     /// </summary>
     public static class ApprovalCard
     {
+        /// <summary>Between why the card is the user's, the model's words and what it refused (feature 0046; no frame, DQ-530).</summary>
+        public const double AnswerGap = 4;
+
         /// <summary>A connection's card (ConnectionsUse): "Tool" and its name, 10 apart; its input's box.</summary>
         public const double ToolGap = 10;
         public static readonly Thickness InputPadding = new(12, 9);

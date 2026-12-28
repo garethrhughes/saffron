@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Saffron.Contracts.Providers;
 using Saffron.Core.Permissions;
 using Saffron.Core.Storage;
 using Saffron.Core.Threads;
@@ -8,20 +9,6 @@ namespace Saffron.Core.Providers;
 /// <summary>The model that answers approvals at a provider now.</summary>
 /// <param name="Model">The exact model the adapter expects the alias to be; null when it doesn't know.</param>
 internal sealed record CheckerModel(string Alias, string? Model, CheckerStanding Standing);
-
-internal enum CheckerModelChange
-{
-    Set,
-
-    /// <summary>The provider doesn't list it, or can't answer approvals at all.</summary>
-    NotOffered,
-
-    /// <summary>It hasn't passed Saffron's test: the user has to be warned first.</summary>
-    NeedsWarning,
-
-    /// <summary>It was tested and failed, so it can't be chosen.</summary>
-    Failed,
-}
 
 /// <summary>What the setting holds: a name the provider lists. Which exact model that is, and how it stands, is worked out each time.</summary>
 public sealed record CheckerModelSetting(string Alias);
@@ -37,6 +24,7 @@ internal sealed class CheckerModels(IProvider provider, IThreadStore store, Prov
 
     private volatile IReadOnlyList<ModelInfo> _listed = [];
     private volatile CheckerModelSetting? _set;
+    private int _choices;
 
     public static string KeyFor(string provider) => "approvals.model." + provider;
 
@@ -46,9 +34,19 @@ internal sealed class CheckerModels(IProvider provider, IThreadStore store, Prov
         : _set is CheckerModelSetting set ? Find(set.Alias)
         : _listed.FirstOrDefault(model => model.IsDefault) is ModelInfo first && Find(first.Alias) is { Standing: CheckerStanding.Passed } passed ? passed : null;
 
+    /// <summary>How often the user set it since Saffron started: what was learnt of a model before the last time says nothing any more.</summary>
+    public int Choices => Volatile.Read(ref _choices);
+
     /// <summary>How the model a reply names stands (<see cref="CheckReply.Model"/>), on the program that gave it.</summary>
     public CheckerStanding StandingOf(string? reported, string? runtimeVersion) =>
         provider.Checker is CheckerSupport support ? CheckerStandings.Of(support, reported, CheckerQuestion.InstructionsId, runtimeVersion) : CheckerStanding.Untested;
+
+    /// <summary>What Settings shows of it; null where the provider can't answer approvals.</summary>
+    public CheckerCard? Card => provider.Checker is null ? null : new CheckerCard([.. _listed.Select(model => CardOf(model.Alias, model.Model)!)], Current?.Alias);
+
+    /// <summary>As <see cref="Card"/>, for one model by the exact name that is known of it.</summary>
+    public CheckerModelCard? CardOf(string alias, string? model) =>
+        provider.Checker is CheckerSupport support ? CheckerStandings.CardOf(support, alias, model, CheckerQuestion.InstructionsId, settings.Pin?.Version) : null;
 
     /// <summary>At the engine's start. A setting that can't be read is no model, never the default: the user had set one.</summary>
     public async Task LoadAsync(CancellationToken cancellationToken)
@@ -93,8 +91,17 @@ internal sealed class CheckerModels(IProvider provider, IThreadStore store, Prov
             {
                 CheckerModelSetting set = new(alias);
                 string json = JsonSerializer.Serialize(set, EventJson.Default.CheckerModelSetting);
-                await store.WriteAsync(new WriteCommand([new SetSetting(KeyFor(provider.Id.Value), json, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
+                try
+                {
+                    await store.WriteAsync(new WriteCommand([new SetSetting(KeyFor(provider.Id.Value), json, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception failure) when (failure is StoreWriteException or InvalidOperationException or System.Threading.Channels.ChannelClosedException)
+                {
+                    return CheckerModelChange.NotSaved;
+                }
+
                 _set = set;
+                Interlocked.Increment(ref _choices);
             }
 
             return change;

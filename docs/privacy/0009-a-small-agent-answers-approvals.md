@@ -7,7 +7,7 @@
 
 ## What changes
 
-In a thread where the user switches it on, each command that would have asked them is sent, with their own messages in the thread, to the model set for approvals at the thread's provider. It allows the command, refuses it or passes it to the user. The question, the call and the engine that uses them are built (2026-12-28), but a user has no way to turn it on until step 3.
+In a thread where the user switches it on, each command that would have asked them is sent, with their own messages in the thread, to the model set for approvals at the thread's provider. It allows the command, refuses it or passes it to the user. The question, the call and the engine that uses them are built (2026-12-28), and so is the page with the switch and the setting (2026-12-29).
 
 This part holds for every provider. What differs is in one section per provider, at the end. **A provider without a section here can't be offered the switch.**
 
@@ -32,7 +32,7 @@ This part holds for every provider. What differs is in one section per provider,
 
 ## Transparency
 
-- In the UI, at the switch: "Commands that would ask you, and your messages in this thread, are sent to <provider> once more, to the model set for approvals. It can be wrong. What a command sends out can't be taken back, and files git ignores can't be restored."
+- In the UI, at the switch: "Commands that would ask you, and your messages in this thread, are sent to <provider> once more, to the model set for approvals. It allows a command once, refuses it, or leaves it to you. Some requests always come to you. It never gives Always allow or anything outside the sandbox, and a command that needs the network gets only the sites it names, besides your package registries. It can be wrong. What a command sends out can't be taken back, and files git ignores can't be restored." While commands may not reach the registries (Settings, Sandbox), "besides your package registries" is left out.
 - An untested model: a warning at the setting, and a mark on the thread.
 - Another company than the thread's own: the user is asked before the first call, and the question names it.
 - Each row says who decided.
@@ -46,7 +46,7 @@ This part holds for every provider. What differs is in one section per provider,
 
 | Harm | Likelihood | Severity | Mitigation |
 |---|---|---|---|
-| A wrongly allowed command sends the project's files, which can hold personal data, to a site or through a package registry | Low for a model that passed; unknown for an untested one | High | With the network, only a command Saffron can read whole reaches the model, and it gets only the sites it names. A registry needs no network approval (R-080). Off by default (R-100) |
+| A wrongly allowed command sends the project's files, which can hold personal data, to a site or through a package registry | Low for a model that passed; unknown for an untested one | High | With the network, only a command Saffron can read whole reaches the model, and it gets only the sites it names, besides the user's package registries, which every command reaches while they are on. A registry needs no network approval (R-080). Off by default (R-100) |
 | A wrongly allowed command destroys personal data that snapshots leave out | Low for a model that passed; unknown for an untested one | Medium | The sandbox; snapshots for the rest; the model is told what they leave out |
 | A leak of what is sent | Low | Medium | Mostly a second copy at a provider that already has the thread |
 | Re-identification, inference, profiling | n/a | n/a | It judges commands, not people |
@@ -79,9 +79,11 @@ legal review needed
 
 - **Residual risk:** R-100, R-080, R-013.
 - **Decision:** proceed with conditions
-- **Conditions:** the live run passed on 2026-12-28 (AC-20). The two tests above pass (2026-12-28); steps 2 and 3 must pass their own reviews
-- **Decided by:** Gareth Hughes, 2026-12-28 ("Yes to all 3"), with R-100. The rows above for the outcome code and the digest were added after that yes
+- **Conditions:** the live run passed on 2026-12-28 (AC-20). The two tests above pass (2026-12-28); steps 2 and 3 have passed their own reviews (infosec APPROVED WITH COMMENTS, 2026-12-28 and 2026-12-29; R-100)
+- **Decided by:** Gareth Hughes, 2026-12-28 ("Yes to all 3"), with R-100. The rows above for the outcome code and the digest were added after that yes. So was the more exact sentence on the user's package registries (2026-12-29), of which they were told
 
 ## Review
 
-**Review by:** when the feature is built, when a provider is added, or 2027-12-28, whichever is sooner.
+**Reviewed:** when the feature was built, 2026-12-29.
+
+**Review by:** when a provider is added, or 2027-12-28, whichever is sooner.

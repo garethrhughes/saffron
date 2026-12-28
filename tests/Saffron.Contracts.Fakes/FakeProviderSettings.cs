@@ -172,6 +172,29 @@ public sealed class FakeProviderSettings : IProviderSettings
         return Task.CompletedTask;
     }
 
+    private readonly List<(ProviderId Provider, string Model, bool Warned)> _checkerModels = [];
+
+    /// <summary>Every choice of the model that answers approvals, in order (feature 0046).</summary>
+    public IReadOnlyList<(ProviderId Provider, string Model, bool Warned)> CheckerModels => Snapshot(_checkerModels);
+
+    /// <summary>What the next choices answer; <see cref="CheckerModelChange.Set"/> changes the card.</summary>
+    public CheckerModelChange CheckerModelAnswer { get; set; } = CheckerModelChange.Set;
+
+    public Task<CheckerModelChange> SetCheckerModelAsync(ProviderId provider, string model, bool warned, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            _checkerModels.Add((provider, model, warned));
+        }
+
+        if (CheckerModelAnswer == CheckerModelChange.Set)
+        {
+            Change(provider, card => card with { Checker = card.Checker is { } checker ? checker with { Chosen = model } : null });
+        }
+
+        return Task.FromResult(CheckerModelAnswer);
+    }
+
     /// <summary>What the Git line is told (feature 0004, section 9.6): git 2.53.0, ready, unless a test says otherwise.</summary>
     public GitCard Git { get; set; } = new(GitState.Ready, "2.53.0", "/usr/bin/git");
 

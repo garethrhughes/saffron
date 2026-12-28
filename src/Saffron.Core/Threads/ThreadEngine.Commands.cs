@@ -95,6 +95,11 @@ internal sealed partial class ThreadEngine
         // Review round 1, item 8: the list as it is now, so access turned off or a host removed while this waited applies to it.
         policy = Commands.CommandPolicy.IgnoringRuntimeStubs(policy!, stubs) with { Network = network, Registries = network ? [] : WithCurrentRegistries(policy)!.Registries, NamedHosts = hosts };
 
+        if (hosts.Count > 0)
+        {
+            NoteRegistries(entry, request.CallId, policy.Registries.Count > 0);
+        }
+
         // Review round 2, item 3: a list turned on while this waited has its own self-test before any run is given a proxy
         // (the runner gives one only once that self-test has passed). It is cached, so it runs once a session.
         // Feature 0046, AC-6a: so has a run that the checker let reach the hosts its command names, for which nothing is stored or added to the user's list.

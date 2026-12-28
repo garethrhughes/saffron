@@ -213,6 +213,23 @@ public sealed class CardSeenWholeTests : IDisposable
         Presses("Allow once").ShouldAllBe(answered => !answered);
     }
 
+    /// <summary>Feature 0046: what a model refused before this, and why the card is the user's, is part of what they answer.</summary>
+    [Fact]
+    public void What_a_card_says_of_the_answers_given_for_the_user_has_to_be_seen_too()
+    {
+        Opened("answered");
+        Settle();
+        See(from: 0, to: 0.3);
+        Settle();
+
+        Line().ShouldBe(OutOfView);
+        Presses("Allow once").ShouldAllBe(answered => !answered);
+
+        SeeAll();
+        Line().ShouldBeNull();
+        Press("Allow once").ShouldBeTrue();
+    }
+
     /// <summary>A line cut by the view's edge each time it was there was never read: a page exactly as high as the view leaves such lines.</summary>
     [Fact]
     public void A_line_cut_by_the_edge_both_times_counts_as_not_seen()
@@ -1032,6 +1049,12 @@ public sealed class CardSeenWholeTests : IDisposable
     private static ThreadDelta Card(string card) => card switch
     {
         "exact" => new ApprovalChanged(Exact(50)),
+        "answered" => new ApprovalChanged(Exact(50) with
+        {
+            Input = "npm install",
+            Checker = new CheckerCardNote(
+                CheckerCardReason.RefusedOften, null, [.. Enumerable.Range(1, 5).Select(refused => new CheckerRefusal($"rm {refused}\n" + new string('x', 150), "It deletes what nobody named."))]),
+        }),
         "short" => new ApprovalChanged(Exact(50) with { Input = "npm install" }),
         "wrapped" => new ApprovalChanged(Exact(50) with { Input = new string('x', 5_000) }),
         "network" => new ApprovalChanged(Exact(50) with { Offer = ApprovalOfferKind.Network }),

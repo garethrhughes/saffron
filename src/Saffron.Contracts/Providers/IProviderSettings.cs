@@ -31,6 +31,13 @@ public interface IProviderSettings
     Task AllowUnexpectedFileAsync(ProviderId provider, string shownSet, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Feature 0046, AC-9: the user chose the model that answers approvals at this provider. Only their own press may call it.
+    /// </summary>
+    /// <param name="model">Its alias, as the provider lists it.</param>
+    /// <param name="warned">They went on after the warning that it hasn't passed Saffron's test.</param>
+    Task<CheckerModelChange> SetCheckerModelAsync(ProviderId provider, string model, bool warned, CancellationToken cancellationToken);
+
+    /// <summary>
     /// The Git line (feature 0004, section 9.6; X2c-I2): what was found of Saffron's git. With <paramref name="findAgain"/>
     /// ("Check again"), git is searched for on PATH and checked afresh first (section 3.1); otherwise the answer is the
     /// one from the start or the last check.

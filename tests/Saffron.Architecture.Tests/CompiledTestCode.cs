@@ -189,6 +189,32 @@ public sealed class CompiledAssembly(string name, bool isTestProject, PEReader p
         }
     }
 
+    /// <summary>The outermost types whose code calls, constructs with or takes a pointer to <paramref name="method"/>, but for the type it is on.</summary>
+    /// <param name="parameters">How many it takes, for one overload of several.</param>
+    public IEnumerable<string> Callers(CalledMethod method, int? parameters = null) =>
+        _metadata.MethodDefinitions
+            .Select(_metadata.GetMethodDefinition)
+            .Where(caller => CompiledTestCode.MethodTokens(pe, caller).Any(token => Called(token) == method && (parameters is null || ParametersOf(token) == parameters)))
+            .Select(caller => TypeName(caller.GetDeclaringType()).Split('/')[0])
+            .Where(type => type != method.Type)
+            .Distinct();
+
+    private int ParametersOf(EntityHandle token)
+    {
+        BlobReader signature = _metadata.GetBlobReader(token.Kind switch
+        {
+            HandleKind.MethodDefinition => _metadata.GetMethodDefinition((MethodDefinitionHandle)token).Signature,
+            HandleKind.MemberReference => _metadata.GetMemberReference((MemberReferenceHandle)token).Signature,
+            _ => throw new InvalidOperationException("A generic method has no caller of interest here."),
+        });
+        if (signature.ReadSignatureHeader().IsGeneric)
+        {
+            signature.ReadCompressedInteger();
+        }
+
+        return signature.ReadCompressedInteger();
+    }
+
     /// <summary>An async method's body is in a nested type the compiler names &lt;Method&gt;d__N, which the method only starts.</summary>
     private IEnumerable<MethodDefinitionHandle> StateMachineMethods(MethodDefinition method)
     {

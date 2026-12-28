@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Let a model answer approvals for you.** In a thread's permission chip, Answer for me sends commands that would ask you to a model you choose in Settings, Providers. Each row says what was allowed or refused, and why. Off in every new thread; it can be wrong. Some requests still come to you.
 - **Saffron says why, where it matters.** A connection that can't be used gives its reason in the list. A commit refused for git hooks says why and what to do. A thread you stopped has its mark in the side panel too. A plain tool request has Copy, and an open command shows its end once.
 - **An agent's own outcome on its step.** A step's header says what the agent ended with, such as Approved, Changes requested or Blocked. A review that was skipped, didn't run or gave no answer has a warning in Stages. "What it said" on a blocked agent's card is higher in a high window.
 - **Select with the keys alone.** With the keyboard on a paragraph, Shift with Right, Down or End begins a selection, and Tab goes on from the text you pressed. A copied quote keeps its "> ". Escape in the terminal's menu gives the keys back to your shell, which now says when its oldest lines go.

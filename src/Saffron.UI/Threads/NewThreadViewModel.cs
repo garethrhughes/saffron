@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Input;
+using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.UI.Controls;
@@ -65,7 +66,13 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         _workspace = workspace;
         Source = source;
         _saves = saves ?? new DraftSaves();
-        Composer = new ComposerViewModel(ComposerForm.NewThread, services.Providers, StartAsync, services.OpenProviders) { IsKeyRepeat = () => services.Keyboard.IsRepeat };
+        Composer = new ComposerViewModel(ComposerForm.NewThread, services.Providers, StartAsync, services.OpenProviders)
+        {
+            IsKeyRepeat = () => services.Keyboard.IsRepeat,
+            Answers = new CheckerSwitchViewModel((choice, _) => ChooseAnswersAsync(choice), services.Dialogs.ShowAsync),
+            MayOpenPermissionList = () => CanChangePlacement,
+            RegisterEscape = escape => services.Keyboard.Register(Escape, escape),
+        };
         Composer.PropertyChanged += OnComposerChanged;
         RemoveProjectCommand = new AsyncRelayCommand(RemoveProjectAsync, () => CanRemoveProject);
         Composer.RemoveProjectCommand = RemoveProjectCommand;
@@ -263,7 +270,8 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         Composer.ProjectPath = state.Location.DisplayPath ?? string.Empty;
         RunsLine = RunSentences.RunsLine(state.OtherWorkingThreads, state.WouldQueue);
         ApplyOptions(state.Workspace);
-        Composer.Apply(state.Composer);
+        _answersOffered = state.Composer.Checker;
+        Composer.Apply(state.Composer with { Checker = AnswersWithChoice() });
         OnPropertyChanged(nameof(StatusLine));
         OnPropertyChanged(nameof(HasStatusLine));
         OnPropertyChanged(nameof(ShowsStatusLine));
@@ -401,6 +409,39 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     private void ToggleBaseMenu() => Toggle(ChipMenu.Base);
 
     private bool CanOpenLocationMenu() => CanChangePlacement && LocationHasMenu;
+
+    // Feature 0046, AC-1: the switch as the engine offers it for a new thread, always off, and the user's yes, which is this form's until the thread starts with it.
+    private CheckerSwitch? _answersOffered;
+    private CheckerChoice? _answersChoice;
+
+    private Task<CheckerSwitchResult> ChooseAnswersAsync(CheckerChoice? choice)
+    {
+        if (!CanChangePlacement || _answersOffered is null)
+        {
+            return Task.FromResult(CheckerSwitchResult.NotOffered);
+        }
+
+        _answersChoice = choice;
+        Composer.ApplyAnswers(AnswersWithChoice());
+        return Task.FromResult(choice is null || _answersChoice is not null ? CheckerSwitchResult.Done : CheckerSwitchResult.ModelChanged);
+    }
+
+    /// <summary>The switch with the user's yes. A yes to a model that isn't the one set now, or whose standing isn't what they were told, is let go: it is off again.</summary>
+    private CheckerSwitch? AnswersWithChoice()
+    {
+        if (_answersChoice is not { } choice)
+        {
+            return _answersOffered;
+        }
+
+        if (_answersOffered?.Now is { } now && now.Name == choice.Model && now.Standing == (choice.Warned ? CheckerStanding.Untested : CheckerStanding.Passed))
+        {
+            return _answersOffered with { IsOn = true, IsUntested = choice.Warned };
+        }
+
+        _answersChoice = null;
+        return _answersOffered;
+    }
 
     private void Toggle(ChipMenu menu)
     {
@@ -872,6 +913,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
 
         // Review 0001, 3a m-2: the agent is started from the folder it was chosen in, not whichever has the name first.
         AgentChoice? agent = ChosenAgent;
+        CheckerChoice? answers = _answersChoice;
         AgentProblem = null;
 
         // The engine clears the stored draft as it starts the thread, shows the thread, which lets this form go, and only then answers. So what is still to be
@@ -891,7 +933,9 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
 
             return await StartThreadAsync().ConfigureAwait(false);
         });
-        Task<StartThreadResult> StartThreadAsync() => agent is not null
+        Task<StartThreadResult> StartThreadAsync() => answers is not null
+            ? _services.Threads.StartAsync(Source, text, placement, agent?.Key, agent?.Origin, answers, placement is null ? CancellationToken.None : cancel.Token)
+            : agent is not null
             ? _services.Threads.StartAsync(Source, text, placement, agent.Key, agent.Origin, placement is null ? CancellationToken.None : cancel.Token)
             : placement is null
             ? _services.Threads.StartAsync(Source, text, CancellationToken.None)

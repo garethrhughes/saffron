@@ -150,6 +150,30 @@ public sealed partial class Gtk4Shell
                 WhenNewThread(menuWorkspace, form => form.ShowAgentsAgain());
             }
 
+            // Feature 0046: the permission chip's list, the warning a press in it shows, and the setting's list, drawn open.
+            if (world is not null && options.FidelityFixture is Fixtures.AnswersList or Fixtures.AnswersWarning && shell.Workspace is { } answersWorkspace)
+            {
+                WhenOpenThread(answersWorkspace, thread => WhenChipOpens(thread.Composer, () =>
+                {
+                    thread.Composer.ToggleAllowanceListCommand.Execute(null);
+                    if (options.FidelityFixture == Fixtures.AnswersWarning)
+                    {
+                        thread.Composer.AllowanceList.Shown.First(item => item.Label == "Answer for me").Command?.Execute(null);
+                    }
+                }));
+            }
+
+            if (world is not null && options.FidelityFixture == Fixtures.AnswersNewThread && shell.Workspace is { } formWorkspace)
+            {
+                WhenNewThread(formWorkspace, form => WhenChipOpens(form.Composer, () => form.Composer.ToggleAllowanceListCommand.Execute(null)));
+            }
+
+            if (world is not null && options.FidelityFixture == Fixtures.AnswersSetting)
+            {
+                WhenLaidOut(page, window, () => ((IVisualTreeElement)page).GetVisualTreeDescendants().OfType<ContentButton>()
+                    .First(button => DesignId.GetId(button) == "button:answers-model").ActivateFromKeyboard());
+            }
+
             // All threads with a filter that has nothing in it (feature 0037, DQ-262): Done chosen, as a click would.
             if (world is not null && options.FidelityFixture == Fixtures.AllThreadsEmpty && shell.Workspace is { } allWorkspace)
             {
@@ -460,6 +484,28 @@ public sealed partial class Gtk4Shell
         thread.Rows.WasReset += Look;
         thread.Rows.Inserted += OnInserted;
         Look();
+    }
+
+    // The composer once the thread's own has arrived, with the permission chip a button.
+    private static void WhenChipOpens(ComposerViewModel composer, Action action)
+    {
+        bool Opens() => composer.Chips.Any(chip => chip.Id == Saffron.Contracts.Threads.ComposerChipIds.Permissions && chip.HasMenu);
+        if (Opens())
+        {
+            action();
+            return;
+        }
+
+        void OnChanged(object? sender, PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(ComposerViewModel.Chips) && Opens())
+            {
+                composer.PropertyChanged -= OnChanged;
+                action();
+            }
+        }
+
+        composer.PropertyChanged += OnChanged;
     }
 
     // The Commit panel once it can commit: its state and draft have arrived.

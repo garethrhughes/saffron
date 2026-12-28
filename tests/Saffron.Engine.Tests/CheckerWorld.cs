@@ -1,3 +1,4 @@
+using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Permissions;
@@ -55,16 +56,25 @@ internal sealed class CheckerWorld : IAsyncDisposable
     /// <param name="before">What the turn's agent did first.</param>
     /// <param name="project">Adds the project the thread is started in, once the engine is up; null for the Scratchpad.</param>
     /// <param name="waits">Whether the turn has come past <paramref name="before"/> when this returns; when not, the checker stays off.</param>
+    /// <param name="checker">The user's yes in the new thread's form.</param>
+    /// <param name="untested">Sets the model that wasn't tested first.</param>
     /// <param name="on">Whether the checker is turned on before a command is asked for.</param>
-    public async Task<CheckerWorld> StartAsync(bool on = true, string task = "Please tidy up", Action<FakeTurn>? before = null, Func<Task<string>>? project = null, bool waits = true)
+    public async Task<CheckerWorld> StartAsync(bool on = true, string task = "Please tidy up", Action<FakeTurn>? before = null, Func<Task<string>>? project = null, bool waits = true, CheckerChoice? checker = null, bool untested = false)
     {
         await Fixture.StartAsync();
+        if (untested)
+        {
+            await Fixture.Engine.Providers.SetCheckerModelAsync(new ProviderId("fake"), "fake-large", warned: true, Token);
+        }
+
         ThreadSource source = project is null ? new ScratchpadSource() : new ProjectSource(await project());
         Placement placement = project is null ? new Placement(WorkspaceKind.Scratchpad, null) : new Placement(WorkspaceKind.Checkout, null);
         FakeTurn turn = new FakeTurn().Session();
         before?.Invoke(turn);
         Enqueue(turn);
-        Thread = (await Fixture.Engine.Threads.StartAsync(source, task, placement, Token)).ShouldBeOfType<ThreadStarted>().Id;
+        Thread = (checker is null
+            ? await Fixture.Engine.Threads.StartAsync(source, task, placement, Token)
+            : await Fixture.Engine.Threads.StartAsync(source, task, placement, agent: null, origin: null, checker, Token)).ShouldBeOfType<ThreadStarted>().Id;
         View = Fixture.Observe(Thread);
         if (waits)
         {
@@ -113,7 +123,7 @@ internal sealed class CheckerWorld : IAsyncDisposable
             await _working.Task.WaitAsync(Patience.Limit, Token);
         }
 
-        (await Threads.SetCheckerAsync(Thread, on: true, warned: false, Token)).ShouldBe(CheckerSwitchResult.Done);
+        (await Threads.SetCheckerAsync(Thread, new CheckerChoice(Passed, Warned: false), Token)).ShouldBe(CheckerSwitchResult.Done);
     }
 
     public async Task<CommandReply> RunAsync(string command, bool network = false, string? reason = "To do it", CancellationTokenSource? runtime = null)

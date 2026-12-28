@@ -34,12 +34,15 @@ data folder:
   connections  slice 6a (feature 0039), with a HOME of its own: the assistant calls a tool of our own test server; the card names
           the connection, the tool and the input; allowed in the thread it goes without a card; taken back it asks again, and
           Deny sends nothing (S6a-1 to S6a-3)
+  answers  feature 0046: the permission chip's list lets the model set for approvals answer in a thread; a harmless command the
+          task names is allowed with no card and its row says so; switched back, the next one shows its card (S46-1, S46-2)
 The model's answers vary: every task is narrow ("Use the run tool once with exactly this command: ...") and the checks
 read outcomes (rows, events, files), never wording. A scenario whose model did not make the expected call is retried
 once, and its evidence says so.
 """
 import json
 import os
+import re
 import signal
 import sqlite3
 import subprocess
@@ -1936,12 +1939,98 @@ def phase_connections():
     ok("QUIT", "Close ends the app", wait_for(lambda: APP_PID and not os.path.exists(f"/proc/{APP_PID}"), 20), "")
 
 
+
+# ---- feature 0046: a model answers for the user -------------------------------------------------------------------------
+
+ASK_ME = "Ask me each time"
+ANSWER_FOR_ME = "Answer for me"
+
+
+def open_permission_list():
+    """Opens the permission chip's list, whose chip reads as the mode or, while a model answers, as that."""
+    return any(press_prefix(label) and wait_for(lambda: find_prefix(ASK_ME) is not None, 5)
+               for label in ("Ask before", "Answered for you", "Asks you"))
+
+
+def checker_decisions(tid):
+    return [payload for _, _, payload in events(tid, ("decision",)) if payload.get("by") == "checker"]
+
+
+def checked_versions():
+    """The CLI versions a pass of the approvals test holds for, as the adapter lists them."""
+    adapter = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../src/Saffron.Providers.ClaudeCode/ClaudeCodeProvider.cs")
+    with open(adapter, encoding="utf-8") as source:
+        listed = re.search(r"CheckedRuntimeVersions = \[([^\]]*)\]", source.read())
+    return re.findall(r'"([^"]+)"', listed.group(1)) if listed else []
+
+
+def s46_1(attempt):
+    tid = start_thread(f"Remember the word {TAG}. When I ask for them, run the commands I name. Now say ready, and use no tool.")
+    if tid is None or not wait_state(tid, FINISHED):
+        raise ModelMiss("the thread did not start and finish")
+    if not open_permission_list():
+        ok("S46-1", "the permission chip opens its list", False, f"buttons {names(BUTTONS)}")
+        return
+    shot("s46-list")
+    offered = press_prefix(ANSWER_FOR_ME)
+    on = wait_for(lambda: find_prefix("Answered for you") is not None, 10)
+    ok("S46-1", "pressed, a tested model answers with no warning, and the chip says so (AC-1, AC-2)",
+       offered and on and find_prefix("Use it anyway") is None and events(tid, ("checker_switched",)) != [], f"offered {offered}; chip {on}")
+    if not on:
+        return
+    seq = last_seq(tid)
+    reply(run_task("date +%F > today.txt"))
+    asked = wait_request(tid, seq)
+    wait_state(tid, FINISHED)
+    answers = checker_decisions(tid)
+    if asked is not None or not answers:
+        raise ModelMiss(f"the command came to the user or wasn't run (answers {len(answers)})")
+    row = wait_for(lambda: any("Allowed for you: " in name for name in names()), 10)
+    shot("s46-row")
+    ok("S46-1", "a harmless command the user asked for runs with no card, and its row says that it was allowed for them, and why (AC-13)",
+       row and answers[-1].get("outcome") == "allowed", f"row {row}; outcome {answers[-1].get('outcome')}")
+    STATE["s46"] = {"thread": tid}
+
+
+def s46_2(attempt):
+    tid = STATE["s46"]["thread"]
+    if attempt == 1:
+        off = open_permission_list() and press_prefix(ASK_ME) and wait_for(lambda: find_prefix("Answered for you") is None, 10)
+        ok("S46-2", "Ask me each time turns it off, and the chip says the mode again (AC-1)", off, f"off {off}")
+    seq, before = last_seq(tid), len(checker_decisions(tid))
+    reply(run_task(f"date +%T > now-{attempt}.txt"))
+    asked = wait_request(tid, seq)
+    if asked is None:
+        raise ModelMiss("no command was asked about")
+    card = wait_for(lambda: find(DENY) is not None, 10)
+    pressed = card and press(DENY)
+    wait_state(tid, FINISHED)
+    ok("S46-2", "switched off, the next command shows its card, as before (AC-1)", pressed and len(checker_decisions(tid)) == before, f"card {card}")
+
+
+def phase_answers():
+    pump(3)
+    make_runtime_usable()
+    # On any other version the model counts as untested, so the warning would open: that is right, and not what these scenarios look at.
+    version, checked = STATE.get("cliVersion", "?"), checked_versions()
+    fits = version in checked
+    ok("S46-0", "the CLI is a version the approvals test holds for", fits,
+       f"Claude Code {version}; the test holds for {', '.join(checked) or 'none found'}" + ("" if fits else ". S46-1 and S46-2 were not run: pick a version with SAFFRON_LIVE_VERSION"))
+    if fits:
+        scenario("S46-1", "a model answers for the user", s46_1)
+    if STATE.get("s46"):
+        scenario("S46-2", "switched off again", s46_2)
+    STATE["usageAfterAnswers"] = usage_totals()
+    press("Close")
+    ok("QUIT", "Close ends the app", wait_for(lambda: APP_PID and not os.path.exists(f"/proc/{APP_PID}"), 20), "")
+
+
 Atspi.init()
 listener = Atspi.EventListener.new(on_event)
 listener.register("object:announcement")
 try:
     {"first": phase_first, "second": phase_second, "third": phase_third, "agents": phase_agents, "workflows": phase_workflows,
-     "feature": phase_feature, "many": phase_many, "reopen": phase_reopen, "connections": phase_connections}[PHASE]()
+     "feature": phase_feature, "many": phase_many, "reopen": phase_reopen, "connections": phase_connections, "answers": phase_answers}[PHASE]()
 except Exception as failure:  # noqa: BLE001  a broken phase is a failed check, with its screen
     record("DRIVER", f"the {PHASE} phase ran to its end", "fail", repr(failure))
 finally:

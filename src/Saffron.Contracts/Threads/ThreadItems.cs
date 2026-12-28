@@ -396,6 +396,9 @@ public sealed record ToolCallItem(
 /// <param name="Hosts">For an allowed command that asked for the network, the only hosts it could reach beside the user's registries, on one line; null for any other.</param>
 public sealed record CheckerNote(CheckerDecision Decision, string? Reason = null, string? Hosts = null)
 {
+    /// <summary>With <see cref="Hosts"/>: the command had the user's package registries too.</summary>
+    public bool Registries { get; init; }
+
     /// <summary>Its decision alone: a log must never hold the reason.</summary>
     public override string ToString() => $"{nameof(CheckerNote)} {Decision}";
 }
@@ -405,8 +408,11 @@ public enum CheckerDecision { Deciding, Allowed, Refused }
 /// <summary>Why a card came to the user in a thread where the checker answers (feature 0046, AC-10 and AC-14 to AC-16).</summary>
 public enum CheckerCardReason
 {
-    /// <summary>No answer in time, one Saffron couldn't read, or a provider that failed, declined or can't be used.</summary>
+    /// <summary>No answer in time, one Saffron couldn't read, or a provider that failed or can't be used.</summary>
     CouldNotAnswer,
+
+    /// <summary>The provider wouldn't judge the command.</summary>
+    Declined,
 
     /// <summary>It said that the user should decide.</summary>
     LeftToYou,
@@ -423,14 +429,39 @@ public enum CheckerCardReason
     /// <summary>It answered so many since the user last did that they are asked for one.</summary>
     AnsweredMany,
 
-    /// <summary>The model isn't the one the user turned the switch on with, or none can be used: they have to confirm it.</summary>
+    /// <summary>The model isn't the one the user said yes to: <see cref="CheckerCardNote.Model"/> names it.</summary>
     ConfirmModel,
+
+    /// <summary>None is set, or the one that was isn't listed any more.</summary>
+    NoModel,
+
+    /// <summary>It failed Saffron's test, so its answer doesn't count.</summary>
+    ModelFailed,
+
+    /// <summary>Its answer didn't say which one model gave it, or not one that counts as tested.</summary>
+    ModelNotKnown,
+
+    /// <summary>A run can't be held to the sites its command names on this computer now.</summary>
+    NoProxy,
+
+    /// <summary>The user said no to this very command.</summary>
+    YouRefused,
+
+    /// <summary>The user said no to a command that asked for the network.</summary>
+    YouRefusedNetwork,
 }
 
 /// <summary>What a card says of the checker (feature 0046).</summary>
 /// <param name="Reason">Its words, as <see cref="CheckerNote.Reason"/>; null when it gave none.</param>
 /// <param name="Refused">The newest of what it refused since the user last let a command through or sent a message, oldest first.</param>
-public sealed record CheckerCardNote(CheckerCardReason Why, string? Reason, IReadOnlyList<CheckerRefusal> Refused);
+public sealed record CheckerCardNote(CheckerCardReason Why, string? Reason, IReadOnlyList<CheckerRefusal> Refused)
+{
+    /// <summary>The model's name, where the reason is about one; null when it isn't, or the name isn't known.</summary>
+    public string? Model { get; init; }
+
+    /// <summary>Its name alone: a log or an exception must never hold the words.</summary>
+    public override string ToString() => nameof(CheckerCardNote);
+}
 
 /// <param name="Command">As a card draws one.</param>
 public sealed record CheckerRefusal(string Command, string Reason)

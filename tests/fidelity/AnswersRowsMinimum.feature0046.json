@@ -1,0 +1,17 @@
+{
+  "frame": "A command allowed for the user with its sites and output, one refused and one being judged (no frame)",
+  "note": "Feature 0046, step 3, on the answers-rows fixture: a REGRESSION GUARD written from the build, since no frame draws it (DQ-525 to DQ-532).",
+  "elements": [
+    {
+      "id": "button:Answered for you"
+    },
+    {
+      "id": "div:tool-answer-sites",
+      "anchor": "span:tool-network"
+    },
+    {
+      "id": "box:tool-tail-rule",
+      "anchor": "span:tool-network"
+    }
+  ]
+}

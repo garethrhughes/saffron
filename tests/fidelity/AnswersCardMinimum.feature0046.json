@@ -1,0 +1,33 @@
+{
+  "frame": "A card that is the user's all the same: why, the model's words and what was refused before it (no frame)",
+  "note": "Feature 0046, step 3, on the answers-card fixture: a REGRESSION GUARD written from the build, since no frame draws it (DQ-525 to DQ-532).",
+  "elements": [
+    {
+      "id": "button:Asks you · needs your yes"
+    },
+    {
+      "id": "span:card-answer",
+      "anchor": "span:card-reason"
+    },
+    {
+      "id": "span:card-answer-reason",
+      "anchor": "span:card-reason"
+    },
+    {
+      "id": "div:card-refusals",
+      "anchor": "span:card-reason"
+    },
+    {
+      "id": "button:Allow once",
+      "anchor": "span:card-reason"
+    },
+    {
+      "id": "button:Always allow this exact command",
+      "anchor": "span:card-reason"
+    },
+    {
+      "id": "button:Deny",
+      "anchor": "span:card-reason"
+    }
+  ]
+}

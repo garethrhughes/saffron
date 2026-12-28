@@ -161,6 +161,18 @@ public sealed class PopoverPlacementTests
         position.ShouldBe(new PopoverPosition(new Thickness(100, 70, 0, 0), LayoutOptions.Start));
     }
 
+    /// <summary>Feature 0046: Settings' list of models opens from a button at the page's right, in a window of 960.</summary>
+    [Theory]
+    [InlineData(400, 340, 400)]
+    [InlineData(480, 340, 220)]
+    [InlineData(480, 800, 0)]
+    public void A_list_without_room_to_its_right_ends_where_its_anchor_does(double anchorLeft, double width, double left)
+    {
+        PopoverPosition position = PopoverPosition.Compute(new Rect(anchorLeft, 40, 80, 26), new Size(740, 600), PopoverSide.Below, gap: 4, width);
+
+        position.Margin.Left.ShouldBe(left);
+    }
+
     [Fact]
     public void An_anchor_outside_the_host_is_clamped_inside_it()
     {

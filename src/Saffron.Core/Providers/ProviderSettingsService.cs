@@ -105,6 +105,9 @@ internal sealed partial class ProviderSettingsService(
     /// <summary>Raised after anything a composer, the footer or a card shows has changed.</summary>
     public event Action? Changed;
 
+    /// <summary>The model that answers approvals here (feature 0046); set once, as the engine is made.</summary>
+    public CheckerModels? Checker { get; set; }
+
     public CredentialKind Credential => _credential;
 
     public string ProviderName => provider.DisplayName;
@@ -397,6 +400,26 @@ internal sealed partial class ProviderSettingsService(
         }
 
         return Task.Run(() => SaveCoreAsync(value, cancellationToken), cancellationToken);
+    }
+
+    /// <summary>The composers say it too, so all are told.</summary>
+    public async Task<CheckerModelChange> SetCheckerModelAsync(ProviderId provider, string model, bool warned, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        ArgumentNullException.ThrowIfNull(model);
+        EnsureKnown(provider);
+        if (Checker is not CheckerModels models)
+        {
+            return CheckerModelChange.NotOffered;
+        }
+
+        CheckerModelChange change = await Task.Run(() => models.SetAsync(model, warned, cancellationToken), cancellationToken).ConfigureAwait(false);
+        if (change == CheckerModelChange.Set)
+        {
+            Publish();
+        }
+
+        return change;
     }
 
     public Task<SecretStoreProblem> DisconnectAsync(ProviderId provider, CancellationToken cancellationToken)
@@ -1067,7 +1090,10 @@ internal sealed partial class ProviderSettingsService(
         new CredentialCard(_credential.Id, _credential.Label, _credential.EntryHint, _stored, _credential.SetupCommand),
         RuntimeCardOf(),
         [.. _models.Select(model => new ModelChip(model.Alias, model.IsDefault))],
-        provider.ModelFamilyName, provider.AccountName);
+        provider.ModelFamilyName, provider.AccountName)
+    {
+        Checker = Checker?.Card,
+    };
 
     /// <summary>The card's runtime lines (feature 0002, section 2.6). Paths with the home folder as <c>~</c>; the card is the only place they are shown.</summary>
     private RuntimeCard? RuntimeCardOf()

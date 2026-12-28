@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Common;
+using Saffron.Contracts.Input;
 using Saffron.Contracts.Providers;
 using Saffron.UI.Controls;
 using Saffron.UI.Threads;
@@ -25,7 +26,7 @@ public enum CredentialRowMode
 /// line. Every name on it comes from the card the engine sent. Git is Saffron's, not a provider's: it has a card of its
 /// own under the providers (delta 2026-12-07, item 8).
 /// </summary>
-public sealed partial class ProviderCardViewModel(IProviderSettings settings, ProviderCard card) : ObservableObject
+public sealed partial class ProviderCardViewModel(IProviderSettings settings, ProviderCard card, DialogPresenter? dialogs = null) : ObservableObject
 {
     private const string KeptInKeychain = "Kept in your system keychain. Saffron never writes it to a file or a log.";
     private const string GoesToKeychain = "It goes to your system keychain.";
@@ -227,6 +228,107 @@ public sealed partial class ProviderCardViewModel(IProviderSettings settings, Pr
         || Card.Connection is ProviderConnection.SecretStoreUnavailable or ProviderConnection.SecretStoreLocked;
 
     public void Update(ProviderCard card) => Card = card;
+
+    /// <summary>Feature 0046: which model answers approvals in the threads where the user switches that on. Only at a provider whose adapter can ask one.</summary>
+    public bool HasAnswers => Card.Checker is not null;
+
+    public string AnswersLabel { get; } = AnswerSentences.SettingLabel;
+
+    public string AnswersDetail { get; } = AnswerSentences.SettingDetail;
+
+    /// <summary>The one that answers now, in Geist Mono; or that there is none.</summary>
+    public string AnswersModel => Card.Checker?.Current?.Name ?? AnswerSentences.SettingNone;
+
+    public bool HasAnswersModel => Card.Checker?.Current is not null;
+
+    /// <summary>What is known of it: that it passed Saffron's test, and when, or that it wasn't tested.</summary>
+    public string AnswersStanding => Card.Checker?.Current is { } model ? AnswerSentences.Standing(model) + "." : string.Empty;
+
+    /// <summary>It answers without a passed test, which the row says in the warning colour.</summary>
+    public bool AnswersUntested => Card.Checker?.Current is { Standing: not CheckerStanding.Passed };
+
+    public string AnswersName => $"{AnswersLabel}, {AnswersModel}";
+
+    /// <summary>What became of the last choice, when it wasn't taken.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAnswersProblem))]
+    public partial string AnswersProblem { get; private set; } = string.Empty;
+
+    public bool HasAnswersProblem => AnswersProblem.Length > 0;
+
+    public PopoverList AnswersMenu { get; } = new();
+
+    [ObservableProperty]
+    public partial bool IsAnswersMenuOpen { get; private set; }
+
+    [RelayCommand]
+    private void ToggleAnswersMenu()
+    {
+        if (IsAnswersMenuOpen || Card.Checker is not { } answers)
+        {
+            CloseAnswersMenu();
+            return;
+        }
+
+        AnswersMenu.Show(AnswersLabel, answers.Models.Select(model => PopoverItem.Option(
+            model.Name, new AsyncRelayCommand(() => ChooseAnswersAsync(model)), isCurrent: model.Alias == answers.Chosen, isLiteral: true,
+            detail: AnswerSentences.Standing(model) + ".", detailIsWarning: model.Standing != CheckerStanding.Passed, isEnabled: model.Standing != CheckerStanding.Failed)),
+            width: Design.Metrics.Popover.AgentListWidth);
+        IsAnswersMenuOpen = true;
+        _answersEscape ??= dialogs?.Keyboard.Register(new KeyChord(KeyModifiers.None, KeyNames.Escape), () =>
+        {
+            if (!IsAnswersMenuOpen)
+            {
+                return false;
+            }
+
+            CloseAnswersMenu();
+            return true;
+        });
+    }
+
+    private IDisposable? _answersEscape;
+
+    /// <summary>Also as the page is left: the list and its Escape don't outlast it.</summary>
+    [RelayCommand]
+    internal void CloseAnswersMenu()
+    {
+        IsAnswersMenuOpen = false;
+        AnswersMenu.Clear();
+        _answersEscape?.Dispose();
+        _answersEscape = null;
+    }
+
+    /// <summary>A press of the user's on one of the models. "Warned" is said only of one they went on with after the warning; the choice is as it was otherwise.</summary>
+    private async Task ChooseAnswersAsync(CheckerModelCard model)
+    {
+        CloseAnswersMenu();
+        AnswersProblem = string.Empty;
+        if (model.Alias == Card.Checker?.Chosen)
+        {
+            return;
+        }
+
+        bool warned = false;
+        if (model.Standing != CheckerStanding.Passed)
+        {
+            if (dialogs is null || await dialogs.ShowAsync(AnswerSentences.Warning(model)).ConfigureAwait(true) != AnswerSentences.UseButton)
+            {
+                return;
+            }
+
+            warned = true;
+        }
+
+        CheckerModelChange change = await Task.Run(() => settings.SetCheckerModelAsync(Id, model.Alias, warned, CancellationToken.None)).ConfigureAwait(true);
+        AnswersProblem = change switch
+        {
+            CheckerModelChange.Set => string.Empty,
+            CheckerModelChange.NotSaved => AnswerSentences.SettingNotSaved,
+            CheckerModelChange.NotOffered => AnswerSentences.SettingNotOffered,
+            _ => AnswerSentences.SettingChanged,
+        };
+    }
 
     /// <summary>Hands the field's text to the engine as a secret. The field is cleared whenever nothing more can be done with it.</summary>
     [RelayCommand]

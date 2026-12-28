@@ -200,5 +200,10 @@
              Escape, a choice, the chip again or a click outside closes it. -->
         <c:Popover x:Name="MenuPopover" Grid.Row="0" Grid.RowSpan="3" Side="Above"
                    List="{Binding Menu}" IsOpen="{Binding IsMenuOpen}" DismissCommand="{Binding CloseMenuCommand}" />
+
+        <!-- The permission chip's: who answers requests to run a command (feature 0046). -->
+        <c:Popover x:Name="AllowancePopover" Grid.Row="0" Grid.RowSpan="3" Side="Above"
+                   List="{Binding Composer.AllowanceList}" IsOpen="{Binding Composer.IsAllowanceListOpen}"
+                   DismissCommand="{Binding Composer.CloseAllowanceListCommand}" />
     </Grid>
 </ContentView>

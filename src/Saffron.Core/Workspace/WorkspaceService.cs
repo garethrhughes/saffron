@@ -228,7 +228,7 @@ internal sealed partial class WorkspaceService : IWorkspaceService
                 await _store.FlushAsync(cancellationToken).ConfigureAwait(false);
                 draft = await _store.ReadDraftAsync(DraftScopes.Of(source), cancellationToken).ConfigureAwait(false) ?? string.Empty;
                 NewThreadState next = new(source, location, draft, Composer(options), _catalog.WorkingCount(), options) { WouldQueue = _threads.Slots.WouldQueue };
-                if (next.Composer.Block != last.Composer.Block || next.OtherWorkingThreads != last.OtherWorkingThreads || next.WouldQueue != last.WouldQueue)
+                if (next.Composer.Block != last.Composer.Block || next.Composer.Checker != last.Composer.Checker || next.OtherWorkingThreads != last.OtherWorkingThreads || next.WouldQueue != last.WouldQueue)
                 {
                     last = next;
                     yield return next;
