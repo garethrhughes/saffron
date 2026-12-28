@@ -298,5 +298,17 @@
         <c:PopupMenuView Grid.Row="0" Grid.RowSpan="5" Grid.ColumnSpan="2" x:Name="TextMenu" d:DesignId.Id="menu:Text"
                          Items="{Binding TextMenu.Items}" IsVisible="{Binding TextMenu.IsOpen}"
                          HorizontalOptions="Start" VerticalOptions="Start" />
+
+        <!-- A shell's menu is in the drawer, with a cover of its own there; these lie over all the rest, so that a press on the thread or a panel closes it too (DQ-458). -->
+        <Grid x:Name="ShellMenuCover" Grid.Row="0" Grid.RowSpan="4" Grid.ColumnSpan="2" IsVisible="{Binding Terminal.Shells.IsMenuOpen}">
+            <Grid.GestureRecognizers>
+                <TapGestureRecognizer Command="{Binding Terminal.Shells.CloseMenuCommand}" />
+            </Grid.GestureRecognizers>
+        </Grid>
+        <Grid x:Name="ShellMenuCoverBeside" Grid.Row="4" Grid.Column="1" IsVisible="{Binding Terminal.Shells.IsMenuOpen}">
+            <Grid.GestureRecognizers>
+                <TapGestureRecognizer Command="{Binding Terminal.Shells.CloseMenuCommand}" />
+            </Grid.GestureRecognizers>
+        </Grid>
     </Grid>
 </ContentView>

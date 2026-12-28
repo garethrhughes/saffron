@@ -91,7 +91,7 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         }
 
         keyboard.IsWindowsInTerminal = static chord => ShellKeys.IsSaffrons(chord);
-        FocusStaysWithWhatIsGone.Follow(window); // feature 0047: Tab passed by what was beside a row that went
+        FocusStaysWithWhatIsGone.Follow(window, KeyboardFocus.HasMoved); // feature 0047: Tab passed by what was beside a row that went
         keyboard.Attach(window);
         folders.Attach(window, page.Dispatcher);
 

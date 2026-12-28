@@ -78,6 +78,12 @@ public static class KeyboardFocus
 
     private static void OnUnfocused(object? sender, FocusEventArgs left) => HasLeft((BindableObject)sender!);
 
+    /// <summary>The keyboard went from one place in the window to another, or to nothing. Told by a head, in the midst of the move: what it does about it waits for a turn of its own.</summary>
+    public static event Action? Moved;
+
+    /// <summary>The platform says the keyboard has moved.</summary>
+    public static void HasMoved() => Moved?.Invoke();
+
     public static bool IsIn(VisualElement view) =>
         IsInPlatform?.Invoke(view) ?? view.IsFocused || ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<VisualElement>().Any(part => part.IsFocused);
 }

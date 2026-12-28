@@ -60,13 +60,7 @@ public sealed class ShellPane : ContentView
 
         // It stays while it is true: closing the tab is the way out.
         _lost = new ShellNoticeView(() => FocusBar());
-        _cut = new ShellNoticeView(() => FocusBar(), dismiss: () =>
-        {
-            if (Tab is { } tab)
-            {
-                _shells?.DismissCut(tab);
-            }
-        });
+        _cut = new ShellNoticeView(() => FocusBar(), dismiss: () => Tab?.DismissCut());
         _grid.Add(_under, 0, 2);
         _grid.Add(_bar);
         _grid.Add(new VerticalStackLayout { Children = { _lost, _cut, _notice } }, 0, 1);
@@ -254,9 +248,9 @@ public sealed class ShellPane : ContentView
     private void ShowCut(ShellTabItem tab)
     {
         _cut.Show(tab.SaysCut ? new ShellNotice(ShellSentences.ScrollbackCut, warns: false) : null);
-        if (tab is { SaysCut: true, IsCutSaid: false })
+        if (tab is { SaysCut: true, Cut.IsSaid: false })
         {
-            tab.IsCutSaid = true;
+            tab.Cut.IsSaid = true;
             ScreenReader.Announce(ShellSentences.ScrollbackCut);
         }
     }

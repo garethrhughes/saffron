@@ -40,8 +40,19 @@ internal sealed class TerminalTyping
     /// <inheritdoc cref="HeldKeys.IsOurs"/>
     public bool IsOurs(uint keycode, bool isRepeat) => _held.IsOurs(keycode, isRepeat);
 
-    /// <inheritdoc cref="HeldKeys.Released"/>
-    public bool Released(uint keycode) => _held.Released(keycode);
+    /// <summary>
+    /// A key was let go of. An input method hears nothing of one that was pressed elsewhere: what it made of the Escape that closed the menu would be typed here (feature 0047,
+    /// H-S14). A modifier is no text, and the method counts on hearing of each.
+    /// </summary>
+    /// <param name="tellMethod">Has the input method hear of it.</param>
+    public void Released(uint keycode, uint keyValue, Action tellMethod)
+    {
+        ArgumentNullException.ThrowIfNull(tellMethod);
+        if (_held.Released(keycode) || TerminalKeyMap.IsModifier(keyValue))
+        {
+            tellMethod();
+        }
+    }
 
     public void Compose(string? preEdit) => PreEdit = _isForgetting ? string.Empty : preEdit ?? string.Empty;
 

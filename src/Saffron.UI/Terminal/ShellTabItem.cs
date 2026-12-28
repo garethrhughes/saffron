@@ -57,16 +57,18 @@ public sealed partial class ShellTabItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(AccessibleName), nameof(State))]
     public partial bool IsLost { get; internal set; }
 
-    /// <summary>The user has read that its oldest lines were let go.</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SaysCut))]
-    public partial bool IsCutDismissed { get; internal set; }
-
     /// <summary>A notice over its text says that its oldest lines were let go, from when the first went until it is dismissed (DQ-452).</summary>
-    public bool SaysCut => Tab.ScrollbackCut && !IsCutDismissed;
+    public bool SaysCut => Tab.ScrollbackCut && !Cut.IsDismissed;
 
-    /// <summary>A screen reader has been told of that.</summary>
-    internal bool IsCutSaid { get; set; }
+    /// <summary>How far that has come: the thread keeps it, as this goes with the thread's page.</summary>
+    internal ShellCut Cut { get; init; } = new();
+
+    /// <summary>The × of that notice.</summary>
+    internal void DismissCut()
+    {
+        Cut.IsDismissed = true;
+        OnPropertyChanged(nameof(SaysCut));
+    }
 
     [ObservableProperty]
     public partial bool IsSelected { get; set; }

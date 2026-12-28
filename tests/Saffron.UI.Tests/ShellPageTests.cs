@@ -30,6 +30,7 @@ public sealed class ShellPageTests : IDisposable
     static ShellPageTests() => PopoverHeightTests.Prepare();
 
     private readonly Harness _harness = new();
+    private readonly ThreadMemory _memory = new();
     private readonly ThreadViewModel _thread;
     private readonly ThreadView _view;
     private readonly TerminalDrawer _drawer;
@@ -73,11 +74,8 @@ public sealed class ShellPageTests : IDisposable
         };
         (_thread, _view, _page) = _harness.Ui.Run(() =>
         {
-            ThreadViewModel thread = new(_harness.Services, Id);
-            thread.Apply(new ThreadDeltaBatch([new ThreadReset(new ThreadSnapshot(
-                new ThreadHeader(Id, "Notes", new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.Done, ThreadStateReason.None, CanPause: false),
-                [new ToolCallItem(1, "run", ToolKind.Command, "npm test", ToolCallStatus.Succeeded, null) { Run = new CommandRun("npm test", CommandState.Exited, 0, CommandActor.Agent, "developer"), CanRunAgain = true }],
-                1, HasOlder: false, new ComposerState(SendBlock.None, [])))]));
+            ThreadViewModel thread = new(_harness.Services, Id, memory: _memory);
+            thread.Apply(Loaded);
             thread.Terminal.Open();
             ThreadView view = new() { BindingContext = thread };
             DialogHost host = new() { Presenter = _harness.Dialogs, FocusElsewhere = () => { Give(Message); return true; } };
@@ -112,6 +110,12 @@ public sealed class ShellPageTests : IDisposable
         ShellTerminal.Typing.ShouldBeNull();
     }
 
+    // The thread as its page gets it: one command ran.
+    private static ThreadDeltaBatch Loaded => new ThreadDeltaBatch([new ThreadReset(new ThreadSnapshot(
+            new ThreadHeader(Id, "Notes", new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.Done, ThreadStateReason.None, CanPause: false),
+            [new ToolCallItem(1, "run", ToolKind.Command, "npm test", ToolCallStatus.Succeeded, null) { Run = new CommandRun("npm test", CommandState.Exited, 0, CommandActor.Agent, "developer"), CanRunAgain = true }],
+            1, HasOlder: false, new ComposerState(SendBlock.None, [])))]);
+
     private FakeUserShells Shells => _harness.World.Shells;
 
     private ShellsViewModel Tabs => _thread.Terminal.Shells;
@@ -144,6 +148,8 @@ public sealed class ShellPageTests : IDisposable
         {
             KeyboardStop.SetFocused(view, true);
         }
+
+        KeyboardFocus.HasMoved();
     }
 
     /// <summary>The next turns of the UI thread: a platform is made for each view that has none, and what was dispatched runs.</summary>
@@ -1019,9 +1025,25 @@ public sealed class ShellPageTests : IDisposable
         return terminal;
     }
 
+    // As a head that knows what has the keys says it.
+    private void TellWhereTheKeysAre()
+    {
+        KeyboardFocus.IsInPlatform = view =>
+        {
+            Element? at = _keys as Element;
+            while (at is not null && !ReferenceEquals(at, view))
+            {
+                at = at.Parent;
+            }
+
+            return at is not null;
+        };
+    }
+
     /// <summary>With the shell in view and "Run again" pressed: its command is on the prompt and the user has the keys there.</summary>
     private async Task<ShellTerminal> PlacedAsync(bool isPainted = true)
     {
+        TellWhereTheKeysAre();
         ShellTabItem tab = await OpenAsync();
         ShellTerminal terminal = Terminals().Single(terminal => terminal.Shell == tab.Id);
         await TurnsUntil(() => terminal.Session?.Frame is not null);
@@ -1257,7 +1279,7 @@ public sealed class ShellPageTests : IDisposable
         Ui(terminal.MenuPressed);
         Turn();
         Tabs.IsMenuOpen.ShouldBeTrue();
-        Ui(() => Give("the menu's first row"));
+        Ui(() => Give(MenuRow));
 
         if (chooses)
         {
@@ -1301,7 +1323,7 @@ public sealed class ShellPageTests : IDisposable
         Ui(() => OpenMenu(terminal, byMouse));
         Turn();
         Tabs.IsMenuOpen.ShouldBeTrue();
-        Ui(() => Give("the menu's first row"));
+        Ui(() => Give(MenuRow));
 
         Ui(() => _harness.Keyboard.Press(Escape).ShouldBeTrue());
         Turn();
@@ -1332,7 +1354,7 @@ public sealed class ShellPageTests : IDisposable
         Ui(() => OpenMenu(terminal, byMouse: true));
         Turn();
         Typing.ShouldBeNull("the press for the menu isn't one to type");
-        Ui(() => Give("the menu's first row"));
+        Ui(() => Give(MenuRow));
         Ui(() => _harness.Keyboard.Press(Escape).ShouldBeTrue());
         Turn();
 
@@ -1350,7 +1372,7 @@ public sealed class ShellPageTests : IDisposable
         ShellTabItem tab = Tabs.Tabs[0];
         Ui(() => OpenMenu(terminal, byMouse: false));
         Turn();
-        Ui(() => Give("the menu's first row"));
+        Ui(() => Give(MenuRow));
         switch (what)
         {
             case "it ended":
@@ -1389,6 +1411,7 @@ public sealed class ShellPageTests : IDisposable
     [Fact]
     public async Task Escape_gives_the_keys_back_to_the_shell_that_had_them_in_split()
     {
+        TellWhereTheKeysAre();
         ManualDispatch.Begin();
         await OpenAsync();
         ShellTabItem second = await OpenAsync();
@@ -1405,12 +1428,113 @@ public sealed class ShellPageTests : IDisposable
 
         Ui(() => OpenMenu(pressed, byMouse: true));
         Turn();
-        Ui(() => Give("the menu's first row"));
+        Ui(() => Give(MenuRow));
         Ui(() => _harness.Keyboard.Press(Escape).ShouldBeTrue());
         Turn();
 
         Typing.ShouldBe(second.Id);
     }
+
+    /// <summary>The user went on in the message, or pressed what has no keys, with the menu still there: Escape closes it and takes them from nobody, above all not into a shell.</summary>
+    [Theory]
+    [InlineData("the message", true)]
+    [InlineData("the message", false)]
+    [InlineData("nothing", true)]
+    [InlineData("nothing", false)]
+    public async Task Escape_leaves_the_keys_where_the_user_took_them_from_the_menu(string now, bool byMouse)
+    {
+        ShellTerminal terminal = await PlacedAsync();
+        Ui(() => Give(terminal));
+        Ui(() => OpenMenu(terminal, byMouse));
+        Turn();
+        Ui(() => Give(MenuRow));
+        Ui(() => Give(now == "nothing" ? null : now));
+
+        Ui(() => _harness.Keyboard.Press(Escape).ShouldBeTrue());
+        Turn();
+
+        (Tabs.IsMenuOpen, Typing).ShouldBe((false, null));
+        _keys.ShouldBe(now == "nothing" ? Pane("LeftPane").Bar : now);
+    }
+
+    /// <summary>A place that no cover of the thread's lies over, as the side panel's search: the menu goes as the keys leave it, and they stay there.</summary>
+    [Fact]
+    public async Task The_menu_closes_as_the_keys_leave_it()
+    {
+        ShellTerminal terminal = await PlacedAsync();
+        Ui(() => OpenMenu(terminal, byMouse: true));
+        Turn();
+        Ui(() => Give(MenuRow));
+        Turn();
+        Tabs.IsMenuOpen.ShouldBeTrue();
+
+        Ui(() => Give(Message));
+        Turn();
+
+        (Tabs.IsMenuOpen, _keys).ShouldBe((false, Message));
+    }
+
+    /// <summary>A press beside it, on the thread, a panel, the message or the drawer, closes the menu and is nothing else: the keys wait on the bar (H-S13).</summary>
+    [Theory]
+    [InlineData("ShellMenuCover", false)]
+    [InlineData("ShellMenuCover", true)]
+    [InlineData("ShellMenuCoverBeside", false)]
+    [InlineData("ShellMenuCoverBeside", true)]
+    [InlineData("MenuCover", false)]
+    [InlineData("MenuCover", true)]
+    public async Task A_press_anywhere_beside_the_menu_closes_it(string name, bool isSecond)
+    {
+        ShellTerminal terminal = await PlacedAsync();
+        Grid cover = (Grid)(name == "MenuCover" ? _drawer.FindByName(name) : _view.FindByName(name));
+        cover.IsVisible.ShouldBeFalse();
+        Ui(() => OpenMenu(terminal, byMouse: true));
+        Turn();
+        Ui(() => Give(MenuRow));
+        cover.IsVisible.ShouldBeTrue();
+
+        Ui(() =>
+        {
+            if (isSecond)
+            {
+                SecondPress.GetPressed(cover)!(new PointerSpot(1, 1, 1, Shift: false)).ShouldBeTrue();
+            }
+            else
+            {
+                ((TapGestureRecognizer)cover.GestureRecognizers.Single()).Command!.Execute(null);
+            }
+        });
+        Turn();
+
+        (Tabs.IsMenuOpen, cover.IsVisible, _keys).ShouldBe((false, false, Pane("LeftPane").Bar));
+    }
+
+    /// <summary>A panel over the thread lies over the drawer's end too; without one the cover there leaves the drawer to its own.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_cover_beside_the_drawer_is_where_the_panel_is(bool isOpen)
+    {
+        await PlacedAsync();
+        _width = 900;
+        if (isOpen)
+        {
+            Ui(() => _thread.ToggleEventsCommand.Execute(null));
+        }
+
+        Turn();
+        Turn();
+
+        View cover = (View)_view.FindByName("ShellMenuCoverBeside");
+        View panel = (View)_view.FindByName("EventsPanel");
+        panel.IsVisible.ShouldBe(isOpen);
+        (Grid.GetColumn(cover), Grid.GetColumnSpan(cover)).ShouldBe(isOpen ? (0, 2) : (1, 1));
+        if (isOpen)
+        {
+            (cover.WidthRequest, cover.HorizontalOptions).ShouldBe((panel.WidthRequest, panel.HorizontalOptions));
+        }
+    }
+
+    private ContentButton MenuRow => In<ContentButton>((PopupMenuView)_drawer.FindByName("Menu")).First(row => row.IsEnabled);
 
     /// <summary>H-S15: an Escape held since before the menu came is no press on it: it neither closes it nor moves the keys.</summary>
     [Fact]
@@ -1419,12 +1543,12 @@ public sealed class ShellPageTests : IDisposable
         ShellTerminal terminal = await PlacedAsync();
         Ui(() => OpenMenu(terminal, byMouse: false));
         Turn();
-        Ui(() => Give("the menu's first row"));
+        Ui(() => Give(MenuRow));
 
         _harness.Keyboard.IsRepeat = true;
         Ui(() => _harness.Keyboard.Press(Escape).ShouldBeTrue());
 
-        (Tabs.IsMenuOpen, _keys).ShouldBe((true, "the menu's first row"));
+        (Tabs.IsMenuOpen, _keys).ShouldBe((true, MenuRow));
     }
 
     /// <summary>AC-10a: a dialog Saffron opened by itself doesn't ask the platform for the keyboard while the user types in a shell; it does once they come for it.</summary>
@@ -1990,6 +2114,7 @@ public sealed class ShellPageTests : IDisposable
             Turn();
             Said(Pane("LeftPane")).Length.ShouldBe(1);
             announced.Count(said => said == ShellSentences.ScrollbackCut).ShouldBe(1);
+            (await SaidOnReturnAsync()).ShouldBe((1, 1), "the thread's page is made anew, and a screen reader has heard it");
 
             Ui(() => ((ContentButton)ById(Said(Pane("LeftPane"))[0], "button:Close this notice")).Activate());
             Turn();
@@ -2000,6 +2125,7 @@ public sealed class ShellPageTests : IDisposable
             Ui(_thread.Terminal.Open);
             Turn();
             Said(_drawer).ShouldBeEmpty();
+            (await SaidOnReturnAsync()).ShouldBe((0, 1));
 
             ShellTabItem second = await OpenAsync();
             Shells.Change(second.Id, held => held with { ScrollbackCut = true });
@@ -2010,6 +2136,30 @@ public sealed class ShellPageTests : IDisposable
         finally
         {
             ScreenReader.Announce = before;
+        }
+
+        // What another page for the thread shows of it, and how often it has been read out by then.
+        async Task<(int Shown, int Announced)> SaidOnReturnAsync()
+        {
+            (ThreadViewModel thread, TerminalDrawer drawer) = _harness.Ui.Run(() =>
+            {
+                ThreadViewModel thread = new(_harness.Services, Id, memory: _memory);
+                thread.Apply(Loaded);
+                thread.Terminal.Open();
+                thread.Terminal.Shells.Activate();
+                return (thread, new TerminalDrawer { BindingContext = thread.Terminal });
+            });
+            await _harness.Ui.Until(() => thread.Terminal.Shells.Tabs.Count > 0);
+            Ui(ManualDispatch.Pump);
+            ShellPane pane = (ShellPane)drawer.FindByName("LeftPane");
+            pane.Tab.ShouldNotBeNull();
+            int shown = Said(pane).Length;
+            Ui(() =>
+            {
+                drawer.BindingContext = null;
+                thread.Dispose();
+            });
+            return (shown, announced.Count(said => said == ShellSentences.ScrollbackCut));
         }
     }
 

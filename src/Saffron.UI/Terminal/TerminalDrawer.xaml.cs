@@ -42,6 +42,11 @@ public sealed partial class TerminalDrawer : ContentView
         Lines.FollowingChanged += OnFollowing;
         Lines.Scrolled += (_, _) => ShowEdge();
         Lines.SizeChanged += (_, _) => ShowEdge();
+        SecondPress.SetPressed(MenuCover, _ =>
+        {
+            _terminal?.Shells.CloseMenu();
+            return true;
+        });
         BindableLayout.SetItemTemplate(CommandRow, new DataTemplate(() => new TerminalTabView(() => _terminal?.TabsGuard.AcceptsPointerPress() != false, () => _terminal?.TabsGuard.Restart())));
         BindableLayout.SetItemTemplate(ShellRow, new DataTemplate(() => new ShellTabView(() => _terminal?.Shells.CloseGuard.AcceptsPointerPress() != false)));
         TabScroll.Scrolled += (_, _) => ShowFades();
@@ -139,6 +144,7 @@ public sealed partial class TerminalDrawer : ContentView
             _terminal.Shells.Arranged -= ShowPanes;
             _terminal.Shells.MenuCloses -= LeaveMenu;
             _terminal.Shells.PropertyChanged -= OnShellsChanged;
+            KeyboardFocus.Moved -= OnKeysMoved;
             LetShellsGo();
         }
 
@@ -345,6 +351,10 @@ public sealed partial class TerminalDrawer : ContentView
                 ScreenReader.Announce(notice);
             }
         }
+        else if (args.PropertyName == nameof(ShellsViewModel.IsMenuOpen) && _terminal?.Shells.IsMenuOpen != true)
+        {
+            KeyboardFocus.Moved -= OnKeysMoved;
+        }
     }
 
     // At the place of the shell it is about (IS-10).
@@ -389,6 +399,8 @@ public sealed partial class TerminalDrawer : ContentView
 
         // The keys don't stay in the shell under an open menu: they wait here until it is seen, and for as long as it is open when every entry is dimmed.
         pane.FocusBar();
+        KeyboardFocus.Moved -= OnKeysMoved;
+        KeyboardFocus.Moved += OnKeysMoved;
         IReadOnlyList<PopupMenuItem> items = shells.Menu;
         shells.Frames.AfterPaint(() =>
         {
@@ -421,13 +433,33 @@ public sealed partial class TerminalDrawer : ContentView
         }
     }
 
+    // The user went on elsewhere, as with a press in the side panel: the menu goes, and the keys stay where they are now. A dialog gives them back to the menu.
+    private void OnKeysMoved() => Dispatcher.Dispatch(() =>
+    {
+        if (_terminal?.Shells is { IsMenuOpen: true, MayHaveKeys: true } shells && AreKeysElsewhere)
+        {
+            shells.CloseMenu();
+        }
+    });
+
+    // On the bar they wait for the menu.
+    private bool HasMenuKeys => KeyboardFocus.IsIn(Menu) || (_menuPane is { } pane && KeyboardFocus.IsIn(pane.Bar));
+
+    private bool AreKeysElsewhere => !HasMenuKeys && KeyboardFocus.HolderInPlatform?.Invoke() is not null;
+
     // Escape, the user's own key, gives the keys back to where they were (DQ-458): to a shell only if it had them, and is the same one, running, in view and under no dialog
-    // (H-S12). Otherwise they wait on the bar, where nothing typed does anything, and so they do after a press beside the menu (H-S13).
+    // (H-S12), and only from the menu: what the user has gone on in since keeps them, and a press that left them nowhere brings them into no shell. Otherwise they wait on the
+    // bar, where nothing typed does anything, and so they do after a press beside the menu (H-S13).
     private void LeaveMenu(bool byEscape)
     {
         ((ShellTerminal Terminal, ShellId Shell)? shell, Func<bool>? restore, KeyboardPlace? place) = (_menuShell, _menuRestore, _menuKeys);
         (_menuShell, _menuRestore, _menuKeys) = (null, null, null);
-        if (byEscape && _terminal?.Shells.MayHaveKeys == true)
+        if (AreKeysElsewhere)
+        {
+            return;
+        }
+
+        if (byEscape && HasMenuKeys && _terminal?.Shells.MayHaveKeys == true)
         {
             if (shell is { } typed)
             {

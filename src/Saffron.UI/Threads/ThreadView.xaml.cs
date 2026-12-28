@@ -36,6 +36,15 @@ public sealed partial class ThreadView : ContentView
             _thread?.TextMenu.Close();
             return true;
         });
+        foreach (Grid cover in (Grid[])[ShellMenuCover, ShellMenuCoverBeside])
+        {
+            Controls.SecondPress.SetPressed(cover, _ =>
+            {
+                _thread?.Terminal.Shells.CloseMenu();
+                return true;
+            });
+        }
+
         ChangesPanel.ViewSwitch = _changesSwitch;
         ChangesPanel.CloseButton = _changesClose;
         CommitPanel.CloseButton = _commitClose;
@@ -316,6 +325,7 @@ public sealed partial class ThreadView : ContentView
         Place(ChangesPanel, placement);
         Place(EventsPanel, placement);
         Place(CommitPanel, placement);
+        Place(ShellMenuCoverBeside, placement with { Overlays = open && placement.Overlays });
         OverlayShadowLayer.IsVisible = open && placement.Overlays;
         OverlayShadowBox.WidthRequest = placement.Width;
         ChangesPanel.IsVisible = changes;

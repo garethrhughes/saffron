@@ -220,6 +220,42 @@ for chord, words in ((("m", ("Control", "Shift")), "Ctrl+Shift+M"), (("Menu", ()
     xinput.key("Escape")
     arrives("1 key Escape", since, "and a new Escape is the shell's")
 
+# The user goes on in the message with the menu open: Escape and what is typed then are the message's, and the shell gets nothing (feature 0047, infosec).
+def opens_from_shell():
+    at_ = Atspi.Component.get_extents(shell_view(1), Atspi.CoordType.WINDOW)
+    xinput.click(at_.x + 200, at_.y + 20, 3)
+    comes("Select all", "the right button opens the shell's menu")
+    return len(acts())
+
+
+def nothing_reaches(since, what):
+    time.sleep(0.5)  # a key that went to the shell all the same has come by now
+    check(what, not keys_since(since) and "1 focus" not in acts()[since:], acts()[since:])
+
+
+since = opens_from_shell()
+field = Atspi.Component.get_extents(node_of(MESSAGE), Atspi.CoordType.WINDOW)
+xinput.click(field.x + field.width / 2, field.y + field.height / 2)
+goes("Select all", "a press in the message closes the menu")
+xinput.key("Escape")
+type_text("rm")
+nothing_reaches(since, "Escape and what is typed after it reach no shell")
+check("Escape on the shell's bar goes to the message, which has the letters", message() == "rm", message())
+xinput.key("a", ("Control",))
+xinput.key("BackSpace")
+check("the message is empty again", wait_for(lambda: message() == "", 5.0), message())
+press_shell(1)
+since = opens_from_shell()
+project = next(name for name in names() if name.startswith("squirrel-notes"))
+x, y, width, height = box_of(project)
+xinput.click(x + width / 2, y + height / 2)
+goes("Select all", "the menu goes as a press in the side panel takes the keys")
+check("and not to the shell or its bar", not (focused() or "").startswith(("Shell", "Your shell")), focused())
+xinput.key("Escape")
+type_text("rm")
+nothing_reaches(since, "and no shell gets what is typed there")
+press_shell(1)
+
 # In a drawer this low the menu fits under a press at the top alone; lower down it ends at the drawer's foot, as near the press as it can be.
 shell_box = Atspi.Component.get_extents(shell_view(1), Atspi.CoordType.WINDOW)
 window_foot = max(Atspi.Component.get_extents(node, Atspi.CoordType.WINDOW).height for node, _, _ in shown() if node.get_role_name() in ("frame", "window"))

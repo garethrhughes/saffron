@@ -41,8 +41,18 @@ public sealed class ShellPlaces
     /// <summary>The Changes panel has said that the user's own changes show there too (AC-21).</summary>
     internal bool ChangesNoted { get; set; }
 
-    /// <summary>The shells whose notice of lines that were let go the user has dismissed: it comes once for each (DQ-452).</summary>
-    internal HashSet<ShellId> CutsDismissed { get; } = [];
+    /// <summary>How far each shell's notice of lines that were let go has come: it comes once for each (DQ-452).</summary>
+    internal Dictionary<ShellId, ShellCut> Cuts { get; } = [];
+}
+
+/// <summary>A shell's notice that its oldest lines were let go.</summary>
+internal sealed class ShellCut
+{
+    /// <summary>A screen reader has been told.</summary>
+    internal bool IsSaid { get; set; }
+
+    /// <summary>The user has read it.</summary>
+    internal bool IsDismissed { get; set; }
 }
 
 /// <summary>
@@ -571,13 +581,6 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public void DismissNotice() => Say(string.Empty);
 
-    /// <summary>The × of the notice that a shell's oldest lines were let go.</summary>
-    internal void DismissCut(ShellTabItem tab)
-    {
-        _places.CutsDismissed.Add(tab.Id);
-        tab.IsCutDismissed = true;
-    }
-
     /// <summary>A paste a program would run (AC-14): the text is shown and the shell named. <paramref name="yes"/> runs on the UI thread, once, for the user's yes alone; it is told whether the shell may have the keys.</summary>
     public void AskPaste(ShellId shell, ShellPasteAsks asks, bool droppedTyping, Action<bool> yes)
     {
@@ -831,7 +834,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
             if (!tabs.Shells.Any(tab => tab.Id == Tabs[index].Id))
             {
                 Leave(Tabs[index], index);
-                _places.CutsDismissed.Remove(Tabs[index].Id);
+                _places.Cuts.Remove(Tabs[index].Id);
                 Tabs.RemoveAt(index);
                 moved = true;
             }
@@ -845,7 +848,12 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
             }
             else
             {
-                Tabs.Add(new ShellTabItem(tab, _services.Time.LocalTimeZone, Select, Close, new PlacedReturn(_services.Time, _services.Keyboard)) { IsCutDismissed = _places.CutsDismissed.Contains(tab.Id) });
+                if (!_places.Cuts.TryGetValue(tab.Id, out ShellCut? cut))
+                {
+                    _places.Cuts.Add(tab.Id, cut = new ShellCut());
+                }
+
+                Tabs.Add(new ShellTabItem(tab, _services.Time.LocalTimeZone, Select, Close, new PlacedReturn(_services.Time, _services.Keyboard)) { Cut = cut });
                 moved = true;
             }
         }
