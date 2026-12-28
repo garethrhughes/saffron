@@ -44,8 +44,17 @@ public sealed class TooltipPresenter(TimeProvider time, IUiDispatcher ui, IKeybo
     /// <param name="tellsLeaving">False for a part of a text: when it moves from under a pointer that is still, nothing says that the pointer isn't on it.</param>
     public void PointerOver(VisualElement anchor, bool over, bool tellsLeaving = true)
     {
-        CancelPending();
-        _movedFrom = null;
+        // One control's "left" can come after the next one's "over": it ends its own wait only.
+        if (over || ReferenceEquals(_awaited.Anchor, anchor))
+        {
+            CancelPending();
+        }
+
+        if (over || HasMoved(anchor))
+        {
+            _movedFrom = null;
+        }
+
         if (over)
         {
             _tellsLeaving = tellsLeaving;

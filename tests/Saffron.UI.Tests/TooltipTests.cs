@@ -214,6 +214,26 @@ public sealed class TooltipTests
         }
     }
 
+    /// <summary>The pointer goes from one button straight to the next, and the first says last that it was left (review of round G).</summary>
+    [Fact]
+    public void A_button_left_late_does_not_end_the_wait_for_the_next()
+    {
+        (TooltipPresenter presenter, ContentButton first, Harness harness) = Built();
+        using (harness)
+        {
+            ContentButton next = new();
+            Tooltip.SetText(next, "Terminal");
+            InGrid(next);
+            presenter.PointerOver(first, true);
+            presenter.PointerOver(next, true);
+            presenter.PointerOver(first, false);
+
+            harness.Time.Advance(TimeSpan.FromMilliseconds(TooltipPresenter.HoverDelayMilliseconds));
+
+            presenter.Showing.ShouldNotBeNull().Text.ShouldBe("Terminal");
+        }
+    }
+
     [Fact]
     public void Hover_shorter_than_600_ms_shows_nothing()
     {
