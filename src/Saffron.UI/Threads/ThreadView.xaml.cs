@@ -198,6 +198,12 @@ public sealed partial class ThreadView : ContentView
     {
         bool open = _thread is { ShowsTerminal: true };
         bool maximised = open && _thread is { Terminal.IsMaximised: true };
+        if (Drawer.IsVisible && !open)
+        {
+            // Stages came in its place: a menu left open there would still take Escape.
+            _thread?.Terminal.Shells.CloseMenu();
+        }
+
         if (Drawer.IsVisible && !open && _thread is { IsConversationShown: true } && Drawer.HasKeyboardFocus)
         {
             // Closed from inside it: the keyboard was on what goes away. The composer may be coming back in this same change.

@@ -1508,6 +1508,41 @@ public sealed class ShellPageTests : IDisposable
         (Tabs.IsMenuOpen, cover.IsVisible, _keys).ShouldBe((false, false, Pane("LeftPane").Bar));
     }
 
+    /// <summary>Its drawer goes, or another thread comes into it: the menu goes with it, and no shell gets the keys (infosec L-7).</summary>
+    [Theory]
+    [InlineData("the drawer closes")]
+    [InlineData("Stages comes in its place")]
+    [InlineData("another thread comes")]
+    public async Task The_menu_goes_with_its_drawer_and_with_its_thread(string what)
+    {
+        ShellTerminal terminal = await PlacedAsync();
+        Ui(() => OpenMenu(terminal, byMouse: true));
+        Turn();
+        Ui(() => Give(MenuRow));
+
+        Ui(() =>
+        {
+            switch (what)
+            {
+                case "the drawer closes":
+                    _thread.Terminal.Close();
+                    break;
+                case "Stages comes in its place":
+                    _thread.ApplyStages(Fixtures.StripView);
+                    _thread.OpenStages(null);
+                    break;
+                default:
+                    _drawer.BindingContext = null;
+                    break;
+            }
+        });
+
+        (Tabs.IsMenuOpen, Typing).ShouldBe((false, null));
+        _keys.ShouldNotBeOfType<ContentButton>();
+        Turn();
+        Typing.ShouldBeNull();
+    }
+
     /// <summary>A panel over the thread lies over the drawer's end too; without one the cover there leaves the drawer to its own.</summary>
     [Theory]
     [InlineData(false)]

@@ -18,8 +18,6 @@ namespace Saffron.UI.Threads;
 /// </summary>
 internal sealed class ReadBox : Border, IHoldsStops, ISelectionBox
 {
-    /// <summary>The most lines of a text that can be selected by GTK's label itself: with more, the window hangs for seconds when it is.</summary>
-
     private readonly SelectableLabel _heading;
     private readonly ContentButton _copy;
     private readonly SelectableLabel _text;

@@ -409,7 +409,7 @@ public sealed class StagesFold
 
     /// <summary>
     /// Whether the headline has the triangle (DQ-207, DQ-478; infosec H-S23 and H-S24): its value is against the change ("requires_changes", or one the returned block draws in
-    /// danger), says that the step is blocked or needs the user, or is one with which its loop ended at its limit; or there is no value, whatever the reason. A headline
+    /// danger), says that the step is blocked or needs the user, stands beside a reason why the step is blocked, or is one with which its loop ended at its limit; or there is no value, whatever the reason. A headline
     /// without it is not an approval: Saffron knows of nothing against it, and no more.
     /// </summary>
     private bool HeadlineWarns()
@@ -423,6 +423,7 @@ public sealed class StagesFold
             || FieldOf(last, headline) is not { } value
             || Said(value) is null
             || (value.ValueKind == JsonValueKind.String && IsAgainst(value.GetString()!))
+            || Definitions.BlockedField.Of(output) is not null
             || RoundLimitSuffix(last, headline.Field, output).Length > 0;
 
         static bool IsAgainst(string word) =>

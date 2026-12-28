@@ -134,6 +134,8 @@ public sealed partial class TerminalDrawer : ContentView
 
     protected override void OnBindingContextChanged()
     {
+        // Its menu would be there still when the thread is shown again. Before what is in it goes, with the keys.
+        _terminal?.Shells.CloseMenu();
         base.OnBindingContextChanged();
         if (_terminal is not null)
         {

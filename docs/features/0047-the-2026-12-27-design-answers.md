@@ -676,7 +676,7 @@ For a push: "Nothing was pushed yet: …" and "Press Push again. …".
 
 **DQ-458, Escape in the shell's menu.** Confirmed.
 
-- **H-S11.** Where the keys were is noted before `OpenMenu` moves them. They go back there: to the shell only if that shell had them, else to where they were.
+- **H-S11.** Where the keys were is noted before `OpenMenu` moves them. They go back there: to the shell only if that shell had them, else to where they were, and only if the menu, or the bar where they wait for it, still has them; what else has them keeps them, and if nothing has, they wait on the bar.
 - **H-S12.** The shell gets them only if it is the same shell, still running and in view, with no dialog open. Otherwise they wait on the bar.
 - **H-S13.** Only Escape does this. A press beside the menu, the menu closing by itself or a change of tab keeps today's rule (the bar).
 - **H-S14.** The shell gets 0 bytes from the Escape's press, its repeats and its release, with an input method on too. A new Escape after the release reaches it. Tested with a program that prints each byte, and once with real GTK keys.
@@ -736,6 +736,7 @@ Made before its code, 2026-12-29.
 
 - **A held Escape after the focus moves (H-S14).** With real keys on X11 (KWin), an Escape held 1.5 s after it closed the menu gives the shell nothing: not its press, a repeat or its release. A new Escape after it arrives. Only
   the release could have reached an input method, which is told of it no more. On Wayland it is held by the unit tests alone, and no run had an input method of its own (GTK's simple one).
+  **Owed, by hand:** a held Escape on Wayland, and one with a real input method.
 - **The room that the rest of the card takes (H-S17)**, from the title to the buttons, without what the box has. With it the title, the sentence and every button are in view in each:
 
 | Window | The thread's view | The rest | The box |
@@ -758,7 +759,8 @@ Made before its code, 2026-12-29.
   has the gap now, and `drive_key_selection.py` goes both ways through three lines, a wrapped paragraph, a heading, code, code in a sentence, one from right to left, an empty one, a table and a message.
 - **The shell's menu closes at a press anywhere outside it, and as the keys leave it** (code review of this round, a security fault of its first build: Escape took the keys out of the message box into a live shell). Covers lie over the
   thread and its panels, as for the ⋯ menu; for the side panel, `KeyboardFocus.Moved` tells of it. Escape gives the keys back only if the menu has them as it comes: what else has them keeps them, and if nothing has, they wait on
-  the bar. The other menus over a shell can't do it: a terminal takes the keyboard only by its own way (`SetFocusable`), so the ⋯ menu, the thread's text menu, the permission list and a dialog never give it to one. A shell's tab has no menu.
+  the bar. The other menus over a shell can't do it: a terminal takes the keyboard only by its own way (`SetFocusable`), so the ⋯ menu, the thread's text menu, the permission list and a dialog never give it to one. A shell's tab has no menu. The menu goes with its drawer
+  too, and when another thread comes.
 - **Part of a quote** that is selected by itself has no "> "; all of a quoted paragraph has it.
 - **DQ-468 isn't applied in a dialog**, which has its own round of stops.
 - **Older frames that this changes:** `RoundsBlockedLong` (its box is 320 for 188). The words of a step's header, of the headline and of the notice change in the frames that show them, `WorkflowRows`, `Main`, `RunView`, `StagesDetails`

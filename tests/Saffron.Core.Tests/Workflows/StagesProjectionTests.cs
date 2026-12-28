@@ -1119,6 +1119,23 @@ public sealed class StagesProjectionTests
         (done.Kind, done.Mark, done.NoteWarns).ShouldBe((StageKind.Done, StageMark.Done, warns));
     }
 
+    /// <summary>Infosec L-6: an agent that approves and says that it is blocked has said both, also once the user goes on.</summary>
+    [Theory]
+    [InlineData("only the owner can decide", true)]
+    [InlineData("  ", false)]
+    public void The_done_rows_headline_warns_when_the_review_approved_and_was_blocked(string blocked, bool warns)
+    {
+        Log log = new();
+        log.Step("i1", "infosec", [new(0, Round: 1), new(0)], begins: true, round: 1);
+        log.End("i1", "infosec", $$"""{"verdict":"approved","blocked":"{{blocked}}"}""", InfosecTypes);
+        log.Condition("i1", [new(0, Round: 1)], "until", result: true, round: 1);
+        log.State("done");
+
+        StageRow done = StagesProjection.Build(log.Events, Parse(InfosecLoop)).Sections[^1].Rows[^1];
+
+        done.NoteWarns.ShouldBe(warns);
+    }
+
     /// <summary>DQ-478 (infosec H-S23): no value is never an approval, and "gave no answer" is said only of a review that completed without one.</summary>
     [Theory]
     [InlineData("skipped", null, "skipped")]

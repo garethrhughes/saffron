@@ -302,6 +302,10 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     {
         _isSeen = seen;
         NoteSeen();
+        if (!seen)
+        {
+            CloseMenu();
+        }
     }
 
     /// <summary>The drawer has commands' tabs, or none.</summary>
