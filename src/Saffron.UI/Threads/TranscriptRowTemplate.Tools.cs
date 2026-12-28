@@ -449,31 +449,6 @@ public sealed partial class TranscriptRowTemplate
                 label, Width > 0 ? CallTexts.UnderOf(line, Width) : line, line.StartsWith(RunSentences.RegistriesRefused, StringComparison.Ordinal) ? RunSentences.RegistriesRefused.TrimEnd().Length : 0, "Color.Warn", null);
         }
 
-        /// <summary>A text whose first letters, up to <paramref name="at"/>, have one ink and the rest another; null is the label's own.</summary>
-        private static void ShowInTwoInks(Label label, string text, int at, string? first, string? rest)
-        {
-            if (at <= 0 || at >= text.Length)
-            {
-                label.FormattedText = null;
-                label.Text = text;
-                return;
-            }
-
-            FormattedString words = new();
-            foreach ((string part, string? ink) in ((string, string?)[])[(text[..at], first), (text[at..], rest)])
-            {
-                Span span = new() { Text = part };
-                if (ink is not null)
-                {
-                    span.SetDynamicResource(Span.TextColorProperty, ink);
-                }
-
-                words.Spans.Add(span);
-            }
-
-            label.FormattedText = words;
-        }
-
         private void OnRowChanged(object? sender, PropertyChangedEventArgs args)
         {
             if (_row is null)

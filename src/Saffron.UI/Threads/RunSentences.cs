@@ -210,6 +210,12 @@ public static class RunSentences
     /// <summary>Feature 0023, AC-9 (DQ-229, the owner's words; the look is the sign-off card's): the check failed on the starting code.</summary>
     public const string CheckFailsBefore = "The check fails before any change.";
 
+    /// <summary>Under it: why Saffron asks (DQ-229).</summary>
+    public const string CheckFailsBeforeBody = "Saffron ran it before the first step, so what fails here was already failing.";
+
+    /// <summary>Over the check's own last lines (DQ-229).</summary>
+    public const string ItsLastLines = "Its last lines";
+
     /// <summary>Feature 0023, AC-9: the check's question's way on, in the place of Approve.</summary>
     public const string CarryOn = "Carry on";
     public const string RequestChanges = "Request changes";
@@ -475,7 +481,7 @@ public static class RunSentences
 
     /// <summary>
     /// PLACEHOLDER (DQ-187; infosec L-1, feature 0016's final review): where a run step's command came from, on its own
-    /// line under the command: the project command's source and name (feature 0034, AC-9; DQ-238), or whose workflow file it
+    /// line over the command (CommandCards, DQ-238): the project command's source and name (feature 0034, AC-9; DQ-238), or whose workflow file it
     /// is written in. A source written before feature 0034 reads as the project's file.
     /// </summary>
     public static string RunSource(RunCommandSource source)
@@ -494,24 +500,26 @@ public static class RunSentences
         };
     }
 
-    /// <summary>PLACEHOLDER (DQ-237; feature 0034, AC-7): the acceptance card's title.</summary>
+    /// <summary>The acceptance card's title (DQ-237; feature 0034, AC-7).</summary>
     public const string AcceptCommandsTitle = "Accept this project's commands?";
 
-    /// <summary>PLACEHOLDER (DQ-237): what accepting does, and what Not now does, under the card's title.</summary>
-    public const string AcceptCommandsBody =
-        "Accepted commands are listed to this project's agents and can be allowed for a thread. Not now goes on without them and asks again in the next thread.";
+    /// <summary>What accepting does, under the card's title (DQ-237).</summary>
+    public const string AcceptCommandsBody = "Accepted commands are listed to this project's agents and can be allowed for a thread.";
 
-    /// <summary>PLACEHOLDER (DQ-237): the composer's line while the card waits.</summary>
-    public const string CommandsWaiting = "The thread waits for your answer about the project's commands";
+    /// <summary>What Not now does, by the buttons (DQ-237, in infosec's words): a workflow still runs a command that isn't accepted, asking (ADR 0074, point 7).</summary>
+    public const string NotNowLeaves = "Not now leaves them unlisted. A workflow can still run them, asking you each time, and the next thread asks you again.";
 
-    /// <summary>PLACEHOLDER (DQ-237): the card's buttons.</summary>
+    /// <summary>At the right of the acceptance card's buttons (CommandCards).</summary>
+    public const string CommandsWaiting = "The thread waits for your answer";
+
+    /// <summary>The card's buttons (DQ-237): Accept raised, not filled, and Not now a ghost.</summary>
     public const string AcceptCommands = "Accept";
 
     /// <inheritdoc cref="AcceptCommands"/>
     public const string NotNow = "Not now";
 
     /// <summary>
-    /// PLACEHOLDER (DQ-237; review round 2, Major 1): after a card's line another source overrides, which Accept trusts too.
+    /// DQ-237 (review round 2, Major 1): under a card's line another source overrides, which Accept trusts too.
     /// </summary>
     public static string ShadowedNote(ProjectCommandOrigin by) => by switch
     {
@@ -716,17 +724,33 @@ public static class RunSentences
         return AllowedForThisThread + ": " + string.Join(" \u00B7 ", allowances.Select(AllowanceName).Concat(tools.Select(tool => tool.Shown)));
     }
 
-    /// <summary>Feature 0024, AC-3 (PLACEHOLDER, DQ-232): the network card's first choice: this one run, with the network.</summary>
+    /// <summary>The network card (DQ-232; CommandCards): this one run, with the network.</summary>
     public const string AllowWithNetwork = "Allow with network";
 
-    /// <summary>Feature 0024, AC-3 (PLACEHOLDER, DQ-232): the network card's second choice: run it as any allowed command.</summary>
+    /// <summary>The network card's first choice, the safer one: run it as any allowed command.</summary>
     public const string RunWithoutNetwork = "Run without network";
 
-    /// <summary>Feature 0024, AC-3 (PLACEHOLDER, DQ-232): what the network card's body leads with, before the agent's reason.</summary>
+    /// <summary>What the network card's body leads with, before the agent's reason.</summary>
     public const string NetworkAsk = "This command asks for the network.";
 
-    /// <summary>Feature 0024, infosec M-1 (PLACEHOLDER, DQ-232): what marks the agent's words on a network card as its own.</summary>
+    /// <summary>Feature 0024, infosec M-1: what marks the agent's words on a network card as its own.</summary>
     public const string AgentSays = "The agent says: ";
+
+    /// <summary>Over the list of what the network reaches (DQ-232).</summary>
+    public const string NetworkReachesLead = "With the network it can reach:";
+
+    /// <summary>
+    /// What the network reaches, one thing a line (DQ-232). What may act as the user is in the words infosec confirmed (R-078).
+    /// </summary>
+    /// <param name="abstractSockets">Core says that this computer can't keep a run from them (D-S22).</param>
+    public static IReadOnlyList<string> NetworkReaches(bool abstractSockets) =>
+    [
+        "the internet", "your local network", "services on this computer, which may let it act as you",
+        .. abstractSockets ? ["abstract sockets on this computer, such as the display's, which may let it act as you"] : Array.Empty<string>(),
+    ];
+
+    /// <summary>Under the list.</summary>
+    public const string HiddenFoldersStayHidden = "The folders the sandbox hides stay hidden.";
 
     /// <summary>Feature 0024, AC-6 (PLACEHOLDER, DQ-231): the label beside a command whose run had the network.</summary>
     public const string NetworkLabel = "network";

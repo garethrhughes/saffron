@@ -862,7 +862,7 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
               - id: tests
                 run: project.commands.check
             """);
-        _fixture.CommandDetector.Set(Project, "fp-1", ("check", "exit 3"));
+        _fixture.CommandDetector.Set(Project, "fp-1", ("check", "printf 'a\u202Eb\\n'; exit 3"));
         await StartAndAddAsync();
 
         ThreadId thread = await StartWorkflowAsync();
@@ -871,6 +871,10 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
         await view.WaitForAsync(seen => seen.Gate is not null);
 
         (view.Gate!.Kind, view.Gate.CheckOrigin).ShouldBe((GateCardKind.CheckFailsBefore, ProjectCommandOrigin.Detected));
+
+        // DQ-229, D-S29: the check's own line, with what can't be seen drawn.
+        view.Gate.CheckLine.ShouldBe("printf 'a\\u{202E}b\\n'; exit 3");
+        view.Gate.Shown.Single().Lines.ShouldBe(["a\\u{202E}b"]);
     }
 
     private void Flow(string text) => WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), text);

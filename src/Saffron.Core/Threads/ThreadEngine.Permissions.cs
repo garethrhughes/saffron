@@ -533,7 +533,10 @@ internal sealed partial class ThreadEngine
                     ApprovalCard card = new(
                         asked.Seq, call.Seq, request.Tool, call.Kind, request.Command is string asks ? CommandRules.ForDisplay(asks) : Text.ServerText.OnOneLine(request.Target), CommandRules.ReasonForDisplay(request.Reason),
                         CardSentence(evaluation, listedLine: runStep is null && committed, lastCommit),
-                        evaluation.Offer!.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, source, evaluation.Offer.Allowance, StartFolderOf(folders));
+                        evaluation.Offer!.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, source, evaluation.Offer.Allowance, StartFolderOf(folders))
+                    {
+                        ReachesAbstractSockets = evaluation.Rule == PermissionRules.Network && !commands.NetworkRunsScopeAbstractSockets,
+                    };
                     pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), request.Effect);
                     (row, owed, moved) = AskUser(entry, pending, asked, ops);
                 }
@@ -845,17 +848,18 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>The card's rule line: an agent's listed line's own (infosec R2-3), and the note when the last commit does not list it.</summary>
-    private string CardSentence(PermissionEvaluation evaluation, bool listedLine, LastCommit? lastCommit)
+    private static string CardSentence(PermissionEvaluation evaluation, bool listedLine, LastCommit? lastCommit)
     {
         string sentence = listedLine && evaluation.Rule == PermissionRules.ProjectCommand
             ? PermissionRules.ListedLineSentence
-            : RuleSentence(evaluation);
-        return lastCommit switch
+            : PermissionRules.SentenceFor(evaluation.Rule, evaluation.Offer!.Kind);
+        string? note = lastCommit switch
         {
-            LastCommit.DoesNotList => sentence + " " + PermissionRules.NotInLastCommitNote,
-            LastCommit.None => sentence + " " + PermissionRules.NoCommitNote,
-            _ => sentence,
+            LastCommit.DoesNotList => PermissionRules.NotInLastCommitNote,
+            LastCommit.None => PermissionRules.NoCommitNote,
+            _ => null,
         };
+        return string.Join(' ', new[] { sentence, note }.Where(part => !string.IsNullOrEmpty(part)));
     }
 
     /// <summary>The run tool's field that asks for the network (feature 0024, AC-1).</summary>
@@ -1035,15 +1039,6 @@ internal sealed partial class ThreadEngine
         {
             PostOpenRow(entry, open, open.Row(status, tail, decision, network) with { Why = why });
         }
-    }
-
-    /// <summary>The card's rule line; for a network ask, with what the kernel cannot keep out (ADR 0068, point 10).</summary>
-    private string RuleSentence(PermissionEvaluation evaluation)
-    {
-        string sentence = PermissionRules.SentenceFor(evaluation.Rule, evaluation.Offer!.Kind);
-        return evaluation.Rule == PermissionRules.Network && !commands.NetworkRunsScopeAbstractSockets
-            ? sentence + " " + PermissionRules.NetworkUnscopedSentence
-            : sentence;
     }
 
     /// <param name="network">For the user's answer to a network card (feature 0024, AC-6): whether they granted it; null otherwise.</param>

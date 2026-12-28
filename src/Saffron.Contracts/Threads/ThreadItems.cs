@@ -462,6 +462,12 @@ public sealed record ApprovalCard(
 {
     /// <summary>Feature 0039, AC-7: the call is one of a connection's tool, and <see cref="Input"/> exactly what would be sent; null for any other.</summary>
     public ConnectionAsk? Connection { get; init; }
+
+    /// <summary>
+    /// On a network card (<see cref="ApprovalOfferKind.Network"/>): this computer can't keep the run from abstract sockets, such as the display's (ADR 0068, point 10). A fact
+    /// of its own, so that nothing is read out of a sentence (feature 0047, D-S22).
+    /// </summary>
+    public bool ReachesAbstractSockets { get; init; }
 }
 
 /// <summary>
@@ -721,6 +727,9 @@ public sealed record GateCard(
     /// card.
     /// </summary>
     public ProjectCommandOrigin? CheckOrigin { get; init; }
+
+    /// <summary>For <see cref="GateCardKind.CheckFailsBefore"/>, the check's line, drawn safe (DQ-229); null for any other card, and where the copy has none.</summary>
+    public string? CheckLine { get; init; }
 
     /// <summary>Feature 0034, AC-7: for <see cref="GateCardKind.ProjectCommands"/>, the commands it asks the user to accept; empty otherwise.</summary>
     public IReadOnlyList<CommandToAccept> Commands { get; init; } = [];

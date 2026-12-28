@@ -694,10 +694,6 @@ public static partial class Fixtures
 
     private sealed record WaitingCommand(string Command, ApprovalOfferKind Offer, string? Workflow = null, RunCommandSource? Source = null);
 
-    /// <summary>Core's rule line for a command that asks for the network (feature 0024; PLACEHOLDER, DQ-232).</summary>
-    private const string NetworkReaches =
-        "With the network it can reach the internet, your local network and services on this computer, which may let it act as you. The folders the sandbox hides stay hidden.";
-
     /// <summary>Core's rule line for a workflow's run step (infosec L-3; PLACEHOLDER, DQ-187).</summary>
     private const string WorkflowCommandAsks = "A workflow's command asks every time it runs.";
 
@@ -736,9 +732,12 @@ public static partial class Fixtures
                 RequestSeq: seq++, callSeq, "Bash", ToolKind.Command, command.Command,
                 command.Workflow is not null ? null : "It adds a dev dependency so the contract tests can fake a provider that stalls.",
                 command.Workflow is not null ? WorkflowCommandAsks
-                    : command.Offer == ApprovalOfferKind.Network ? NetworkReaches
+                    : command.Offer == ApprovalOfferKind.Network ? string.Empty
                     : command.Offer == ApprovalOfferKind.None ? OnlyPlainCommands : EveryCommandAsks, command.Offer, OfferLabel: null, MoreWaiting: 0,
-                command.Workflow, command.Source));
+                command.Workflow, command.Source)
+            {
+                ReachesAbstractSockets = command.Offer == ApprovalOfferKind.Network,
+            });
         }
 
         world.Threads.AddThread(

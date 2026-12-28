@@ -1269,6 +1269,12 @@ public static class Metrics
         public const double SaidGap = 5;
         public const double SaidMostHeight = 188;
 
+        /// <summary>A command to accept (CommandCards, DQ-237): under a 1px line, padding 6, its name in 58 and its line 10 after that.</summary>
+        public const double CommandRule = 1;
+        public const double CommandNameWidth = 58;
+        public const double CommandGap = 10;
+        public static readonly Thickness CommandPadding = new(0, 6);
+
         /// <summary>
         /// The sign-off card's Approve and Stop: padding 6 by 12 inside a 1px border with no colour, drawn as padding 7 by 13
         /// and no border, so the button is the same size.
@@ -1331,6 +1337,14 @@ public static class Metrics
         /// <summary>The frame's diamond is a 7px square with a 2px margin each side: an 11px slot for the mark's 10px box.</summary>
         public const double MarkSideMargin = 2;
         public const double MarkSlot = Marks.Diamond + (2 * MarkSideMargin);
+
+        /// <summary>A network card (CommandCards, DQ-232): the agent's words 10 after a 2px rule; the list of what it reaches 18 in, each after a 5px dot, 3 from the lines around it.</summary>
+        public const double SaidRule = 2;
+        public const double SaidGap = 10;
+        public const double ReachGap = 3;
+        public const double ReachIndent = 18;
+        public const double ReachDot = 5;
+        public static readonly Thickness ReachDotMargin = new(4, 8, 0, 0);
 
         public const double CommandRadius = 8;
         public const double CommandPaddingVertical = 8;
