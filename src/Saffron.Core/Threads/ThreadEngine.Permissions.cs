@@ -565,7 +565,7 @@ internal sealed partial class ThreadEngine
                         CardSentence(evaluation, listedLine: runStep is null && committed, lastCommit),
                         evaluation.Offer!.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, source, evaluation.Offer.Allowance, StartFolderOf(folders))
                     {
-                        Checker = CardNoteOf(outcome, checking),
+                        Checker = CardNoteOf(entry, outcome, checking),
 
                         // Drawn letter for letter, what looks like a code in it is the command's own.
                         InputMayHoldCodes = input != (request.Command ?? request.Target),

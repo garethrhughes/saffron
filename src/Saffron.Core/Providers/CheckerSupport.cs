@@ -21,4 +21,7 @@ public sealed record CheckerSupport(int WayOfCalling, IReadOnlyList<CheckerTest>
     /// (<see cref="IProvider.IsTestedVersion"/>). Null for a provider that drives no program.
     /// </summary>
     public IReadOnlyList<string>? CheckedRuntimeVersions { get; init; }
+
+    /// <summary>What is known of an exact model without a full run, for the warning before it is used: the end of a sentence that begins with "It". Fixed text of the adapter's own.</summary>
+    public IReadOnlyDictionary<string, string> Notes { get; init; } = new Dictionary<string, string>();
 }

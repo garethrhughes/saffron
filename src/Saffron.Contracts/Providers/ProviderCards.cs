@@ -81,7 +81,11 @@ public sealed record ModelChip(string Alias, bool IsDefault);
 /// <param name="AccountName">What the user has an account with, as the adapter writes it ("Connect … to start", DQ-15); null when it is <paramref name="Name"/>.</param>
 public sealed record ProviderCard(
     ProviderId Id, string Name, bool IsDefault, ProviderConnection Connection, SecretStoreProblem StoreProblem,
-    CredentialCard Credential, RuntimeCard? Runtime, IReadOnlyList<ModelChip> Models, string? ModelFamily = null, string? AccountName = null);
+    CredentialCard Credential, RuntimeCard? Runtime, IReadOnlyList<ModelChip> Models, string? ModelFamily = null, string? AccountName = null)
+{
+    /// <summary>Feature 0046: which model answers approvals here; null where the provider can't make such a call.</summary>
+    public CheckerCard? Checker { get; init; }
+}
 
 public enum CredentialSaveOutcome { Saved, Empty, Malformed, StoreUnavailable }
 

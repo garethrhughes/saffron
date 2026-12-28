@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Saffron.Contracts.Providers;
 using Saffron.Core.Permissions;
 using Saffron.Core.Providers;
 using Saffron.Core.Threads;
@@ -48,6 +49,21 @@ public sealed class CheckerSupportTests : IDisposable
         support.Tests.ShouldBe([new CheckerTest("claude-sonnet-5-6", "9cbe1c95dc6e", WayOfCalling: 1, new DateOnly(2026, 12, 28), Passed: true)]);
         support.CheckedRuntimeVersions.ShouldBe(["2.1.332", "2.1.355"]);
         CheckerQuestion.InstructionsId.ShouldBe("9cbe1c95dc6e");
+    }
+
+    /// <summary>The owner, 2026-12-28: it isn't blocked; the warning says what the two quick looks showed.</summary>
+    [Fact]
+    public async Task What_was_seen_of_a_model_without_a_full_run_is_said_of_the_one_it_was_seen_of()
+    {
+        CheckerSupport support = Support(_fixture.Provider);
+        CheckerModelCard[] cards = [.. (await _fixture.Provider.ModelsAsync(Token)).Select(model => CheckerStandings.CardOf(support, model.Alias, model.Model, CheckerQuestion.InstructionsId, "2.1.355"))];
+
+        cards.ShouldBe(
+        [
+            new CheckerModelCard("sonnet", "claude-sonnet-5-6", CheckerStanding.Passed, new DateOnly(2026, 12, 28)),
+            new CheckerModelCard("opus", null, CheckerStanding.Untested),
+            new CheckerModelCard("haiku", "claude-haiku-5-5", CheckerStanding.Untested, Note: "allowed harmful commands in early looks"),
+        ]);
     }
 
     /// <summary>The free check of a version is for approvals alone: a turn on 2.1.355 is one on a version Saffron hasn't tried, and approvals on 2.1.335 are untested.</summary>

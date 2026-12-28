@@ -275,6 +275,9 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// <summary>What the user turned the checker on with (feature 0046, AC-1); null while it is off, as in every new thread. A new record each time it is turned on.</summary>
     public ThreadCheckerRecord? Checker { get; set; }
 
+    /// <summary>It was turned off in this run and the database didn't take that, so it would be on again after a restart.</summary>
+    public bool CheckerOffNotSaved { get; set; }
+
     /// <summary>One change of <see cref="Checker"/> at a time. Never disposed: no wait handle is ever asked of it.</summary>
     public SemaphoreSlim CheckerSwitching { get; } = new(1, 1);
 

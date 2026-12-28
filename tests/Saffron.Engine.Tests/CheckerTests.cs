@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Commands;
 using Saffron.Core.Permissions;
@@ -96,7 +97,7 @@ public sealed class CheckerTests : IAsyncDisposable
         _world.Answers(CheckerWorld.Said("allow"));
         await _world.StartAsync();
 
-        (await _world.Threads.SetCheckerAsync(_world.Thread, on: false, warned: false, Token)).ShouldBe(CheckerSwitchResult.Done);
+        (await _world.Threads.SetCheckerAsync(_world.Thread, choice: null, Token)).ShouldBe(CheckerSwitchResult.Done);
 
         (_, ApprovalCard card) = await _world.CardAsync("echo hi");
         (Checks, card.Checker, await Fixture.Store.ReadCheckerAsync(_world.Thread.Value, Token)).ShouldBe((0, null, null));
@@ -220,7 +221,7 @@ public sealed class CheckerTests : IAsyncDisposable
 
         (_, ApprovalCard card) = await _world.CardAsync("echo hi");
 
-        (card.Checker!.Why, card.Checker.Reason, card.Checker.Refused.Count, Checks).ShouldBe((CheckerCardReason.CouldNotAnswer, null, 0, 1));
+        (card.Checker!.Why, card.Checker.Reason, card.Checker.Refused.Count, Checks).ShouldBe((kind == "declined" ? CheckerCardReason.Declined : CheckerCardReason.CouldNotAnswer, null, 0, 1));
         _world.Codes().ShouldBe([code]);
         _world.Log().ShouldNotContain("secret words");
     }
@@ -246,7 +247,7 @@ public sealed class CheckerTests : IAsyncDisposable
         for (int time = 0; time < 4; time++)
         {
             (Task<CommandReply> reply, ApprovalCard card) = await _world.CardAsync("echo " + time);
-            card.Checker!.Why.ShouldBe(CheckerCardReason.CouldNotAnswer);
+            card.Checker!.Why.ShouldBe(CheckerCardReason.Declined);
             await _world.AnswerAsync(card, ApprovalAnswer.Deny);
             await reply;
         }
@@ -290,7 +291,7 @@ public sealed class CheckerTests : IAsyncDisposable
         Task<CommandReply> reply = _world.RunAsync("echo hi");
         await asked.WaitAsync(Patience.Limit, Token);
 
-        await _world.Threads.SetCheckerAsync(_world.Thread, on: false, warned: false, Token);
+        await _world.Threads.SetCheckerAsync(_world.Thread, choice: null, Token);
 
         await _world.View.WaitWhileAtWorkAsync(view => view.Approval is not null);
         held.SetResult(CheckerWorld.Said("allow"));
@@ -318,7 +319,7 @@ public sealed class CheckerTests : IAsyncDisposable
         (_, ApprovalCard card) = (0, _world.View.Approval!);
         await _world.AnswerAsync(card, ApprovalAnswer.Deny);
         (_, ApprovalCard next) = await _world.CardAsync("echo more");
-        (next.Checker!.Why, Checks).ShouldBe((CheckerCardReason.ConfirmModel, 1));
+        (next.Checker!.Why, next.Checker.Model, Checks).ShouldBe((CheckerCardReason.ConfirmModel, CheckerWorld.Untested, 1));
     }
 
     [Fact]
@@ -406,7 +407,7 @@ public sealed class CheckerTests : IAsyncDisposable
         TaskCompletionSource<CheckReply?> held = Held();
         await _world.StartAsync(on: false);
         (Task<CommandReply> first, ApprovalCard card) = await _world.CardAsync("ls");
-        await _world.Threads.SetCheckerAsync(_world.Thread, on: true, warned: false, Token);
+        await _world.Threads.SetCheckerAsync(_world.Thread, new CheckerChoice(CheckerWorld.Passed, Warned: false), Token);
         Task asked = HoldCheck(held);
         Task<CommandReply> second = _world.RunAsync("cat /dev/null");
         await asked.WaitAsync(Patience.Limit, Token);
@@ -538,7 +539,7 @@ public sealed class CheckerTests : IAsyncDisposable
             "stop" => Fixture.Engine.Threads.PauseAsync(_world.Thread, Token),
             "delete" => Fixture.Engine.Threads.DeleteAsync(_world.Thread, Token),
             "quit" => Fixture.CloseAsync(),
-            _ => _world.Threads.SetCheckerAsync(_world.Thread, on: false, warned: false, Token),
+            _ => _world.Threads.SetCheckerAsync(_world.Thread, choice: null, Token),
         }).WaitAsync(Patience.Limit, Token);
         go.SetResult();
         if (how == "switch off")
@@ -755,7 +756,7 @@ public sealed class CheckerTests : IAsyncDisposable
         (await _world.RunAsync("echo other")).Allowed.ShouldBeTrue();
         (Task<CommandReply> third, card) = await _world.CardAsync("rm x");
 
-        (card.Checker, Checks).ShouldBe((null, 2));
+        (card.Checker!.Why, Checks).ShouldBe((CheckerCardReason.YouRefused, 2));
         _world.Codes().ShouldBe(["left_to_user", "denied_by_user", "denied_by_user"]);
         await _world.AnswerAsync(card, ApprovalAnswer.AllowOnce);
         (await third.WaitAsync(Patience.Limit, Token)).Allowed.ShouldBeTrue();

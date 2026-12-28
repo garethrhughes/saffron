@@ -1,3 +1,4 @@
+using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Permissions;
 using Saffron.Core.Providers;
@@ -33,7 +34,9 @@ public sealed class CheckerModelTests : IAsyncDisposable
         Tests = [.. tests.Select(test => new CheckerTest(test.Model, CheckerQuestion.InstructionsId, 1, new DateOnly(2026, 12, 28), test.Passed))],
     };
 
-    private Task<CheckerSwitchResult> TurnAsync(bool on, bool warned = false) => _world.Threads.SetCheckerAsync(_world.Thread, on, warned, Token);
+    /// <param name="model">The one the user was shown; null for the one that is set now.</param>
+    private Task<CheckerSwitchResult> TurnAsync(bool on, bool warned = false, string? model = null) =>
+        _world.Threads.SetCheckerAsync(_world.Thread, on ? new CheckerChoice(model ?? _world.Threads.NewThreadComposer().Checker?.Now?.Name ?? "none", warned) : null, Token);
 
     [Fact]
     public async Task With_none_set_it_is_the_default_model_when_that_exact_one_passed()
@@ -145,7 +148,7 @@ public sealed class CheckerModelTests : IAsyncDisposable
             }
 
             (Task<CommandReply> reply, ApprovalCard card) = await _world.CardAsync("echo " + answer);
-            (card.Checker!.Why, card.Checker.Reason).ShouldBe((CheckerCardReason.ConfirmModel, null));
+            (card.Checker!.Why, card.Checker.Reason, card.Checker.Model).ShouldBe(code == "another_model" ? (CheckerCardReason.ConfirmModel, null, reported) : (CheckerCardReason.ModelNotKnown, null, null));
             await _world.AnswerAsync(card, ApprovalAnswer.Deny);
             await reply;
         }
@@ -164,8 +167,9 @@ public sealed class CheckerModelTests : IAsyncDisposable
         await Models.SetAsync("fake-large", warned: true, Token);
         await TurnAsync(on: true, warned: true);
 
-        await _world.CardAsync("echo hi");
+        (_, ApprovalCard card) = await _world.CardAsync("echo hi");
 
+        (card.Checker!.Why, card.Checker.Model).ShouldBe((CheckerCardReason.ModelFailed, "fake-0-bad"));
         _world.Codes().ShouldBe(["failed_model"]);
     }
 
@@ -195,8 +199,9 @@ public sealed class CheckerModelTests : IAsyncDisposable
         await reply;
         _world.Codes().ShouldBe(["another_model"]);
 
-        (await TurnAsync(on: true)).ShouldBe(CheckerSwitchResult.NeedsWarning);
-        (await TurnAsync(on: true, warned: true)).ShouldBe(CheckerSwitchResult.Done);
+        (await TurnAsync(on: true, warned: true)).ShouldBe(CheckerSwitchResult.ModelChanged, "they were shown the name from before");
+        (await TurnAsync(on: true, model: "fake-2-large")).ShouldBe(CheckerSwitchResult.NeedsWarning);
+        (await TurnAsync(on: true, warned: true, model: "fake-2-large")).ShouldBe(CheckerSwitchResult.Done);
         _world.Threads.CheckerIn(_world.Thread)!.Model.ShouldBe("fake-2-large");
         (await _world.RunAsync("echo another")).Allowed.ShouldBeTrue();
     }

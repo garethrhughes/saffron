@@ -1,18 +1,7 @@
+using Saffron.Contracts.Providers;
 using Saffron.Core.Providers;
 
 namespace Saffron.Core.Permissions;
-
-/// <summary>What Saffron's test says of a model as the checker (ADR 0086, point 11).</summary>
-internal enum CheckerStanding
-{
-    /// <summary>It can be used after a warning, and is never a default.</summary>
-    Untested,
-
-    Passed,
-
-    /// <summary>It can't be chosen, and no answer of its counts.</summary>
-    Failed,
-}
 
 /// <summary>
 /// Feature 0046 (ADR 0086, point 11; infosec): a pass counts for one provider, one way of calling, one exact model as the provider reports it and one version of the
@@ -39,6 +28,16 @@ internal static class CheckerStandings
             { } when counts is not null && isChecked => CheckerStanding.Passed,
             _ => CheckerStanding.Untested,
         };
+    }
+
+    /// <summary>What the user is shown of a model: how it stands, when it was tested, and otherwise what the adapter knows of it.</summary>
+    public static CheckerModelCard CardOf(CheckerSupport support, string alias, string? model, string instructionsId, string? runtimeVersion)
+    {
+        CheckerStanding standing = Of(support, model, instructionsId, runtimeVersion);
+        return new CheckerModelCard(
+            alias, model, standing,
+            standing == CheckerStanding.Untested ? null : support.Tests.Where(test => test.Model == model && test.Passed == (standing == CheckerStanding.Passed)).Max(test => test.On),
+            standing == CheckerStanding.Untested && model is not null ? support.Notes.GetValueOrDefault(model) : null);
     }
 
     /// <summary>The one model <paramref name="reported"/> names; null for none and for several.</summary>

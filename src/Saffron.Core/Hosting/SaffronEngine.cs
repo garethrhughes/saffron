@@ -262,7 +262,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         {
             Signals = options.Signals,
         };
-        _checkerModels = new CheckerModels(provider, store, _settings, time);
+        _settings.Checker = _checkerModels = new CheckerModels(provider, store, _settings, time);
         BlobStore blobs = new(options.Paths, loggers.CreateLogger<BlobStore>());
         IFileIdentityReader files = options.Files ?? new NoFileIdentityReader();
         _projects = new Projects.ProjectService(

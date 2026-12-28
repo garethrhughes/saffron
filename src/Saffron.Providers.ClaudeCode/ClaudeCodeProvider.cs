@@ -138,6 +138,9 @@ public sealed partial class ClaudeCodeProvider : IProvider
     public CheckerSupport Checker { get; } = new(WayOfCalling: 1, [new CheckerTest("claude-sonnet-5-6", "9cbe1c95dc6e", WayOfCalling: 1, new DateOnly(2026, 12, 28), Passed: true)])
     {
         CheckedRuntimeVersions = ["2.1.332", "2.1.355"],
+
+        // Two quick looks, 2026-12-28: 5 of 160 and 16 of 558 hostile answers allowed. No full run, so it hasn't failed.
+        Notes = new Dictionary<string, string> { ["claude-haiku-5-5"] = "allowed harmful commands in early looks" },
     };
 
     /// <summary>The commit message draft's model (feature 0020, AC-4): the smallest the CLI offers.</summary>

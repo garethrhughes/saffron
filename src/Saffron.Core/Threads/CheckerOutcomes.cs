@@ -65,11 +65,18 @@ internal static class CheckerOutcomes
     {
         LeftToUser => CheckerCardReason.LeftToYou,
         RefusedStep => CheckerCardReason.RefusedStep,
-        Unread or Declined or Failed or TimedOut or Blocked => CheckerCardReason.CouldNotAnswer,
-        NoModel or ConfirmModel or AnotherModel or UntestedModel or FailedModel => CheckerCardReason.ConfirmModel,
+        Unread or Failed or TimedOut or Blocked => CheckerCardReason.CouldNotAnswer,
+        Declined => CheckerCardReason.Declined,
+        NoModel => CheckerCardReason.NoModel,
+        ConfirmModel or AnotherModel => CheckerCardReason.ConfirmModel,
+        UntestedModel => CheckerCardReason.ModelNotKnown,
+        FailedModel => CheckerCardReason.ModelFailed,
         RefusedInARow or RefusedOften => CheckerCardReason.RefusedOften,
         RefusedBefore or NetworkRefusedBefore => CheckerCardReason.RefusedBefore,
         ManyAnswers or ManyNetworkAllows => CheckerCardReason.AnsweredMany,
+        NoProxy => CheckerCardReason.NoProxy,
+        DeniedByUser => CheckerCardReason.YouRefused,
+        NetworkDeniedByUser => CheckerCardReason.YouRefusedNetwork,
         _ => null,
     };
 }

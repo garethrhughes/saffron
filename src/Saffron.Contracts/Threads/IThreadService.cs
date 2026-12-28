@@ -79,6 +79,14 @@ public interface IThreadService
     /// </summary>
     Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement? placement, string agent, AgentOrigin origin, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// As the starts above, in a thread where a model answers commands' approvals from its first turn on (feature 0046, AC-1): the user turned that on in the form. It
+    /// starts with it off when <paramref name="checker"/>'s model isn't the one that would answer any more, or needs a warning it didn't have.
+    /// </summary>
+    /// <param name="agent">An <see cref="AgentChoice.Key"/>; null is the built-in assistant, which has no <paramref name="origin"/>.</param>
+    Task<StartThreadResult> StartAsync(
+        ThreadSource source, string text, Placement? placement, string? agent, AgentOrigin? origin, CheckerChoice checker, CancellationToken cancellationToken);
+
     /// <summary>The agent chip's menu for a new thread in <paramref name="source"/>: the built-in first, then the project's, then every project's (AC-1, AC-8).</summary>
     Task<IReadOnlyList<AgentChoice>> ListAgentsAsync(ThreadSource source, CancellationToken cancellationToken);
 
@@ -221,6 +229,12 @@ public interface IThreadService
     /// it let through that has not been sent yet is not sent.
     /// </summary>
     Task<bool> WithdrawConnectionAllowanceAsync(ThreadId thread, ConnectionAllowance allowance, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Feature 0046, AC-1: the user turned on, said yes to another model for, or with null turned off a model's answering of commands' approvals in the thread. Off counts at
+    /// once, and an answer on its way is dropped (AC-3); on counts once it is stored. Only their own press may call it.
+    /// </summary>
+    Task<CheckerSwitchResult> SetCheckerAsync(ThreadId thread, CheckerChoice? choice, CancellationToken cancellationToken);
 
     /// <summary>
     /// Answers the question whose <c>request</c> is <paramref name="requestSeq"/>, asked because a loop's rounds ran out

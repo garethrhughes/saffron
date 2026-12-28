@@ -244,15 +244,8 @@ internal sealed partial class ThreadEngine(
         }
     }
 
-    public Task<StartThreadResult> StartAsync(ThreadSource source, string text, CancellationToken cancellationToken)
-    {
-        lifecycle.EnsureReady();
-        ArgumentNullException.ThrowIfNull(source);
-        ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        return source is ProjectSource project
-            ? Task.Run(() => StartProjectOrCancelAsync(project, text, placement: null, agent: null, cancellationToken), CancellationToken.None)
-            : Task.Run(() => StartCoreAsync(source, text, agent: null, cancellationToken), cancellationToken);
-    }
+    public Task<StartThreadResult> StartAsync(ThreadSource source, string text, CancellationToken cancellationToken) =>
+        StartAsAssistantAsync(source, text, placement: null, checker: null, cancellationToken);
 
     /// <summary>
     /// Feature 0004, sections 4.1 and 4.2: a project thread in a new worktree or in the project folder. A Scratchpad
@@ -261,13 +254,20 @@ internal sealed partial class ThreadEngine(
     public Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement placement, CancellationToken cancellationToken)
     {
         lifecycle.EnsureReady();
-        ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(placement);
+        return StartAsAssistantAsync(source, text, placement, checker: null, cancellationToken);
+    }
+
+    private Task<StartThreadResult> StartAsAssistantAsync(ThreadSource source, string text, Placement? placement, CheckerChoice? checker, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        ArgumentNullException.ThrowIfNull(source);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        return (source, placement.Kind) switch
+        return (source, placement?.Kind) switch
         {
-            (ScratchpadSource, WorkspaceKind.Scratchpad) => StartAsync(source, text, cancellationToken),
-            (ProjectSource project, WorkspaceKind.Worktree or WorkspaceKind.Checkout) => Task.Run(() => StartProjectOrCancelAsync(project, text, placement, agent: null, cancellationToken), CancellationToken.None),
+            (ScratchpadSource, WorkspaceKind.Scratchpad or null) => Task.Run(() => StartCoreAsync(source, text, agent: null, cancellationToken, checker: checker), cancellationToken),
+            (ProjectSource project, WorkspaceKind.Worktree or WorkspaceKind.Checkout or null) =>
+                Task.Run(() => StartProjectOrCancelAsync(project, text, placement, agent: null, cancellationToken, checker: checker), CancellationToken.None),
             _ => throw new ArgumentException("A Scratchpad thread runs in the Scratchpad, and a project thread in a worktree or the project folder.", nameof(placement)),
         };
     }
@@ -528,7 +528,7 @@ internal sealed partial class ThreadEngine(
         }
     }
 
-    public ComposerState NewThreadComposer() => new(settings.Block, Chips(AgentName, settings.DefaultModelAlias, agentMenu: true));
+    public ComposerState NewThreadComposer() => new(settings.Block, Chips(AgentName, settings.DefaultModelAlias, agentMenu: true)) { Checker = CheckerSwitchOf(entry: null) };
 
     private static string TitleOf(string text)
     {
@@ -576,6 +576,7 @@ internal sealed partial class ThreadEngine(
         // Feature 0039, AC-8: in the order given.
         ConnectionAllowances = [.. entry.ConnectionAllowances.Keys.Select(ShownAllowance)],
         ConnectionAllowancesNotSaved = [.. entry.ConnectionAllowancesNotSaved.Select(ShownAllowance)],
+        Checker = CheckerSwitchOf(entry),
     };
 
     /// <summary>The failure card; a reply that missed its declared fields twice names the agent, for Open the agent (DQ-86).</summary>
@@ -818,7 +819,7 @@ internal sealed partial class ThreadEngine(
         await store.WriteAsync(new WriteCommand(ops, Flush: true), cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<StartThreadResult> StartCoreAsync(ThreadSource source, string text, Definitions.LoadedAgent? agent, CancellationToken cancellationToken, Definitions.LoadedWorkflow? workflow = null)
+    private async Task<StartThreadResult> StartCoreAsync(ThreadSource source, string text, Definitions.LoadedAgent? agent, CancellationToken cancellationToken, Definitions.LoadedWorkflow? workflow = null, CheckerChoice? checker = null)
     {
         RuntimeApproval approval = await settings.RecheckAsync(cancellationToken).ConfigureAwait(false);
         if (approval.Block != SendBlock.None)
@@ -829,7 +830,7 @@ internal sealed partial class ThreadEngine(
         DateTimeOffset now = time.GetUtcNow();
         string id = Guid.CreateVersion7(now).ToString("N");
         PrivateFiles.CreateDirectory(paths.ScratchDirectory(id));
-        return await CreateThreadAsync(new NewThread(source, text, approval, id, now, ProjectId: null, Workspace: null, [], agent, workflow), () =>
+        return await CreateThreadAsync(new NewThread(source, text, approval, id, now, ProjectId: null, Workspace: null, [], agent, workflow, checker), () =>
         {
             // Nothing was created: the folder made for it goes too, and the caller keeps the draft.
             PrivateFiles.DeleteDirectory(paths.ScratchDirectory(id));
@@ -840,9 +841,10 @@ internal sealed partial class ThreadEngine(
     /// <summary>What a new thread is made with: its first message, and for a project thread its workspace and the ops that go with it.</summary>
     /// <param name="Agent">The agent to copy with the thread (feature 0007, section 3), or null for the built-in assistant.</param>
     /// <param name="Workflow">The workflow to copy with the thread and run (feature 0013, section 3), in place of an agent.</param>
+    /// <param name="Checker">The user turned the checker on in the form (feature 0046, AC-1); null for off, as every new thread otherwise is.</param>
     private sealed record NewThread(
         ThreadSource Source, string Text, RuntimeApproval Approval, string Id, DateTimeOffset At, string? ProjectId, WorkspaceRecord? Workspace, IReadOnlyList<WriteOp> ExtraOps,
-        Definitions.LoadedAgent? Agent = null, Definitions.LoadedWorkflow? Workflow = null);
+        Definitions.LoadedAgent? Agent = null, Definitions.LoadedWorkflow? Workflow = null, CheckerChoice? Checker = null);
 
     /// <summary>
     /// One flushed transaction: the thread, its workspace, its first message and the draft cleared; then
@@ -850,7 +852,7 @@ internal sealed partial class ThreadEngine(
     /// </summary>
     private async Task<StartThreadResult> CreateThreadAsync(NewThread made, Func<Task> undo)
     {
-        (ThreadSource source, string text, RuntimeApproval approval, string id, DateTimeOffset now, string? projectId, WorkspaceRecord? workspace, _, _, _) = made;
+        (ThreadSource source, string text, RuntimeApproval approval, string id, DateTimeOffset now, string? projectId, WorkspaceRecord? workspace, _, _, _, _) = made;
 
         // Feature 0013, section 3: a workflow runs from its copy, read here as it will be read after a restart.
         WorkflowCopyRecord? workflowCopy = made.Workflow is Definitions.LoadedWorkflow loadedWorkflow ? WorkflowCopyOf(id, loadedWorkflow) : null;
@@ -879,10 +881,17 @@ internal sealed partial class ThreadEngine(
             Workspace = workspace,
             AwaitsBaseline = true,
         };
+        await (made.Checker is not null && CheckerModels is not null ? CheckerModels.RefreshAsync(CancellationToken.None) : Task.CompletedTask).ConfigureAwait(false);
+        entry.Checker = made.Checker is CheckerChoice choice ? Agreed(entry, choice).Checker : null;
         ActiveTurn? turn = null;
         List<WriteOp> stepOps = [];
         PrepareStep(entry, begins: true, stepOps);
         List<WriteOp> ops = [];
+        if (entry.Checker is ThreadCheckerRecord checker)
+        {
+            ops.AddRange(TurnOnOps(entry, checker));
+        }
+
         if (made.Agent is Definitions.LoadedAgent loaded)
         {
             // Feature 0007, section 3: the copy goes in the thread's own transaction, and the thread runs from it.

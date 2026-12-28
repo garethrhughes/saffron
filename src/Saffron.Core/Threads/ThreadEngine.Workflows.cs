@@ -536,7 +536,7 @@ internal sealed partial class ThreadEngine
     /// nothing created, a block 4b runs included.
     /// </summary>
     private async Task<StartThreadResult> StartWorkflowAsync(
-        ThreadSource source, string text, Placement? placement, string file, AgentOrigin? from, CancellationToken cancellationToken)
+        ThreadSource source, string text, Placement? placement, string file, AgentOrigin? from, CheckerChoice? checker, CancellationToken cancellationToken)
     {
         // Feature 0034, AC-2: the project's commands are detected again first if its marker files changed, so the load reads them.
         await RefreshProjectCommandsAsync(source, cancellationToken).ConfigureAwait(false);
@@ -560,9 +560,9 @@ internal sealed partial class ThreadEngine
 
         return (source, placement?.Kind) switch
         {
-            (ScratchpadSource, WorkspaceKind.Scratchpad or null) => await StartCoreAsync(source, text, agent: null, cancellationToken, load.Workflow).ConfigureAwait(false),
+            (ScratchpadSource, WorkspaceKind.Scratchpad or null) => await StartCoreAsync(source, text, agent: null, cancellationToken, load.Workflow, checker).ConfigureAwait(false),
             (ProjectSource project, WorkspaceKind.Worktree or WorkspaceKind.Checkout or null) =>
-                await StartProjectOrCancelAsync(project, text, placement, agent: null, cancellationToken, load.Workflow).ConfigureAwait(false),
+                await StartProjectOrCancelAsync(project, text, placement, agent: null, cancellationToken, load.Workflow, checker).ConfigureAwait(false),
             _ => throw new ArgumentException("A Scratchpad thread runs in the Scratchpad, and a project thread in a worktree or the project folder.", nameof(placement)),
         };
     }

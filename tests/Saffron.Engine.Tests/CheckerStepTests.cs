@@ -46,7 +46,7 @@ public sealed class CheckerStepTests : IAsyncDisposable
         Placement placement = inProject ? new Placement(WorkspaceKind.Checkout, null) : new Placement(WorkspaceKind.Scratchpad, null);
         ThreadId thread = (await Fixture.Engine.Threads.StartAsync(source, "Make the tests pass", placement, "workflow:flow", Token)).ShouldBeOfType<ThreadStarted>().Id;
         await gate.Reached.WaitAsync(Patience.Limit, Token);
-        (await _world.Threads.SetCheckerAsync(thread, on: true, warned: false, Token)).ShouldBe(CheckerSwitchResult.Done);
+        (await _world.Threads.SetCheckerAsync(thread, new CheckerChoice(CheckerWorld.Passed, Warned: false), Token)).ShouldBe(CheckerSwitchResult.Done);
         ThreadView view = Fixture.Observe(thread);
         gate.Release();
         _thread = thread;

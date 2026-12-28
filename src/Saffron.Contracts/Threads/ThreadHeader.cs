@@ -54,6 +54,9 @@ public sealed record ComposerState(SendBlock Block, IReadOnlyList<ComposerChip> 
 
     /// <summary>As <see cref="AllowancesNotSaved"/>, for a connection's tool.</summary>
     public IReadOnlyList<ConnectionAllowance> ConnectionAllowancesNotSaved { get; init; } = [];
+
+    /// <summary>Feature 0046, AC-1: whether a model answers commands' approvals for the user; null where the thread's provider can't.</summary>
+    public CheckerSwitch? Checker { get; init; }
 }
 
 public enum ThreadLocationKind { Scratchpad, Project }

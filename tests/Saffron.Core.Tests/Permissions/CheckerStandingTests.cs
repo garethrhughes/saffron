@@ -1,3 +1,4 @@
+using Saffron.Contracts.Providers;
 using Saffron.Core.Permissions;
 using Saffron.Core.Providers;
 using Shouldly;
