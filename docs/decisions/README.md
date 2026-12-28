@@ -88,5 +88,6 @@
 | [0084](0084-replies-are-drawn-as-markdown.md) | Replies are drawn as Markdown by Saffron's own parser; a link opens only after its whole address was shown; nothing is fetched | Accepted on record | 2026-12-25 |
 | [0085](0085-slice-7-in-three-parts.md) | Slice 7, the terminal drawer, in three parts: the drawer and command tabs, your shell, background commands | Accepted on record | 2026-12-26 |
 | [0086](0086-a-small-agent-answers-approvals.md) | A small agent can answer approvals for the user, in threads where they switch it on | Accepted | 2026-12-28 |
+| [0087](0087-slice-8-in-four-parts.md) | Slice 8, authoring, in four parts: the agent form, the Workflows page, the diagram edits, runs | Proposed | 2026-12-29 |
 
 The owner's review of slice 2's pending records: [owner-review-2026-12-03.md](owner-review-2026-12-03.md).
