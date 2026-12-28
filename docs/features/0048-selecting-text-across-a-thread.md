@@ -389,7 +389,7 @@ on the merge.
 | Ctrl+A in 4,998 items (223 ms until it is said) | 18 ms |
 | Their copy (81 ms) | 13 ms |
 | Ctrl+A and copy of a diff of 20,000 lines | 55 to 86 ms |
-| A drag over a command with 5,000 lines of output | 22 to 273 ms, the highest early in a busy run |
+| A drag over a command with 5,000 lines of output | 23 ms at most on a quiet machine, in every part of the drag (idle 4 ms, the wheel alone 16 ms); up to 273 ms while the machine was busy with other work |
 
 The eight places where the code would have gone wrong, each with a test that was red first:
 
