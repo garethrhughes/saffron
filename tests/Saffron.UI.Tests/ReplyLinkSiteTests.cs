@@ -169,13 +169,16 @@ public sealed class ReplyLinkSiteTests : IDisposable
         (Shown is not null).ShouldBe(isShown);
         IPressableParts before = TextIn(view).PressableParts!;
 
-        Show(new TextBlock(TextBlockKind.Paragraph, [new TextSpan("new ", Link: Two)]), view);
+        // The same words in the same places, so that nothing moves: only the address is another.
+        Show(new TextBlock(TextBlockKind.Paragraph, [new TextSpan("a "), new TextSpan("github.com", Link: Two), new TextSpan(" and "), new TextSpan("other", Link: One)]), view);
 
         Shown.ShouldBeNull();
+        _harness.Time.Advance(Hover);
+        Shown.ShouldBeNull("the wait was for the link that was there");
         before.Over(0);
         _harness.Time.Advance(Hover);
         Shown.ShouldBeNull("what the platform still says of the old text is of no link now");
-        Point(TextIn(view), 1);
+        Point(TextIn(view), 4);
         _harness.Time.Advance(Hover);
         Shown.ShouldBe("xn--mnchen-3ya.example:8443");
     }
@@ -225,6 +228,23 @@ public sealed class ReplyLinkSiteTests : IDisposable
         (Shown, placed > 0).ShouldBe(("one.example", true));
 
         void Scroll(double to) => ((IScrollViewController)list).SetScrolledPosition(sideways ? to : 0, sideways ? 0 : to);
+    }
+
+    /// <summary>The site moves with a link the keyboard is on, but has nothing to stand beside while the link is scrolled out of view.</summary>
+    [Fact]
+    public void A_link_out_of_view_has_no_site_drawn()
+    {
+        ReplyBlockView view = Show(TwoLinks);
+        ScrollView list = new() { Content = (View)view.Parent };
+        _held.Add(list);
+        LaidOut.Attach(list);
+        _ = ((IView)list).Measure(Width, 100);
+        ((IView)list).Arrange(new Rect(0, 0, Width, 100));
+        ContentButton stop = StopsIn(view)[0];
+        TooltipLayer.IsInView(stop).ShouldBeTrue();
+
+        ((IScrollViewController)list).SetScrolledPosition(0, 400);
+        TooltipLayer.IsInView(stop).ShouldBeFalse();
     }
 
     /// <summary>What streams above or into the thread can move the row with nothing scrolled.</summary>

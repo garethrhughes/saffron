@@ -459,7 +459,9 @@ public sealed class DialogHost : ContentView
 
         Border area = Scrolled(
             Literal(link.Address, TextStyles.OutsideText, "Color.TitleInk"), string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{link.Address.Length:N0} characters"), Metrics.LinkDialog.AddressMost, Metrics.LinkDialog.AddressPadding);
-        area.StrokeThickness = 0;
+        // No edge (DQ-370). A thickness of 0 alone still draws one of 1 on GTK.
+        area.RemoveDynamicResource(Border.StrokeProperty);
+        (area.Stroke, area.StrokeThickness) = (null, 0);
         _addressLeast = Metrics.LinkDialog.AddressLeast;
         VerticalStackLayout address = Named("Address", area);
         address.Add(_addressCount);
@@ -467,12 +469,12 @@ public sealed class DialogHost : ContentView
         _parts.Add(Loose(Paragraph(request.Body)));
         if (link.Text is { } text)
         {
-            _parts.Add(Beside("Link text", OneLine(text)));
+            _parts.Add(BesideOneLine("Link text", text));
         }
 
         if (link.Title is { } title)
         {
-            _parts.Add(Beside("Title", OneLine(title)));
+            _parts.Add(BesideOneLine("Title", title));
         }
     }
 
@@ -581,11 +583,14 @@ public sealed class DialogHost : ContentView
     }
 
     /// <summary>What matters least here has one line, with its caption on it: the longest address there is must leave the buttons in the smallest window.</summary>
-    private static Label OneLine(string words)
+    // One line of the sheet, which GTK would make a whole number of pixels.
+    private static Grid BesideOneLine(string caption, string words)
     {
         Label text = Loose(Paragraph([new DialogRun(words)]));
         text.LineBreakMode = LineBreakMode.TailTruncation;
-        return text;
+        Grid named = Beside(caption, text);
+        named.RowDefinitions = [new RowDefinition(Metrics.LinkDialog.RowLine)];
+        return named;
     }
 
     private static Grid Beside(string caption, Label words)

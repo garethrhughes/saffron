@@ -54,6 +54,7 @@ public sealed class TooltipLayer : Grid
         Surface.SetDynamicResource(BackgroundColorProperty, "Color.PanelBg");
         Surface.SizeChanged += (_, _) => Place();
         SizeChanged += (_, _) => Place();
+        DesignId.SetId(Surface, "div:tooltip");
         Children.Add(Surface);
     }
 

@@ -586,7 +586,10 @@ public sealed class ReplyBlockViewTests : IDisposable
         row.IsCopied = false;
         mark.IsVisible.ShouldBeFalse();
 
+        // The row is as high as it was, so nobody else has the mark given its place.
+        int asked = LaidOut.MeasuresAsked(view);
         row.IsCopied = true;
+        LaidOut.MeasuresAsked(view).ShouldBeGreaterThan(asked);
         Show(view, new AgentBlockRow(2, 1, Table()));
         mark.IsVisible.ShouldBeFalse("another table has not been copied");
     }

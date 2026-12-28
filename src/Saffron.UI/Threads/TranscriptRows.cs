@@ -110,7 +110,7 @@ public sealed partial class AgentBlockRow : TranscriptRow
 
     /// <summary>The clipboard has just taken this table (DQ-367). It never changes the row's height.</summary>
     [ObservableProperty]
-    public partial bool IsCopied { get; internal set; }
+    public partial bool IsCopied { get; set; }
 
     /// <summary>What a press on one of its links does, told the link and its words; null where links can't be opened, and are text with their address.</summary>
     public Action<TextLink, string>? OpenLink { get; init; }

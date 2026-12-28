@@ -12,7 +12,7 @@ namespace Saffron.UI.Threads;
 
 /// <summary>
 /// One block of an agent's reply (feature 0041, AC-9): what its quotes and list items put before it, then the block. While it streams it is
-/// plain text, all of it; closed, it is drawn once from its parsed block. Every look here is provisional (from DQ-360).
+/// plain text, all of it; closed, it is drawn once from its parsed block. The looks are ReplyMarkdown's (DQ-360 to DQ-367).
 /// </summary>
 /// <remarks>
 /// AC-9a: a reply can't pass for Saffron's own words. Nothing here has a border, a card's fill or radius, an icon, or the warn, danger or ok
@@ -192,7 +192,13 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown, IDrawsSelection
             Add(_copied);
         }
 
-        _copied?.IsVisible = _row is { IsCopied: true };
+        if (_copied is not null)
+        {
+            _copied.IsVisible = _row is { IsCopied: true };
+
+            // The row is as high as it was, so nothing else has it placed. InvalidateArrange tells the platform nothing.
+            ((IView)this).InvalidateMeasure();
+        }
     }
 
     private void ShowOpen()
