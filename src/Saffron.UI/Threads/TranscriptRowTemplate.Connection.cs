@@ -41,6 +41,9 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>A connection's input: on a plain card, and in a box with a heading beside anything to read.</summary>
     public const string CardPlainInputId = "div:card-plain-input";
 
+    /// <summary>"Input" and Copy, over the plain card's box (DQ-421).</summary>
+    public const string CardPlainInputHeadingId = "div:card-plain-input-heading";
+
     /// <inheritdoc cref="CardPlainInputId"/>
     public const string CardInputId = "div:card-input";
 
@@ -71,6 +74,8 @@ public sealed partial class TranscriptRowTemplate
         private readonly ReadBox _takes = new(CardTakesId, CardTexts.Takes);
         private readonly SelectableLabel _plainInput = new() { LineBreakMode = LineBreakMode.CharacterWrap, StyleClass = [ControlClasses.NoHyphens] };
         private readonly Border _plainInputBox;
+        private readonly VerticalStackLayout _plain;
+        private readonly ContentButton _copyPlain;
         private readonly ReadBox _input = new(CardInputId, CardTexts.Input);
         private readonly MarkedLine _inputLength;
         private readonly MarkedLine _serverLength;
@@ -102,6 +107,9 @@ public sealed partial class TranscriptRowTemplate
             _plainInputBox.Padding = Metrics.ApprovalCard.InputPadding;
             _plainInput.SetDynamicResource(StyleProperty, TextStyles.OutsideText);
             DesignId.SetId(_plainInputBox, CardPlainInputId);
+            Grid plainHeading = PlainHeading(out _copyPlain);
+            _copyPlain.Clicked += (_, _) => _row?.CopyText?.Invoke(_row.Input.Text);
+            _plain = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.InputHeadingGap, Children = { plainHeading, _plainInputBox } };
             SelectableLabel tool = TranscriptRowTemplate.Said(TextStyles.CommandBox, "Color.TitleInk");
             tool.LineBreakMode = LineBreakMode.CharacterWrap;
             tool.TextType = TextType.Text;
@@ -115,7 +123,7 @@ public sealed partial class TranscriptRowTemplate
             toolLine.Add(drawn(CardTexts.ToolLabel, TranscriptRowTemplate.Said(TextStyles.CaptionMedium, "Color.TitleInk")), 0);
             toolLine.Add(drawn(CardTexts.Tool, tool), 1);
             _input.Moved += LookAtLength;
-            foreach (View view in (View[])[project, toolLine, _cutOff, _changed, _description, noDescription, descriptionCut, _takes, _plainInputBox, _input, _inputLength, _serverLength, why, acceptGives, threadGives])
+            foreach (View view in (View[])[project, toolLine, _cutOff, _changed, _description, noDescription, descriptionCut, _takes, _plain, _input, _inputLength, _serverLength, why, acceptGives, threadGives])
             {
                 Add(view);
             }
@@ -141,11 +149,32 @@ public sealed partial class TranscriptRowTemplate
             ShowBox(_description, RunSentences.ServerDescribes, row.Description, RunSentences.DescriptionName, RunSentences.CopyDescription, row.CopyText);
             ShowBox(_takes, RunSentences.ServerTakes, row.Takes, RunSentences.TakesName, RunSentences.CopyTakes, row.CopyText);
             ShowBox(_input, RunSentences.InputHeading, row.HasBoxes ? row.Input : null, RunSentences.InputName, RunSentences.CopyInput, row.CopyText);
-            _plainInputBox.IsVisible = row.Card.Connection is not null && row.IsPlain;
-            ReadBox.Fill(_plainInput, _plainInputBox.IsVisible ? row.Input : MarkedText.Empty);
+            _plain.IsVisible = row.Card.Connection is not null && row.IsPlain;
+            _copyPlain.IsVisible = row.CopyText is not null && row.Input.Text.Length > 0;
+            ReadBox.Fill(_plainInput, _plain.IsVisible ? row.Input : MarkedText.Empty);
             SemanticProperties.SetDescription(_plainInputBox, RunSentences.InputName(row.Command.Length));
             ShowLength(row);
             Say(_serverLength, row.ServerLength);
+        }
+
+        // DQ-421: as over any other box from outside, on the card's own ground.
+        private static Grid PlainHeading(out ContentButton copy)
+        {
+            Label heading = new() { Text = RunSentences.InputHeading, VerticalOptions = LayoutOptions.Center };
+            Label word = new() { Text = RunSentences.CopyBox, TextDecorations = TextDecorations.Underline, VerticalOptions = LayoutOptions.Center };
+            foreach (Label label in (Label[])[heading, word])
+            {
+                label.SetDynamicResource(StyleProperty, TextStyles.CaptionMedium);
+                label.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
+            }
+
+            copy = new ContentButton { Variant = ButtonVariant.Link, VerticalOptions = LayoutOptions.Center, Content = word };
+            SemanticProperties.SetDescription(copy, RunSentences.CopyInput);
+            Grid top = new() { ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)] };
+            top.Add(heading, 0);
+            top.Add(copy, 1);
+            DesignId.SetId(top, CardPlainInputHeadingId);
+            return top;
         }
 
         /// <summary>How long the input is, which can turn out only once its box is laid out.</summary>

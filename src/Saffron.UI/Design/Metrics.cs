@@ -291,6 +291,9 @@ public static class Metrics
         public const double HeadingMarginTop = 6;
         public const double HeadingMarginBottom = 4;
 
+        /// <summary>Between "PROJECT", the dot and the name (DQ-412).</summary>
+        public const double HeadingGap = 6;
+
         /// <summary>The frame's heading is 14.5 high; one that can wrap is measured in whole pixels, 15, and gives the half back below it.</summary>
         public const double HeadingRounding = 0.5;
         public const double RowGap = 10;
@@ -453,9 +456,6 @@ public static class Metrics
         /// <summary>Left over, under the list and over the footer.</summary>
         public static readonly Thickness LeftOverMargin = new(ListPaddingHorizontal, 0, ListPaddingHorizontal + ListBorder, ListGap);
         public static readonly Thickness HeadingMargin = new(RowPaddingHorizontal, HeadingMarginTop, RowPaddingHorizontal, HeadingMarginBottom - HeadingRounding);
-
-        /// <summary>A heading's own width, given: GTK measures a tracked label that wraps at the width of its letters without the tracking, and one line would be given two.</summary>
-        public const double HeadingWidth = ListWidth - (2 * (ListPaddingHorizontal + RowPaddingHorizontal)) - ListBorder;
 
         /// <summary>A project's name over its connections, with the frame's space over a second heading.</summary>
         public static readonly Thickness ProjectHeadingMargin = new(RowPaddingHorizontal, LeftoversMarginTop, RowPaddingHorizontal, HeadingMarginBottom - HeadingRounding);
@@ -1411,6 +1411,9 @@ public static class Metrics
         /// <summary>A connection's card (ConnectionsUse): "Tool" and its name, 10 apart; its input's box.</summary>
         public const double ToolGap = 10;
         public static readonly Thickness InputPadding = new(12, 9);
+
+        /// <summary>Between "Input" with its Copy and the box under it (DQ-421).</summary>
+        public const double InputHeadingGap = 5;
 
         public const double Border = 1;
         public const double Radius = 10;

@@ -250,6 +250,7 @@ internal sealed class ConnectionStates(
         return new ConnectionRow(connection.Ref, Drawn(connection.Command), [.. connection.Arguments.Select(Drawn)], state)
         {
             Problem = code is null ? null : ConnectionCodes.Sentence(code),
+            ShortProblem = code is null ? null : ConnectionCodes.Reason(code),
             ProblemCode = code,
             CanEditCommand = connection.Ref.IsUsers && connection.Web is null && CanEditCommand(connection),
             Web = connection.Web is ConnectionWeb web ? Shown(web.Address) : null,

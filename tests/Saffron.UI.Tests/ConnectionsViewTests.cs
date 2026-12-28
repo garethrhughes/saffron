@@ -502,10 +502,20 @@ public sealed class ConnectionsViewTests : IDisposable
         await ShowAsync(FakeConnectionSettings.WithProject(
             FakeConnectionSettings.State(), FakeConnectionSettings.ProjectGroup(new ProjectConnectionsFile(ProjectFileState.Accepted) { HasAcceptance = true }, name: new string('w', 255))));
 
+        // DQ-412: the word in capitals, the name as it is written.
         Label heading = _ui.Run(() => Tree(_view).OfType<Label>().Single(label => SemanticProperties.GetDescription(label) == "Project · " + new string('w', 255)));
+        _ui.Run(() => heading.Text).ShouldBe(new string('w', 255));
+        _ui.Run(() => _page.Groups.Select(group => (group.Word, group.HeadingProject)).ToArray()).ShouldBe([("YOURS", null), ("PROJECT", new string('w', 255))]);
         (heading.HeightRequest, heading.LineBreakMode).ShouldBe((-1, LineBreakMode.CharacterWrap));
         _ui.Run(() => _page.Groups.Select(group => (group.HeadingName == "Yours", group.HasHeading)).ToArray()).ShouldBe([(true, false), (false, true)]);
     }
+
+    /// <summary>DQ-429: one mark for a point, wherever it stands.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Every_point_has_the_same_mark(bool isLoud) =>
+        _ui.Run(() => ((Label)new PointList { IsLoud = isLoud, Points = ["one"] }.Children.OfType<Grid>().Single().Children[0]).Text).ShouldBe("•");
 
     /// <summary>One is narrower than two: every step's words begin at the same place.</summary>
     [Fact]
@@ -601,11 +611,11 @@ public sealed class ConnectionsViewTests : IDisposable
     // --- the list (DQ-316) and Left over (DQ-326, DQ-383)
 
     [Fact]
-    public async Task A_row_has_its_state_under_its_name_and_its_transport_at_the_right_and_no_reason()
+    public async Task A_row_has_its_state_under_its_name_and_why_and_its_transport_at_the_right()
     {
         await ShowAsync(
             Full,
-            Full with { Ref = ConnectionRef.User("semgrep"), State = ConnectionRunState.Failed, Problem = "It ended before it said what tools it has." },
+            Full with { Ref = ConnectionRef.User("semgrep"), State = ConnectionRunState.Failed, Problem = "A sentence only its page has.", ShortProblem = "it stopped" },
             Full with { Ref = ConnectionRef.User("web"), State = ConnectionRunState.NeedsValue, Web = FakeConnectionSettings.WebOf("https://docs.example.com/mcp") });
 
         _ui.Run(() => _page.Groups[0].Rows.Select(row => (row.Name, row.State, row.Transport, row.Mark)).ToArray()).ShouldBe(
@@ -614,9 +624,13 @@ public sealed class ConnectionsViewTests : IDisposable
             ("semgrep", "Can't be used", "stdio", StatusMarkKind.Stopped),
             ("web", "Needs a key", "http", StatusMarkKind.NeedsYou),
         ]);
-        ContentButton broken = Named<ContentButton>("semgrep, Can't be used. It ended before it said what tools it has.");
-        _ui.Run(() => Tree(broken).OfType<Label>().Where(IsShown).Select(label => label.Text).ToArray()).ShouldBe(["semgrep", "Can't be used", "stdio"]);
-        Label state = _ui.Run(() => Tree(broken).OfType<Label>().Single(label => label.Text == "Can't be used"));
+        ContentButton broken = Named<ContentButton>("semgrep, Can't be used: it stopped");
+        Tooltip.GetText(broken).ShouldBe("Can't be used: it stopped");
+        _ui.Run(() => Tree(broken).OfType<Label>().Where(IsShown).Select(label => label.Text).ToArray()).ShouldBe(["semgrep", "Can't be used: it stopped", "stdio"]);
+        Label state = _ui.Run(() => Tree(broken).OfType<Label>().Single(label => label.Text == "Can't be used: it stopped"));
+
+        // H-S19: one line, whose end is what is cut, never the state.
+        _ui.Run(() => state.LineBreakMode).ShouldBe(LineBreakMode.TailTruncation);
         Label calm = Texts("Not running")[0];
         _ui.Run(() => (state.TextColor == Role("Color.Danger"), calm.TextColor == Role("Color.TextSecondary"))).ShouldBe((true, true));
 
@@ -629,7 +643,7 @@ public sealed class ConnectionsViewTests : IDisposable
         ConnectionsState state = FakeConnectionSettings.WithProject(FakeConnectionSettings.State(Full), FakeConnectionSettings.ProjectGroup(new ProjectConnectionsFile(ProjectFileState.Accepted) { HasAcceptance = true }));
         await ShowAsync(state);
 
-        _ui.Run(() => Texts("YOURS").Concat(Texts("PROJECT · WEBSITE")).Select(SemanticProperties.GetDescription).ToArray()).ShouldBe(["Yours", "Project · website"]);
+        _ui.Run(() => Texts("YOURS").Concat(Texts("website")).Select(SemanticProperties.GetDescription).ToArray()).ShouldBe(["Yours", "Project · website"]);
         _ui.Run(() => _page.Groups[1].FileRows[0].Transport).ShouldBe(".saffron/");
         Texts("Saved in ~/.saffron/connections.yml. Keys you enter are kept in your keychain, not in this file.").Length.ShouldBe(1);
     }

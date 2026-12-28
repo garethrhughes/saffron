@@ -17,8 +17,19 @@ public sealed partial class ConnectionListGroup(ConnectionGroup group, Action<Co
 
     public string? ProjectName { get; } = group.ProjectName;
 
-    /// <summary>The heading as the frame draws it, in capitals.</summary>
-    public string Heading { get; } = HeadingOf(group).ToUpperInvariant();
+    /// <summary>What kind of heading it is, in capitals. A project's name is never in them (DQ-412): they can make two names look the same.</summary>
+    public string Word => WordName.ToUpperInvariant();
+
+    /// <summary>The project's name as it is written; null for the user's own.</summary>
+    public string? HeadingProject { get; } = group.ProjectId is null ? null : group.ProjectName;
+
+    /// <summary>What <see cref="Word"/> is read as.</summary>
+    public string WordName { get; } = group is { ProjectId: not null, ProjectName: not null } ? ConnectionSentences.ProjectWord : HeadingOf(group);
+
+    public bool HasHeadingProject => HeadingProject is not null;
+
+    /// <summary>With a project's name after it, that says both to a screen reader.</summary>
+    public bool ReadsWord => HeadingProject is null;
 
     /// <summary>The heading's accessible name.</summary>
     public string HeadingName { get; } = HeadingOf(group);
@@ -44,7 +55,7 @@ public sealed partial class ConnectionListGroup(ConnectionGroup group, Action<Co
     }
 }
 
-/// <summary>A row of the list (DQ-316): its mark, its name, its state in words under that, and how it is reached. Why it stands so is its page's to say, and is in the row's accessible name.</summary>
+/// <summary>A row of the list (DQ-316, DQ-413): its mark, its name, its state and why in words under that, and how it is reached.</summary>
 public abstract partial class ConnectionsRow : ObservableObject
 {
     public abstract string Name { get; }
@@ -65,9 +76,17 @@ public abstract partial class ConnectionsRow : ObservableObject
 
     public bool CannotBeUsed => Mark == StatusMarkKind.Stopped;
 
-    public abstract string Reason { get; }
+    /// <summary>What a screen reader is told after its state; the list has no room for it.</summary>
+    public virtual string More => string.Empty;
 
-    public bool HasReason => Reason.Length > 0;
+    /// <summary>Why, as a clause; empty when there is nothing to say, or it would only say the state again.</summary>
+    protected virtual string Why => string.Empty;
+
+    /// <summary>The state, and why: the end is what is cut.</summary>
+    public string Line => Why.Length == 0 ? State : $"{State}: {Why}";
+
+    /// <summary>All of <see cref="Line"/>, where it can be cut.</summary>
+    public string Tooltip => Why.Length == 0 ? string.Empty : Line;
 
     /// <summary>What it is called where its heading isn't read with it.</summary>
     protected abstract string Called { get; }
@@ -76,7 +95,7 @@ public abstract partial class ConnectionsRow : ObservableObject
     [NotifyPropertyChangedFor(nameof(AccessibleName))]
     public partial bool IsSelected { get; set; }
 
-    public string AccessibleName => $"{Called}, {State}" + (IsSelected ? ", selected" : string.Empty) + (HasReason ? $". {Reason}" : string.Empty);
+    public string AccessibleName => $"{Called}, {Line}" + (IsSelected ? ", selected" : string.Empty) + (More.Length > 0 ? $". {More}" : string.Empty);
 }
 
 /// <summary>One connection in the list.</summary>
@@ -100,7 +119,7 @@ public sealed partial class ConnectionListRow : ConnectionsRow
     public override IRelayCommand SelectCommand { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Mark), nameof(NeedsYou), nameof(CannotBeUsed), nameof(State), nameof(Transport), nameof(Reason), nameof(HasReason), nameof(AccessibleName))]
+    [NotifyPropertyChangedFor(nameof(Mark), nameof(NeedsYou), nameof(CannotBeUsed), nameof(State), nameof(Transport), nameof(Line), nameof(Tooltip), nameof(AccessibleName))]
     public partial ConnectionRow Row { get; set; }
 
     public override StatusMarkKind Mark => ConnectionSentences.MarkOf(Row);
@@ -109,7 +128,8 @@ public sealed partial class ConnectionListRow : ConnectionsRow
 
     public override string Transport => Row.Web is null ? ConnectionSentences.Stdio : ConnectionSentences.Http;
 
-    public override string Reason => Row.State == ConnectionRunState.Failed && SignInSentences.StateOf(Row) is null ? Row.Problem ?? string.Empty : string.Empty;
+    // "Needs a value" is its own reason, and so is a sign-in's state.
+    protected override string Why => Row.State is ConnectionRunState.Failed or ConnectionRunState.NeedsAnswer && SignInSentences.StateOf(Row) is null ? Row.ShortProblem ?? string.Empty : string.Empty;
 
     protected override string Called => ConnectionSentences.Called(Row.Ref, _project);
 }
@@ -132,7 +152,7 @@ public sealed partial class ConnectionFileRow : ConnectionsRow
     public override IRelayCommand SelectCommand { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Mark), nameof(NeedsYou), nameof(CannotBeUsed), nameof(State), nameof(Reason), nameof(HasReason), nameof(AccessibleName))]
+    [NotifyPropertyChangedFor(nameof(Mark), nameof(NeedsYou), nameof(CannotBeUsed), nameof(State), nameof(Line), nameof(Tooltip), nameof(AccessibleName))]
     public partial ConnectionGroup Group { get; set; }
 
     private ProjectConnectionsFile File => Group.File!;
@@ -143,7 +163,7 @@ public sealed partial class ConnectionFileRow : ConnectionsRow
 
     public override string Transport => ConnectionSentences.ProjectPlace;
 
-    public override string Reason => File is { State: ProjectFileState.Waiting, HasAcceptance: true } ? ConnectionSentences.WaitsAgain : string.Empty;
+    public override string More => File is { State: ProjectFileState.Waiting, HasAcceptance: true } ? ConnectionSentences.WaitsAgain : string.Empty;
 
     protected override string Called => ConnectionSentences.FileOf(Group.ProjectName ?? string.Empty);
 }

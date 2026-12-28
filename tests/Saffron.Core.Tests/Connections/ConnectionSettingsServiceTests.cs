@@ -911,6 +911,18 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         (await DefinitionAsync()).ProjectFolders.ShouldBe(["/work/a"]);
     }
 
+    /// <summary>H-S19: whatever a server's end is noted as, a row says one of Saffron's own clauses.</summary>
+    [Fact]
+    public async Task A_code_nobody_knows_gives_none_of_its_words_to_the_row()
+    {
+        await SaveAsync();
+        await StandAsync(ConnectionServerStage.Gone, "the server's own words");
+
+        ConnectionRow row = await RowAsync();
+
+        (row.State, row.Problem, row.ShortProblem).ShouldBe((ConnectionRunState.Failed, "It didn't work.", "it didn't work"));
+    }
+
     [Theory]
     [InlineData(ConnectionCodes.FolderMayBeCode)]
     [InlineData(ConnectionCodes.AgentsCanChange)]
@@ -922,7 +934,7 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
 
         ConnectionRow row = await RowAsync();
 
-        (row.State, row.ProblemCode, row.Problem).ShouldBe((ConnectionRunState.Failed, code, ConnectionCodes.Sentence(code)));
+        (row.State, row.ProblemCode, row.Problem, row.ShortProblem).ShouldBe((ConnectionRunState.Failed, code, ConnectionCodes.Sentence(code), ConnectionCodes.Reason(code)));
         row.FoldersToAllow.ShouldBeEmpty();
         (await _page.AllowFolderAsync(await VersionAsync(), Notes, "/work/a", Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
     }
