@@ -69,6 +69,94 @@ Each part is built, reviewed and merged by itself.
 - **AC-8b.** Opening the menu or choosing an entry never writes the primary selection, and Select all here is the same as Ctrl+A. A right-click outside the selection lets go of it, which clears the primary selection if it is Saffron's; one on the selection changes nothing.
 - **AC-8c.** The entries' names, tooltips and accessible names are fixed words and never hold the text, the command or an address. Why an entry is dimmed is told to a screen reader too. The canary test covers the menu, its notices and the log.
 
+### Part 3's own (infosec, 2026-12-28, before it is built)
+
+The severity is what breaking one would be.
+
+**Cards**
+
+- **AC-11 (High). No answer from selecting.** A press, drag, or double or triple press that begins on a card's text never answers it, never moves focus to one of its buttons, and never presses the button it ends on. One that begins on a button, link, toggle or Copy never selects.
+  - *Test:* every card kind (command, network, connection, commands to accept, gate, sign-off, rounds). Release over each allowing button and over Deny.
+- **AC-12 (High). No reading from selecting.** Nothing is added to what was seen while a selection is made in or across a card. This covers a drag, Shift with an arrow, Ctrl+A, autoscroll, and a box in the card scrolled by the drag. Afterwards the 250 ms and the 400 ms begin anew.
+  - Drawing or clearing a highlight changes no card's measured size, and neither completes nor resets `CardSight`.
+  - *Test:* a command longer than the window, selected end to end by a drag, still can't be allowed. A connection's box scrolled to its end by a drag isn't read.
+- **AC-13 (High). Keys beside Allow.** With focus on an allowing button, Ctrl+C, Ctrl+A, Shift with an arrow, the Menu key and Shift+F10 don't press it, don't move focus to another button, and don't count as reading.
+  - Enter and Space answer only on a button that the user moved focus to and that is itself in view (the part 2 rule).
+  - The first Escape lets go of the selection. Only a new press denies.
+- **AC-14 (High). What a card gives.** A selection gives exactly the strings the card draws, in reading order, with the labels that say who wrote what.
+  - Commands, inputs, server descriptions, tool names and folders keep their codes. No bidirectional or invisible character is copied raw. When the copy holds a code, the notice says so (as AC-4a.3).
+  - It never holds the raw request, a part the card doesn't show, or a button's label.
+  - *Test:* U+202E, U+200B and a tag character in the command, input, description, tool name, folder and reason.
+- **AC-15 (Medium). Long card text.** Text over 2,000 lines is either selected and copied whole or can't be selected, and Saffron says which. It is never copied in part without saying so, and it still has to be read before it can be allowed.
+- **AC-16 (Medium). A card that changes.** If a card is answered, replaced or withdrawn, a selection in it stays only if the selected text is unchanged. It never moves to the next request's text. The row's identity includes the request.
+- **AC-17 (Medium). The menu on cards, dividers, headers and returned blocks** (replaces AC-7a). It either doesn't open, or offers only Copy, Copy as Markdown and Select all.
+  - It never offers an answer. It never offers Copy command for a command that hasn't begun (AC-4a). It never offers "Copy message" for something that isn't a message.
+  - Each row kind is named in the code. An unknown kind gets no entry of its own.
+  - It still never opens on a password or text field, or in the terminal.
+
+**Every place**
+
+- **AC-18 (High). Drawn is copied.** Each place's parts are the same strings its labels are given.
+  - Where a line is cut, the cut is made in the content and "…" is copied. A label never cuts text that is part of a selection.
+  - *Test:* a long commit message, branch, path, dialog title and link title. The copy equals the drawn string.
+- **AC-19 (Medium). One selection, never across.** Starting a selection in the thread, Changes, a file, a stage's detail or a dialog lets go of the others.
+  - Hiding, switching or closing a place lets go of its selection and drops its text. A copy still being made from it is dropped too.
+  - The terminal keeps its present rule (DQ-470).
+- **AC-20 (Medium). Keys belong to the place on top.** While a dialog shows, Ctrl+C, Ctrl+A, Shift with an arrow, Escape and the Menu key never act on what is under it.
+  - With no selection in the dialog, Ctrl+C copies nothing and Escape cancels as today.
+  - In a text field these keys are the field's own.
+
+**Dialogs**
+
+- **AC-21 (High). Secrets.** A field, its value, its placeholder and its dots are never in a selection, Ctrl+A, the menu or the primary selection, whether or not it is a password field. The same goes for an imported value shown with Show.
+  - A dialog's parts come from an allowlist of the kinds it draws, never from walking its views.
+  - *Test:* a canary in the GitHub token field, then Ctrl+A and Ctrl+C with focus in the field, on a button and nowhere, and a drag from the title past the field to the buttons.
+- **AC-22 (High). A dialog isn't answered by selecting.** A selecting press never chooses a button, never changes `FocusIndex`, never turns the checkbox and never opens a finding.
+  - A drag that ends on Push, Open link, Paste or Allow does nothing. This must hold for plain `Button`s.
+  - When a selection ends, the wait before any button but Cancel begins anew, for the pointer and for Enter.
+- **AC-23 (Medium). Addresses and text to be read.** A link's address is copied exactly as drawn, which is the string that is opened. "Site" and "Reads as" keep their captions.
+  - A text shown before a paste, or a file, is copied with its codes or U+FFFD as drawn. A line split over rows comes out as one line, and an empty line as empty.
+
+**Changes, a file, a stage's detail**
+
+- **AC-24 (Medium). Diffs and files.** The markers and line numbers are left out. A hidden character is copied as the tag that is drawn, and the notice says the copy holds codes.
+  - Ctrl+A takes what that place holds and reads nothing more from disk or git. Where the file, the diff or a line was cut, or files aren't listed, the copy holds the cut marker or note.
+  - The 10 million character limit applies, and the text is put together off the UI thread.
+  - A drag that begins on a path link or a file row selects nothing.
+
+**Privacy and logs**
+
+- **AC-25 (High if text is stored or logged, otherwise Medium). Primary selection, clipboard, logs.** AC-8, AC-8a and AC-4e hold in every place.
+  - No label in a card, a divider, a header, a returned block, Changes, a file, a stage or a dialog uses GTK's own selection any more, because GTK writes the primary selection by itself. A guard test fails on a plain `SelectableLabel` outside a named list.
+  - The canary test covers a card's command and input, a returned value, a diff line, a file line, what a stage was given, and a dialog's text and address. It also covers every new record's `ToString`.
+- **AC-26 (Medium). Copy as Markdown from the new rows.** A command, input, returned value, JSON, diff or file goes in a code block under AC-4c.2. A card's other words are escaped under AC-4c.1. AC-4c.5's read-back test includes them.
+
+**What it changes in the criteria above, for part 3**
+
+- **Unchanged:** AC-2, 3, 5, 6, 8, 8a, 9, 10; AC-4a with 4a.1 to 4a.3; AC-4b, 4c with 4c.1 to 4c.5, 4d, 4e, 4f, 4g; AC-6b to 6e; AC-8b, 8c. The part 2 rule that a key counts only while its button is in view also stays.
+- **To amend:**
+  - **AC-1:** each place has one selection, and the window shows one at a time (apart from DQ-470).
+  - **AC-4:** "a card" gives codes only where codes are drawn. Returned values, gate fields, files, commit rows and remotes draw U+FFFD, and a diff draws tags. The rule is "as drawn in that place".
+  - **AC-6a:** Escape acts on the place on top (AC-20).
+  - **AC-7:** "In a dialog only Saffron's own labels" conflicts with the delta, because the file, link and paste dialogs show text from outside. Say "only what the dialog draws as text, never a field or its value". The rest of AC-7 stays.
+- **Replaced:** AC-7a, by AC-17.
+
+**Where today's code would go wrong if simply extended** (read, not run; each needs a failing test first; paths under `src/Saffron.UI/`)
+
+1. **Menu on a card.** `Selecting/ThreadSelector.Menu.cs:178`: the `default` case gives "Copy message" for any row that isn't a call or a reply. Once cards and dividers have `HasText`, they fall into it. `RowForKeys` (97-103) would also pick a card.
+2. **Ctrl+C and Escape under a dialog.** In `Selecting/ThreadSelector.cs`, `OnCopy` (416) and `OnEscape` (378) don't look at `Dialogs.Current`. `OnArrow` and `OnSelectAll` do, through `IsForThread`. Both are registered first, so with a dialog open they can act on the thread's selection underneath it.
+3. **Buttons in dialogs.** `IsOnButton` (348) finds only `ContentButton`. A dialog's answers are plain `Button`s (`Controls/DialogHost.cs:792`), and its field is an `Entry`.
+4. **Focus in dialogs.** `LeaveOthers` takes focus away in the platform, but `DialogPresenter.FocusIndex` stays. Enter would still answer with that button. The dialog's guard is armed only when it opens.
+5. **Text cut by the label itself.** The model string is longer than what is drawn in these places, so copying it would copy unseen text:
+   - commit row: first line, branch and steps
+   - push, pull request and merge rows
+   - file list paths
+   - dialog titles
+   - a link's text and title (`DialogHost.Beside`)
+6. **Diff lines.** `DiffLineRow.Text` includes the "+ ", "- " or "  " marker and has U+FFFD where the screen shows a `U+200B` tag. What is drawn is in `Runs`.
+7. **Dialog text rows.** `DialogText.Of` splits a line over 1,000 characters into several rows, so joining rows with line ends would add line breaks. `FileLineRowTemplate` draws a space for an empty line.
+8. **Very long commands.** A card's text over 2,000 lines has GTK selection turned off (`Threads/TranscriptRowTemplate.Approval.cs:260`).
+
 ## Known limits
 
 - Every program that can read the desktop's primary selection can read what is selected, without a copy. A clipboard manager may keep what is copied.
@@ -269,4 +357,4 @@ on the merge.
 | 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | No call is added |
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is derived |
 
-**Result:** one Yes (Q2), covered by [PIA 0001](../privacy/0001-architecture-plan.md), brought up to date with this feature and accepted by the owner, 2026-12-27.
+**Result:** one Yes (Q2), covered by [PIA 0001](../privacy/0001-architecture-plan.md), brought up to date with this feature and accepted by the owner, 2026-12-27 and 2026-12-28. Part 3 (2026-12-28) stays a Yes on Q2: its words are in PIA 0001 and wait for the owner's answer, which part 3 needs before it ships.
