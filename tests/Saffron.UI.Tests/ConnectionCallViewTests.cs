@@ -502,6 +502,24 @@ public sealed class ConnectionCallViewTests : IDisposable
         running.StatusText.ShouldBe(word);
     }
 
+    /// <summary>DQ-462, H-S20: what the server said is in its box once the row is open; that a call may have taken effect is Saffron's to say, and stays whatever the server wrote.</summary>
+    [Theory]
+    [InlineData(ToolCallStatus.Failed, ConnectionCallEnd.None, "The server says: boom", 0)]
+    [InlineData(ToolCallStatus.Failed, ConnectionCallEnd.None, "It didn't work.", 1)]
+    [InlineData(ToolCallStatus.Failed, ConnectionCallEnd.CutOff, "It stopped. It may have taken effect, boom", 1)]
+    [InlineData(ToolCallStatus.Interrupted, ConnectionCallEnd.CutOff, "Cut off. It may have taken effect, boom", 1)]
+    [InlineData(ToolCallStatus.Refused, ConnectionCallEnd.None, "boom", 1)]
+    public void An_open_call_gives_what_the_server_said_once(ToolCallStatus status, ConnectionCallEnd end, string tail, int left)
+    {
+        ToolOutput kept = new(["first", "boom"], Truncated: false) { Input = [Input] };
+        ToolCallRow row = new(new ToolCallItem(1, "mail__send", ToolKind.Connection, "mail \u00b7 send", status, tail) { CallEnd = end }, GroupPosition.Only, (_, show) => show(ToolCallRow.Kept(kept)));
+        row.TailLines.Count.ShouldBe(1);
+
+        row.ToggleCommand.Execute(null);
+
+        row.TailLines.Count.ShouldBe(left);
+    }
+
     /// <summary>Opened, the row has the input and the result as the card has its texts (DQ-307), and is as high as they are.</summary>
     [Fact]
     public void An_opened_row_has_the_input_and_the_result_in_boxes()

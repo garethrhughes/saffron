@@ -123,7 +123,7 @@ internal sealed record OpenToolCall(string CallId, long Seq, string Tool, ToolKi
     /// <summary>With <see cref="Origin"/>, the project command's name, as it is shown.</summary>
     public string? CommandName { get; init; }
 
-    /// <summary>For a search with a filter, how its target is drawn.</summary>
+    /// <summary>For a search, how its target is drawn.</summary>
     public SearchShown? Search { get; init; }
 
     /// <summary>The call's row with <paramref name="status"/>.</summary>

@@ -160,7 +160,7 @@ public sealed partial class ToolCallRow : TranscriptRow
 
     public string Target { get; }
 
-    /// <summary>Feature 0047, DQ-276: a search with a filter, in its two parts; null for any other call.</summary>
+    /// <summary>Feature 0047, DQ-276: a search, in its two parts, the second empty without a filter; null for any other call.</summary>
     public SearchShown? Search { get; }
 
     /// <summary>The target in the row's words: for a search, " · not in .git" where Saffron left git folders out. The filter as it was sent stays in the tooltip and the name.</summary>
@@ -261,7 +261,7 @@ public sealed partial class ToolCallRow : TranscriptRow
 
     /// <summary>What was given and what came back, once read (feature 0047, item 7); null for a command, while it is closed, and before.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(OutputHeight), nameof(Height), nameof(IsMeasured))]
+    [NotifyPropertyChangedFor(nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(OutputHeight), nameof(Height), nameof(IsMeasured))]
     public partial OpenedOutput? Boxes { get; private set; }
 
     /// <summary>Who let a connection's call through, said over its boxes whatever came of it; empty when that isn't known.</summary>
@@ -281,7 +281,7 @@ public sealed partial class ToolCallRow : TranscriptRow
 
     /// <summary>Whether the command's output is shown under the row (feature 0022, AC-3). Per row, not stored.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(OutputHeight), nameof(Height), nameof(AccessibleName), nameof(IsMeasured), nameof(OpenReason))]
+    [NotifyPropertyChangedFor(nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(OutputHeight), nameof(Height), nameof(AccessibleName), nameof(IsMeasured), nameof(OpenReason))]
     public partial bool IsOpen { get; private set; }
 
     /// <summary>
@@ -387,7 +387,9 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// (feature 0022, AC-1); nothing while it waits. A connection's call does when it did not succeed, cut off too: it may have
     /// taken effect (feature 0039, AC-18). A file call says why only when it failed or was denied (feature 0002, D-13).
     /// </summary>
-    public bool HasTail => Why is null && !string.IsNullOrWhiteSpace(TailSource) && (Kind == ToolKind.Command
+    public bool HasTail => TailLines.Count > 0;
+
+    private bool GivesTail => Why is null && !string.IsNullOrWhiteSpace(TailSource) && (Kind == ToolKind.Command
         ? Status is not ToolCallStatus.WaitingForYou
         : (Kind == ToolKind.Connection && Status == ToolCallStatus.Interrupted) || Status is ToolCallStatus.Failed or ToolCallStatus.Denied or ToolCallStatus.Refused);
 
@@ -402,14 +404,52 @@ public sealed partial class ToolCallRow : TranscriptRow
     {
         get
         {
-            if (!HasTail)
+            if (!GivesTail)
             {
                 return [];
             }
 
             string[] lines = TailSource!.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            return Kind is ToolKind.Command or ToolKind.Connection ? lines[^Math.Min(MaxCommandTailLines, lines.Length)..] : [string.Join(' ', lines)];
+            string[] shown = Kind is ToolKind.Command or ToolKind.Connection ? lines[^Math.Min(MaxCommandTailLines, lines.Length)..] : [string.Join(' ', lines)];
+            return IsOpen && IsUnderIt(shown) ? [] : shown;
         }
+    }
+
+    /// <summary>
+    /// DQ-462: what is open under the row has these lines, so they are given once. By what they say, not by where they come from: an output can have been kept without its
+    /// end, or not at all, and Saffron's own words about a call are in no output.
+    /// </summary>
+    private bool IsUnderIt(string[] lines)
+    {
+        if (Kind == ToolKind.Connection)
+        {
+            // H-S20: of a call that may have taken effect the line stays, whatever the server wrote.
+            string[] said = Status == ToolCallStatus.Failed && CallEnd == ConnectionCallEnd.None && Boxes?.Result is { } result ? LastOf(result.Text.Split('\n'), line => line) : [];
+            return lines.All(line => said.Any(each => line.EndsWith(each, StringComparison.Ordinal)));
+        }
+
+        if (OpenReason is not null)
+        {
+            return true;
+        }
+
+        string[] last = LastOf(OutputRows.Rows, row => row.IsNote ? string.Empty : row.Text);
+        return lines.All(line => last.Any(each => each.Contains(line, StringComparison.Ordinal)));
+    }
+
+    // The last lines that have anything, as a tail is made. From the end: there can be very many.
+    private static string[] LastOf<T>(IReadOnlyList<T> lines, Func<T, string> textOf)
+    {
+        List<string> last = [];
+        for (int index = lines.Count - 1; index >= 0 && last.Count < MaxCommandTailLines; index--)
+        {
+            if (textOf(lines[index]).Trim() is { Length: > 0 } text)
+            {
+                last.Add(text);
+            }
+        }
+
+        return [.. last];
     }
 
     /// <summary>The tail as drawn, one line per line.</summary>
@@ -505,11 +545,7 @@ public sealed partial class ToolCallRow : TranscriptRow
             ShowLiveLines();
         }
 
-        OnPropertyChanged(nameof(HasTail));
-        OnPropertyChanged(nameof(TailLines));
-        OnPropertyChanged(nameof(TailText));
-        OnPropertyChanged(nameof(Lines));
-        OnPropertyChanged(nameof(TailHeight));
+        TailMoved();
         OnPropertyChanged(nameof(Height));
         return Height != before;
     }
@@ -718,8 +754,18 @@ public sealed partial class ToolCallRow : TranscriptRow
     private void Changed()
     {
         OnPropertyChanged(nameof(OutputContentWidth));
+        TailMoved();
         OnPropertyChanged(nameof(OutputHeight));
         OnPropertyChanged(nameof(Height));
+    }
+
+    private void TailMoved()
+    {
+        OnPropertyChanged(nameof(HasTail));
+        OnPropertyChanged(nameof(TailLines));
+        OnPropertyChanged(nameof(TailText));
+        OnPropertyChanged(nameof(Lines));
+        OnPropertyChanged(nameof(TailHeight));
     }
 
     private static OutputLine[] LiveLines(string text)

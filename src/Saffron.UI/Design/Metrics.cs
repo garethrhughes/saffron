@@ -1210,8 +1210,8 @@ public static class Metrics
         public const double PaddingHorizontal = 14;
         public const double Gap = 3;
 
-        /// <summary>From a box to what comes after it (DELTA-2026-12-27-tool-rows).</summary>
-        public const double GapUnder = 16;
+        /// <summary>From a box to what comes after it, as over it (DQ-431).</summary>
+        public const double GapUnder = Transcript.RowGap;
 
         /// <summary>
         /// How far a row that goes on from another lies over it. The rows meet at whole pixels, which are parts of the screen's own at 125 and 150%: two edges that
