@@ -66,7 +66,28 @@ public sealed class DrawnTextTests : IDisposable
         ["done with the terminal's link"] = () => WithLink(CommandState.Exited, ToolCallStatus.Succeeded),
         ["long tool"] = () => new ToolCallRow(new ToolCallItem(1, "mcp__a_very_long_server__and_tool", ToolKind.Other, "x", ToolCallStatus.Succeeded, null), GroupPosition.Only),
         ["opened"] = () => Opened(1, "ls", "a.txt", "", "b.txt"),
+        ["refused"] = () => Refused(),
+        ["refused, opened"] = () =>
+        {
+            ToolCallRow row = Refused();
+            row.ToggleCommand.Execute(null);
+            return row;
+        },
+        ["output with its end cut"] = () =>
+        {
+            ToolCallRow row = new(Command(1, "npm test"), GroupPosition.Only, (_, show) => show(new OpenedOutput([new OutputLine("one"), new OutputLine("two")]) { IsCut = true }));
+            row.ToggleCommand.Execute(null);
+            return row;
+        },
+        ["project's command with registries"] = () => new ToolCallRow(
+            Command(1, "npm ci") with { CommandOrigin = ProjectCommandOrigin.Repository, CommandName = "setup", Registries = new RegistryUse(["registry.npmjs.org"], 0, ["telemetry.example.com"], 0) }, GroupPosition.Only),
+        ["search"] = () => new ToolCallRow(
+            new ToolCallItem(1, "Grep", ToolKind.File, "alpha in *", ToolCallStatus.Succeeded, null) { Search = new SearchShown("alpha", " in *", LeavesGitOut: true) }, GroupPosition.Only),
     };
+
+    private static ToolCallRow Refused() => new(
+        Command(1, "npm test", ToolCallStatus.Refused) with { Tail = "All of what Saffron said.\nIn two lines.", Why = new WhyLines("The check of its sandbox keeps running out of time.", "Commands can run again 5 minutes after the last check.") },
+        GroupPosition.Only);
 
     [Theory]
     [MemberData(nameof(Rows))]
@@ -139,6 +160,8 @@ public sealed class DrawnTextTests : IDisposable
     [InlineData("table")]
     [InlineData("call")]
     [InlineData("opened")]
+    [InlineData("refused, opened")]
+    [InlineData("output with its end cut")]
     [InlineData("linked")]
     public void A_view_draws_what_its_row_is_told_and_nothing_once_it_has_another(string kind)
     {
@@ -157,17 +180,6 @@ public sealed class DrawnTextTests : IDisposable
         row.Selected = null;
         row.Selected = new RowSelection(TextPlace.Start, TextPlace.End);
         ((IDrawsSelection)view).Texts.ShouldAllBe(label => label.Label.SelectedPart == null);
-    }
-
-    /// <summary>Until part 3 of the feature, the rows of a stage's detail select by themselves.</summary>
-    [Fact]
-    public void A_stages_detail_keeps_its_own_labels()
-    {
-        TranscriptRow row = Makers["linked"]();
-        View view = TranscriptRowTemplate.Details.Create(TranscriptRowTemplate.Details.KeyOf(row));
-        view.BindingContext = row;
-
-        ((IDrawsSelection)view).Texts.ShouldAllBe(label => !label.Label.IsPartOfSelection);
     }
 
     private static View Laid(TranscriptRow row, double width)

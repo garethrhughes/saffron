@@ -2,24 +2,27 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Sandbox;
+using Saffron.UI.Design;
 using Saffron.UI.Infrastructure;
 
 namespace Saffron.UI.Settings;
 
-/// <summary>One listed registry: the entry as Saffron compares it, and Remove.</summary>
-public sealed partial class RegistryEntryItem(string entry, Func<string, Task> remove) : ObservableObject
+/// <summary>One listed registry: the entry as Saffron compares it, and Remove. While the switch is off its name is at half strength.</summary>
+public sealed partial class RegistryEntryItem(string entry, bool isReached, Func<string, Task> remove) : ObservableObject
 {
     public string Entry { get; } = entry;
+
+    public double Strength { get; } = isReached ? 1 : Metrics.SandboxPage.OffStrength;
+
+    public string RemoveName => $"Remove {Entry}";
 
     [RelayCommand]
     private Task RemoveAsync() => remove(Entry);
 }
 
 /// <summary>
-/// Feature 0025, AC-1: the package registries agent commands may reach, a placeholder card under the toolchain folders, built
-/// from existing controls until the designer answers DQ-234. The switch, "Let commands reach package registries", is a state
-/// line and a Turn off or Turn on button (there is no switch control yet); each entry with Remove; a field and Add for another,
-/// with the reason one is refused. The engine is asked off the UI thread; its answer is applied on it.
+/// The package registries commands may reach (feature 0025, AC-1), on Settings, Sandbox (feature 0047, round D; DQ-234, SettingsSandbox): the switch, each entry with
+/// Remove, and a field and Add for another, with the reason one is refused. Off keeps the entries. The engine is asked off the UI thread; its answer is applied on it.
 /// </summary>
 public sealed partial class RegistryAccessViewModel(IRegistrySettings settings, IUiDispatcher ui) : ObservableObject
 {
@@ -30,12 +33,15 @@ public sealed partial class RegistryAccessViewModel(IRegistrySettings settings, 
     /// <summary>The request whose answer may be shown: an earlier one answering late is stale.</summary>
     private int _latest;
 
-    public string Title { get; } = "PACKAGE REGISTRIES COMMANDS CAN REACH";
+    public string Title { get; } = "PACKAGE REGISTRIES";
 
     public string SwitchName { get; } = "Let commands reach package registries";
 
+    /// <summary>What off means, the same line whichever the switch says, so it is never read as the state it is in (infosec's words).</summary>
+    public string SwitchDetail { get; } = "When this is off, new commands reach none of them, and a restore needs the network. One that is already running keeps them until it ends.";
+
     public string Sentence { get; } =
-        "Agent commands and workflow checks can download packages from these hosts over HTTPS, through Saffron's own proxy, without asking for the network. A command can't reach anything else. An entry is a host name, or *. and a name for its subdomains.";
+        "Agent commands and workflow checks can download packages from these hosts over HTTPS, through Saffron's own proxy, without asking for the network, and can send data to them too. Unless you allow a command the network, it can't reach anything else. An entry is a host name, or *. and a name for its subdomains.";
 
     public string DefaultsText { get; } = "Saffron's defaults. Remove any you don't want commands to reach.";
 
@@ -46,17 +52,11 @@ public sealed partial class RegistryAccessViewModel(IRegistrySettings settings, 
     public ObservableCollection<RegistryEntryItem> Entries { get; } = [];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ToggleText), nameof(StateText), nameof(ToggleDescription))]
+    [NotifyPropertyChangedFor(nameof(StateText))]
     public partial bool IsOn { get; private set; } = true;
 
-    public string ToggleText => IsOn ? "Turn off" : "Turn on";
-
-    public string StateText => IsOn
-        ? "On: commands reach the registries listed here."
-        : "Off: commands reach none of them, and a restore needs the network.";
-
-    /// <summary>What assistive technology hears for the button: the switch's name, its state, and what the button does.</summary>
-    public string ToggleDescription => SwitchName + ": " + (IsOn ? "on" : "off") + ". " + ToggleText;
+    /// <summary>What assistive technology hears of the switch, after its name.</summary>
+    public string StateText => IsOn ? "On" : "Off";
 
     [ObservableProperty]
     public partial string NewEntry { get; set; } = string.Empty;
@@ -128,7 +128,7 @@ public sealed partial class RegistryAccessViewModel(IRegistrySettings settings, 
             Entries.Clear();
             foreach (string entry in list.Entries)
             {
-                Entries.Add(new RegistryEntryItem(entry, RemoveAsync));
+                Entries.Add(new RegistryEntryItem(entry, list.On, RemoveAsync));
             }
 
             IsOn = list.On;

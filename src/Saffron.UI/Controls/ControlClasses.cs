@@ -18,12 +18,6 @@ public static class ControlClasses
     public const string NoHyphens = "no-hyphens";
 
     /// <summary>
-    /// A <see cref="SelectableLabel"/> whose text is too long to select, read when its text is set, so it is given before that. On Linux,
-    /// Saffron.Platform.Linux's SelectableLabelHandler.
-    /// </summary>
-    public const string NoSelection = "no-selection";
-
-    /// <summary>
     /// A <see cref="SelectableLabel"/> that Tab passes by, one of many in something that is a stop itself (a reply's table): its text is selected and copied
     /// with the pointer. Also the scroll view of such a stop. On Linux, Saffron.Platform.Linux's SelectableLabelHandler and ContainersAreNotKeyboardStops.
     /// </summary>
@@ -43,6 +37,11 @@ public static class ControlClasses
 
     /// <summary>A small filled text button: Save (ConnectionsAdd).</summary>
     public const string TextSmallFilled = "text-small-filled";
+
+    /// <summary>The settings pages' buttons beside a row (SettingsProjectCommands, SettingsSandbox): 12 px in 4 by 9, raised, ghost and filled.</summary>
+    public const string TextTinyRaised = "text-tiny-raised";
+    public const string TextTinyGhost = "text-tiny-ghost";
+    public const string TextTinyFilled = "text-tiny-filled";
     public const string TextGhost = "text-ghost";
     public const string TextGhostDanger = "text-ghost-danger";
 

@@ -3,7 +3,9 @@ using Microsoft.Maui.Controls;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Selecting;
 using Saffron.UI.Settings;
+using Saffron.UI.Tests.Selecting;
 using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
 using Shouldly;
@@ -42,7 +44,7 @@ public sealed class ConnectionCallViewTests : IDisposable
 
     private static ApprovalCardRow Asking(Func<ConnectionAsk, ConnectionAsk> how, string input = Input) => new(Card(input: input).Card with { Connection = how(Card().Card.Connection!) }, (_, _) => Task.CompletedTask, new TestKeyboard());
 
-    private static SelectableLabel TextOf(ReadBox box) => Tree(box).OfType<SelectableLabel>().Single();
+    private static SelectableLabel TextOf(ReadBox box) => box.Body;
 
     private static string HeadingOf(ReadBox box) => Tree(box).OfType<Label>().First().Text;
 
@@ -364,7 +366,7 @@ public sealed class ConnectionCallViewTests : IDisposable
     {
         View view = Bound(Changed("Finds", takes: "{}"));
 
-        Label[] outside = [.. Tree(view).OfType<SelectableLabel>(), .. new[] { TranscriptRowTemplate.CardTitleId, TranscriptRowTemplate.CardProjectId, TranscriptRowTemplate.CardToolId, TranscriptRowTemplate.CardAllowanceId, TranscriptRowTemplate.CardStartFolderId }.Select(id => Part<Label>(view, id))];
+        Label[] outside = [.. Tree(view).OfType<ReadBox>().Select(box => box.Body), .. new[] { TranscriptRowTemplate.CardTitleId, TranscriptRowTemplate.CardProjectId, TranscriptRowTemplate.CardToolId, TranscriptRowTemplate.CardAllowanceId, TranscriptRowTemplate.CardStartFolderId }.Select(id => Part<Label>(view, id))];
         outside.Length.ShouldBeGreaterThan(5);
         outside.ShouldAllBe(label => label.StyleClass != null && label.StyleClass.Contains(ControlClasses.NoHyphens));
     }
@@ -377,21 +379,24 @@ public sealed class ConnectionCallViewTests : IDisposable
         (HintOf(RunSentences.AllowToolFromNowOn), HintOf(RunSentences.AllowToolInThread)).ShouldBe(("Allow from now on " + RunSentences.ToolFromNowOnGives, "Allow this tool in this thread " + RunSentences.ToolInThreadGives));
     }
 
-    /// <summary>GTK takes seconds and gigabytes to select a text of thousands of lines, which it does when Tab reaches it: such a one is not selectable, nor a stop.</summary>
+    /// <summary>Feature 0048, AC-15: GTK would take seconds and gigabytes to select such a text; Saffron selects and copies all of it, and GTK's own selection is never on.</summary>
     [Theory]
-    [InlineData(2_000, true)]
-    [InlineData(2_001, false)]
-    public void A_text_of_thousands_of_lines_cannot_be_selected(int lines, bool selectable)
+    [InlineData(2_000)]
+    [InlineData(2_001)]
+    [InlineData(20_000)]
+    public async Task A_text_of_thousands_of_lines_is_selected_and_copied_whole(int lines)
     {
         string text = string.Join('\n', Enumerable.Repeat("0", lines));
-        View view = Bound(Changed("Finds", takes: text));
+        ApprovalCardRow row = Changed("Finds", takes: text);
+        View view = Bound(row);
 
         SelectableLabel takes = TextOf(Part<ReadBox>(view, TranscriptRowTemplate.CardTakesId));
-        (takes.Text, takes.StyleClass.Contains(ControlClasses.NoSelection)).ShouldBe((text, !selectable));
-        TextOf(Part<ReadBox>(view, TranscriptRowTemplate.CardDescriptionId)).StyleClass.ShouldNotContain(ControlClasses.NoSelection);
-
-        view.BindingContext = Changed("Finds", takes: "{}");
+        (takes.Text, takes.IsPartOfSelection).ShouldBe((text, true));
         takes.StyleClass.ShouldBe([ControlClasses.NoHyphens, ControlClasses.NoStop]);
+
+        using SelectionBench bench = new(row);
+        bench.Selection.Select(new SelectionEnd(row, new TextPlace(CardTexts.Takes, 0)), new SelectionEnd(row, new TextPlace(CardTexts.Takes, text.Length)));
+        (await bench.CopyAsync()).ShouldBe(text);
     }
 
     /// <summary>Code review, Minor 6 (U9): a click aimed at what was there before the card never gives an answer, a lasting one least of all.</summary>

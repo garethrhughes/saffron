@@ -61,6 +61,7 @@ public sealed class BridgedTurnTests : IDisposable
         JsonElement.Parse(asked.InputJson).GetProperty("output_mode").GetString().ShouldBe("content");
         (row.InputJson, row.Target, row.Verdict).ShouldBe((asked.InputJson, "alpha in * !.git", ToolVerdict.Allowed));
         asked.Target.ShouldBe(row.Target);
+        (row.Filter, asked.Filter).ShouldBe((new SearchFilter("alpha".Length, " !.git".Length), row.Filter));
         _fixture.Replies.Count(static each => each.Text == "{\"behavior\":\"allow\"}").ShouldBe(5);
         events[^1].ShouldBe(new TurnCompleted());
     }

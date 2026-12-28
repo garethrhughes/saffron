@@ -260,7 +260,12 @@ public sealed class CommandTests : IAsyncDisposable
             await view.WaitForStateAsync(ThreadState.Done);
 
             reply.ShouldBe(new CommandReply(CommandRunner.StatusUnknownNote + "\none", IsError: true, Allowed: true));
-            view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(CommandRunner.StatusUnknownNote);
+            ToolCallItem row = view.Items.OfType<ToolCallItem>().Single();
+            row.Tail.ShouldBe(CommandRunner.StatusUnknownNote);
+
+            // Feature 0047, DQ-270: it did run, so its row says so and never that Saffron didn't run it.
+            (row.Why, row.Run!.State).ShouldBe(
+                (new WhyLines("Saffron couldn't read how this command ended.", "It doesn't count as passed. Run it again."), CommandState.Unknown));
         }
     }
 
@@ -305,6 +310,76 @@ public sealed class CommandTests : IAsyncDisposable
             reply.Text.ShouldNotContain("deep/sub/.git");
             view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.GitFolderUnsafe, heldBy: "deep/sub/.git"));
             view.Items.OfType<ToolCallItem>().Single().Tail!.ShouldEndWith("'deep/sub/.git'");
+            view.Items.OfType<ToolCallItem>().Single().Why.ShouldBe(new WhyLines("A .git in this thread's folder is in the way.", "Its path there: 'deep/sub/.git'"));
+        }
+    }
+
+    [Fact]
+    public async Task What_only_the_user_is_told_of_a_refusal_is_in_its_row_and_nowhere_that_leaves_saffron()
+    {
+        // Feature 0047, D-S24: the reply, the next turn's request, the thread's name, a notification and the log.
+        _fixture.CommandSandbox.FailNextStart = SandboxReasons.HostSocketUnsafe;
+        _fixture.CommandSandbox.FailNextStartHeldBy = "python3";
+        _fixture.CommandSandbox.FailNextStartSocket = HeldSocket;
+        TaskCompletionSource<CommandReply> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeTurn turn = Running((Command("c1", "echo one"), first));
+        (ThreadId thread, ThreadView view) = await StartAsync(Ending(turn, ("c1", first.Task)));
+        await using (view)
+        {
+            await AllowAsync(thread, view);
+            CommandReply reply = await first.Task.WaitAsync(Token);
+            await view.WaitForStateAsync(ThreadState.Done);
+            _fixture.Provider.Enqueue(FakeTurn.Reply("Tried again."));
+            (await _fixture.Engine.Threads.SendAsync(thread, "Go on", Token)).ShouldBe(SendBlock.None);
+            await _fixture.Provider.RequestedAsync(2).WaitAsync(Patience.Limit, Token);
+            await view.WaitForStateAsync(ThreadState.Done);
+
+            string process = HeldSocket.Holder!.Process.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string sent = string.Join('\n', _fixture.Provider.Requests.Select(request => request.UserMessage))
+                + reply.Text + string.Join('\n', _fixture.Provider.TitleRequests.Select(title => title.Message)) + view.Header!.Title;
+            foreach (string own in (string[])["python3", HeldSocket.Name, process, "is in the way"])
+            {
+                sent.ShouldNotContain(own);
+                EngineFixture.FilesContaining(_fixture.LogDirectory, own).ShouldBeEmpty(own);
+            }
+
+            WhyLines why = view.Items.OfType<ToolCallItem>().Single().Why!;
+            why.First.ShouldContain(process);
+            why.ToString().ShouldBe(nameof(WhyLines));
+        }
+    }
+
+    [Fact]
+    public async Task A_refusal_read_back_from_the_record_has_the_same_lines()
+    {
+        _fixture.CommandSandbox.FailNextStart = SandboxReasons.TooManyGitFolders;
+        TaskCompletionSource<CommandReply> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeTurn turn = Running((Command("c1", "echo one"), first));
+        (ThreadId thread, ThreadView view) = await StartAsync(Ending(turn, ("c1", first.Task)));
+        await using (view)
+        {
+            await AllowAsync(thread, view);
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        await using ThreadView later = _fixture.Observe(thread);
+        await later.WaitForAsync(seen => seen.Header is not null);
+        later.ToolCalls.ShouldHaveSingleItem().Why.ShouldBe(new WhyLines("This thread's folder holds too many git repositories to protect.", "Saffron can protect about 500. The file tools still work."));
+        later.ToolCalls[0].Tail.ShouldBe(SandboxMessages.For(SandboxReasons.TooManyGitFolders));
+    }
+
+    [Fact]
+    public async Task A_command_that_ran_never_has_lines_of_saffrons_whatever_it_prints()
+    {
+        // Feature 0047, D-S23.
+        TaskCompletionSource<CommandReply> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeTurn turn = Running((Command("c1", "printf 'Saffron makes commits and pushes itself. Agents can.\\n'; exit 1"), first));
+        (ThreadId thread, ThreadView view) = await StartAsync(Ending(turn, ("c1", first.Task)));
+        await using (view)
+        {
+            await AllowAsync(thread, view);
+            await view.WaitForStateAsync(ThreadState.Done);
+            view.ToolCalls.ShouldHaveSingleItem().Why.ShouldBeNull();
         }
     }
 

@@ -1,6 +1,8 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
+using Saffron.UI.Design;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Threads;
 
@@ -8,30 +10,83 @@ namespace Saffron.UI.Threads;
 /// One row of what a step was given: DQ-195's diff line is drawn in the secondary ink where the diff went. A line over the
 /// file view's bound is cut there with its marker (infosec's final review of 4c, M-3).
 /// </summary>
-public sealed record GivenLine(string Text, bool IsDiffLine, int CutCharacters = 0);
+public sealed class GivenLine(string text, bool isDiffLine, int cutCharacters = 0) : TextRow
+{
+    public string Text { get; } = text;
+
+    public bool IsDiffLine { get; } = isDiffLine;
+
+    public int CutCharacters { get; } = cutCharacters;
+
+    internal override bool HasText => true;
+
+    internal override RowText? TextAt(double width) => LineTexts.Of(Text);
+
+    /// <summary>Never its text: a log must not hold it.</summary>
+    public override string ToString() => nameof(GivenLine);
+}
 
 /// <summary>
 /// The opened Stages row (feature 0018, AC-6; RunView, StagesDetails): "STEP n · ROUND r" over its name, then the Result
 /// tab (the returned fields as the returned block draws them, the raw JSON beside, What happened next under the fields),
 /// What it was given, Tool calls and Conversation. Updated in place as the step runs.
 /// </summary>
-public sealed partial class StageDetailViewModel : ObservableObject
+public sealed partial class StageDetailViewModel : ObservableObject, IDisposable
 {
     private readonly Func<ThreadItem, IEnumerable<TranscriptRow>> _rowsFor;
     private readonly Action<string>? _openPath;
     private readonly ItemRows _toolItems;
     private readonly ItemRows _conversationItems;
+    private readonly JoinedRows _givenReading;
+    private readonly Dictionary<StageTab, SelectablePlace> _places = [];
 
     /// <param name="rowsFor">The transcript's rows for an item, so the tabs draw tools and messages as the thread does.</param>
     /// <param name="openPath">Opens a Result path in the file view (AC-7).</param>
-    public StageDetailViewModel(StageDetail detail, Func<ThreadItem, IEnumerable<TranscriptRow>> rowsFor, Action<string>? openPath = null)
+    /// <param name="placeFor">Makes a tab a place with a selection of its own (feature 0048, AC-19).</param>
+    internal StageDetailViewModel(
+        StageDetail detail, Func<ThreadItem, IEnumerable<TranscriptRow>> rowsFor, Action<string>? openPath = null, Func<IVirtualListSource, SelectablePlace>? placeFor = null)
     {
+        _givenReading = new JoinedRows(WordsRow.Only(GivenWords), GivenRows);
+        if (placeFor is not null)
+        {
+            _places = new Dictionary<StageTab, SelectablePlace>
+            {
+                [StageTab.Result] = placeFor(WordsRow.Only(ResultWords)),
+                [StageTab.Given] = placeFor(_givenReading),
+                [StageTab.ToolCalls] = placeFor(ToolRows),
+                [StageTab.Conversation] = placeFor(ConversationRows),
+            };
+        }
+
         _rowsFor = rowsFor;
         _openPath = openPath;
         _toolItems = new ItemRows(ToolRows, rowsFor);
         _conversationItems = new ItemRows(ConversationRows, rowsFor);
         Update(detail);
     }
+
+    // The parts of the Result tab after its fields (feature 0048, AC-18).
+    internal const int NotePart = ReturnedTexts.Most;
+    internal const int NextTitlePart = NotePart + 1;
+    internal const int NextPart = NotePart + 2;
+    internal const int JsonTitlePart = NotePart + 3;
+    internal const int JsonMatchesPart = NotePart + 4;
+    internal const int JsonPart = NotePart + 5;
+
+    /// <summary>What the Result tab says, as its view draws it.</summary>
+    internal WordsRow ResultWords { get; } = new();
+
+    /// <summary>The sentence over what the step was given, or that it was given nothing.</summary>
+    internal WordsRow GivenWords { get; } = new();
+
+    /// <summary>A tab as a place whose text can be selected; null where nothing can.</summary>
+    internal SelectablePlace? PlaceOf(StageTab tab) => _places.GetValueOrDefault(tab);
+
+    /// <summary>The parts of <see cref="GivenWords"/>.</summary>
+    internal const int GivenNotePart = 0;
+
+    /// <inheritdoc cref="GivenNotePart"/>
+    internal const int GivenNothingPart = 1;
 
     public string JsonTitle { get; } = StageSentences.ReturnedJson.ToUpperInvariant();
 
@@ -86,6 +141,9 @@ public sealed partial class StageDetailViewModel : ObservableObject
 
     public bool HasJson => Json.Length > 0;
 
+    /// <summary>What looks like a code in the JSON is one of Saffron's (AC-14).</summary>
+    private bool ResultMayHoldCodes { get; set; }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasNext))]
     public partial StageNext? Next { get; private set; }
@@ -135,6 +193,7 @@ public sealed partial class StageDetailViewModel : ObservableObject
         ResultNote = Fields.Count > 0 ? null : StageSentences.ResultNote(detail.Row);
         // Feature 0022, AC-8: beside the fields there is no toggle back to them, so a string with line ends is drawn as its lines.
         Json = detail.Result is { } returned ? (returned.JsonLines.Length > 0 ? returned.JsonLines : returned.Json) : string.Empty;
+        ResultMayHoldCodes = detail.Result?.MayHoldCodes ?? false;
         Next = detail.Next;
         OnPropertyChanged(nameof(NextCondition));
         OnPropertyChanged(nameof(NextResult));
@@ -145,7 +204,51 @@ public sealed partial class StageDetailViewModel : ObservableObject
         _conversationItems.Follow(detail.Conversation);
         HasToolCalls = ToolRows.Count > 0;
         HasConversation = ConversationRows.Count > 0;
+        ResultWords.Say(ResultAt);
+        GivenWords.Say([HasGiven ? new RowPart(GivenNotePart, GivenNote) : new RowPart(GivenNothingPart, GivenNothing)]);
         Updated?.Invoke();
+    }
+
+    /// <summary>The Result tab in a page so wide: the fields, why there are none, what happened next, and the JSON beside them.</summary>
+    private RowText ResultAt(double width)
+    {
+        double page = width - Metrics.Stages.BodyPadding.HorizontalThickness;
+        double fields = width <= 0 ? 0 : HasJson ? Metrics.Stages.ResultColumns(page).Left : page;
+        (IReadOnlyList<ReturnedFieldRow> rows, string? note, string json) = (Fields, ResultNote, Json);
+        (string condition, string result, string sentence) = (NextCondition, NextResult, NextSentence);
+        bool hasNext = HasNext, mayHoldCodes = ResultMayHoldCodes;
+        return new RowText(RowShape.Block, () =>
+        {
+            SaidParts parts = new();
+            ReturnedTexts.Add(parts, rows, first: 0, fields);
+            parts.Add(NotePart, note);
+            if (hasNext)
+            {
+                parts.Add(NextTitlePart, NextTitle).Add(new RowPart(NextPart, NextWords(condition, result, sentence), "\n") { Literals = [new(0, condition.Length), new(condition.Length + 1, result.Length)] });
+            }
+
+            if (json.Length > 0)
+            {
+                parts.Add(JsonTitlePart, JsonTitle).AddBeside(JsonMatchesPart, JsonMatches)
+                    .Add(new RowPart(JsonPart, json, "\n") { IsLiteral = true, HasLines = true, IsCode = true, MayHoldCodes = mayHoldCodes });
+            }
+
+            return parts.All;
+        });
+    }
+
+    /// <summary>What happened next, on one line, as it is drawn.</summary>
+    internal static string NextWords(string condition, string result, string sentence) => condition + " " + result + StageSentences.ResultSeparator + sentence;
+
+    /// <summary>The detail isn't shown any more.</summary>
+    public void Dispose()
+    {
+        foreach (SelectablePlace place in _places.Values)
+        {
+            place.Selection.Dispose();
+        }
+
+        _givenReading.Dispose();
     }
 
     private string? _given;

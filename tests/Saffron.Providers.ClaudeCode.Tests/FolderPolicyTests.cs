@@ -339,6 +339,29 @@ public sealed class FolderPolicyTests
         Verdict(InCheckout, "Grep", input).ShouldBe(ToolVerdict.Allowed);
     }
 
+    /// <summary>Feature 0047, DQ-276 (infosec, round D): Saffron says it left git folders out only when it did, not when a filter reads as if.</summary>
+    [Theory]
+    [InlineData("""{"pattern":"x","glob":"*"}""", 1, 6)]
+    [InlineData("""{"pattern":"x","glob":"* !.git"}""", 1, 6)]
+    [InlineData("""{"pattern":"x","glob":"**/*.cs"}""", 1, 0)]
+    public void The_row_knows_which_part_of_a_filter_saffron_added(string given, int at, int added)
+    {
+        string narrowed = FolderToolPolicy.Narrowed("Grep", given);
+        string target = FolderToolPolicy.Target(narrowed, Checkout);
+
+        FolderToolPolicy.FilterIn("Grep", given, narrowed, target).ShouldBe(new SearchFilter(at, added));
+
+        // The same words, not put there by Saffron.
+        FolderToolPolicy.FilterIn("Grep", narrowed, narrowed, target)!.Added.ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData("Grep", """{"pattern":"x in * !.git"}""")]
+    [InlineData("Glob", """{"pattern":"**/* !.git"}""")]
+    [InlineData("Read", """{"file_path":"a !.git"}""")]
+    public void A_call_without_a_filter_has_no_place_for_one(string name, string given) =>
+        FolderToolPolicy.FilterIn(name, given, FolderToolPolicy.Narrowed(name, given), FolderToolPolicy.Target(given, Checkout)).ShouldBeNull();
+
     [Fact]
     public void A_long_pattern_is_cut_in_the_row_and_the_filter_is_shown_whole()
     {

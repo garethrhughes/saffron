@@ -100,6 +100,7 @@ public sealed class SaffronApp : Application
                 CommitDrafts = _services.GetRequiredService<Saffron.Contracts.Commits.ICommitMessageDrafts>(),
                 ReviewRules = _services.GetRequiredService<Saffron.Contracts.Commits.IReviewRules>(),
             };
+            threads.Dialogs.Selecting = threads.Selecting;
             return new SessionViewModels(providers, new WorkspaceViewModel(_services.GetRequiredService<IWorkspaceService>(), threads, _services.GetRequiredService<IFolderPicker>()), new SettingsViewModel(providers));
         });
         _ = session.StartAsync(CancellationToken.None);

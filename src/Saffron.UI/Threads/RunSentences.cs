@@ -210,6 +210,12 @@ public static class RunSentences
     /// <summary>Feature 0023, AC-9 (DQ-229, the owner's words; the look is the sign-off card's): the check failed on the starting code.</summary>
     public const string CheckFailsBefore = "The check fails before any change.";
 
+    /// <summary>Under it: why Saffron asks (DQ-229).</summary>
+    public const string CheckFailsBeforeBody = "Saffron ran it before the first step, so what fails here was already failing.";
+
+    /// <summary>Over the check's own last lines (DQ-229).</summary>
+    public const string ItsLastLines = "Its last lines";
+
     /// <summary>Feature 0023, AC-9: the check's question's way on, in the place of Approve.</summary>
     public const string CarryOn = "Carry on";
     public const string RequestChanges = "Request changes";
@@ -306,7 +312,7 @@ public static class RunSentences
         RunErrorKind.RunDenied => "The workflow's command wasn't allowed, so the step stopped. Retry asks again.",
         RunErrorKind.RunFailed => "The workflow's command couldn't run. Its row says why. Retry runs it again.",
 
-        // PLACEHOLDER, DQ-270 (ADR 0079): no frame draws a command whose status was lost. It ran; its row says the same.
+        // DQ-270 (ADR 0079): no frame draws a command whose status was lost. It ran; its row says the same.
         RunErrorKind.RunStatusUnknown => "Saffron couldn't read how the workflow's command ended, so it doesn't count as passed. Retry runs it again.",
 
         // PLACEHOLDER, DQ-180 (feature 0016, section 8): no frame draws a report that could not be written.
@@ -415,13 +421,22 @@ public static class RunSentences
         ToolCallDecision.AllowedOnce => "allowed once · " + ToolStatus(status),
         ToolCallDecision.AlwaysAllowed => "always allowed · " + ToolStatus(status),
 
-        // Feature 0023, AC-11, by DQ-41's words: a project command allowed for the thread.
-        ToolCallDecision.AllowedForThread => "allowed · " + ToolStatus(status),
-
-        // Feature 0031, AC-4: a command a thread allowance covered (PLACEHOLDER, a designer question).
-        ToolCallDecision.AllowedByThreadAllowance => "allowed for this thread · " + ToolStatus(status),
+        // A project's command allowed for the thread (feature 0023, AC-11; DQ-230), or one a thread allowance covered (feature 0031, AC-4).
+        ToolCallDecision.AllowedForThread or ToolCallDecision.AllowedByThreadAllowance => "allowed for this thread · " + ToolStatus(status),
         _ => ToolStatus(status),
     };
+
+    /// <summary>DQ-270 (CommandRows): the word of a command that ran and whose end couldn't be read: neither a failure nor a pass. Who decided leads it as any other's.</summary>
+    public static string StatusUnknown(ToolCallDecision decision)
+    {
+        const string word = "unknown";
+        string done = ToolStatus(ToolCallStatus.Succeeded);
+        string led = ToolStatus(ToolCallStatus.Succeeded, decision);
+        return led[..^done.Length] + word;
+    }
+
+    /// <summary>DQ-276 (CommandRows): after a search's filter, when Saffron had it leave git folders out.</summary>
+    public const string NotInGit = " · not in .git";
 
     /// <summary>
     /// Feature 0038, AC-10 (words: DQ-283): a finished check of one of Saffron's own files says what it found in place of "done".
@@ -465,8 +480,8 @@ public static class RunSentences
     public static string WorkflowApprovalTitle(string workflow) => $"{workflow} wants to run a command";
 
     /// <summary>
-    /// PLACEHOLDER (DQ-187; infosec L-1, feature 0016's final review): where a run step's command came from, on its own
-    /// line under the command: the project command's source and name (feature 0034, AC-9; DQ-238), or whose workflow file it
+    /// Infosec L-1 (feature 0016's final review; DQ-187): where a run step's command came from, on its own
+    /// line over the command (CommandCards, DQ-238): the project command's source and name (feature 0034, AC-9; DQ-238), or whose workflow file it
     /// is written in. A source written before feature 0034 reads as the project's file.
     /// </summary>
     public static string RunSource(RunCommandSource source)
@@ -485,24 +500,26 @@ public static class RunSentences
         };
     }
 
-    /// <summary>PLACEHOLDER (DQ-237; feature 0034, AC-7): the acceptance card's title.</summary>
+    /// <summary>The acceptance card's title (DQ-237; feature 0034, AC-7).</summary>
     public const string AcceptCommandsTitle = "Accept this project's commands?";
 
-    /// <summary>PLACEHOLDER (DQ-237): what accepting does, and what Not now does, under the card's title.</summary>
-    public const string AcceptCommandsBody =
-        "Accepted commands are listed to this project's agents and can be allowed for a thread. Not now goes on without them and asks again in the next thread.";
+    /// <summary>What accepting does, under the card's title (DQ-237).</summary>
+    public const string AcceptCommandsBody = "Accepted commands are listed to this project's agents and can be allowed for a thread.";
 
-    /// <summary>PLACEHOLDER (DQ-237): the composer's line while the card waits.</summary>
-    public const string CommandsWaiting = "The thread waits for your answer about the project's commands";
+    /// <summary>What Not now does, by the buttons (DQ-237, in infosec's words): a workflow still runs a command that isn't accepted, asking (ADR 0074, point 7).</summary>
+    public const string NotNowLeaves = "Not now leaves them unlisted. A workflow can still run them, asking you each time, and the next thread asks you again.";
 
-    /// <summary>PLACEHOLDER (DQ-237): the card's buttons.</summary>
+    /// <summary>At the right of the acceptance card's buttons (CommandCards).</summary>
+    public const string CommandsWaiting = "The thread waits for your answer";
+
+    /// <summary>The card's buttons (DQ-237): Accept raised, not filled, and Not now a ghost.</summary>
     public const string AcceptCommands = "Accept";
 
     /// <inheritdoc cref="AcceptCommands"/>
     public const string NotNow = "Not now";
 
     /// <summary>
-    /// PLACEHOLDER (DQ-237; review round 2, Major 1): after a card's line another source overrides, which Accept trusts too.
+    /// DQ-237 (review round 2, Major 1): under a card's line another source overrides, which Accept trusts too.
     /// </summary>
     public static string ShadowedNote(ProjectCommandOrigin by) => by switch
     {
@@ -512,17 +529,15 @@ public static class RunSentences
         _ => $"Not used while this project's {AppIdentity.ProjectFolderName}/commands.yml sets this name.",
     };
 
-    /// <summary>PLACEHOLDER (DQ-238; feature 0034, AC-9): where a project command came from, one sentence per source.</summary>
-    public static string CommandSource(ProjectCommandOrigin origin) => CommandSourceWords(origin) + ".";
+    /// <summary>DQ-238 (CommandCards; feature 0034, AC-9): "test · Detected by Saffron": the project command's name, then where it came from. No name in an older record.</summary>
+    public static string CommandSource(ProjectCommandOrigin origin, string? name) => name is null ? CommandSource(origin) : $"{name} · {CommandSource(origin)}";
 
-    /// <summary>PLACEHOLDER (DQ-238): where a named project command came from, with its name.</summary>
-    public static string CommandSource(ProjectCommandOrigin origin, string name) => $"{CommandSourceWords(origin)} ({name}).";
-
-    private static string CommandSourceWords(ProjectCommandOrigin origin) => origin switch
+    /// <summary>Where a project's command came from.</summary>
+    public static string CommandSource(ProjectCommandOrigin origin) => origin switch
     {
         ProjectCommandOrigin.Detected => "Detected by Saffron",
         ProjectCommandOrigin.Agent => "Named by an agent",
-        ProjectCommandOrigin.User => "Yours",
+        ProjectCommandOrigin.User => "Yours, from Settings",
         _ => $"From this project's {AppIdentity.ProjectFolderName}/commands.yml",
     };
 
@@ -709,28 +724,44 @@ public static class RunSentences
         return AllowedForThisThread + ": " + string.Join(" \u00B7 ", allowances.Select(AllowanceName).Concat(tools.Select(tool => tool.Shown)));
     }
 
-    /// <summary>Feature 0024, AC-3 (PLACEHOLDER, DQ-232): the network card's first choice: this one run, with the network.</summary>
+    /// <summary>The network card (DQ-232; CommandCards): this one run, with the network.</summary>
     public const string AllowWithNetwork = "Allow with network";
 
-    /// <summary>Feature 0024, AC-3 (PLACEHOLDER, DQ-232): the network card's second choice: run it as any allowed command.</summary>
+    /// <summary>The network card's first choice, the safer one: run it as any allowed command.</summary>
     public const string RunWithoutNetwork = "Run without network";
 
-    /// <summary>Feature 0024, AC-3 (PLACEHOLDER, DQ-232): what the network card's body leads with, before the agent's reason.</summary>
+    /// <summary>What the network card's body leads with, before the agent's reason.</summary>
     public const string NetworkAsk = "This command asks for the network.";
 
-    /// <summary>Feature 0024, infosec M-1 (PLACEHOLDER, DQ-232): what marks the agent's words on a network card as its own.</summary>
+    /// <summary>Feature 0024, infosec M-1: what marks the agent's words on a network card as its own.</summary>
     public const string AgentSays = "The agent says: ";
 
-    /// <summary>Feature 0024, AC-6 (PLACEHOLDER, DQ-231): the label beside a command whose run had the network.</summary>
+    /// <summary>Over the list of what the network reaches (DQ-232).</summary>
+    public const string NetworkReachesLead = "With the network it can reach:";
+
+    /// <summary>
+    /// What the network reaches, one thing a line (DQ-232). What may act as the user is in the words infosec confirmed (R-078).
+    /// </summary>
+    /// <param name="abstractSockets">Core says that this computer can't keep a run from them (D-S22).</param>
+    public static IReadOnlyList<string> NetworkReaches(bool abstractSockets) =>
+    [
+        "the internet", "your local network", "services on this computer, which may let it act as you",
+        .. abstractSockets ? ["abstract sockets on this computer, such as the display's, which may let it act as you"] : Array.Empty<string>(),
+    ];
+
+    /// <summary>Under the list.</summary>
+    public const string HiddenFoldersStayHidden = "The folders the sandbox hides stay hidden.";
+
+    /// <summary>Feature 0024, AC-6 (DQ-231): the label beside a command whose run had the network.</summary>
     public const string NetworkLabel = "network";
 
     /// <summary>Feature 0024, AC-6: what a row that had the network adds to its name.</summary>
     public const string WithTheNetwork = "with the network";
 
-    /// <summary>Feature 0025, AC-10 (PLACEHOLDER, DQ-233): the line under a command naming the registries its proxy reached.</summary>
+    /// <summary>Feature 0025, AC-10 (DQ-233): the line under a command naming the registries its proxy reached.</summary>
     public const string RegistriesReached = "Reached: ";
 
-    /// <summary>Feature 0025, AC-10 (PLACEHOLDER, DQ-233): the line naming the hosts its proxy refused.</summary>
+    /// <summary>Feature 0025, AC-10 (DQ-233): the line naming the hosts its proxy refused.</summary>
     public const string RegistriesRefused = "Refused: ";
 
     /// <summary>Feature 0025, AC-10: a registry line, "Reached: a, b and 3 more".</summary>
@@ -761,11 +792,6 @@ public static class RunSentences
     /// <summary>The requests queued behind the one shown, in the paused text's place (DQ-38); empty when none.</summary>
     public static string MoreWaiting(int count) =>
         count <= 0 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"{count} more waiting");
-
-    /// <summary>A tool row's accessible name, "{tool} {target}, {status}", with the status word as drawn.</summary>
-    public static string ToolRowName(
-        string tool, string target, ToolCallStatus status, ToolCallDecision decision = ToolCallDecision.None, FileCheckResult check = FileCheckResult.None) =>
-        $"{tool} {target}, {ToolStatus(status, decision, check)}";
 
     /// <summary>The same for a call of a connection's tool.</summary>
     public static string ConnectionRowNamed(string target, ToolCallStatus status, ToolCallDecision decision, ConnectionCallEnd end) =>

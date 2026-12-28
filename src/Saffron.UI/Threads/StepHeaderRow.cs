@@ -1,6 +1,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Saffron.Contracts.Threads;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Threads;
 
@@ -10,8 +11,14 @@ namespace Saffron.UI.Threads;
 /// </summary>
 public sealed partial class StepHeaderRow(StepHeaderItem item) : TranscriptRow(item.Seq)
 {
-    /// <summary>"Step N", or in a loop "Step N · round R" (feature 0016, section 4; WsRounds.dc.html).</summary>
-    public string StepText { get; } = WorkflowSentences.Step(item.Number, item.Round);
+    internal override bool HasText => true;
+
+    internal override bool IsTextFixed => false;
+
+    internal override RowText TextAt(double width) => DividerTexts.Of(this, width);
+
+    /// <summary>"Step N", or in a loop "Step N · round R" (feature 0016, section 4; WsRounds.dc.html); "Saffron" for its own search for the project's commands.</summary>
+    public string StepText { get; } = item.Search is null ? WorkflowSentences.Step(item.Number, item.Round) : WorkflowSentences.Saffron;
 
     /// <summary>The loop round the step ran in; null outside a loop (feature 0016, section 4).</summary>
     public int? Round { get; } = item.Round;
@@ -22,9 +29,9 @@ public sealed partial class StepHeaderRow(StepHeaderItem item) : TranscriptRow(i
     /// <summary>"Step N" as drawn: in capitals, as the frame's <c>text-transform: uppercase</c> (the backend does not transform text).</summary>
     public string StepLabel => StepText.ToUpperInvariant();
 
-    public string Agent { get; } = item.Agent;
+    public string Agent { get; } = item.Search is null ? item.Agent : WorkflowSentences.FindCommands;
 
-    public string Model { get; } = item.Model;
+    public string Model { get; } = item.Search is null ? item.Model : string.Empty;
 
     public bool HasModel => Model.Length > 0;
 
@@ -40,7 +47,7 @@ public sealed partial class StepHeaderRow(StepHeaderItem item) : TranscriptRow(i
     public bool ShowsWorking => IsRunning && Outcome == StepOutcome.None;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(OutcomeText), nameof(OutcomeWord), nameof(HasOutcome), nameof(IsFailed), nameof(ShowsWorking), nameof(AccessibleName))]
+    [NotifyPropertyChangedFor(nameof(OutcomeText), nameof(OutcomeWord), nameof(HasOutcome), nameof(IsFailed), nameof(ShowsWorking), nameof(AccessibleName), nameof(Note), nameof(OutcomeColourRole))]
     public partial StepOutcome Outcome { get; private set; } = item.Outcome;
 
     /// <summary>Feature 0028, AC-6: why the loop this step's round ended stopped without its condition met; null for none.</summary>
@@ -48,11 +55,27 @@ public sealed partial class StepHeaderRow(StepHeaderItem item) : TranscriptRow(i
     [NotifyPropertyChangedFor(nameof(OutcomeText), nameof(LoopEndText), nameof(AccessibleName))]
     public partial LoopEndReason? LoopEnd { get; private set; } = item.LoopEnd;
 
+    /// <summary>How many of the project's commands Saffron's own search found, once it ended with an answer (CommandRows, DQ-239); null otherwise, and for any other step.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OutcomeText), nameof(OutcomeWord), nameof(AccessibleName), nameof(Note), nameof(OutcomeColourRole))]
+    private partial int? Found { get; set; } = item.Search?.Found;
+
     /// <summary>"Handed off", "Done" or "Failed"; empty while the step runs. With why its loop stopped, when it did.</summary>
-    public string OutcomeText => WorkflowSentences.Outcome(Outcome, LoopEnd);
+    public string OutcomeText => Found is not null ? OutcomeWord : WorkflowSentences.Outcome(Outcome, LoopEnd);
 
     /// <summary>The outcome alone, in its colour.</summary>
-    public string OutcomeWord => WorkflowSentences.Outcome(Outcome);
+    public string OutcomeWord => Found is int found && HasOutcome ? WorkflowSentences.FoundCommands(found) : WorkflowSentences.Outcome(Outcome);
+
+    /// <summary>The outcome's colour role: a search that found nothing is quiet, unless the workflow can't go on (DQ-239).</summary>
+    public string OutcomeColourRole => IsFailed ? "Color.Danger" : Found == 0 ? "Color.TextSecondary" : "Color.Ok";
+
+    /// <summary>The outcome has a check or a cross before it; that of a search for commands is a word alone.</summary>
+    public bool HasMark => Found is null;
+
+    /// <summary>Under the line: what it means that the search found no command, or no check for a workflow that needs one; empty otherwise.</summary>
+    public string Note => Found is not int count || !HasOutcome ? string.Empty
+        : IsFailed ? WorkflowSentences.CheckMissing
+        : count == 0 ? WorkflowSentences.NoCommandFound : string.Empty;
 
     /// <summary>"· loop stopped: no change", drawn after the outcome in <c>text-secondary</c> (LoopsAndStages, DQ-236); empty for none.</summary>
     public string LoopEndText => WorkflowSentences.LoopEnd(LoopEnd) is { } why ? "· " + why : string.Empty;
@@ -64,7 +87,7 @@ public sealed partial class StepHeaderRow(StepHeaderItem item) : TranscriptRow(i
 
     /// <summary>What a screen reader says for the row: "Step 1, architect, opus, Handed off", or "…, Working" while it runs.</summary>
     public string AccessibleName =>
-        string.Join(", ", new[] { StepText, Agent, Model, ShowsWorking ? RunSentences.Working : OutcomeText }.Where(part => part.Length > 0));
+        string.Join(", ", new[] { StepText, Agent, Model, ShowsWorking ? RunSentences.Working : OutcomeText, Note }.Where(part => part.Length > 0));
 
     /// <summary>What is announced when the step ends: "Step 1, architect, Handed off" (review of 1e03c80, item 4).</summary>
     public string Announcement => string.Join(", ", StepText, Agent, OutcomeText);
@@ -73,11 +96,12 @@ public sealed partial class StepHeaderRow(StepHeaderItem item) : TranscriptRow(i
     public bool Update(StepHeaderItem now)
     {
         ArgumentNullException.ThrowIfNull(now);
-        if (now.Outcome == Outcome && now.LoopEnd == LoopEnd)
+        if (now.Outcome == Outcome && now.LoopEnd == LoopEnd && now.Search?.Found == Found)
         {
             return false;
         }
 
+        Found = now.Search?.Found;
         Outcome = now.Outcome;
         LoopEnd = now.LoopEnd;
         return true;
@@ -120,6 +144,21 @@ public static class WorkflowSentences
     public const string Done = "Done";
 
     public const string Failed = "Failed";
+
+    /// <summary>Whose step the search for the project's commands is, in the place of a step's number (CommandRows, DQ-239).</summary>
+    public const string Saffron = "Saffron";
+
+    /// <summary>That step's name.</summary>
+    public const string FindCommands = "Find this project's commands";
+
+    /// <summary>What it found.</summary>
+    public static string FoundCommands(int count) => count == 0 ? "Nothing found" : string.Create(CultureInfo.InvariantCulture, $"Found {count}");
+
+    /// <summary>It found none, and the workflow needs none.</summary>
+    public const string NoCommandFound = "No build or test command was found. The workflow goes on without a check.";
+
+    /// <summary>The workflow needs the project's check, and it found none.</summary>
+    public const string CheckMissing = "This workflow needs a check, and none was found. Add one in Settings › Projects, then start a new thread.";
 
     /// <summary>The line under the chips when a chosen workflow could not be started, or can no longer be chosen (DQ-151).</summary>
     public static string Refused(string reason) => "The workflow couldn't be started: " + RefusalReason.AfterColon(reason);

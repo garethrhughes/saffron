@@ -151,13 +151,13 @@ public static class PermissionRules
     /// </summary>
     public const string WorkflowRun = "ask:workflow_run";
 
-    /// <summary>PLACEHOLDER (DQ-187): the card's rule line for <see cref="WorkflowRun"/>.</summary>
+    /// <summary>The card's rule line for <see cref="WorkflowRun"/> (DQ-187).</summary>
     public const string WorkflowRunSentence = "A workflow's command asks every time it runs.";
 
     /// <summary>Feature 0023, AC-11: a workflow's run of the project's named command, which can be allowed for the thread.</summary>
     public const string ProjectCommand = "ask:project_command";
 
-    /// <summary>PLACEHOLDER (DQ-230): the card's rule line for <see cref="ProjectCommand"/>.</summary>
+    /// <summary>DQ-230: the card's rule line for <see cref="ProjectCommand"/>.</summary>
     public const string ProjectCommandSentence = "The project's own command. Allowed for this thread, it runs again here while it reads the same.";
 
     /// <summary>
@@ -167,20 +167,7 @@ public static class PermissionRules
     public const string Network = "ask:network";
 
     /// <summary>
-    /// PLACEHOLDER (DQ-232): the network card's rule line, said once: what the network reaches, that this may let the command
-    /// act as the user (R-078; ADR 0068, point 10), and what stays hidden.
-    /// </summary>
-    public const string NetworkSentence =
-        "With the network it can reach the internet, your local network and services on this computer, which may let it act as you. The folders the sandbox hides stay hidden.";
-
-    /// <summary>
-    /// PLACEHOLDER (DQ-232): added to <see cref="NetworkSentence"/> where the kernel cannot keep a network run from abstract
-    /// sockets (Landlock ABI below 6, before Linux 6.12; ADR 0068, point 10).
-    /// </summary>
-    public const string NetworkUnscopedSentence = "On this computer it can also reach abstract sockets, such as the display's.";
-
-    /// <summary>
-    /// PLACEHOLDER (DQ-230; feature 0026, round 3, infosec R2-3): the card's rule line for an agent's run of a listed line, whose
+    /// The card's rule line (DQ-230; feature 0026, round 3, infosec R2-3) for an agent's run of a listed line, whose
     /// rule is the project's command's, so it covers the workflow's run of the same line in the thread too.
     /// </summary>
     public const string ListedLineSentence =
@@ -201,33 +188,11 @@ public static class PermissionRules
         SkillScripts => SkillScriptsSentence,
         WorkflowRun => WorkflowRunSentence,
         ProjectCommand => ProjectCommandSentence,
-        Network => NetworkSentence,
+
+        // The card lists what the network reaches in words of its own (DQ-232), from ApprovalCard's facts.
+        Network => string.Empty,
         _ => SentenceFor(offer),
     };
-
-    /// <summary>
-    /// The row's last line for a refusal (DQ-58): Saffron's own sentence for the git guard's commit or push and for a git
-    /// command it could not read, never what the agent is told (delta 2026-12-07, Transcript); otherwise what the agent was told.
-    /// </summary>
-    public static string RowTailFor(PermissionEvaluation evaluation)
-    {
-        ArgumentNullException.ThrowIfNull(evaluation);
-        return evaluation.Rule switch
-        {
-            GitPublish => GitPublishTail,
-            GitUnsure => GitUnsureTail,
-            _ => evaluation.Message!,
-        };
-    }
-
-    /// <summary>The git guard's tail on a refused row (States).</summary>
-    public const string GitPublishTail = "Saffron makes commits and pushes itself. Agents can't.";
-
-    /// <summary>
-    /// The git guard's tail on a row it refused because it could not tell what the command does with git (review 0001,
-    /// design answers m-3; DQ-134, as built).
-    /// </summary>
-    public const string GitUnsureTail = "Saffron couldn't tell what this command does with git, so it didn't run it.";
 }
 
 /// <summary>What the agent is told when a call is denied (D-24): Core's plain sentences, which the adapter only wraps.</summary>

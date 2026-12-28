@@ -35,13 +35,13 @@ public static class CommandFinder
     /// <summary>The agent's key in a thread's agents: a name no definition file can have, so a project's own <c>command-finder</c> is never taken for it.</summary>
     public const string AgentKey = "saffron:command-finder";
 
-    /// <summary>The step's row in the stage list. Provisional, DQ-239.</summary>
+    /// <summary>The step's row in the stage list. DQ-239.</summary>
     public const string RowName = "Find this project's commands";
 
-    /// <summary>What its row says when it found no check. Provisional, DQ-239.</summary>
+    /// <summary>What its row says when it found no check. DQ-239.</summary>
     public const string NothingFoundNote = "No test command was found, so this workflow runs without a check.";
 
-    /// <summary>What its row says when its agent said it is blocked. Provisional, DQ-239.</summary>
+    /// <summary>What its row says when its agent said it is blocked. DQ-239.</summary>
     public const string BlockedNote = "This project's commands could not be found, so this workflow runs without a check.";
 
     /// <summary>The agent's instructions: Saffron's own words, never a file's.</summary>

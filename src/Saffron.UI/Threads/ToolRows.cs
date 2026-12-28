@@ -26,7 +26,7 @@ public enum GroupPosition
 /// <summary>The mark before a tool row's status word (States): the working dot while it runs, the needs-you diamond while it waits.</summary>
 public enum ToolStatusMark { None, Working, NeedsYou }
 
-/// <summary>One line of a command's opened output (feature 0022, AC-3); a note ("The rest of the output wasn't kept.") in the secondary ink.</summary>
+/// <summary>One line of a command's opened output (feature 0022, AC-3); a note ("No output yet") in the secondary ink.</summary>
 public sealed record OutputLine(string Text, bool IsNote = false)
 {
     /// <summary>Its name alone: a log or an exception must never hold the output.</summary>
@@ -115,10 +115,13 @@ public sealed partial class ToolCallRow : TranscriptRow
         CallEnd = item.CallEnd;
         Status = item.Status;
         Tail = item.Tail;
+        Why = item.Why;
         Decision = item.Decision;
         Network = item.Network;
         Registries = item.Registries;
         CommandOrigin = item.CommandOrigin;
+        CommandName = item.CommandName;
+        Search = item.Search;
         Position = position;
     }
 
@@ -157,17 +160,24 @@ public sealed partial class ToolCallRow : TranscriptRow
 
     public string Target { get; }
 
+    /// <summary>Feature 0047, DQ-276: a search with a filter, in its two parts; null for any other call.</summary>
+    public SearchShown? Search { get; }
+
+    /// <summary>The target in the row's words: for a search, " · not in .git" where Saffron left git folders out. The filter as it was sent stays in the tooltip and the name.</summary>
+    public string ShownTarget => Search is { } search ? search.Pattern + search.Filter + (search.LeavesGitOut ? RunSentences.NotInGit : string.Empty) : Target;
+
+    /// <summary>From here on <see cref="ShownTarget"/> says where it looked, in the second ink.</summary>
+    public int SearchedAt => Search?.Pattern.Length ?? int.MaxValue;
+
     /// <summary>Feature 0024, AC-6: the run had the network, which the user allowed; the row shows a label beside the command.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(NetworkWidth), nameof(AccessibleName))]
     public partial bool Network { get; private set; }
 
     /// <summary>
-    /// Feature 0024, AC-6 (DQ-231): the network label's width, from its characters in Geist Mono (every glyph 0.6 em) as the
-    /// status word's is, plus 1 for rounding, after the gap the row's columns keep; 0 without the label. The target gives way.
+    /// Feature 0024, AC-6 (CommandRows, DQ-231): the "network" pill's width after the gap the row's columns keep; 0 without it. The target gives way.
     /// </summary>
-    public double NetworkWidth => !Network ? 0
-        : Metrics.ToolBox.ColumnGap + Math.Ceiling(RunSentences.NetworkLabel.Length * Metrics.ToolBox.StatusFontSize * Metrics.ToolBox.MonoAdvanceEm) + 1;
+    public double NetworkWidth => !Network ? 0 : Metrics.ToolBox.ColumnGap + Metrics.ToolBox.PillWidth;
 
     /// <summary>Feature 0025, AC-10: the registries the run's proxy reached and refused; null when it had none.</summary>
     [ObservableProperty]
@@ -175,7 +185,7 @@ public sealed partial class ToolCallRow : TranscriptRow
     public partial RegistryUse? Registries { get; private set; }
 
     /// <summary>
-    /// Feature 0025, AC-10 (DQ-233, PLACEHOLDER look): "Reached: …" and "Refused: …" under the row, each only when it names a host.
+    /// Feature 0025, AC-10 (CommandRows, DQ-233): "Reached: …" and "Refused: …" under the row, each only when it names a host.
     /// </summary>
     public IReadOnlyList<string> RegistryLines => Registries is not RegistryUse use ? []
         : [.. new[]
@@ -187,8 +197,11 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// <summary>Feature 0034, AC-9: for a workflow's run of a project command, where it came from; null otherwise.</summary>
     public ProjectCommandOrigin? CommandOrigin { get; }
 
-    /// <summary>Feature 0034, AC-9 (DQ-238, PLACEHOLDER words and look): the source's sentence, first under the row; empty without one.</summary>
-    public string SourceLine => CommandOrigin is ProjectCommandOrigin origin ? RunSentences.CommandSource(origin) : string.Empty;
+    /// <summary>The name it goes by in the project; null in a row from before names were kept.</summary>
+    public string? CommandName { get; }
+
+    /// <summary>Feature 0034, AC-9 (CommandCards, DQ-238): "test · Detected by Saffron", first under the row; empty without a source.</summary>
+    public string SourceLine => CommandOrigin is ProjectCommandOrigin origin ? RunSentences.CommandSource(origin, CommandName) : string.Empty;
 
     /// <summary>
     /// The block under the line: the gap between lines, then a tail line for the source and each registry line; none
@@ -210,6 +223,23 @@ public sealed partial class ToolCallRow : TranscriptRow
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(Height), nameof(AccessibleName))]
     public partial string? Tail { get; private set; }
+
+    /// <summary>Feature 0047, D-2: what Saffron itself says of a command it didn't run, or whose end it couldn't read, in place of a tail; null for any other call.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusColourRole), nameof(StatusWidth), nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(Height), nameof(AccessibleName), nameof(IsMeasured), nameof(WhyFirst), nameof(WhySecond))]
+    public partial WhyLines? Why { get; private set; }
+
+    /// <summary>What is in the way, whole: it wraps and is never cut.</summary>
+    public string WhyFirst => Why?.First ?? string.Empty;
+
+    /// <summary>What to do about it, or where it is; empty when there is nothing. A long path in it is cut: all of it is in the opened row.</summary>
+    public string WhySecond => Why?.Second is { } second ? CodedText.Cut(second, Metrics.ToolBox.LongestWhy) : string.Empty;
+
+    /// <summary>DQ-270: it ran, and nobody can say how it ended.</summary>
+    private bool IsUnknown => Run?.State == CommandState.Unknown;
+
+    /// <summary>Saffron didn't run it, for a reason of its own.</summary>
+    private bool WasRefused => Why is not null && !IsUnknown && Status is ToolCallStatus.Failed or ToolCallStatus.Refused;
 
     /// <summary>Who decided the call (DQ-41): it leads the status word.</summary>
     [ObservableProperty]
@@ -237,17 +267,26 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// <summary>Who let a connection's call through, said over its boxes whatever came of it; empty when that isn't known.</summary>
     public string AllowedBy => Kind == ToolKind.Connection ? RunSentences.ConnectionCallAllowedBy(Decision) : string.Empty;
 
-    /// <summary>The row is as high as its view: its boxes hold texts that wrap.</summary>
-    public bool IsMeasured => IsOpen && Boxes is not null;
+    /// <summary>What was given and what came back are shown under the row.</summary>
+    public bool HasBoxes => IsOpen && Boxes is not null;
+
+    /// <summary>The row is as high as its view: its boxes, or what Saffron says in it, hold texts that wrap.</summary>
+    public bool IsMeasured => HasBoxes || Why is not null || OpenReason is not null;
+
+    /// <summary>All of what Saffron said of a command it didn't run, the text the agent read, while the row is open (CommandRows, DQ-228); null otherwise.</summary>
+    public string? OpenReason => IsOpen ? Reason : null;
+
+    /// <summary>The foot of the opened output's box, outside what scrolls, so that no output can pass for it (DQ-226): the end of the output wasn't kept.</summary>
+    public bool HasFoot => ShowsLines && !FollowsOutputEnd && _kept is { IsCut: true };
 
     /// <summary>Whether the command's output is shown under the row (feature 0022, AC-3). Per row, not stored.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(OutputHeight), nameof(Height), nameof(AccessibleName), nameof(IsMeasured))]
+    [NotifyPropertyChangedFor(nameof(OutputHeight), nameof(Height), nameof(AccessibleName), nameof(IsMeasured), nameof(OpenReason))]
     public partial bool IsOpen { get; private set; }
 
     /// <summary>
     /// A command row opens to show its output; a file call's does not (AC-6), nor a command that never ran, refused or denied
-    /// (review of c90393f): its tail already says why, unless it says more than the row draws (issue #31). A call of a connection's tool
+    /// (review of c90393f), unless Saffron says why: then it opens to all of that (CommandRows, DQ-228; issue #31). A call of a connection's tool
     /// opens once it is over, however it went, to show its input and what came back (feature 0039, AC-19).
     /// </summary>
     public bool CanOpen => Kind switch
@@ -258,13 +297,12 @@ public sealed partial class ToolCallRow : TranscriptRow
     };
 
     /// <summary>
-    /// Issue #31: a refusal's lines when it has more than the row draws, null otherwise. The opened row shows these: its kept
-    /// output is only what the agent was told. A command that ran has at most two lines of tail.
+    /// All that Saffron says of a command it didn't run, with what only the user is told; null for one that ran. The opened row shows it: its kept output is only what the
+    /// agent was told. A row from before feature 0047 has it when it is more than the two lines it draws (issue #31), which no command that ran has.
     /// </summary>
-    private OutputLine[]? Reason =>
-        Kind == ToolKind.Command && Status is ToolCallStatus.Failed or ToolCallStatus.Refused or ToolCallStatus.Denied
-        && Tail?.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) is { Length: > MaxCommandTailLines } lines
-            ? [.. lines.Select(line => new OutputLine(line))]
+    private string? Reason => Kind == ToolKind.Command && Status is ToolCallStatus.Failed or ToolCallStatus.Refused or ToolCallStatus.Denied && !IsUnknown
+        && Tail is { Length: > 0 } tail && (Why is not null || tail.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length > MaxCommandTailLines)
+            ? tail
             : null;
 
     /// <summary>The opened box's name in the accessible tree: the command's output, or why it was not run.</summary>
@@ -280,11 +318,13 @@ public sealed partial class ToolCallRow : TranscriptRow
     public bool FollowsOutputEnd => Status is ToolCallStatus.Running or ToolCallStatus.WaitingForYou;
 
     /// <summary>How wide the opened output's lines are, so it scrolls sideways to the end of the longest.</summary>
-    public double OutputContentWidth => Math.Ceiling(_longestLine * Metrics.ToolBox.StatusFontSize * Metrics.ToolBox.MonoAdvanceEm) + (2 * Metrics.ToolBox.OutputPadding);
+    public double OutputContentWidth => Math.Ceiling(_longestLine * Metrics.ToolBox.StatusFontSize * Metrics.ToolBox.MonoAdvanceEm) + (2 * Metrics.ToolBox.OutputPaddingHorizontal);
 
-    /// <summary>The opened output's block: the 3 between, then its box, at most 320 high (DQ-226); nothing while closed.</summary>
-    public double OutputHeight => !IsOpen || Boxes is not null ? 0
-        : Metrics.ToolBox.Gap + Math.Min(Metrics.ToolBox.OutputMaxHeight, (2 * (Metrics.ToolBox.OutputBorder + Metrics.ToolBox.OutputPadding)) + (OutputRows.Count * Metrics.ToolBox.TailLineHeight));
+    /// <summary>The opened output's block: the 3 between, 4, then its box, at most 320 high with its foot, and 6 (DQ-226); nothing while closed.</summary>
+    public double OutputHeight => !ShowsLines ? 0
+        : Metrics.ToolBox.Gap + Metrics.ToolBox.OutputMarginTop + Metrics.ToolBox.OutputMarginBottom + Math.Min(
+            Metrics.ToolBox.OutputMaxHeight,
+            (2 * (Metrics.ToolBox.OutputBorder + Metrics.ToolBox.OutputPaddingVertical)) + (OutputRows.Count * Metrics.ToolBox.TailLineHeight) + (HasFoot ? Metrics.ToolBox.OutputFootHeight : 0));
 
     /// <summary>
     /// Feature 0022, AC-7: the status column's width, from the word's characters in Geist Mono (every glyph 0.6 em) and the
@@ -305,12 +345,16 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// The word at the right (DQ-34), led by who decided (DQ-41): "done", "allowed once · done", "denied by you",
     /// "refused", "waiting for you".
     /// </summary>
-    public string StatusText => Kind == ToolKind.Connection ? RunSentences.ConnectionCallStatus(Status, Decision, CallEnd) : RunSentences.ToolStatus(Status, Decision, FileCheck);
+    public string StatusText => Kind == ToolKind.Connection ? RunSentences.ConnectionCallStatus(Status, Decision, CallEnd)
+        : IsUnknown && Status is ToolCallStatus.Succeeded or ToolCallStatus.Failed ? RunSentences.StatusUnknown(Decision)
+        : WasRefused ? RunSentences.ToolStatus(ToolCallStatus.Refused)
+        : RunSentences.ToolStatus(Status, Decision, FileCheck);
 
     /// <summary>The status word's colour role (DQ-34): done ok, failed danger, interrupted secondary, the rest warn, a checked file that doesn't load too (feature 0038, DQ-283).</summary>
     public string StatusColourRole => Status switch
     {
         _ when CallEnd != ConnectionCallEnd.None => "Color.Warn",
+        _ when IsUnknown || WasRefused => "Color.Warn",
         ToolCallStatus.Succeeded when Kind == ToolKind.Connection => "Color.TextSecondary",
         ToolCallStatus.Succeeded when FileCheck == FileCheckResult.DoesNotLoad => "Color.Warn",
         ToolCallStatus.Succeeded => "Color.Ok",
@@ -343,7 +387,7 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// (feature 0022, AC-1); nothing while it waits. A connection's call does when it did not succeed, cut off too: it may have
     /// taken effect (feature 0039, AC-18). A file call says why only when it failed or was denied (feature 0002, D-13).
     /// </summary>
-    public bool HasTail => !string.IsNullOrWhiteSpace(TailSource) && (Kind == ToolKind.Command
+    public bool HasTail => Why is null && !string.IsNullOrWhiteSpace(TailSource) && (Kind == ToolKind.Command
         ? Status is not ToolCallStatus.WaitingForYou
         : (Kind == ToolKind.Connection && Status == ToolCallStatus.Interrupted) || Status is ToolCallStatus.Failed or ToolCallStatus.Denied or ToolCallStatus.Refused);
 
@@ -379,15 +423,21 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// <summary>The space under the last line: the box's bottom edge and the gap to what comes after it, or the gap to the next row.</summary>
     public double Bottom => Position is GroupPosition.Only or GroupPosition.Last ? Metrics.ToolBox.Inset + Metrics.ToolBox.GapUnder : Metrics.ToolBox.Gap;
 
-    /// <summary>The tail's block under the line (States, DQ-31/39): the 3 between lines, 1 above, its lines, 4 under; none without a tail.</summary>
-    public double TailHeight => TailLines.Count == 0 ? 0
+    /// <summary>
+    /// The tail's block under the line (States, DQ-31/39): the 3 between lines, 1 above, its lines, 4 under; none without a tail. What Saffron says in its place wraps, so
+    /// this is only its least height, and the view has the rest (<see cref="IsMeasured"/>).
+    /// </summary>
+    public double TailHeight => Why is not null ? Metrics.ToolBox.Gap + ((WhySecond.Length > 0 ? 2 : 1) * Metrics.ToolBox.WhyLineHeight)
+        : TailLines.Count == 0 ? 0
         : Metrics.ToolBox.Gap + Metrics.ToolBox.TailMarginTop + (TailLines.Count * Metrics.ToolBox.TailLineHeight) + Metrics.ToolBox.TailMarginBottom;
 
-    /// <summary>What the transcript gives this row, in full. Never measured from the text.</summary>
+    /// <summary>What the transcript gives this row, in full. Never measured from the text, unless it <see cref="IsMeasured"/>.</summary>
     public double Height => Top + Metrics.ToolBox.LineHeight + TailHeight + UnderHeight + OutputHeight + Bottom;
 
     /// <summary>"{tool} {target}, {status}", for example "Edit notes.md, denied" (section 6.2); ", output shown" while open (AC-4), or ", reason shown" (issue #31).</summary>
-    public string AccessibleName => (Kind == ToolKind.Connection ? RunSentences.ConnectionRowNamed(Target, Status, Decision, CallEnd) : RunSentences.ToolRowName(Tool, Target, Status, Decision, FileCheck))
+    public string AccessibleName => (Kind == ToolKind.Connection ? RunSentences.ConnectionRowNamed(Target, Status, Decision, CallEnd) : $"{Tool} {Target}, {StatusText}")
+        + (WhyFirst.Length > 0 ? ", " + WhyFirst : string.Empty)
+        + (WhySecond.Length > 0 ? " " + WhySecond : string.Empty)
         + (Network ? ", " + RunSentences.WithTheNetwork : string.Empty)
         + (SourceLine.Length > 0 ? ", " + SourceLine : string.Empty)
         + string.Concat(RegistryLines.Select(line => ", " + line))
@@ -406,6 +456,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         Run = item.Run;
         Status = item.Status;
         Tail = item.Tail;
+        Why = item.Why;
         Decision = item.Decision;
         Network = item.Network;
         Registries = item.Registries;
@@ -501,9 +552,10 @@ public sealed partial class ToolCallRow : TranscriptRow
             return;
         }
 
-        if (Reason is OutputLine[] reason)
+        if (Reason is not null)
         {
-            ShowWhole(reason);
+            // Drawn whole, in a box of its own.
+            ShowWhole([]);
             return;
         }
 
@@ -635,21 +687,21 @@ public sealed partial class ToolCallRow : TranscriptRow
 
     /// <summary>What the opened row shows of a command, or would show, as it is now; null when that is still to be read. It opens nothing (feature 0048, AC-4g).</summary>
     internal OpenedOutput? OutputNow => FollowsOutputEnd ? new OpenedOutput(LiveLines(_live ?? string.Empty)) { IsCut = _isLiveCut }
-        : Reason is { } reason ? new OpenedOutput(reason)
+        : Reason is { } reason ? new OpenedOutput([.. reason.Split('\n').Select(static line => new OutputLine(line))])
         : _kept;
 
     /// <summary>It never ran, and says more of why than the row draws.</summary>
     internal bool HasReason => Reason is not null;
 
     /// <summary>The output is open under the row, and drawn as lines.</summary>
-    internal bool ShowsLines => IsOpen && Boxes is null;
+    internal bool ShowsLines => IsOpen && Boxes is null && Reason is null;
 
     private const int MostLinesSince = 32;
 
     /// <summary>How many lines of the kept output come before the ones shown live; null when they aren't in it. The last may have been cut short.</summary>
     private static int? LiveIn(IReadOnlyList<OutputLine> live, OutputLine[] kept)
     {
-        // The live lines are the last of it, but for a line that has come since and what Saffron says under them.
+        // The live lines are the last of it, but for the lines that have come since.
         int compared = Math.Max(1, live.Count - 1);
         int last = kept.Length - compared;
         for (int first = last; live.Count > 0 && first >= Math.Max(0, last - MostLinesSince); first--)
@@ -677,7 +729,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         return count == 0 ? [new OutputLine(RunSentences.NoOutputYet, IsNote: true)] : [.. lines.Take(count).Select(Line)];
     }
 
-    /// <summary>A finished command's kept output as its rows: cut lines, the cut note, or what there is not. Run off the UI thread.</summary>
+    /// <summary>A finished command's kept output as its rows: cut lines, or what there is not. Run off the UI thread.</summary>
     public static OpenedOutput Kept(ToolOutput? output) => output is { Input: IReadOnlyList<string> input }
         ? new OpenedOutput([]) { Input = new MarkedText(string.Join('\n', input), []), Result = ResultOf(output) }
         : new OpenedOutput(KeptLines(output)) { IsCut = output is { Truncated: true } };
@@ -695,7 +747,7 @@ public sealed partial class ToolCallRow : TranscriptRow
     {
         null => [new OutputLine(RunSentences.NoOutputKept, IsNote: true)],
         { Lines.Count: 0, Truncated: false } => [new OutputLine(RunSentences.NoOutput, IsNote: true)],
-        _ => [.. output.Lines.Select(Line), .. output.Truncated ? [new OutputLine(RunSentences.OutputCut, IsNote: true)] : Array.Empty<OutputLine>()],
+        _ => [.. output.Lines.Select(Line)],
     };
 
     /// <summary>A line as a row draws it: cut where the file view cuts one, with its marker (DQ-198).</summary>
@@ -709,6 +761,10 @@ public sealed partial class ToolCallRow : TranscriptRow
 /// <param name="time">When it was sent, as "HH:mm" in the user's time zone; empty when not known.</param>
 public sealed class RetriedRow(long seq, string note, string time) : TranscriptRow(seq)
 {
+    internal override bool HasText => true;
+
+    internal override RowText TextAt(double width) => DividerTexts.Of(this);
+
     public string Label { get; } = RunSentences.RetriedLabel;
 
     /// <summary>The user's note alone; empty when Retry was pressed with none.</summary>
@@ -731,6 +787,12 @@ public sealed class RetriedRow(long seq, string note, string time) : TranscriptR
 /// </summary>
 public sealed partial class FailureCardRow : TranscriptRow
 {
+    internal override bool HasText => true;
+
+    internal override bool IsTextFixed => false;
+
+    internal override RowText TextAt(double width) => CardTexts.Of(this);
+
     /// <param name="openAgent">Opens an agent on Agents and skills; the card offers it for a reply that missed twice (DQ-86).</param>
     public FailureCardRow(FailureCard card, string body, Func<Task> retry, Func<Task> stop, IRelayCommand openProviders, Action<DefinitionRef>? openAgent = null)
         : base(long.MaxValue)

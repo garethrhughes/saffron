@@ -67,6 +67,9 @@ public static class TextStyles
     public const string Hint = "Text.Hint";
     public const string HintWrap = "Text.HintWrap";
 
+    /// <summary>A pill's word (CommandRows, DQ-231): Geist 11 at 1.5.</summary>
+    public const string Pill = "Text.Pill";
+
     /// <summary>A note under boxes (SkillsDetails, DQ-116): Geist 11.5, wrapping.</summary>
     public const string NoteWrap = "Text.NoteWrap";
 
@@ -290,6 +293,7 @@ public static class TextStyles
         new(Caption, Fonts.Geist400, 12, InheritedLineHeight),
         new(CaptionMedium, Fonts.Geist500, 12, InheritedLineHeight),
         new(Hint, Fonts.Geist400, 11, InheritedLineHeight),
+        new(Pill, Fonts.Geist400, 11, LooseLineHeight),
         new(HintWrap, Fonts.Geist400, 11, PopoverDetailLineHeight, SingleLine: false),
         new(NoteWrap, Fonts.Geist400, 11.5, InheritedLineHeight, SingleLine: false),
         new(Sentence, Fonts.Geist400, 12.5, InheritedLineHeight),
@@ -397,6 +401,9 @@ public static class TextStyles
         resources[PullRequestEditor] = ControlStyle(typeof(Editor), Editor.FontFamilyProperty, Fonts.Geist400, Editor.FontSizeProperty, FieldSize);
         resources[CommitEditor] = ControlStyle(typeof(Editor), Editor.FontFamilyProperty, Fonts.GeistMono400, Editor.FontSizeProperty, FieldSize);
     }
+
+    /// <summary>The size of a style's letters.</summary>
+    public static double SizeOf(string style) => All.First(text => text.Key == style).Size;
 
     /// <summary>The line-height factor a platform's text engine needs for a CSS line height (see <see cref="TextRendering"/>).</summary>
     public static double LineHeightFactor(double cssLineHeight, TextRendering rendering) => cssLineHeight / rendering.LineHeightBasisEm;

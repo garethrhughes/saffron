@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Threads;
 
@@ -32,6 +33,14 @@ public sealed record QuestionButton(string Word, string Label, QuestionButtonLoo
 /// </summary>
 public abstract partial class QuestionCardRow : TranscriptRow
 {
+    internal override bool HasText => true;
+
+    internal override bool IsTextFixed => false;
+
+    internal override RowText TextAt(double width) => CardTexts.Of(this, width);
+
+    internal override bool Follows(TextRow before) => before is QuestionCardRow card && card.GetType() == GetType() && card.RequestSeq == RequestSeq;
+
     private readonly Func<QuestionCardRow, string, Task> _answer;
     private CardPointerGuard _guard;
 
@@ -53,6 +62,12 @@ public abstract partial class QuestionCardRow : TranscriptRow
 
     /// <summary>Said while a part of what the card asks to allow was never in view; null for a card that allows nothing a repository or an agent wrote.</summary>
     public virtual string? OutOfView => null;
+
+    /// <summary>What the card says of it, over its buttons; null when all of it was in view.</summary>
+    internal string? HeldSentence => Sight.IsHeld ? OutOfView : null;
+
+    /// <summary>The view was told that <see cref="Sight"/> changed: what the card says did too. The sight outlives the row, so the row doesn't listen to it.</summary>
+    internal void TellSight() => OnPropertyChanged(nameof(HeldSentence));
 
     /// <summary>What <see cref="Sight"/> is of.</summary>
     internal static string ContentOf(GateCard card) => string.Join('\0', card.Commands.Select(command => $"{command.Name}\0{command.Line}\0{command.Origin}\0{command.ShadowedBy}"));
@@ -242,6 +257,19 @@ public sealed partial class RoundsCardRow : QuestionCardRow
     public static RoundsAnswer AnswerOf(string word) => Enum.Parse<RoundsAnswer>(word);
 }
 
+/// <summary>A command to accept (DQ-237): its name and line as Core drew them safe, and why it isn't used when another of its name is.</summary>
+public sealed record CommandToAcceptRow(string Name, string Line, string? Note)
+{
+    /// <inheritdoc cref="CommandToAccept.MayHoldCodes"/>
+    public bool MayHoldCodes { get; init; } = true;
+
+    /// <summary>Its name alone: a log or an exception must never hold a command.</summary>
+    public override string ToString() => nameof(CommandToAcceptRow);
+}
+
+/// <summary>The commands to accept that came from one place.</summary>
+public sealed record CommandGroup(string Source, IReadOnlyList<CommandToAcceptRow> Commands);
+
 /// <summary>
 /// The sign-off card (feature 0016, section 5; ThreadCards, DQ-10): "Your sign-off: " and the gate's id, each shown
 /// field, then Approve, Request changes, any other word the gate lists (DQ-164), and Stop, which every gate takes.
@@ -255,24 +283,24 @@ public sealed class GateCardRow : QuestionCardRow
         Card = card;
         if (card.Kind == GateCardKind.ProjectCommands)
         {
-            // Feature 0034, AC-7 (DQ-237): each command by name, its line a literal, where it came from as the field's note;
-            // Accept or Not now, and no Stop: either answer goes on.
-            Fields = [.. card.Commands.Select(command => new ReturnedFieldRow(
-                new ReturnedField(
-                    command.Name, ReturnedValueKind.Value, [command.Line],
-                    Note: command.ShadowedBy is ProjectCommandOrigin by
-                        ? RunSentences.CommandSource(command.Origin) + " " + RunSentences.ShadowedNote(by)
-                        : RunSentences.CommandSource(command.Origin))))];
-            SetButtons([(GateAnswers.Accept, RunSentences.AcceptCommands, QuestionButtonLook.PrimaryBordered), (GateAnswers.NotNow, RunSentences.NotNow, QuestionButtonLook.Raised)]);
+            // Feature 0034, AC-7 (DQ-237): each command by name, its line a literal, under where it came from: a card can hold the
+            // file's and an agent's (feature 0047). Accept or Not now, and no Stop: either answer goes on.
+            Fields = [];
+            Groups = [.. card.Commands.GroupBy(command => command.Origin).Select(group => new CommandGroup(
+                RunSentences.CommandSource(group.Key),
+                [.. group.Select(command => new CommandToAcceptRow(command.Name, command.Line, command.ShadowedBy is ProjectCommandOrigin by ? RunSentences.ShadowedNote(by) : null) { MayHoldCodes = command.MayHoldCodes })]))];
+            SetButtons([(GateAnswers.Accept, RunSentences.AcceptCommands, QuestionButtonLook.Raised), (GateAnswers.NotNow, RunSentences.NotNow, QuestionButtonLook.Ghost)]);
             return;
         }
 
-        Fields = [.. card.Shown.Select(field => new ReturnedFieldRow(field, openPath))];
+        bool isCheck = card.Kind == GateCardKind.CheckFailsBefore;
+        LastLines = isCheck ? string.Join('\n', card.Shown.SelectMany(field => (string[])[.. field.Note is string note ? [note] : Array.Empty<string>(), .. field.Lines])) : string.Empty;
+        Fields = isCheck ? [] : [.. card.Shown.Select(field => new ReturnedFieldRow(field, openPath))];
         List<(string, string, QuestionButtonLook)> buttons = [];
         if (card.Answers.Contains(GateAnswers.Accept, StringComparer.Ordinal))
         {
             // Feature 0023, AC-9 (DQ-229): Saffron's own question says Carry on where a sign-off says Approve.
-            buttons.Add((GateAnswers.Accept, card.Kind == GateCardKind.CheckFailsBefore ? RunSentences.CarryOn : RunSentences.Approve, QuestionButtonLook.PrimaryBordered));
+            buttons.Add((GateAnswers.Accept, isCheck ? RunSentences.CarryOn : RunSentences.Approve, QuestionButtonLook.PrimaryBordered));
         }
 
         if (card.Answers.Contains(GateAnswers.Revise, StringComparer.Ordinal))
@@ -284,7 +312,7 @@ public sealed class GateCardRow : QuestionCardRow
         buttons.AddRange(card.Answers
             .Where(word => word is not (GateAnswers.Accept or GateAnswers.Revise or GateAnswers.Stop))
             .Select(word => (word, word, QuestionButtonLook.Raised)));
-        buttons.Add((GateAnswers.Stop, RunSentences.Stop, QuestionButtonLook.Ghost));
+        buttons.Add((GateAnswers.Stop, RunSentences.Stop, isCheck ? QuestionButtonLook.Raised : QuestionButtonLook.Ghost));
         SetButtons(buttons);
     }
 
@@ -302,21 +330,44 @@ public sealed class GateCardRow : QuestionCardRow
     };
 
     /// <summary>
-    /// The acceptance card's sentence (DQ-237); Saffron's own check's source (feature 0034, AC-9; DQ-238); none on a sign-off.
+    /// The acceptance card's sentence (DQ-237); why Saffron asks about its own check (DQ-229); none on a sign-off.
     /// </summary>
     public override string Body => Card.Kind switch
     {
         GateCardKind.ProjectCommands => RunSentences.AcceptCommandsBody,
-        GateCardKind.CheckFailsBefore when Card.CheckOrigin is ProjectCommandOrigin origin => RunSentences.CommandSource(origin, "check"),
+        GateCardKind.CheckFailsBefore => RunSentences.CheckFailsBeforeBody,
         _ => string.Empty,
     };
 
     public override IReadOnlyList<ReturnedFieldRow> Fields { get; }
 
-    public override string FillerText => Card.Kind == GateCardKind.ProjectCommands ? RunSentences.CommandsWaiting : RunSentences.WorkflowPaused;
+    /// <summary>The commands to accept, under where they came from, in the order Core lists them (DQ-237); empty on any other card.</summary>
+    public IReadOnlyList<CommandGroup> Groups { get; } = [];
 
-    /// <summary>The 12px line under the fields (ThreadCards): where Request changes goes, in a loop; empty otherwise.</summary>
-    public string Hint => TakesRevise && Card is { Agent: string agent, Round: int round } ? RunSentences.GateHint(agent, round, Card.MaxRounds) : string.Empty;
+    /// <summary>Where the check that failed came from (feature 0034, AC-9; DQ-238); empty on any other card.</summary>
+    public string CheckSource => Card is { Kind: GateCardKind.CheckFailsBefore, CheckOrigin: ProjectCommandOrigin origin } ? RunSentences.CommandSource(origin, "check") : string.Empty;
+
+    /// <summary>The line of the check that failed, cleaned by Core (DQ-229); empty on any other card.</summary>
+    public string CheckLine => Card.CheckLine ?? string.Empty;
+
+    /// <summary>What stands over <see cref="LastLines"/>; empty with none.</summary>
+    public string LastLinesTitle => LastLines.Length > 0 ? RunSentences.ItsLastLines : string.Empty;
+
+    /// <summary>The check's own last lines, cleaned by Core (DQ-229); empty on any other card.</summary>
+    public string LastLines { get; } = string.Empty;
+
+    /// <summary>It shows commands in a part of its own.</summary>
+    public bool HasCommands => Card.Kind != GateCardKind.SignOff;
+
+    public override string FillerText => Card.Kind switch
+    {
+        GateCardKind.ProjectCommands => RunSentences.CommandsWaiting,
+        GateCardKind.CheckFailsBefore => RunSentences.WorkflowWaiting,
+        _ => RunSentences.WorkflowPaused,
+    };
+
+    /// <summary>The 12px line under the fields (ThreadCards): where Request changes goes, in a loop; what Not now does, on the acceptance card (DQ-237); empty otherwise.</summary>
+    public string Hint => Card.Kind == GateCardKind.ProjectCommands ? RunSentences.NotNowLeaves : TakesRevise && Card is { Agent: string agent, Round: int round } ? RunSentences.GateHint(agent, round, Card.MaxRounds) : string.Empty;
 
     public bool HasHint => Hint.Length > 0;
 

@@ -94,6 +94,8 @@ public static class EventProjection
                     {
                         // Feature 0034, AC-9: a run step's project command's source, as its call recorded it.
                         CommandOrigin = Projects.ProjectCommandSets.OriginNamed(call.Source),
+                        CommandName = call.Name,
+                        Search = SearchOf(call),
 
                         // Feature 0044: who ran it is its step's to say, and an input in a blob is read by the engine.
                         Run = KindOf(call) == ToolKind.Command ? CommandRuns.Asked(call.Input, call.Target, CommandActor.Agent, actorName: null, call.InputTruncated) : null,
@@ -240,7 +242,7 @@ public static class EventProjection
         {
             fields.Add(output.TryGetProperty(name, out JsonElement value) && value.ValueKind != JsonValueKind.Null
                 ? FieldOf(name, type, value, types, runOutput: runStep && name == Workflows.RunStepOutput.OutputField)
-                : new ReturnedField(Name(name), ValueKindOf(type), [], IsReturned: false));
+                : new ReturnedField(Name(name), ValueKindOf(type), [], IsReturned: false) { MayHoldCodes = false });
         }
 
         foreach (JsonProperty property in output.EnumerateObject().Where(property => !types.ContainsKey(property.Name)))
@@ -248,7 +250,7 @@ public static class EventProjection
             fields.Add(FieldOf(property.Name, type: null, property.Value, types));
         }
 
-        return new ReturnedItem(seq, fields, IndentedOf(output), WithLinesOf(output, runStep));
+        return new ReturnedItem(seq, fields, IndentedOf(output), WithLinesOf(output, runStep)) { MayHoldCodes = runStep };
     }
 
     /// <summary>
@@ -275,7 +277,7 @@ public static class EventProjection
     public static ReturnedField ShownField(string name, string? type, JsonElement? value) =>
         value is JsonElement given && given.ValueKind != JsonValueKind.Null
             ? FieldOf(name, type, given, new Dictionary<string, string>(StringComparer.Ordinal))
-            : new ReturnedField(Name(name), ReturnedValueKind.Text, [NoValue]);
+            : new ReturnedField(Name(name), ReturnedValueKind.Text, [NoValue]) { MayHoldCodes = false };
 
     private static ReturnedValueKind ValueKindOf(string? type) => type switch
     {
@@ -287,7 +289,10 @@ public static class EventProjection
         _ => ReturnedValueKind.Text,
     };
 
-    /// <param name="runOutput">A run step's <c>output</c>: a command's, cleaned as its row's is, and kept to its last lines.</param>
+    /// <param name="runOutput">
+    /// A run step's <c>output</c>: a command's, cleaned as its row's is, and kept to its last lines. It alone may hold a code of Saffron's (feature 0048, AC-14): any other value
+    /// has U+FFFD for a character nobody sees.
+    /// </param>
     private static ReturnedField FieldOf(string name, string? type, JsonElement value, IReadOnlyDictionary<string, string> types, bool runOutput = false)
     {
         ReturnedValueKind kind = ValueKindOf(type);
@@ -306,7 +311,7 @@ public static class EventProjection
             }
 
             IReadOnlyList<string> valueLines = kind == ReturnedValueKind.Text ? TextLines(shown(returned.ReplaceLineEndings("\n"))) : [shown(returned)];
-            return new ReturnedField(Name(name), kind, valueLines, meaning, PathLines: paths ? 1 : 0);
+            return new ReturnedField(Name(name), kind, valueLines, meaning, PathLines: paths ? 1 : 0) { MayHoldCodes = false };
         }
 
         // Infosec review of 3b, L-3: a list is drawn up to a point, so a long reply cannot hold up the window.
@@ -324,7 +329,7 @@ public static class EventProjection
             objects?.Add([new ReturnedPair(string.Empty, more, Literal: false)]);
         }
 
-        return new ReturnedField(Name(name), kind, lines, Objects: objects, PathLines: pathLines);
+        return new ReturnedField(Name(name), kind, lines, Objects: objects, PathLines: pathLines) { MayHoldCodes = false };
     }
 
     /// <summary>
@@ -572,8 +577,10 @@ public static class EventProjection
                 // Feature 0034, AC-9 (review round 2, suggestion 8): an agent's call of a listed line learns its source only when
                 // Saffron decides it, so its result says it.
                 CommandOrigin = call.CommandOrigin ?? Projects.ProjectCommandSets.OriginNamed(payload.Source),
+                CommandName = call.CommandName ?? payload.Name,
                 Run = call.Run is CommandRun run ? CommandRuns.Ended(run, payload) : null,
                 CanRunAgain = call.Kind == ToolKind.Command && CommandRuns.RanIn(payload) is not null,
+                Why = payload.Why switch { [var first] => new WhyLines(first), [var first, var second, ..] => new WhyLines(first, second), _ => null },
                 CallEnd = call.Kind == ToolKind.Connection ? ThreadEngine.CallEndOf(tail) : ConnectionCallEnd.None,
                 Checker = NoteOf(payload.Checker, call.Run),
                 FileCheck = payload.Check switch { LoadsName => FileCheckResult.Loads, DoesNotLoadName => FileCheckResult.DoesNotLoad, _ => FileCheckResult.None },
@@ -606,6 +613,16 @@ public static class EventProjection
         FileCheckResult.DoesNotLoad => DoesNotLoadName,
         _ => null,
     };
+
+    /// <summary>The parts of a search's target as its row draws them (feature 0047, DQ-276); null for a call that is none, or whose record doesn't fit its target.</summary>
+    public static SearchShown? SearchOf(ToolCallPayload call)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        int added = call.FilterAdded ?? 0;
+        return call.FilterAt is int at && at >= 0 && added >= 0 && at + added <= call.Target.Length
+            ? new SearchShown(Text.ServerText.OnOneLine(call.Target[..at]), Text.ServerText.OnOneLine(call.Target[at..^added]), added > 0)
+            : null;
+    }
 
     /// <summary>A connection's tool is told by its call's own field (feature 0039), never by its effect or name; any other by its effect.</summary>
     public static ToolKind KindOf(ToolCallPayload call)

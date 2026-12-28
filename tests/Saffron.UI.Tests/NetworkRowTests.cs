@@ -1,3 +1,4 @@
+using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Design;
@@ -8,8 +9,8 @@ using Xunit;
 namespace Saffron.UI.Tests;
 
 /// <summary>
-/// Feature 0024, AC-6 (DQ-231, PLACEHOLDER look): a command row whose run had the network shows a small "network" label beside
-/// the command, in the status word's Geist Mono style; the target gives way to it; assistive technology hears it.
+/// Feature 0024, AC-6 (CommandRows, DQ-231): a command row whose run had the network has a "network" pill before the status word, in Geist and in no colour of
+/// a warning; the target gives way to it; assistive technology hears it.
 /// </summary>
 public sealed class NetworkRowTests
 {
@@ -31,19 +32,20 @@ public sealed class NetworkRowTests
     {
         Label label = NetworkLabel(Bound(Row(network: true)));
 
-        (label.Text, label.IsVisible).ShouldBe(("network", true));
+        Border pill = (Border)label.Parent;
+        (label.Text, pill.IsVisible, pill.WidthRequest, pill.Padding).ShouldBe(("network", true, 60d, new Thickness(0, 1)));
     }
 
     [Fact]
     public void A_row_that_did_not_hides_it()
     {
-        NetworkLabel(Bound(Row(network: false))).IsVisible.ShouldBeFalse();
+        ((Border)NetworkLabel(Bound(Row(network: false))).Parent).IsVisible.ShouldBeFalse();
     }
 
     [Fact]
-    public void The_label_takes_its_width_from_its_characters_in_geist_mono_and_the_column_gap()
+    public void The_command_gives_way_to_the_pill_and_the_column_gap()
     {
-        Row(network: true).NetworkWidth.ShouldBe(Metrics.ToolBox.ColumnGap + Math.Ceiling("network".Length * Metrics.ToolBox.StatusFontSize * Metrics.ToolBox.MonoAdvanceEm) + 1);
+        Row(network: true).NetworkWidth.ShouldBe(12 + 60);
     }
 
     [Fact]
@@ -65,7 +67,7 @@ public sealed class NetworkRowTests
 
         view.BindingContext = Row(network: false);
 
-        NetworkLabel(view).IsVisible.ShouldBeFalse();
+        ((Border)NetworkLabel(view).Parent).IsVisible.ShouldBeFalse();
     }
 
     [Fact]
@@ -76,6 +78,6 @@ public sealed class NetworkRowTests
 
         row.Update(new ToolCallItem(1, "run", ToolKind.Command, "npm ci", ToolCallStatus.Succeeded, null, ToolCallDecision.AllowedOnce, Network: true));
 
-        NetworkLabel(view).IsVisible.ShouldBeTrue();
+        ((Border)NetworkLabel(view).Parent).IsVisible.ShouldBeTrue();
     }
 }

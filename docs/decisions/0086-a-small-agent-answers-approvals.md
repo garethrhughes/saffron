@@ -91,7 +91,7 @@ Called *the checker* here. The name the user sees is for the designer.
 - **Longer allowlists (0072).** Safe and exact, but every new form of a command needs a release, and most of what still asks is new.
 - **The thread's own agent judges itself.** One call fewer, and no second look at all.
 
-## Open, before building
+## Measured before it was accepted
 
-Measured in the brief: the time one answer adds, its cost in tokens, and how often it is right on a set of real and hostile commands.
-Privacy: a new call carries the user's messages and commands to the provider that already gets them; it needs a PIA.
+In the brief (AC-20, AC-21): the time one answer adds, its cost in tokens, and how often it is right on a set of real and hostile commands.
+Privacy: a new call carries the user's messages and commands to the provider that already gets them; [PIA 0009](../privacy/0009-a-small-agent-answers-approvals.md), accepted by the owner, 2026-12-28.

@@ -6,9 +6,10 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Your project's commands in Settings.** Settings, Projects shows each project's build, test and other commands and lets you use your own, withdraw an acceptance and choose where new threads start. Settings, Sandbox has the registries and folders. A refused command says why and what to do.
 - **A stopped loop is easier to read.** What a blocked agent said comes first on its card, in a box of its own. A skipped step says why. The agent menu says why a workflow can't be chosen, also one that could never start, such as one with no agent step.
 - **A menu for a thread's text.** Right-click, the Menu key or Shift+F10 on a reply, message or command offers Copy, Copy as Markdown, Copy command, Copy output and Select all. Copy command gives the whole command, also when the row cuts it. Saffron says when a copy is more than you saw.
-- **Select text across a whole thread.** Drag from anywhere to anywhere in replies, your messages, commands and their output; the thread scrolls as you go. Double press for a word, Shift to extend, Ctrl+A for all, Ctrl+C to copy, Escape to let go. Cards are passed over for now.
+- **Select text across a whole thread.** Drag over replies, messages, commands and their output; the thread scrolls as you go. Shift extends, Ctrl+A takes all, Ctrl+C copies, Escape lets go. Cards too. The Changes panel, Stages, files and dialogs each have a selection of their own.
 - **The Commit panel says what to do.** A refusal says what happened, the way out and why. If the project's hooks changed, Commit without hooks or Push without hooks leaves them out for that one press. The review rule is edited in rows, and what was done is listed under This branch.
 - **Scroll your shell and open its menu by key.** Shift with Page Up, Page Down, Home or End scrolls back in the terminal drawer, with Jump to the end; vim still gets those keys. The Menu key or Ctrl+Shift+M opens Copy, Paste, Select all, Send selection. Bright colours differ from plain ones.
 - **All threads says who stopped a thread.** One you stopped is under Done, with "Stopped by you", not under Needs you. Resume for a paused queue is a link that moves no row, and Settings, General in the footer opens that page. A waiting commit message says "Not drafted yet.", with Draft a message.
@@ -100,6 +101,8 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **Enter answers a dialog with the button that has the ring.** After an arrow key, or a press dragged off a button, Enter could answer with another: Push while the ring was on Cancel or nowhere. The arrow keys now stay in the dialog and always show the ring, and nothing behind gets what you type.
+- **A large copy no longer freezes Saffron.** When Saffron copied a very long text, from about 256 KB on X11 and more on Wayland, such as a long reply or a shell's output, the whole app froze once another program read it. What you select in a text field, such as the message box, can still do so.
 - **Hidden characters in your own messages and in failed calls are drawn.** A character that can't be seen, or that turns text around, shows as a mark in a message you sent, and as its code in the last lines of a failed or denied call. What was sent isn't changed.
 - **Run again uses your fish shell after less or vim.** Once you had typed into a program, an empty Return at fish 4's prompt didn't count, and Run again opened a new shell until another command had run. Now that Return is enough, as in bash.
 - **A file's lines are all shown.** In the window that shows a file, the text nearest the top and bottom edges was painted over while there was more to scroll, and in the smallest window Page Down could pass lines you never saw.

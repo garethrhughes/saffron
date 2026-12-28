@@ -2,8 +2,10 @@ using System.ComponentModel;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Shapes;
+using Saffron.Contracts.Windowing;
 using Saffron.UI.Design;
 using Saffron.UI.Infrastructure;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Controls;
 
@@ -35,6 +37,7 @@ public sealed class DialogHost : ContentView
     private bool _fitsWider;
     private Thickness _addressPadding;
     private Func<bool>? _restoreFocus;
+    private bool _isBehindOut;
     private KeyboardPlace? _focusPlace;
 
     // A dialog that Saffron opened by itself while the user typed in a shell: the shell keeps the keys until the user comes for them (feature 0045, AC-10a).
@@ -43,9 +46,23 @@ public sealed class DialogHost : ContentView
     // The text to read, and what it stands in.
     private VirtualList? _text;
 
+    // What is said above the list, if there is one, and under it (feature 0048, AC-21): what is put in while the dialog is built, and nothing else.
+    private DialogWords _above = new();
+    private DialogWords _under = new();
+    private DialogWords _said;
+    private readonly TextSurface _surface;
+    private readonly ThreadSelector _selector;
+    private readonly ThreadTextMenu _menu = new();
+    private readonly PopupMenuView _menuView = new() { IsVisible = false, HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.Start };
+    private readonly Grid _menuCover = new() { IsVisible = false };
+    private readonly CopyNotice _notice = new();
+    private SelectablePlace? _place;
+    private Action? _dropRows;
+
     public DialogHost()
     {
         IsVisible = false;
+        _said = _above;
         BoxView scrim = new();
         scrim.SetDynamicResource(BoxView.ColorProperty, "Color.Scrim");
         _layer.Add(scrim);
@@ -68,7 +85,28 @@ public sealed class DialogHost : ContentView
         AutomationProperties.SetIsInAccessibleTree(_box, true);
         DesignId.SetId(_box, BoxId);
         _layer.Add(_box);
+        _layer.Add(_notice);
+        _layer.Add(_menuCover);
+        _layer.Add(_menuView);
         Content = _layer;
+
+        // On the box, which is always there: the parts come and go with each dialog.
+        _surface = new TextSurface(_box, []);
+        _selector = new ThreadSelector(_surface);
+        TellOfPresses();
+        DesignId.SetId(_menuView, "menu:Dialog text");
+        _menuView.AcceptsKeyPress = () => Presenter?.Keyboard.IsRepeat != true;
+        TapGestureRecognizer beside = new();
+        beside.Tapped += (_, _) => _menu.Close();
+        _menuCover.GestureRecognizers.Add(beside);
+        SecondPress.SetPressed(_menuCover, _ =>
+        {
+            _menu.Close();
+            return true;
+        });
+        _menu.HasKeys = () => KeyboardFocus.IsIn(_menuView);
+        _menu.Announced += ScreenReader.Announce;
+        _menu.PropertyChanged += OnMenuChanged;
         SizeChanged += (_, _) =>
         {
             FitFileText();
@@ -107,6 +145,15 @@ public sealed class DialogHost : ContentView
     /// <summary>The file view's list of lines, while a file shows; for a test and the fidelity hooks.</summary>
     public VirtualList? FileList => _fileList;
 
+    /// <summary>What of the dialog can be selected, as it is drawn; for a test and the fidelity hooks.</summary>
+    internal TextSurface TextSurface => _surface;
+
+    /// <summary>The selection of the dialog that shows; for a test and the fidelity hooks.</summary>
+    internal ThreadSelection? Selection => _place?.Selection;
+
+    /// <summary>The menu of the dialog's text; for a test and the fidelity hooks.</summary>
+    internal ThreadTextMenu TextMenu => _menu;
+
     /// <summary>The dialog's buttons as drawn, for a test and the fidelity hooks: text buttons, or the file view's Close.</summary>
     public IReadOnlyList<View> Buttons => _buttons;
 
@@ -117,6 +164,9 @@ public sealed class DialogHost : ContentView
             before.PropertyChanged -= OnPresenterChanged;
             before.ScrollRequested -= ScrollFile;
             before.KeysAsked -= TakeKeys;
+            before.HasMenu = null;
+            before.FocusAsked = null;
+            before.MovedByKey = null;
         }
 
         if (after is not null)
@@ -124,6 +174,9 @@ public sealed class DialogHost : ContentView
             after.PropertyChanged += OnPresenterChanged;
             after.ScrollRequested += ScrollFile;
             after.KeysAsked += TakeKeys;
+            after.HasMenu = () => _menu.IsOpen;
+            after.FocusAsked = SayWhatHasTheKeyboard;
+            after.MovedByKey = static () => KeyboardFocus.KeepShownInPlatform?.Invoke(true);
         }
 
         Show(after?.Current);
@@ -154,8 +207,12 @@ public sealed class DialogHost : ContentView
     {
         if (request is null)
         {
+            // Also for one that was never drawn: the page must have its keyboard back.
+            KeepBehindOut(false);
+            KeyboardFocus.KeepShownInPlatform?.Invoke(false);
             if (IsVisible)
             {
+                LeaveText();
                 IsVisible = false;
                 _parts.Clear();
                 _buttons.Clear();
@@ -167,6 +224,10 @@ public sealed class DialogHost : ContentView
                 DropAddress();
                 GiveFocusBack();
             }
+            else if (_typing is { } typing)
+            {
+                LeaveShell(typing);
+            }
 
             return;
         }
@@ -177,6 +238,11 @@ public sealed class DialogHost : ContentView
         {
             Terminal.ShellTerminal.Typing?.GiveKeysAway();
             Remember();
+            KeepBehindOut(true);
+        }
+        else
+        {
+            _typing.KeysChanged += OnShellKeysChanged;
         }
 
         Build(request);
@@ -194,10 +260,153 @@ public sealed class DialogHost : ContentView
         Microsoft.Maui.Dispatching.Dispatcher.GetForCurrentThread()?.Dispatch(FocusButton);
     }
 
+    // ---- Its text (feature 0048, part 3) ----
+
+    private void BeginText()
+    {
+        LeaveText();
+        _said = _above = new DialogWords();
+        _under = new DialogWords();
+    }
+
+    private void LeaveText()
+    {
+        _selector.Follow(null);
+        _notice.Selection = null;
+        _place?.Selection.Dispose();
+        _place = null;
+        _dropRows?.Invoke();
+        _dropRows = null;
+        _surface.Show([]);
+    }
+
+    // The dialog is built: what it says is a place of its own, with a selection and a menu.
+    private void FollowText()
+    {
+        _above.Tell();
+        _under.Tell();
+        VirtualList? list = _fileList ?? _text;
+        PageArea above = new(_parts, _above.Labels), under = new(_parts, _under.Labels);
+        above.Show(_above.Row);
+        under.Show(_under.Row);
+        if (Presenter is not { Selecting: { } services } presenter)
+        {
+            return;
+        }
+
+        IVirtualListSource[] read = list?.Source is { } lines ? [WordsRow.Only(_above.Row), lines, WordsRow.Only(_under.Row)] : [WordsRow.Only(_above.Row), WordsRow.Only(_under.Row)];
+        JoinedRows rows = new(read);
+        _dropRows = rows.Dispose;
+        ThreadSelection selection = new(rows, services.Ui, services.Time, services.Clipboard, services.Primary) { Failed = services.Failed, Places = presenter.Places };
+        selection.Announced += ScreenReader.Announce;
+        _place = new SelectablePlace(selection, _menu, presenter.Keyboard, presenter.Places)
+        {
+            Time = services.Time,
+            Markdown = services.Markdown,
+
+            // It is on top of all there is.
+            IsUnderAnother = static () => false,
+            Held = Hold,
+            GivesKeysBack = () =>
+            {
+                FocusButton();
+                return true;
+            },
+        };
+        _surface.Show(list is null ? [above, under] : [above, new ListArea(list), under]);
+        _selector.Follow(_place);
+        _notice.Selection = selection;
+    }
+
+    // The selection is told of each press in the dialog before what is pressed, and so is this.
+    private void TellOfPresses()
+    {
+        TextDrag drag = TextDrag.GetDrag(_box)!;
+        TextDrag.SetDrag(_box, new TextDrag
+        {
+            Pressed = (spot, count) =>
+            {
+                ComeTo(spot);
+                return drag.Pressed(spot, count);
+            },
+            Moved = drag.Moved,
+            Released = drag.Released,
+            Broken = drag.Broken,
+        });
+        Func<PointerSpot, bool> second = SecondPress.GetPressed(_box)!;
+        SecondPress.SetPressed(_box, spot =>
+        {
+            ComeTo(spot);
+            return second(spot);
+        });
+    }
+
+    // Whoever presses the field, the checkbox or a finding has come for the dialog. The press takes the keys from the shell, which would look like the shell's end.
+    private void ComeTo(PointerSpot spot)
+    {
+        if (_typing is not null
+            && new VisualElement?[] { _field, _check?.Button }.Concat(_findings.Select(static finding => finding.Button)).Any(stop => stop is not null && _surface.BoundsOf(stop).Contains(spot.X, spot.Y)))
+        {
+            TakeKeys();
+        }
+    }
+
+    private void Hold(bool on)
+    {
+        // Whoever selects in it has come to it: Ctrl+C is not for the shell that still had the keys.
+        if (on && _typing is not null)
+        {
+            TakeKeys();
+        }
+
+        Presenter?.Hold(on);
+    }
+
+    private void OnMenuChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName != nameof(ThreadTextMenu.IsOpen))
+        {
+            return;
+        }
+
+        _menuView.Items = _menu.Items;
+        _menuCover.IsVisible = _menuView.IsVisible = _menu.IsOpen;
+        if (_menu.IsOpen && Presenter is { } presenter)
+        {
+            // Before the menu takes the keyboard: it is given back to where it is here.
+            _ = SayWhatHasTheKeyboard();
+            TextMenuCorner.Show(_menu, _menuView, this, _box, presenter.Keyboard);
+        }
+    }
+
+    /// <summary>A text of the dialog, with the label that shows it.</summary>
+    /// <param name="isOutside">Not Saffron's words: what looks like a code in it can be one that Saffron put there.</param>
+    private SelectableLabel Said(SelectableLabel label, string text, string before = DialogWords.Alone, bool isOutside = false) =>
+        _said.Say(label, new RowPart(0, text, before) { MayHoldCodes = isOutside });
+
     private void Remember()
     {
         _restoreFocus = CaptureFocus?.Invoke();
         _focusPlace = KeyboardPlace.Around(this);
+    }
+
+    // The shell lost them by itself: it ended, or its own key left it. After this turn (GTK4's backend runs a plain Dispatch
+    // from the UI thread at once), as the platform says what has the keyboard only then: a window at the back takes them for a while only.
+    private void OnShellKeysChanged() => Dispatcher.DispatchDelayed(TimeSpan.Zero, () =>
+    {
+        if (_typing is { HasKeys: false } typing && !KeyboardFocus.IsIn(typing) && Presenter is { Current: { } request } presenter)
+        {
+            // What is typed on was for the shell: not into a field, where Enter would save it, and no yes for a moment (infosec L-3).
+            presenter.Hold(false);
+            KeepBehindOut(true);
+            GiveToTheNo(presenter, request);
+        }
+    });
+
+    private void LeaveShell(Terminal.ShellTerminal typing)
+    {
+        typing.KeysChanged -= OnShellKeysChanged;
+        _typing = null;
     }
 
     // The user came for a dialog that opened without the keys.
@@ -205,9 +414,10 @@ public sealed class DialogHost : ContentView
     {
         if (_typing is { } typing)
         {
-            _typing = null;
+            LeaveShell(typing);
             typing.GiveKeysAway();
             Remember();
+            KeepBehindOut(true);
         }
 
         FocusButton();
@@ -217,11 +427,12 @@ public sealed class DialogHost : ContentView
     {
         if (_typing is { } typing)
         {
-            _typing = null;
-            if (!typing.HasKeys && typing.Aside is { } aside)
+            LeaveShell(typing);
+            if (!typing.HasKeys && (typing.Aside is not { } aside || !TooltipPresenter.IsShown(aside) || !KeyboardStop.Focus(aside)))
             {
-                // Its button was pressed, which took them.
-                KeyboardStop.Focus(aside);
+                // Its button was pressed, which took them, or the shell is gone. With its bar hidden too, which GTK takes
+                // for one that can have them, they go to the message, and not to what the platform finds next.
+                _ = FocusElsewhere?.Invoke();
             }
 
             return;
@@ -243,6 +454,7 @@ public sealed class DialogHost : ContentView
 
     private void Build(DialogRequest request)
     {
+        BeginText();
         _parts.Clear();
         _buttons.Clear();
         _findings.Clear();
@@ -266,6 +478,7 @@ public sealed class DialogHost : ContentView
         if (request.File is { } file)
         {
             BuildFile(request, file);
+            FollowText();
             return;
         }
 
@@ -275,7 +488,7 @@ public sealed class DialogHost : ContentView
         _parts.Add(title);
         if (request.Caption is { } caption)
         {
-            _parts.Add(Quiet(caption, TextStyles.Mono11));
+            _parts.Add(Quiet(caption, TextStyles.Mono11, DialogWords.Under));
         }
 
         if (request.Link is { } link)
@@ -293,9 +506,9 @@ public sealed class DialogHost : ContentView
             {
                 VerticalStackLayout points = new() { Spacing = 0 };
                 DesignId.SetId(points, "ul:dialog points");
-                foreach (string point in request.Points)
+                for (int index = 0; index < request.Points.Count; index++)
                 {
-                    points.Add(PointRow(point));
+                    points.Add(PointRow(request.Points[index], index == 0 ? DialogWords.Alone : DialogWords.Under));
                 }
 
                 _parts.Add(points);
@@ -321,7 +534,7 @@ public sealed class DialogHost : ContentView
 
         if (request.Closing is { } closing)
         {
-            Label last = new() { Text = closing };
+            SelectableLabel last = Said(new SelectableLabel(), closing);
             last.SetDynamicResource(StyleProperty, TextStyles.BodyLoose);
             last.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
             DesignId.SetId(last, "p:dialog closing");
@@ -330,7 +543,7 @@ public sealed class DialogHost : ContentView
 
         if (request.Reminder is { } reminder)
         {
-            _parts.Add(Quiet(reminder, TextStyles.CaptionWrap));
+            _parts.Add(Quiet(reminder, TextStyles.CaptionWrap, DialogWords.Alone));
         }
 
         if (request.Field is { } field)
@@ -374,11 +587,12 @@ public sealed class DialogHost : ContentView
         }
 
         _parts.Add(row);
+        FollowText();
     }
 
-    private static Label Quiet(string words, string style)
+    private SelectableLabel Quiet(string words, string style, string before)
     {
-        Label label = new() { Text = words };
+        SelectableLabel label = Said(new SelectableLabel(), words, before, isOutside: true);
         label.SetDynamicResource(StyleProperty, style);
         label.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
         return label;
@@ -401,9 +615,9 @@ public sealed class DialogHost : ContentView
         return row;
     }
 
-    private static Grid PointRow(string words)
+    private Grid PointRow(string words, string before)
     {
-        Label mark = Words("\u2022"), text = Words(words);
+        Label mark = Words("\u2022", before), text = Words(words, " ");
         mark.HorizontalOptions = LayoutOptions.End;
         mark.Margin = Metrics.Dialog.PointMarkMargin;
         AutomationProperties.SetIsInAccessibleTree(mark, false);
@@ -412,9 +626,9 @@ public sealed class DialogHost : ContentView
         row.Add(text, 1);
         return row;
 
-        static Label Words(string words)
+        Label Words(string words, string before)
         {
-            Label label = new() { Text = words };
+            SelectableLabel label = _said.Say(new SelectableLabel(), new RowPart(0, words, before) { IsOfLine = true, MayHoldCodes = true });
             label.SetDynamicResource(StyleProperty, TextStyles.DialogPoint);
             label.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
             return label;
@@ -435,10 +649,10 @@ public sealed class DialogHost : ContentView
     /// </summary>
     private void AddLink(DialogRequest request, DialogLink link)
     {
-        _parts.Add(Named("Site", Literal(link.Host, TextStyles.ProposedName, "Color.TitleInk")));
+        _parts.Add(Named("Site", () => Literal(link.Host, TextStyles.ProposedName, "Color.TitleInk")));
         if (link.ReadableHost is { } readable)
         {
-            _parts.Add(Named("Reads as", Literal(readable, TextStyles.ProposedName, "Color.TitleInk")));
+            _parts.Add(Named("Reads as", () => Literal(readable, TextStyles.ProposedName, "Color.TitleInk", isOutside: true)));
         }
 
         if (link.Note is { } note)
@@ -447,9 +661,8 @@ public sealed class DialogHost : ContentView
         }
 
         AddWarnings(request);
-        Border area = Scrolled(
-            Literal(link.Address, TextStyles.Mono12Wrap, "Color.TextPrimary"), string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{link.Address.Length:N0} characters"), Metrics.LinkDialog.AddressMost, Metrics.LinkDialog.AddressPadding);
-        VerticalStackLayout address = Named("Address", area);
+        VerticalStackLayout address = Named("Address", () => Scrolled(
+            () => Literal(link.Address, TextStyles.Mono12Wrap, "Color.TextPrimary"), string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{link.Address.Length:N0} characters"), Metrics.LinkDialog.AddressMost, Metrics.LinkDialog.AddressPadding));
         address.Add(_addressCount);
         _parts.Add(address);
         _parts.Add(Paragraph(request.Body));
@@ -465,19 +678,24 @@ public sealed class DialogHost : ContentView
     }
 
     /// <summary>The one part of the dialog that scrolls (<see cref="FitAddress"/>).</summary>
+    /// <param name="make">Makes what is in it, whose texts are the ones that scroll.</param>
     /// <param name="beside">What is said under it while it scrolls.</param>
     /// <param name="most">The highest it gets.</param>
     /// <param name="padding">Round what scrolls.</param>
-    private Border Scrolled(View content, string beside, double most, Thickness padding)
+    private Border Scrolled(Func<View> make, string beside, double most, Thickness padding)
     {
+        int first = _said.Count;
+        View content = make();
         _address = content;
         _addressMost = most;
         _addressPadding = padding;
         AddressArea = new ScrollView { Orientation = ScrollOrientation.Vertical, Content = new Grid { Padding = padding, Children = { content } } };
+        SaidLabels labels = _said.Labels;
+        labels.Scrolled = [new ScrolledWords(AddressArea, first, _said.Count - 1, () => labels.Texts)];
         Border area = new() { StrokeThickness = Metrics.LinkDialog.AddressBorder, StrokeShape = new RoundRectangle { CornerRadius = Metrics.LinkDialog.AddressRadius }, Content = AddressArea };
         area.SetDynamicResource(Border.StrokeProperty, "Color.BorderLight");
         area.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
-        _addressCount = Caption(beside);
+        _addressCount = Captioned(new Label { Text = beside });
         _addressCount.IsVisible = false;
         return area;
     }
@@ -489,83 +707,96 @@ public sealed class DialogHost : ContentView
     /// stand in Geist Mono. Two warnings name something from outside in their own words, as plain text: the service of last time, and the project.</summary>
     private void AddDetails(DialogDetails details)
     {
-        VerticalStackLayout lines = new() { Spacing = Metrics.SignInDialog.LineGap };
-        foreach (DialogDetail detail in details.Lines)
-        {
-            lines.Add(detail.Kind switch
-            {
-                DialogDetailKind.Text => Sentence(detail.Words, "Color.TextSecondary"),
-                DialogDetailKind.Heading => Sentence(detail.Words, "Color.TitleInk"),
-                DialogDetailKind.Warning => WarningRow(Sentence(detail.Words, "Color.TitleInk")),
-                _ => LiteralRow(detail),
-            });
-        }
-
-        Border area = Scrolled(lines, details.MoreBelow, Metrics.SignInDialog.DetailsMost, Metrics.SignInDialog.DetailsPadding);
+        Border area = Scrolled(Lines, details.MoreBelow, Metrics.SignInDialog.DetailsMost, Metrics.SignInDialog.DetailsPadding);
         area.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
         area.SetDynamicResource(BackgroundColorProperty, "Color.Surface");
         DesignId.SetId(area, DetailsId);
         VerticalStackLayout part = new() { Spacing = Metrics.LinkDialog.CaptionGap, Children = { area, _addressCount! } };
         _parts.Add(part);
+
+        VerticalStackLayout Lines()
+        {
+            VerticalStackLayout lines = new() { Spacing = Metrics.SignInDialog.LineGap };
+            foreach (DialogDetail detail in details.Lines)
+            {
+                string before = lines.Count == 0 ? DialogWords.Alone : DialogWords.Under;
+                lines.Add(detail.Kind switch
+                {
+                    DialogDetailKind.Text => Sentence(detail.Words, "Color.TextSecondary", before),
+                    DialogDetailKind.Heading => Sentence(detail.Words, "Color.TitleInk", DialogWords.Alone),
+                    DialogDetailKind.Warning => WarningRow(Sentence(detail.Words, "Color.TitleInk", before)),
+                    _ => LiteralRow(detail, before),
+                });
+            }
+
+            return lines;
+        }
     }
 
-    private static Label Sentence(string words, string colour)
+    private SelectableLabel Sentence(string words, string colour, string before = DialogWords.Alone)
     {
-        Label sentence = new() { Text = words, TextType = TextType.Text, LineBreakMode = LineBreakMode.CharacterWrap, StyleClass = [ControlClasses.NoHyphens] };
+        SelectableLabel sentence = new() { TextType = TextType.Text, LineBreakMode = LineBreakMode.CharacterWrap, StyleClass = [ControlClasses.NoHyphens] };
         sentence.SetDynamicResource(StyleProperty, TextStyles.CaptionLoose);
         sentence.SetDynamicResource(Label.TextColorProperty, colour);
-        return sentence;
+        return Said(sentence, words, before, isOutside: true);
     }
 
-    private static View LiteralRow(DialogDetail detail)
+    private View LiteralRow(DialogDetail detail, string before)
     {
-        Label words = Literal(detail.Words, TextStyles.WordWrap, "Color.TitleInk");
-        words.TextType = TextType.Text;
         if (detail.Label is { } label)
         {
-            Label what = new() { Text = label };
+            SelectableLabel what = _said.Say(new SelectableLabel(), new RowPart(0, label, before) { IsOfLine = true });
             what.SetDynamicResource(StyleProperty, TextStyles.WordLabel);
             what.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            SelectableLabel value = Literal(detail.Words, TextStyles.WordWrap, "Color.TitleInk", SaidParts.Beside, isOutside: true, isOfLine: true);
             Grid fact = new() { ColumnSpacing = Metrics.SignInDialog.FactGap, ColumnDefinitions = [new ColumnDefinition(Metrics.SignInDialog.FactLabelWidth), new ColumnDefinition(GridLength.Star)] };
             fact.Add(what, 0);
-            fact.Add(words, 1);
+            fact.Add(value, 1);
             return fact;
         }
 
-        return new WrapRow { Spacing = Metrics.Dialog.WarningGap, Children = { words, new TagPill { Text = detail.Tag ?? string.Empty } } };
+        return new WrapRow { Spacing = Metrics.Dialog.WarningGap, Children = { Literal(detail.Words, TextStyles.WordWrap, "Color.TitleInk", before, isOutside: true), new TagPill { Text = detail.Tag ?? string.Empty } } };
     }
 
-    private static VerticalStackLayout Named(string caption, View what)
+    private VerticalStackLayout Named(string caption, Func<View> what)
     {
         VerticalStackLayout named = new() { Spacing = Metrics.LinkDialog.CaptionGap };
-        named.Add(Caption(caption));
-        named.Add(what);
+        named.Add(Caption(caption, DialogWords.Alone));
+        named.Add(what());
         return named;
     }
 
     /// <summary>What matters least here has one line, with its caption on it: the longest address there is must leave the buttons in the smallest window.</summary>
-    private static Grid Beside(string caption, string words)
+    private Grid Beside(string caption, string words)
     {
-        Label text = Paragraph([new DialogRun(words)]);
+        Label what = Caption(caption, DialogWords.Alone);
+        SelectableLabel text = _said.Say(
+            new SelectableLabel { StyleClass = [ControlClasses.NoHyphens] }, new RowPart(0, words, SaidParts.Beside) { IsOfLine = true, MayHoldCodes = true },
+            static (words, width) => DrawnLetters.CutEnd(words, width, TextStyles.SizeOf(TextStyles.BodyWrap)));
+        text.SetDynamicResource(StyleProperty, TextStyles.BodyWrap);
+        text.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
         text.LineBreakMode = LineBreakMode.TailTruncation;
         Grid named = new() { ColumnDefinitions = [new ColumnDefinition(Metrics.LinkDialog.CaptionWidth), new ColumnDefinition(GridLength.Star)] };
-        named.Add(Caption(caption), 0);
+        named.Add(what, 0);
         named.Add(text, 1);
         return named;
     }
 
-    private static Label Caption(string text)
+    private SelectableLabel Caption(string text, string before) => (SelectableLabel)Captioned(Said(new SelectableLabel(), text, before));
+
+    private static Label Captioned(Label caption)
     {
-        Label caption = new() { Text = text };
         caption.SetDynamicResource(StyleProperty, TextStyles.CaptionWrap);
         caption.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
         return caption;
     }
 
     /// <summary>Text that is copied and read letter by letter: Geist Mono, wrapped at any character, with no hyphen put in.</summary>
-    private static Label Literal(string text, string style, string colour)
+    private SelectableLabel Literal(string text, string style, string colour, string before = DialogWords.Under, bool isOutside = false, bool isOfLine = false)
     {
-        Label label = new() { Text = text, StyleClass = [ControlClasses.NoHyphens] };
+        SelectableLabel label = _said.Say(
+            new SelectableLabel { StyleClass = [ControlClasses.NoHyphens] },
+            new RowPart(0, text, before) { IsLiteral = true, IsCode = true, MayHoldCodes = isOutside, IsOfLine = isOfLine });
         label.SetDynamicResource(StyleProperty, style);
         label.SetDynamicResource(Label.TextColorProperty, colour);
         label.LineBreakMode = LineBreakMode.CharacterWrap;
@@ -611,8 +842,6 @@ public sealed class DialogHost : ContentView
     // One row per line in a list, as a file's: a paste can be a million characters long.
     private void AddText(DialogText text)
     {
-        VirtualRows<FileLine> rows = new();
-        rows.Reset(text.Rows);
         _text = new VirtualList
         {
             RowTemplate = FileLineRowTemplate.Instance,
@@ -620,7 +849,7 @@ public sealed class DialogHost : ContentView
             TopInset = Metrics.TextDialog.TextInset,
             BottomInset = Metrics.TextDialog.TextInset,
             FollowsTail = false,
-            Source = rows,
+            Source = FileLineRow.RowsOf(text.Rows),
         };
         _text.RowMeasured += _ => FitText();
         Border area = new() { StrokeThickness = Metrics.LinkDialog.AddressBorder, StrokeShape = new RoundRectangle { CornerRadius = Metrics.LinkDialog.AddressRadius }, Content = _text };
@@ -628,6 +857,7 @@ public sealed class DialogHost : ContentView
         area.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
         DesignId.SetId(area, TextId);
         _parts.Add(area);
+        _said = _under;
         FitText();
     }
 
@@ -653,10 +883,13 @@ public sealed class DialogHost : ContentView
         AddressArea = null;
     }
 
-    private static Label TitleFor(DialogRequest request)
+    private SelectableLabel TitleFor(DialogRequest request)
     {
-        Label title = new() { Text = request.Title };
-        title.SetDynamicResource(StyleProperty, request.LiteralTitle ? TextStyles.FileViewTitle : TextStyles.DialogTitle);
+        string style = request.LiteralTitle ? TextStyles.FileViewTitle : TextStyles.DialogTitle;
+        Func<string, double, string>? cut = request.LiteralTitle ? (text, width) => DrawnCells.CutEnd(text, Threads.ToolTargets.CharactersThatFit(width, TextStyles.SizeOf(style)))
+            : request.Details is not null ? (text, width) => DrawnLetters.CutEnd(text, width, TextStyles.SizeOf(style), isBold: true) : null;
+        SelectableLabel title = _said.Say(new SelectableLabel(), new RowPart(0, request.Title) { IsLiteral = request.LiteralTitle, IsCode = request.LiteralTitle, MayHoldCodes = true }, cut);
+        title.SetDynamicResource(StyleProperty, style);
         title.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
         if (request.LiteralTitle)
         {
@@ -717,7 +950,7 @@ public sealed class DialogHost : ContentView
             TopInset = Metrics.FileView.TextTop,
             BottomInset = Metrics.FileView.TextBottom,
             FollowsTail = false,
-            Source = LinesOf(file),
+            Source = FileLineRow.RowsOf(file.Lines),
         };
         DesignId.SetId(_fileList, FileTextId);
         // The colour is on what the list stands in, never on the list: GTK would paint it over the text's first and last 40 px wherever there is more.
@@ -729,13 +962,6 @@ public sealed class DialogHost : ContentView
         _parts.Add(rule);
         _parts.Add(ground);
         FitFileText();
-    }
-
-    private static VirtualRows<FileLine> LinesOf(DialogFile file)
-    {
-        VirtualRows<FileLine> rows = new();
-        rows.Reset(file.Lines);
-        return rows;
     }
 
     // DQ-193: the box is at most 80% of the window high; the text scrolls inside it.
@@ -813,7 +1039,9 @@ public sealed class DialogHost : ContentView
         {
             PressStart.SetBegan(button, isPointer =>
             {
-                if (Presenter?.PressBegan(index, isPointer) == false)
+                bool wasShown = KeyboardFocus.IsShownInPlatform?.Invoke() == true;
+                Presenter?.PressBegan(index, isPointer);
+                if (isPointer)
                 {
                     // Not at the click, as a press can end elsewhere and bring none, and not at Focused, which GTK4's backend raises for no button. On the next
                     // turn, as the platform moves the focus only after this: GTK4's backend runs a plain Dispatch from the UI thread at once.
@@ -821,6 +1049,11 @@ public sealed class DialogHost : ContentView
                     {
                         FocusButton();
                         Presenter?.FocusIsBack();
+                        if (wasShown)
+                        {
+                            // The press took the ring away, and Enter answers with this button.
+                            KeyboardFocus.KeepShownInPlatform?.Invoke(true);
+                        }
                     });
                 }
             });
@@ -835,6 +1068,62 @@ public sealed class DialogHost : ContentView
         return button;
     }
 
+    // False when the keyboard is on none of the stops; it is then given to the button that says no. A shell that still has the keys (DialogRequest.IsAskedFor) keeps them,
+    // and a platform that doesn't say what has the keyboard tells of each move instead.
+    private bool SayWhatHasTheKeyboard()
+    {
+        if (Presenter is not { Current: { } request } presenter || _typing is { HasKeys: true })
+        {
+            return true;
+        }
+
+        if (_field is not null && KeyboardFocus.IsIn(_field))
+        {
+            presenter.FieldFocusMoved();
+        }
+        else if (_check is not null && KeyboardFocus.IsIn(_check.Button))
+        {
+            presenter.CheckFocusMoved();
+        }
+        else if (_findings.FindIndex(static finding => KeyboardFocus.IsIn(finding.Button)) is >= 0 and int finding)
+        {
+            presenter.FindingFocusMoved(finding);
+        }
+        else if (_buttons.FindIndex(KeyboardFocus.IsIn) is >= 0 and int button)
+        {
+            presenter.FocusMoved(button);
+        }
+        else if (KeyboardFocus.IsInPlatform is not null)
+        {
+            GiveToTheNo(presenter, request);
+            return false;
+        }
+
+        return true;
+    }
+
+    private void GiveToTheNo(DialogPresenter presenter, DialogRequest request)
+    {
+        presenter.FocusMoved(request.CancelButton);
+        FocusButton();
+        KeyboardFocus.KeepShownInPlatform?.Invoke(true);
+    }
+
+    // Behind the dialog nothing can have the keyboard: not by an arrow, by Ctrl+Tab, or by a page that gives it to its message box meanwhile.
+    private void KeepBehindOut(bool isOut)
+    {
+        if (isOut == _isBehindOut || KeyboardFocus.KeepOutInPlatform is not { } keep || Parent is not Layout window)
+        {
+            return;
+        }
+
+        _isBehindOut = isOut;
+        foreach (VisualElement behind in window.Children.OfType<VisualElement>().Where(view => !ReferenceEquals(view, this)))
+        {
+            keep(behind, isOut);
+        }
+    }
+
     private void FocusButton()
     {
         if (Presenter is not { Current: not null } presenter || _typing is { HasKeys: true })
@@ -844,7 +1133,10 @@ public sealed class DialogHost : ContentView
 
         if (presenter.FieldFocused && _field is not null)
         {
-            _field.Focus();
+            if (KeyboardFocus.GiveToFieldInPlatform?.Invoke(_field) != true)
+            {
+                _field.Focus();
+            }
         }
         else if (presenter.FocusedFinding >= 0 && presenter.FocusedFinding < _findings.Count)
         {
@@ -872,7 +1164,8 @@ public sealed class DialogHost : ContentView
     /// </summary>
     private VerticalStackLayout FieldFor(DialogField spec)
     {
-        Label label = new() { Text = spec.Label };
+        // Never what is typed, nor what stands in its place (feature 0048, AC-21).
+        SelectableLabel label = Said(new SelectableLabel(), spec.Label);
         label.SetDynamicResource(StyleProperty, TextStyles.CaptionMedium);
         label.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
         Entry entry = new()
@@ -903,7 +1196,7 @@ public sealed class DialogHost : ContentView
         part.Add(box);
         if (spec.Hint is { } hint)
         {
-            part.Add(Sentence(hint, "Color.TextSecondary"));
+            part.Add(Sentence(hint, "Color.TextSecondary", DialogWords.Under));
         }
 
         if (spec.Problem is { } problem)
@@ -914,7 +1207,7 @@ public sealed class DialogHost : ContentView
         return part;
     }
 
-    private static Grid ProblemRow(string problem)
+    private Grid ProblemRow(string problem)
     {
         Microsoft.Maui.Controls.Shapes.Path icon = new() { VerticalOptions = LayoutOptions.Start, Margin = Metrics.Dialog.WarningIconMargin };
         Icon.SetData(icon, IconPaths.Cross);
@@ -922,7 +1215,7 @@ public sealed class DialogHost : ContentView
         Icon.SetStrokeWidth(icon, Metrics.Dialog.ProblemIconStroke);
         icon.SetDynamicResource(Microsoft.Maui.Controls.Shapes.Shape.StrokeProperty, "Color.Danger");
         AutomationProperties.SetIsInAccessibleTree(icon, false);
-        Label words = new() { Text = problem };
+        SelectableLabel words = Said(new SelectableLabel(), problem, DialogWords.Under);
         words.SetDynamicResource(StyleProperty, TextStyles.RefusalWrap);
         words.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
         Grid row = new()
@@ -941,8 +1234,8 @@ public sealed class DialogHost : ContentView
         foreach ((string what, string allows) in facts.Rows)
         {
             HorizontalStackLayout row = new() { Spacing = Metrics.Dialog.FactGap };
-            row.Add(Word(what, "Color.TextPrimary"));
-            row.Add(Word(allows, "Color.TextSecondary"));
+            row.Add(Word(what, "Color.TextPrimary", rows.Count == 0 ? DialogWords.Alone : DialogWords.Under));
+            row.Add(Word(allows, "Color.TextSecondary", SaidParts.Beside));
             rows.Add(row);
         }
 
@@ -961,9 +1254,9 @@ public sealed class DialogHost : ContentView
             _parts.Add(Sentence(note, "Color.TextSecondary"));
         }
 
-        static Label Word(string text, string colour)
+        Label Word(string text, string colour, string before)
         {
-            Label word = new() { Text = text };
+            SelectableLabel word = _said.Say(new SelectableLabel(), new RowPart(0, text, before) { IsOfLine = true });
             word.SetDynamicResource(StyleProperty, TextStyles.Sentence);
             word.SetDynamicResource(Label.TextColorProperty, colour);
             return word;
@@ -1155,7 +1448,7 @@ public sealed class DialogHost : ContentView
         return new CheckRow(button, box, tick, check.Text);
     }
 
-    private static Grid WarningRow(IReadOnlyList<DialogRun> runs) => WarningRow(Paragraph(runs));
+    private Grid WarningRow(IReadOnlyList<DialogRun> runs) => WarningRow(Paragraph(runs));
 
     private static Grid WarningRow(Label words)
     {
@@ -1175,16 +1468,24 @@ public sealed class DialogHost : ContentView
         return row;
     }
 
-    private static Label Paragraph(IReadOnlyList<DialogRun> runs)
+    private SelectableLabel Paragraph(IReadOnlyList<DialogRun> runs)
     {
         // A name longer than its line, an address's host or a title, goes on in the next one: it never runs out of the dialog.
-        Label label = new() { StyleClass = [ControlClasses.NoHyphens] };
+        SelectableLabel label = new() { StyleClass = [ControlClasses.NoHyphens] };
         label.SetDynamicResource(StyleProperty, TextStyles.BodyWrap);
         label.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
         label.LineBreakMode = LineBreakMode.CharacterWrap;
         FormattedString text = new();
+        List<TextPart> literals = [];
+        int at = 0;
         foreach (DialogRun run in runs)
         {
+            if (run.Style is DialogRunStyle.Mono or DialogRunStyle.Literal && run.Text.Length > 0)
+            {
+                literals.Add(new TextPart(at, run.Text.Length));
+            }
+
+            at += run.Text.Length;
             Span span = new() { Text = run.Text };
             switch (run.Style)
             {
@@ -1212,6 +1513,6 @@ public sealed class DialogHost : ContentView
         }
 
         label.FormattedText = text;
-        return label;
+        return _said.Say(label, new RowPart(0, string.Concat(runs.Select(static run => run.Text)), DialogWords.Alone) { Literals = literals, MayHoldCodes = true });
     }
 }

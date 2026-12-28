@@ -184,6 +184,9 @@ public sealed record AcceptProjectCommandsFile(string ProjectId, string Sha256) 
 /// </summary>
 public sealed record AcceptAgentProjectCommands(string ProjectId, string Sha256) : WriteOp;
 
+/// <summary>Feature 0047, round D: the user no longer accepts this project's commands file or an agent's commands, whatever their content: the next thread asks again.</summary>
+public sealed record WithdrawProjectCommandsAcceptance(string ProjectId) : WriteOp;
+
 /// <summary>
 /// Feature 0034, AC-8: <c>command-finder</c> ran for the project under <paramref name="Fingerprint"/> (<see cref="Projects.CommandFinder.RanUnder"/>);
 /// it is not run again while the project's marker files keep that fingerprint. The rest of the state is kept. Nothing is

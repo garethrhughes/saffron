@@ -1,0 +1,156 @@
+{
+  "frame": "SettingsSandbox.dc.html",
+  "note": "Feature 0047, round D. Infosec's sentences are longer than the frame's: under the switch it takes two lines, so the registries are judged from the field to add one, and the second section from its heading.",
+  "elements": [
+    {
+      "id": "header:top-bar",
+      "reference": "header:Saffron Search threads, agents and commands⌘KCtr"
+    },
+    {
+      "id": "button:Toggle side panel"
+    },
+    {
+      "id": "button:Search threads, agents and commands"
+    },
+    {
+      "id": "div:Window controls"
+    },
+    {
+      "id": "button:Minimise"
+    },
+    {
+      "id": "button:Maximise"
+    },
+    {
+      "id": "button:Close"
+    },
+    {
+      "id": "nav:Destinations"
+    },
+    {
+      "id": "button:New thread"
+    },
+    {
+      "id": "button:Workspace"
+    },
+    {
+      "id": "button:Workflows"
+    },
+    {
+      "id": "button:Agents and skills"
+    },
+    {
+      "id": "button:Run history"
+    },
+    {
+      "id": "button:Settings"
+    },
+    {
+      "id": "aside:Settings sections"
+    },
+    {
+      "id": "main",
+      "reference": "main:SandboxWhat commands can reach and read when age"
+    },
+    {
+      "id": "header:sandbox",
+      "reference": "header:SandboxWhat commands can reach and read when age"
+    },
+    {
+      "id": "h1:Sandbox"
+    },
+    {
+      "id": "section:Package registries",
+      "reference": "section:Package registriesLet commands reach package reg",
+      "compare": [
+        "x",
+        "y",
+        "w"
+      ]
+    },
+    {
+      "id": "h2:Package registries"
+    },
+    {
+      "id": "button:Let commands reach package registries",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:Remove registry.npmjs.org",
+      "reference": "button:Remove",
+      "anchor": "input:A registry to add"
+    },
+    {
+      "id": "button:Remove api.nuget.org",
+      "reference": "button:Remove#2",
+      "anchor": "input:A registry to add"
+    },
+    {
+      "id": "button:Remove pypi.org",
+      "reference": "button:Remove#3",
+      "anchor": "input:A registry to add"
+    },
+    {
+      "id": "button:Remove *.pythonhosted.org",
+      "reference": "button:Remove#4",
+      "anchor": "input:A registry to add"
+    },
+    {
+      "id": "button:Remove proxy.golang.org",
+      "reference": "button:Remove#5",
+      "anchor": "input:A registry to add"
+    },
+    {
+      "id": "input:A registry to add",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:Add registry",
+      "reference": "button:Add",
+      "anchor": "input:A registry to add"
+    },
+    {
+      "id": "section:Folders commands can read",
+      "reference": "section:Folders commands can read~/.dotnetRemove~/.nvmRe",
+      "compare": [
+        "x",
+        "w"
+      ]
+    },
+    {
+      "id": "h2:Folders commands can read",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:Remove ~/.dotnet",
+      "reference": "button:Remove#6",
+      "anchor": "h2:Folders commands can read"
+    },
+    {
+      "id": "button:Remove ~/.nvm",
+      "reference": "button:Remove#7",
+      "anchor": "h2:Folders commands can read"
+    },
+    {
+      "id": "input:A folder to add",
+      "anchor": "h2:Folders commands can read"
+    },
+    {
+      "id": "button:Add folder",
+      "reference": "button:Add#2",
+      "anchor": "h2:Folders commands can read"
+    }
+  ]
+}

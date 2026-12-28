@@ -1,7 +1,7 @@
 # 0048 — Selecting and copying text across a thread
 
 **Date:** 2026-12-27
-**Status:** Part 1 is built and reviewed (2026-12-27, at 7a22b0e2: code review PASS WITH COMMENTS, infosec APPROVED; the comments are taken up with part 2). Part 2, the menu, is built and reviewed (2026-12-28, at e6551ae3: code review PASS WITH COMMENTS, infosec REQUIRES CHANGES with 1 Medium and 3 Low; all fixed, and re-checked at 6b2ebc56: infosec APPROVED, code review PASS WITH COMMENTS). Part 3 is planned. Built after round A of feature 0047 and its tool rows, as both change the same rows. Infosec's design review, 2026-12-27: REQUIRES CHANGES (1 High, 5 Medium, 2 Low), all taken into the criteria below.
+**Status:** Part 1 is built and reviewed (2026-12-27, at 7a22b0e2: code review PASS WITH COMMENTS, infosec APPROVED; the comments are taken up with part 2). Part 2, the menu, is built and reviewed (2026-12-28, at e6551ae3: code review PASS WITH COMMENTS, infosec REQUIRES CHANGES with 1 Medium and 3 Low; all fixed, and re-checked at 6b2ebc56: infosec APPROVED, code review PASS WITH COMMENTS). Part 3 is being built in two steps: a, the cards, dividers, headers and returned blocks, is built (2026-12-28, at e96db821: infosec APPROVED WITH COMMENTS, code review BLOCK with 3 Major and 4 smaller, all fixed after it); b, the Changes panel, files, a stage's detail and dialogs, is built and reviewed (2026-12-28, at cb6a5b65 and 720a33dd; at 537a90c4 code review PASS WITH COMMENTS, both Majors and all Minors closed; infosec's re-check APPROVED WITH COMMENTS, all code findings closed); what came after 537a90c4, the dialogs' focus and the merge with round D of feature 0047, is reviewed too (at 429f72d4: code review PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS; what they leave comes as a small change of its own). The owner accepted part 3's words in PIA 0001 (2026-12-28: "Yes to all 3"). Built after round A of feature 0047 and its tool rows, as both change the same rows. Infosec's design review, 2026-12-27: REQUIRES CHANGES (1 High, 5 Medium, 2 Low), all taken into the criteria below.
 **Asked for by the owner** (Gareth Hughes, 2026-12-27, to the designer): "ideally all text should be highlightable but currently only one row at a time"
 **Specification:** [DELTA-2026-12-27-text-selection](../design/DELTA-2026-12-27-text-selection.md) and its answer sheet `docs/design/TextSelection.dc.html`. It replaces feature 0041's known limit that one cell or one block is selected at a time.
 
@@ -15,10 +15,10 @@ Each part is built, reviewed and merged by itself.
 
 ## Criteria
 
-- **AC-1.** A thread has one selection. Its two ends are places in the content (the item, its part, the letter), never in a view. It runs in reading order through what the delta calls text, and passes over what it names.
+- **AC-1.** Each place has one selection (a thread, the Changes panel, a file, a stage's detail, a dialog), and the window shows one at a time, but for the terminal's (DQ-470). Its two ends are places in the content (the item, its part, the letter), never in a view. It runs in reading order through what the delta calls text, and passes over what it names.
 - **AC-2.** The pointer and keys do what the delta's table says. A press within 8 px opens a row or asks about a link as today; a longer one selects, and opens nothing.
 - **AC-3.** Copy is made from the content, so rows without a view are in it: nothing missing, nothing twice, in the delta's plain form, or as Markdown.
-- **AC-4.** What is copied is the string that is drawn, never the text it was made from. In a command, an output and a card a hidden character is its code (`\u{XXXX}`). In a reply it is U+FFFD, and the joiners, variation selectors and soft hyphens that replies keep are kept. In the user's own message hidden characters are drawn, and so copied, by the reply's rule. A "…" or a cut marker is copied as drawn.
+- **AC-4.** What is copied is the string that is drawn, never the text it was made from. It is as drawn in that place. In a command, an output, and a card's command, input, server description, tool name, folder and reason, a hidden character is its code (`\u{XXXX}`). A diff draws, and gives, its tag. Returned values, a gate's fields, files, commit rows and a remote's name draw U+FFFD. In a reply it is U+FFFD, and the joiners, variation selectors and soft hyphens that replies keep are kept. In the user's own message hidden characters are drawn, and so copied, by the reply's rule. A "…" or a cut marker is copied as drawn.
 - **AC-4a. Copy command** gives the command from `ToolCallItem.Run`, as the approval card drew it, never `Target`: without "$ ", status or output, and with no line end at its end; line ends inside stay as LF. It is offered only for a command that ran or runs, not for one that was denied or refused; that one's text can still be selected. A command too long to be held whole isn't copied in part: the entry is dimmed and says why.
 - **AC-4b. More than was seen.** After a copy that holds a command of several lines, or text that wasn't on screen, Saffron says so where the user looks, such as "Copied 12 lines, more than the row shows." (Infosec offered this or a dialog before each such copy; the line is chosen, as copying runs nothing.)
 - **AC-4c. Copy as Markdown** is made in Core, from the text after hidden characters were replaced, never from the raw message; the UI neither builds nor parses it. Beyond what is drawn it holds only Markdown's own marks, a code block's language, and a link's title and address: the canonical address that the link's dialog shows, copies and opens. A target that can't be opened stays the text that is drawn. A test over replies with comments, raw HTML, reference links, entities and hidden characters checks that every character is drawn, a mark, or one of those three.
@@ -30,8 +30,8 @@ Each part is built, reviewed and merged by itself.
   - A press that began as a selection never presses a button or a link where it ends. A press that began on a button never selects. The second and third press of a double or triple press never press anything.
   - If the pointer's grab breaks, the window loses focus or the button's release is never seen, the drag is over and nothing is pressed.
   - Selecting never moves focus to a card's button. Enter and Space answer a card only when the user has moved focus there. An open menu over a card counts as a cover.
-- **AC-6a.** With a selection, Escape only lets go of it: it doesn't deny a card, close a dialog or panel, or stop a thread. A held Escape does nothing more; the next press does its usual work.
-- **AC-7.** A selection never runs from the thread into a panel, the terminal or a dialog, or back. The terminal keeps the rules of features 0044 and 0045. A password field, a value typed in one, and a part of an imported file shown with Show are never in a selection, in Ctrl+A, in this menu or in the primary selection. In a dialog only Saffron's own labels can be selected. The Settings pages stay as they are and are outside this feature.
+- **AC-6a.** With a selection in the place on top (AC-20), Escape only lets go of it: it doesn't deny a card, close a dialog or panel, or stop a thread. A held Escape does nothing more; the next press does its usual work.
+- **AC-7.** A selection never runs from the thread into a panel, the terminal or a dialog, or back. The terminal keeps the rules of features 0044 and 0045. A password field, a value typed in one, and a part of an imported file shown with Show are never in a selection, in Ctrl+A, in this menu or in the primary selection. In a dialog only what it draws as text can be selected, never a field or its value. The Settings pages stay as they are and are outside this feature.
 - **AC-8.** The clipboard is written only on the user's own copy. Linux's primary selection gets only what the user took by dragging, by a double or triple press or with Shift, once, when the button or key comes up; Ctrl+A doesn't write it. When the selection goes, Saffron clears it if it is still Saffron's. Both get plain text only.
 - **AC-8a.** Nothing selected or copied is stored. No log, exception or `ToString` holds it; an error in copying logs its type only; a screen reader is told a count, never the text. A test with a canary string holds this.
 - **AC-9.** The delta's "To check" list passes, with Ctrl+A in a thread of 5,000 items measured. Nothing but view-state deltas runs on the UI thread.
@@ -65,7 +65,7 @@ Each part is built, reviewed and merged by itself.
 - **AC-6c.** A right-click never presses, opens, answers or starts a drag, and gives no card's button the focus. When the menu closes, focus goes back where it was; if that has gone, to the thread and never to a card's button.
 - **AC-6d.** Escape with the menu open only closes the menu: the selection stays, no card is denied and no thread stops. A held Escape does nothing more.
 - **AC-6e.** The menu closes, and does nothing, when the thread is switched or hidden or a dialog opens.
-- **AC-7a.** In part 2 the menu opens only on the thread's own text and rows. On a card, a dialog, a password field or the terminal, this menu doesn't open.
+- **AC-7a.** Replaced by AC-17 (part 3). In part 2 the menu opened only on the thread's own text and rows, never on a card.
 - **AC-8b.** Opening the menu or choosing an entry never writes the primary selection, and Select all here is the same as Ctrl+A. A right-click outside the selection lets go of it, which clears the primary selection if it is Saffron's; one on the selection changes nothing.
 - **AC-8c.** The entries' names, tooltips and accessible names are fixed words and never hold the text, the command or an address. Why an entry is dimmed is told to a screen reader too. The canary test covers the menu, its notices and the log.
 
@@ -131,10 +131,10 @@ The severity is what breaking one would be.
   - The canary test covers a card's command and input, a returned value, a diff line, a file line, what a stage was given, and a dialog's text and address. It also covers every new record's `ToString`.
 - **AC-26 (Medium). Copy as Markdown from the new rows.** A command, input, returned value, JSON, diff or file goes in a code block under AC-4c.2. A card's other words are escaped under AC-4c.1. AC-4c.5's read-back test includes them.
 
-**What it changes in the criteria above, for part 3**
+**What it changes in the criteria above, for part 3** (their own text above has the changes)
 
 - **Unchanged:** AC-2, 3, 5, 6, 8, 8a, 9, 10; AC-4a with 4a.1 to 4a.3; AC-4b, 4c with 4c.1 to 4c.5, 4d, 4e, 4f, 4g; AC-6b to 6e; AC-8b, 8c. The part 2 rule that a key counts only while its button is in view also stays.
-- **To amend:**
+- **Amended:**
   - **AC-1:** each place has one selection, and the window shows one at a time (apart from DQ-470).
   - **AC-4:** "a card" gives codes only where codes are drawn. Returned values, gate fields, files, commit rows and remotes draw U+FFFD, and a diff draws tags. The rule is "as drawn in that place".
   - **AC-6a:** Escape acts on the place on top (AC-20).
@@ -210,11 +210,7 @@ The first figures here were 0.93 s and a longest turn of 150 to 170 ms, which th
 measured views for the rows at the old scroll offset, to keep what is still on the screen; but a page that comes in above pushes that down with its rows, so those were new rows nobody sees. An insertion above the view now
 leaves them out. The long drive fails when a turn of the UI thread is longer than 100 ms.
 
-**Until part 3**
-
-- Text in cards, dividers, step headers, returned blocks, Stages, Changes, files and dialogs still selects by itself, one label at a time, with GTK's own menu and Ctrl+C. Taking one lets go of the thread's selection, and the other way round.
-- A press on a card leaves the thread's selection as it is. A selection passes over cards.
-- The Copy buttons, and Ctrl+C on a table's stop, are as they were; since part 2 they have the size limit and the "Couldn't copy" of any other copy.
+**The Copy buttons**, and Ctrl+C on a table's stop, are as they were; since part 2 they have the size limit and the "Couldn't copy" of any other copy.
 
 **What differs from the delta**
 
@@ -346,6 +342,97 @@ on the merge.
 - DQ-475: The reason under a dimmed entry, and the words of the notices above: are they right?
 - DQ-476: Calls as a code block in Copy as Markdown: does that need saying anywhere?
 - DQ-477: The menu is the app's own, 240 wide, where the sheet draws 236. Is that right?
+
+## Part 3, as built
+
+2026-12-28, on main at 4da0734e. Step a: e96db821, d3282ff3 and, after its reviews, 5aa35e5e. Step b: cb6a5b65 and 720a33dd.
+
+**How it works**
+
+- **Any place, one selection.** `SelectablePlace` is a thread, the Changes panel, a tab of Stages or a dialog: its rows, its selection, its menu and what may lie over it. The window's places know each other, and one that begins to select lets go of
+  the others. A place that is hidden, alone or with what it is in, lets go too. A file is shown in a dialog, so it is the dialog's.
+- **What a row says is said once.** `CardTexts`, `RowTexts` and `DialogWords` give each text as a part, and the label gets its text from the part. A part says whether it is code, whether it may hold codes of Saffron's, and how it
+  is joined to the one before. A dialog has no list of views to walk: a text that nobody gave to `DialogWords` is in no copy, which is how a field, its value, the findings and the buttons stay out.
+- **Cut in the content.** `DrawnCells` (Geist Mono) and `DrawnLetters` (Geist) reckon what fits, never less than is drawn, and the "…" is part of the text.
+- **Nothing selects by itself.** `SelectableLabel` has no switch for it any more, and GTK's own selection is off for each. One that is given to no place can't be selected at all.
+- **One copy in the window.** The last one that was asked for wins, whichever place it is of. One that is still being made when its place is hidden, closed or switched is dropped; switched means another tab or another thread, as a copy that was asked for before another file is opened in Changes still comes.
+- **A large copy doesn't hang the app.** GTK 4.22.4 waited for itself for ever once another program read a large text from the app's clipboard, over X11 (from some 256 KB) and Wayland. GTK's own fields still do. The text is there as bytes now, for the clipboard, the primary selection and the terminal (`ClipboardWriting.cs`, `ClipboardWritingTests`; seen with 20,000 lines in the drive).
+- **A dialog isn't answered.** Its presenter is told while a button is down or its text menu is open; until 400 ms after that only Cancel answers, by pointer or key. Selecting leaves the keyboard where it was.
+- **The button with the keyboard answers, and its ring shows it.** GTK moves the keyboard by itself, with an arrow or a press, and tells nobody: a dialog answered Enter with the button it had last given it to, so that after Tab and Left the ring was on Cancel and Enter pushed. The dialog now asks what has the keyboard before a key, a press or its menu is dealt with. When none of its stops has it, Enter and Space answer nothing and the keyboard goes to the button that says no; while a shell keeps its keys from a dialog nobody asked for, they stay the shell's; when it ends under one, the keyboard goes to the no and not to the dialog's field, and the wait before an answer begins again, as what is typed on was for the shell. A press in the field, on the checkbox or on a finding comes for the dialog and takes the keys. After it closes, with that shell's bar gone too, the message has the keyboard. All four arrows are the dialog's own: Left and Right go between the buttons, Up and Down between them and what is over them, or scroll; none goes round or leaves. What is behind a dialog can't have the keyboard at all (`KeyboardIsKeptOut.cs`), so nothing typed gets there. A press of an answer that is dragged off gives the keyboard back. A key that moves it draws the ring and keeps it for as long as the dialog shows (GTK takes it away after 3 s), as does a give-back where it was drawn before the press; in a dialog where no key was used yet, none is drawn. Older than this feature, and in every dialog with more than one button. A card has no such memory: Enter and Space on its buttons are GTK's own.
+- **The menu** in all of these places and on cards has Copy, Copy as Markdown and Select all, on a selection only. A right-click on a card or a panel with nothing selected opens nothing.
+
+**Where each criterion is held** (`tests/Saffron.UI.Tests/Selecting` unless named)
+
+| Criterion | Test |
+|---|---|
+| AC-11 | `CardSelectionTests.No_button_of_a_card_is_pressed_by_a_selection_nor_selects`, `Several_presses_on_a_cards_text_...`, `A_press_on_a_button_of_the_failure_card_...`; the cards' drive, over each button of seven cards |
+| AC-12 | `CardSelectionTests.A_command_that_a_drag_scrolls_through_is_not_seen`, `A_box_that_a_drag_scrolls_to_its_end_is_not_seen`, `What_comes_by_while_a_selection_is_held_is_not_read`, `A_highlight_changes_no_size_...`; the cards' drive with 5,000 lines |
+| AC-13 | `CardSelectionTests.The_keys_of_a_selection_answer_no_card` |
+| AC-14 | `SaidTextTests.A_row_copies_what_it_says_...`, `A_copy_that_holds_a_code_says_so`, `What_only_looks_like_a_code_...`, `What_an_agent_wrote_as_a_code_...`; `EventProjectionTests`, `NetworkCommandTests`, `ProjectCommandsTrustTests` (Engine) |
+| AC-15 | The long command is copied whole: the cards' drive. That it still has to be read: the same, and AC-12's tests |
+| AC-16 | `CardSelectionTests.A_card_made_again_for_the_same_request_...`, `A_card_that_says_another_thing_or_is_gone_...`, `Another_request_that_says_the_same_...` |
+| AC-17 | `CardSelectionTests.The_menu_has_the_selections_entries_on_a_card_...`, `Every_kind_of_row_says_whether_it_has_entries_of_its_own`, `ChangesSelectionTests.Its_menu_...`, `DialogSelectionTests.Its_menu_...` |
+| AC-18 | `SaidRowsTests.A_row_gives_each_text_it_draws_...`, `What_does_not_fit_is_cut_in_the_content`, `DrawnLettersTests`, `ChangesSelectionTests.What_is_copied_of_all_of_the_panel_...`, `ReplyLinkDialogTests`; the drives ask each label whether it cuts |
+| AC-19 | `ChangesSelectionTests.One_place_of_the_window_...`, `Another_file_or_a_closed_panel_lets_go_...`, `A_copy_still_being_made_is_dropped_as_the_panel_is_hidden`, `An_older_copy_of_one_place_never_takes_the_place_of_a_newer_one_of_another` (AC-4e), `StagesSelectionTests.Another_tab_or_the_way_back_...`, `DialogSelectionTests.One_place_of_the_window_...`, `A_new_dialog_has_nothing_of_the_one_before` |
+| AC-20, 6a | `CardSelectionTests.Under_a_dialog_copy_and_Escape_are_not_the_threads`, `StagesSelectionTests.The_tab_that_shows_has_the_keys_...`, `DialogSelectionTests.Escape_lets_go_of_the_selection_and_the_next_press_cancels` |
+| AC-21 | `DialogSelectionTests.What_is_typed_in_a_field_is_in_no_copy`, `A_press_on_the_field_is_the_fields`, `OwnSelectionGuardTests.No_page_of_Settings_has_a_selection` (an imported value shown with Show stands on such a page) |
+| AC-22 | `DialogSelectionTests.A_press_on_a_button_a_finding_or_the_checkbox_selects_nothing`, `Selecting_moves_no_focus_...`, `Nothing_but_Cancel_is_answered_while_a_selection_is_made_nor_for_a_moment_after`, `A_press_that_lets_go_of_a_selection_begins_the_wait_again`, `Cancel_is_answered_at_any_time`; `DialogKeysTests` (UI) and the drive: Enter and Space answer with the button that has the keyboard, and nothing when none has; the arrows stay in the dialog; `ShellPageTests.Keys_that_the_shell_loses_under_a_dialog_go_to_the_dialog`, `What_is_typed_on_as_a_shell_ends_under_a_dialog_is_not_the_fields`, `A_press_on_a_stop_of_a_dialog_takes_the_keys_from_the_shell`, `After_a_dialog_the_keys_of_a_shell_that_is_gone_go_to_its_bar_or_the_message`; `DialogKeyboardTests` (Platform.Linux) |
+| AC-23 | `DialogSelectionTests.A_links_address_is_copied_as_it_is_opened_...`, `A_text_to_read_is_copied_line_for_line_...`, `A_file_is_copied_with_its_name_...`, `FileLineRowTests` |
+| AC-24 | `ChangesSelectionTests.A_drag_over_the_diff_...`, `A_copy_with_no_tag_...`, `A_press_or_a_drag_that_begins_on_a_files_row_selects_nothing`, `StagesSelectionTests` |
+| AC-25, 8a | `OwnSelectionGuardTests` (no label selects by itself; its one named file is the handler that turns it off; no record prints text, a dialog's and a file's by a canary in each), `SaidTextTests.Nothing_that_names_itself_...`, `ChangesSelectionTests.No_name_of_a_row_holds_its_text`, `SaidRowsTests.No_text_is_in_a_name` |
+| AC-26 | `SaidTextTests.As_Markdown_...`, and the `As_Markdown_...` test of `ChangesSelectionTests`, `StagesSelectionTests` and `DialogSelectionTests` for what is code and what is text; `MarkdownWriterTests` (Core) for the fences, the escapes and reading it back |
+
+**Checked** at 9addcb95 (2026-12-28), before the merge with round D: the UI tests (5,269), those of Platform.Linux and Architecture, none failed; the drive in the thread, the cards, Changes, Stages, a file and dialogs at 1440x900 and 960x640 in the three themes. All of it held but one: at 960x640 a stage's values have no room to be drawn, with and without this feature (issue #100). Measured there:
+
+| What | The UI thread away |
+|---|---|
+| Ctrl+A in 4,998 items (223 ms until it is said) | 18 ms |
+| Their copy (81 ms) | 13 ms |
+| Ctrl+A and copy of a diff of 20,000 lines | 55 to 86 ms |
+| A drag over a command with 5,000 lines of output | 23 ms at most on a quiet machine, in every part of the drag (idle 4 ms, the wheel alone 16 ms); up to 273 ms while the machine was busy with other work |
+
+The eight places where the code would have gone wrong, each with a test that was red first:
+
+| Place | Test |
+|---|---|
+| 1, the menu on a card | `Every_kind_of_row_says_whether_it_has_entries_of_its_own` |
+| 2, keys under a dialog | `Under_a_dialog_copy_and_Escape_are_not_the_threads` |
+| 3, plain buttons and the field | `A_press_on_a_button_a_finding_or_the_checkbox_selects_nothing`, `A_press_on_the_field_is_the_fields` |
+| 4, the dialog's focus and wait | `Selecting_moves_no_focus_and_turns_and_opens_nothing`, `Nothing_but_Cancel_is_answered_...` |
+| 5, text cut by the label | `What_does_not_fit_is_cut_in_the_content`, `What_is_copied_of_all_of_the_panel_is_what_it_draws`, `A_file_is_copied_with_its_name_as_it_is_cut_...` |
+| 6, the markers of a diff | `A_drag_over_the_diff_copies_its_lines_without_their_markers_...` |
+| 7, split and empty lines | `FileLineRowTests.A_long_line_is_copied_as_one_and_an_empty_one_is_kept` |
+| 8, commands over 2,000 lines | The cards' drive: all 5,000 lines are copied, and a press on Allow once afterwards allows nothing |
+
+**Where the delta and a criterion disagree** (the criterion holds)
+
+- A drag that begins on a link: the delta selects. AC-11 selects nothing from a link on a card, and AC-24 nothing from a path link or a file's row. A link in a reply does select, as the delta says.
+- Copy as Markdown: the delta gives a call as in Copy. AC-26 puts commands, inputs, returned values, diffs and files in a block of code.
+- The menu: the delta names entries for a command and a reply. AC-17 gives a card, a divider, a header, a returned block, a panel and a dialog the selection's entries alone.
+- Escape and Ctrl+C: the delta says the window's selection. AC-20 gives them to the place on top, so under a dialog the thread's selection has neither.
+- Hidden characters: the delta copies each as its code. By AC-4 and AC-24 a diff gives its tag, and returned values, files and names U+FFFD where that is drawn.
+
+**Known limits**
+
+- Selecting tells each selected row that it is, on the UI thread: Ctrl+A in a file of 100,000 lines, about the most that Saffron reads, takes 18 to 41 ms there and the copy 6 to 20 ms (a debug build on a busy machine, without a window; one Ctrl+A of six took 126 ms). The code review measured 32 to 78 ms for Ctrl+A in a release build (12 runs, busy machine) and 60 to 260 ms in a debug build. The texts are put together off it. A selection held as a range instead would change every row and view that draws one, and how a selection follows rows that come and go: not done.
+- Another file in the Changes panel lets go of the selection, but a copy asked for before it still comes.
+- A text that is reckoned to be too long for its line is cut up to about 3% earlier than GTK would have.
+- When a shell ends under a dialog that only tells something, the next Return can close it unread: what was typed on was for the shell, and the dialog's one button has the keyboard.
+- A stage's conversation has replies and commands too, but its menu has the selection's entries alone: no Copy reply and no Copy command there.
+
+**Open questions for the designer** (part 3; built as said here)
+
+- DQ-486: The line that says which model answers, and the line that folds a loop's rounds, are passed over in the thread. Are they text?
+- DQ-487: "It holds codes in place of hidden characters." is what the notice says after a copy with a code or a tag. Are these the words?
+- DQ-488: Ctrl+A in Changes takes the status, the file list with its M, A and D, the notes and the diff. Should it take the diff alone?
+- DQ-489: The findings of a push or import dialog, their names too, are the words of a button that opens them, so they can't be selected. Should they be?
+- DQ-490: The header of an opened stage, a dialog's mark beside its title ("Read-only") and tags are passed over. Is that right?
+- DQ-491: "Line 214" between two parts of a diff is passed over, and leaves an empty line in the copy. Should the copy show that lines are missing there?
+- DQ-492: Ctrl+C with the keyboard in a dialog's field is the field's, also when text of the dialog is selected. In the thread the message box gives it to the thread's selection. Should a dialog do the same?
+- DQ-493: A panel and a dialog have a menu on a selection only. Should a right-click beside one offer Select all?
+- DQ-494: The notice of a copy from a dialog stands at the window's lower edge, over the scrim. Is that its place?
+- DQ-495: Ctrl+A in a file takes the path in its title too. Should it take the file alone?
+- DQ-496: The points of a dialog's list are copied with their "•", a reply's with "- ". Should they be the same?
 
 ## Privacy screening
 

@@ -5,6 +5,7 @@ using Saffron.Contracts.Changes;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Infrastructure;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Changes;
 
@@ -57,6 +58,29 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
     public VirtualRows<ChangedFileRow> Files { get; } = new();
 
     public VirtualRows<DiffLineRow> Lines { get; } = new();
+
+    /// <summary>What the panel says around its lists, each a row of the panel's selection (feature 0048, AC-19 and AC-24).</summary>
+    internal WordsRow StatusWords { get; } = new();
+
+    /// <inheritdoc cref="StatusWords"/>
+    internal WordsRow NoteWords { get; } = new();
+
+    /// <inheritdoc cref="StatusWords"/>
+    internal WordsRow EmptyWords { get; } = new();
+
+    /// <summary>All that the panel has to read, from top to bottom.</summary>
+    internal JoinedRows Reading => field ??= new JoinedRows(WordsRow.Only(StatusWords), Files, WordsRow.Only(NoteWords), Lines, WordsRow.Only(EmptyWords));
+
+    /// <summary>The panel as a place whose text can be selected; set by the thread it is of.</summary>
+    internal SelectablePlace? Selectable { get; set; }
+
+    partial void OnStatusTextChanged(string value) => StatusWords.Say([.. Said(value)]);
+
+    partial void OnEmptyTextChanged(string value) => EmptyWords.Say([.. Said(value)]);
+
+    partial void OnNotesChanged(IReadOnlyList<string> value) => NoteWords.Say([.. value.Select(static (note, index) => new RowPart(index, note, "\n"))]);
+
+    private static IEnumerable<RowPart> Said(string text) => text.Length > 0 ? [new RowPart(0, text)] : [];
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsThisRound), nameof(IsWholeThread), nameof(ThisRoundName), nameof(WholeThreadName))]
@@ -234,6 +258,8 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
         _isOpen = false;
         LetGo();
         Clear();
+        Selectable?.Selection.Dispose();
+        Reading.Dispose();
     }
 
     private void Observe()

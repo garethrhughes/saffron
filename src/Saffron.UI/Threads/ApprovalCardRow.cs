@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Connections;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Threads;
 
@@ -14,6 +15,14 @@ namespace Saffron.UI.Threads;
 /// </summary>
 public sealed partial class ApprovalCardRow : TranscriptRow
 {
+    internal override bool HasText => true;
+
+    internal override bool IsTextFixed => false;
+
+    internal override RowText TextAt(double width) => CardTexts.Of(this);
+
+    internal override bool Follows(TextRow before) => before is ApprovalCardRow card && card.Card.RequestSeq == Card.RequestSeq;
+
     private readonly Func<ApprovalCardRow, ApprovalAnswer, Task> _answer;
     private CardPointerGuard _guard;
 
@@ -42,11 +51,17 @@ public sealed partial class ApprovalCardRow : TranscriptRow
 
     /// <summary>What <see cref="Sight"/> is of: everything the card asks about that isn't Saffron's own.</summary>
     internal static string ContentOf(ApprovalCard card) => string.Join(
-        '\0', card.Input, card.Reason, card.StartFolder, card.Offer, card.Allowance, card.Source, card.Connection?.Agent, card.Connection?.Connection, card.Connection?.Project,
+        '\0', card.Input, card.Reason, card.StartFolder, card.Offer, card.ReachesAbstractSockets, card.Allowance, card.Source, card.Connection?.Agent, card.Connection?.Connection, card.Connection?.Project,
         card.Connection?.Tool, card.Connection?.Description, card.Connection?.Takes);
 
     /// <summary>Said while a part of it was never in view.</summary>
     public string OutOfView => Card.Connection is null && Card.Kind == ToolKind.Command ? RunSentences.CommandOutOfView : RunSentences.CallOutOfView;
+
+    /// <summary>What the card says of it, over its buttons; null when all of it was in view.</summary>
+    internal string? HeldSentence => Sight.IsHeld ? OutOfView : null;
+
+    /// <summary>The view was told that <see cref="Sight"/> changed: what the card says did too. The sight outlives the row, so the row doesn't listen to it.</summary>
+    internal void TellSight() => OnPropertyChanged(nameof(HeldSentence));
 
     internal IPressTiming Presses { get; }
 
@@ -89,7 +104,7 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     /// <summary>
     /// The agent's own words, as Core cleaned them, or empty when it gave none (DQ-36: the rule has a line of its own). On a
     /// network card they are marked as the agent's ("The agent says: …"), apart from Saffron's <see cref="Lead"/> (feature
-    /// 0024, infosec M-1; PLACEHOLDER, DQ-232).
+    /// 0024, infosec M-1; DQ-232).
     /// </summary>
     public string Body => string.IsNullOrWhiteSpace(Card.Reason) ? string.Empty
         : OffersNetwork ? RunSentences.AgentSays + Card.Reason.Trim()
@@ -97,12 +112,21 @@ public sealed partial class ApprovalCardRow : TranscriptRow
 
     public bool HasBody => Body.Length > 0;
 
+    /// <summary>DQ-232: what a network card says the network reaches, one thing a line; empty on any other. The last is Core's fact, never read from a sentence (feature 0047, D-S22).</summary>
+    public IReadOnlyList<string> Reaches => OffersNetwork ? RunSentences.NetworkReaches(Card.ReachesAbstractSockets) : [];
+
+    /// <summary>What stands over <see cref="Reaches"/>; empty on any other card.</summary>
+    public string ReachesLead => OffersNetwork ? RunSentences.NetworkReachesLead : string.Empty;
+
+    /// <summary>What stands under <see cref="Reaches"/>: the hidden folders stay hidden; empty on any other card.</summary>
+    public string ReachesEnd => OffersNetwork ? RunSentences.HiddenFoldersStayHidden : string.Empty;
+
     /// <summary>Saffron's own sentence that leads a network card, in a label of its own (feature 0024, AC-3, infosec M-1); empty on any other.</summary>
     public string Lead => OffersNetwork ? RunSentences.NetworkAsk : string.Empty;
 
     public bool HasLead => Lead.Length > 0;
 
-    /// <summary>For a workflow's run step: where its command came from, on its own line (infosec L-1; PLACEHOLDER, DQ-187). Empty otherwise.</summary>
+    /// <summary>For a workflow's run step: where its command came from, on its own line (infosec L-1; DQ-187). Empty otherwise.</summary>
     public string SourceSentence => Card.Source is RunCommandSource source ? RunSentences.RunSource(source) : string.Empty;
 
     public bool HasSource => Card.Source is not null;
@@ -120,10 +144,14 @@ public sealed partial class ApprovalCardRow : TranscriptRow
         : Warnings.Count == 0 ? RunSentences.ToolAsks : string.Empty;
 
     /// <summary>How long the input is, with the warn mark, when its box can scroll (review 0003, answer 3); null otherwise. Reckoned, so before the first paint.</summary>
-    public string? InputLength => HasBoxes && IsLongAt(NarrowWidth, Card.Input) ? LengthOfInput : null;
+    public string? InputLength => HasBoxes && (InputScrolls || IsLongAt(NarrowWidth, Card.Input)) ? LengthOfInput : null;
 
-    /// <summary>The same sentence, for a box that turns out to scroll once it is laid out (infosec L-3).</summary>
-    internal string LengthOfInput => RunSentences.LongInput(Card.Input.Length, Lines(Card.Input));
+    /// <summary>The input's box turned out to scroll once it was laid out, and wasn't reckoned to (infosec L-3): said of it from then on.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(InputLength))]
+    internal partial bool InputScrolls { get; set; }
+
+    private string LengthOfInput => RunSentences.LongInput(Card.Input.Length, Lines(Card.Input));
 
     /// <summary>The same of the server's text: always on a card that accepts a tool (security, L-3; row 28).</summary>
     public string? ServerLength => Card.Connection is ConnectionAsk ask ? ServerTextLength(ask) : null;
@@ -135,8 +163,8 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     public bool OffersAlwaysAllow => Card.Offer is ApprovalOfferKind.Exact or ApprovalOfferKind.Prefix or ApprovalOfferKind.ForThread;
 
     /// <summary>
-    /// Feature 0024, AC-3: a command that asks for the network: "Allow with network", "Run without network" (the Allow once
-    /// answer) and "Deny", and nothing to keep.
+    /// Feature 0024, AC-3: a command that asks for the network: "Run without network" (the Allow once answer), "Allow with
+    /// network" and "Deny", and nothing to keep (DQ-232).
     /// </summary>
     public bool OffersNetwork => Card.Offer == ApprovalOfferKind.Network;
 
@@ -208,7 +236,7 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     public static int Lines(string text) => text.Count(character => character == '\n') + 1;
 
     /// <summary>The buttons the card draws, in order.</summary>
-    public IReadOnlyList<string> ButtonLabels => OffersNetwork ? [RunSentences.AllowWithNetwork, RunSentences.RunWithoutNetwork, RunSentences.Deny]
+    public IReadOnlyList<string> ButtonLabels => OffersNetwork ? [RunSentences.RunWithoutNetwork, RunSentences.AllowWithNetwork, RunSentences.Deny]
         : [RunSentences.AllowOnce, .. OffersAlwaysAllow ? [AlwaysAllowLabel] : Array.Empty<string>(), .. OffersAcceptTool ? [RunSentences.AllowToolFromNowOn] : Array.Empty<string>(),
             .. OffersToolInThread ? [RunSentences.AllowToolInThread] : Array.Empty<string>(), .. OffersAllowance ? [RunSentences.AllowForThread] : Array.Empty<string>(), RunSentences.Deny];
 
@@ -251,6 +279,7 @@ public sealed partial class ApprovalCardRow : TranscriptRow
         if (previous.Card.RequestSeq == Card.RequestSeq)
         {
             _guard = previous._guard;
+            InputScrolls = previous.InputScrolls;
         }
     }
 

@@ -8,6 +8,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:c="clr-namespace:Saffron.UI.Controls"
              xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:s="clr-namespace:Saffron.UI.Selecting"
              xmlns:t="clr-namespace:Saffron.UI.Threads"
              x:Class="Saffron.UI.Threads.StagesPane"
              x:DataType="t:StagesViewModel">
@@ -212,7 +213,7 @@
                         </Grid.ColumnDefinitions>
                         <VerticalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Stages.ResultLeftGap}" VerticalOptions="Start">
                             <VerticalStackLayout x:Name="Fields" Spacing="0" />
-                            <Label x:Name="ResultNote" Style="{StaticResource Text.SentenceWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
+                            <c:SelectableLabel x:Name="ResultNote" Style="{StaticResource Text.SentenceWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
                             <!-- "What happened next" (RunView's card; DQ-192 draws the lines): the condition in Geist Mono, its
                                  result, then the sentence. -->
                             <Border x:Name="NextCard" d:DesignId.Id="div:What happened next" StrokeThickness="{x:Static d:Metrics+Stages.CardBorder}"
@@ -222,8 +223,8 @@
                                     <RoundRectangle CornerRadius="{x:Static d:Metrics+Stages.CardRadius}" />
                                 </Border.StrokeShape>
                                 <VerticalStackLayout Spacing="{x:Static d:Metrics+Stages.CardGap}">
-                                    <Label x:Name="NextTitle" Style="{StaticResource Text.Eyebrow}" TextColor="{DynamicResource Color.TextSecondary}" />
-                                    <Label x:Name="NextLine" Style="{StaticResource Text.Body}" LineBreakMode="WordWrap" />
+                                    <c:SelectableLabel x:Name="NextTitle" Style="{StaticResource Text.Eyebrow}" TextColor="{DynamicResource Color.TextSecondary}" />
+                                    <c:SelectableLabel x:Name="NextLine" Style="{StaticResource Text.Body}" LineBreakMode="WordWrap" />
                                 </VerticalStackLayout>
                             </Border>
                         </VerticalStackLayout>
@@ -236,13 +237,13 @@
                             <VerticalStackLayout Spacing="0">
                                 <Grid Padding="{x:Static d:Metrics+Stages.JsonTitlePadding}" ColumnDefinitions="*,Auto"
                                       ColumnSpacing="{x:Static d:Metrics+Stages.JsonTitleGap}">
-                                    <Label Grid.Column="0" x:Name="JsonTitle" Style="{StaticResource Text.Eyebrow}"
+                                    <c:SelectableLabel Grid.Column="0" x:Name="JsonTitle" Style="{StaticResource Text.Eyebrow}"
                                            TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
                                     <HorizontalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+Stages.JsonMarkGap}" VerticalOptions="Center">
                                         <Path c:Icon.Data="{x:Static c:IconPaths.Check}" c:Icon.Size="{x:Static d:Metrics+Stages.JsonMark}"
                                               c:Icon.StrokeWidth="{x:Static d:Metrics+Marks.GlyphStroke}" d:DesignId.Id="svg:Valid"
                                               Stroke="{DynamicResource Color.Ok}" VerticalOptions="Center" />
-                                        <Label x:Name="JsonMatches" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.Ok}"
+                                        <c:SelectableLabel x:Name="JsonMatches" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.Ok}"
                                                VerticalOptions="Center" />
                                     </HorizontalStackLayout>
                                 </Grid>
@@ -262,8 +263,8 @@
                  virtual list (infosec's final review of 4c, M-3), its height the rows' and at most the room left. -->
             <Grid Grid.Row="1" x:Name="GivenPage" IsVisible="False" Padding="{x:Static d:Metrics+Stages.BodyPadding}"
                   RowSpacing="{x:Static d:Metrics+Stages.GivenGap}" RowDefinitions="Auto,*">
-                <Label x:Name="GivenNote" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" />
-                <Label x:Name="GivenNothing" Style="{StaticResource Text.Body}" TextColor="{DynamicResource Color.TextSecondary}" />
+                <c:SelectableLabel x:Name="GivenNote" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" />
+                <c:SelectableLabel x:Name="GivenNothing" Style="{StaticResource Text.Body}" TextColor="{DynamicResource Color.TextSecondary}" />
                 <Border Grid.Row="1" x:Name="GivenBox" d:DesignId.Id="pre:given" StrokeThickness="0" BackgroundColor="{DynamicResource Color.TermBg}" VerticalOptions="Start"
                         Padding="{x:Static d:Metrics+Stages.GivenPadding}">
                     <Border.StrokeShape>
@@ -275,11 +276,12 @@
             </Grid>
 
             <c:VirtualList Grid.Row="1" x:Name="ToolList" IsVisible="False" SemanticProperties.Description="{Binding ToolCallsText}"
-                           RowTemplate="{x:Static t:TranscriptRowTemplate.Details}"
+                           RowTemplate="{x:Static t:TranscriptRowTemplate.Instance}"
                            TopInset="{x:Static d:Metrics+Transcript.PaddingTop}" FollowsTail="False" />
             <c:VirtualList Grid.Row="1" x:Name="MessageList" IsVisible="False" SemanticProperties.Description="{Binding ConversationText}"
-                           RowTemplate="{x:Static t:TranscriptRowTemplate.Details}"
+                           RowTemplate="{x:Static t:TranscriptRowTemplate.Instance}"
                            TopInset="{x:Static d:Metrics+Transcript.PaddingTop}" FollowsTail="False" />
+            <s:CopyNotice Grid.Row="1" x:Name="Notice" />
             <Label Grid.Row="1" x:Name="EmptyTab" Style="{StaticResource Text.SentenceWrap}" TextColor="{DynamicResource Color.TextSecondary}"
                    Margin="{x:Static d:Metrics+Stages.BodyPadding}" IsVisible="False" />
         </Grid>

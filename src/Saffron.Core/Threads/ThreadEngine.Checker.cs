@@ -735,8 +735,7 @@ internal sealed partial class ThreadEngine
             entry.CheckerNotes.Remove(callId);
             if (entry.Turn == turn && entry.OpenCalls.TryGetValue(callId, out OpenToolCall? open))
             {
-                entry.DeniedTails[callId] = PermissionMessages.RequestNotSaved;
-                PostWaitingRow(entry, open.Seq, ToolCallStatus.Denied, PermissionMessages.RequestNotSaved);
+                SayNotSaved(entry, callId, open.Seq);
             }
         }
     }

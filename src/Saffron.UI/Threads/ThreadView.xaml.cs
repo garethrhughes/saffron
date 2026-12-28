@@ -81,7 +81,7 @@ public sealed partial class ThreadView : ContentView
         _panelWasOpen = false;
         _focusBeforePanel = null;
         LetWaitingCardGo();
-        _selector.Follow(_thread);
+        _selector.Follow(_thread?.Selectable);
         if (_thread is not null)
         {
             _thread.Composer.PropertyChanged += OnComposerChanged;
@@ -324,38 +324,18 @@ public sealed partial class ThreadView : ContentView
         ShowCover();
     }
 
-    // The thread's menu, its corner where the press was or the keys are, moved in where it has no room; the keyboard goes into it. How high it is is known once it is laid out:
-    // asked before that, GTK's rows say up to three times as much. So it is laid out unseen for a frame, where it has all the room there is.
     private void OnTextMenuChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName != nameof(Selecting.ThreadTextMenu.IsOpen) || _thread is not { TextMenu: { IsOpen: true } menu } thread)
+        if (args.PropertyName != nameof(Selecting.ThreadTextMenu.IsOpen))
         {
             return;
         }
 
-        const double most = Metrics.PopupMenu.WindowMargin;
-        TextMenu.Opacity = 0;
-        TextMenu.Margin = new Thickness(most, most, 0, 0);
-        IReadOnlyList<Controls.PopupMenuItem> items = menu.Items;
-        thread.Keyboard.AfterPaint(() =>
+        ShowCover();
+        if (_thread is { TextMenu: { IsOpen: true } menu } thread)
         {
-            // Closed since, or opened again.
-            if (!menu.IsOpen || !ReferenceEquals(menu.Items, items))
-            {
-                return;
-            }
-
-            (double x, double y) = (menu.At.X, menu.At.Y);
-            for (VisualElement? at = Transcript; at is not null && !ReferenceEquals(at, this); at = at.Parent as VisualElement)
-            {
-                (x, y) = (x + at.X, y + at.Y);
-            }
-
-            TextMenu.Margin = new Thickness(
-                Math.Clamp(x, most, Math.Max(most, Width - TextMenu.Width - most)), Math.Clamp(y, most, Math.Max(most, Height - TextMenu.Height - most)), 0, 0);
-            TextMenu.Opacity = 1;
-            TextMenu.FocusFirst();
-        });
+            Selecting.TextMenuCorner.Show(menu, TextMenu, this, Transcript, thread.Keyboard);
+        }
     }
 
     private void OnDialogChanged(object? sender, PropertyChangedEventArgs args)
@@ -369,7 +349,8 @@ public sealed partial class ThreadView : ContentView
     // What a dialog, the ⋯ menu, the permission chip's list or a panel over the thread hides of a card hasn't been seen (infosec M-4, L-5): whatever else comes to open
     // over the transcript belongs here too. Stages and the maximised drawer take the thread's place instead.
     private void ShowCover() => Transcript.IsCovered = _thread is { } thread
-        && (thread.Dialogs.Current is not null || thread.IsMoreMenuOpen || thread.Composer.IsAllowanceListOpen || OverlayShadowLayer.IsVisible);
+        && (thread.Dialogs.Current is not null || thread.IsMoreMenuOpen || thread.Composer.IsAllowanceListOpen || OverlayShadowLayer.IsVisible
+            || (thread.TextMenu is { IsOpen: true, Over: { } over } && !ReferenceEquals(over, Transcript)));
 
     // Over the thread (DQ-91): no scrim, so the thread stays live and a click on it leaves the panel open; a shadow on
     // the left edge only, beside the 1 px border (OverlayShadowLayer). Widening the window past 1180 docks it again at its width.

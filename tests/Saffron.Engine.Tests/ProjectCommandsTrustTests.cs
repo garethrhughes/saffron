@@ -224,6 +224,18 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
     // --- AC-7: the acceptance card
 
     [Fact]
+    public async Task A_line_with_a_hidden_character_is_listed_with_its_code_and_says_so()
+    {
+        await ArrangeAsync(Source.Agent, accepted: false, line: Line + "\u202E");
+
+        ThreadId thread = await StartAgentThreadAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Gate is not null);
+
+        view.Gate!.Commands.ShouldBe([new CommandToAccept("check", Line + @"\u{202E}", ProjectCommandOrigin.Agent) { MayHoldCodes = true }]);
+    }
+
+    [Fact]
     public async Task An_agent_thread_with_an_unaccepted_commands_file_waits_on_the_card_before_its_first_turn()
     {
         await ArrangeAsync(Source.Repository, accepted: false);
@@ -234,7 +246,7 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
 
         (view.Header!.State, view.Header.Reason).ShouldBe((ThreadState.NeedsYou, ThreadStateReason.Gate));
         view.Gate!.Kind.ShouldBe(GateCardKind.ProjectCommands);
-        view.Gate.Commands.ShouldBe([new CommandToAccept("check", Line, ProjectCommandOrigin.Repository)]);
+        view.Gate.Commands.ShouldBe([Listed("check", Line, ProjectCommandOrigin.Repository)]);
         view.Gate.Answers.ShouldBe([GateAnswers.Accept, GateAnswers.NotNow]);
         _fixture.Provider.Requests.ShouldBeEmpty();
     }
@@ -266,7 +278,7 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(seen => seen.Gate is not null);
 
-        view.Gate!.Commands.ShouldBe([new CommandToAccept("check", Line, ProjectCommandOrigin.Agent)]);
+        view.Gate!.Commands.ShouldBe([Listed("check", Line, ProjectCommandOrigin.Agent)]);
     }
 
     [Fact]
@@ -313,7 +325,7 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
         ThreadId thread = await StartAgentThreadAsync();
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(seen => seen.Gate is not null);
-        view.Gate!.Commands.ShouldBe([new CommandToAccept("check", Line, ProjectCommandOrigin.Repository), new CommandToAccept("build", "make", ProjectCommandOrigin.Agent)]);
+        view.Gate!.Commands.ShouldBe([Listed("check", Line, ProjectCommandOrigin.Repository), Listed("build", "make", ProjectCommandOrigin.Agent)]);
         await PastTheCardAsync(thread, view, GateAnswers.Accept);
         await view.WaitForStateAsync(ThreadState.Done);
 
@@ -339,9 +351,9 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
             await view.WaitForAsync(seen => seen.Gate is not null);
             view.Gate!.Commands.ShouldBe(
             [
-                new CommandToAccept("test", "echo mine", ProjectCommandOrigin.Repository),
-                new CommandToAccept("check", Line, ProjectCommandOrigin.Agent),
-                new CommandToAccept("test", "echo never-shown", ProjectCommandOrigin.Agent) { ShadowedBy = ProjectCommandOrigin.Repository },
+                Listed("test", "echo mine", ProjectCommandOrigin.Repository),
+                Listed("check", Line, ProjectCommandOrigin.Agent),
+                Listed("test", "echo never-shown", ProjectCommandOrigin.Agent) with { ShadowedBy = ProjectCommandOrigin.Repository },
             ]);
             await PastTheCardAsync(first, view, GateAnswers.Accept);
             await view.WaitForStateAsync(ThreadState.Done);
@@ -550,7 +562,7 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
         _fixture.Provider.Enqueue(FakeTurn.Reply("Done."));
         await using ThreadView again = _fixture.Observe(thread);
         await again.WaitForAsync(seen => seen.Gate is not null);
-        again.Gate!.Commands.ShouldBe([new CommandToAccept("check", Line, ProjectCommandOrigin.Repository)]);
+        again.Gate!.Commands.ShouldBe([Listed("check", Line, ProjectCommandOrigin.Repository)]);
         await PastTheCardAsync(thread, again, GateAnswers.Accept);
         await again.WaitForStateAsync(ThreadState.Done);
 
@@ -740,7 +752,7 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
         await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
 
         (view.Approval!.Source!.ProjectCommand, view.Approval.Source.Origin).ShouldBe(("check", origin));
-        view.ToolCalls.Single().CommandOrigin.ShouldBe(origin);
+        (view.ToolCalls.Single().CommandOrigin, view.ToolCalls.Single().CommandName).ShouldBe((origin, view.Approval!.Source!.ProjectCommand));
     }
 
     [Fact]
@@ -755,7 +767,7 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(seen => seen.ToolCalls.Count == 1);
 
-        view.ToolCalls.Single().CommandOrigin.ShouldBe(ProjectCommandOrigin.Detected);
+        (view.ToolCalls.Single().CommandOrigin, view.ToolCalls.Single().CommandName).ShouldBe((ProjectCommandOrigin.Detected, "check"));
     }
 
     [Fact]
@@ -784,7 +796,7 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
 
-        view.ToolCalls.Single().CommandOrigin.ShouldBe(ProjectCommandOrigin.Detected);
+        (view.ToolCalls.Single().CommandOrigin, view.ToolCalls.Single().CommandName).ShouldBe((ProjectCommandOrigin.Detected, "check"));
     }
 
     [Fact]
@@ -819,7 +831,7 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(seen => seen.ToolCalls.Count == 1);
 
-        view.ToolCalls.Single().CommandOrigin.ShouldBe(ProjectCommandOrigin.Detected);
+        (view.ToolCalls.Single().CommandOrigin, view.ToolCalls.Single().CommandName).ShouldBe((ProjectCommandOrigin.Detected, "check"));
     }
 
     [Fact]
@@ -862,7 +874,7 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
               - id: tests
                 run: project.commands.check
             """);
-        _fixture.CommandDetector.Set(Project, "fp-1", ("check", "exit 3"));
+        _fixture.CommandDetector.Set(Project, "fp-1", ("check", "printf 'a\u202Eb\\n'; exit 3"));
         await StartAndAddAsync();
 
         ThreadId thread = await StartWorkflowAsync();
@@ -871,15 +883,22 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
         await view.WaitForAsync(seen => seen.Gate is not null);
 
         (view.Gate!.Kind, view.Gate.CheckOrigin).ShouldBe((GateCardKind.CheckFailsBefore, ProjectCommandOrigin.Detected));
+
+        // DQ-229, D-S29: the check's own line, with what can't be seen drawn.
+        view.Gate.CheckLine.ShouldBe("printf 'a\\u{202E}b\\n'; exit 3");
+        view.Gate.Shown.Single().Lines.ShouldBe(["a\\u{202E}b"]);
     }
 
     private void Flow(string text) => WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), text);
+
+    // A line that is shown as it runs: no code in it is Saffron's (feature 0048, AC-14).
+    private static CommandToAccept Listed(string name, string line, ProjectCommandOrigin origin) => new(name, line, origin) { MayHoldCodes = false };
 
     /// <summary>
     /// A git project (unless <paramref name="repository"/> is false) whose <c>check</c> is <see cref="Line"/> from
     /// <paramref name="source"/>, accepted for the project or not; its last commit's commands file is <paramref name="committed"/>.
     /// </summary>
-    private async System.Threading.Tasks.Task ArrangeAsync(Source source, bool accepted, string committed = File, bool repository = true)
+    private async System.Threading.Tasks.Task ArrangeAsync(Source source, bool accepted, string committed = File, bool repository = true, string line = Line)
     {
         if (repository)
         {
@@ -901,7 +920,7 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
         List<WriteOp> ops = source switch
         {
             Source.User => [new SetUserProjectCommand(_projectId, "check", Line)],
-            Source.Agent => [new SetAgentProjectCommands(_projectId, [new ProjectCommandLine("check", Line)])],
+            Source.Agent => [new SetAgentProjectCommands(_projectId, [new ProjectCommandLine("check", line)])],
             _ => [],
         };
         if (accepted && source == Source.Repository)

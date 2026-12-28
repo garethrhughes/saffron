@@ -353,6 +353,7 @@ public sealed class ThreadTextMenuTests : IDisposable
         thread.Choose("Select all");
 
         (await thread.CopyAsync()).ShouldBe("one\n\ntwo");
+        await thread.Selection.Taking;
         thread.Primary.Taken.ShouldBeEmpty();
     }
 

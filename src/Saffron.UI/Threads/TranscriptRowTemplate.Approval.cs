@@ -5,6 +5,7 @@ using Microsoft.Maui.Controls.Shapes;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Threads;
 
@@ -72,23 +73,70 @@ public sealed partial class TranscriptRowTemplate
         new() { Spacing = Metrics.ApprovalCard.SpinnerGap, Children = { spinner, label } };
 
     /// <summary>
+    /// Approve and Stop (ThreadCards): a 1px clear border (drawn as 1 more padding), padding 6 by 12, 13px medium, on
+    /// <paramref name="fill"/> or none.
+    /// </summary>
+    private static ContentButton BorderlessButton(string text, ActivityIndicator spinner, ButtonVariant variant, string ink, string? fill)
+    {
+        Label label = new() { Text = text, VerticalOptions = LayoutOptions.Center };
+        label.SetDynamicResource(VisualElement.StyleProperty, TextStyles.BodyMedium);
+        label.SetDynamicResource(Label.TextColorProperty, ink);
+        spinner.SetDynamicResource(ActivityIndicator.ColorProperty, ink);
+        Border face = new()
+        {
+            StrokeThickness = 0,
+            StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.RaisedRadius },
+            Padding = Metrics.QuestionCard.BorderedPadding,
+            Content = WithSpinner(spinner, label),
+        };
+        if (fill is not null)
+        {
+            face.SetDynamicResource(VisualElement.BackgroundColorProperty, fill);
+        }
+
+        ContentButton button = new() { Variant = variant, VerticalOptions = LayoutOptions.Center, Content = face };
+        SemanticProperties.SetDescription(button, text);
+        DesignId.SetId(button, $"button:{text}");
+        return button;
+    }
+
+    /// <summary>A text whose first letters, up to <paramref name="at"/>, have one ink and the rest another; null is the label's own.</summary>
+    private static void ShowInTwoInks(Label label, string text, int at, string? first, string? rest)
+    {
+        if (at <= 0 || at >= text.Length)
+        {
+            label.FormattedText = null;
+            label.Text = text;
+            return;
+        }
+
+        FormattedString words = new();
+        foreach ((string part, string? ink) in ((string, string?)[])[(text[..at], first), (text[at..], rest)])
+        {
+            Span span = new() { Text = part };
+            if (ink is not null)
+            {
+                span.SetDynamicResource(Span.TextColorProperty, ink);
+            }
+
+            words.Spans.Add(span);
+        }
+
+        label.FormattedText = words;
+    }
+
+    /// <summary>
     /// The approval card (ThreadCards and WsApproval): the diamond and title, the command in its box, the agent's reason,
     /// the rule on its own line with a shield (DQ-36), then Allow once, Always allow this exact command (when offered) or, for
-    /// a command that asks for the network (feature 0024, AC-3), Allow with network, Run without network,
+    /// a command that asks for the network (feature 0024, AC-3; DQ-232), Run without network, Allow with network,
     /// Deny and, at the right, "The agent is paused" or how many more requests wait (DQ-38). It is a group named by its
     /// title. It never takes focus by itself (D-19): Tab reaches the card, then its buttons in the order drawn, and nothing answers from
     /// the keyboard but a focused button. Once answered, every button is disabled and the pressed one spins (DQ-46).
     /// </summary>
-    private sealed class ApprovalCardView : ContentView, IWatchesTheView
+    private sealed class ApprovalCardView : SaidView, IWatchesTheView
     {
         private readonly Border _card;
-        private readonly Label _title = new();
         private readonly Border _commandBox;
-        private readonly SelectableLabel _command = new() { LineBreakMode = LineBreakMode.CharacterWrap };
-        private readonly Label _source = new();
-        private readonly Label _lead = new();
-        private readonly Label _body = new();
-        private readonly Label _rule = new() { VerticalOptions = LayoutOptions.Center };
         private readonly ActivityIndicator _allowOnceSpinner = Spinner();
         private readonly ActivityIndicator _alwaysAllowSpinner = Spinner();
         private readonly ActivityIndicator _denySpinner = Spinner();
@@ -103,7 +151,6 @@ public sealed partial class TranscriptRowTemplate
         // Feature 0031, AC-3 (PLACEHOLDER placement): a thread allowance, in the look of Always allow, with the line naming it.
         private readonly ActivityIndicator _allowanceSpinner = Spinner();
         private readonly ContentButton _allowance;
-        private readonly Label _allowanceNote = new();
 
         // Feature 0047, items 5 and 6: what a connection's card asks to use, and its two lasting answers. Made for the first such card.
         private ConnectionAskPart? _connection;
@@ -118,16 +165,20 @@ public sealed partial class TranscriptRowTemplate
         private readonly ActivityIndicator _toolInThreadSpinner = Spinner();
         private readonly ContentButton _toolInThread;
 
-        // Feature 0031, round 2 (infosec L-4; PLACEHOLDER placement): where the command starts, under the command, when not the working folder.
-        private readonly Label _startFolder = new();
-
-        // Feature 0024, AC-3 (DQ-232): a network card's choices. "Allow with network" in the raised look, so it does not read as
-        // the default; "Run without network" in the primary look, as Allow once; each answers as its words say.
+        // DQ-232 (CommandCards): a network card's choices: no button is filled, the safer comes first, and its Deny is a ghost.
         private readonly ActivityIndicator _withNetworkSpinner = Spinner();
         private readonly ContentButton _withNetwork;
         private readonly ActivityIndicator _withoutNetworkSpinner = Spinner();
         private readonly ContentButton _withoutNetwork;
-        private readonly Label _filler = new() { HorizontalTextAlignment = TextAlignment.End, VerticalOptions = LayoutOptions.Center };
+        private readonly ActivityIndicator _denyNetworkSpinner = Spinner();
+        private ContentButton? _denyNetwork;
+
+        // The agent's words, behind a rule on a network card; and what the network reaches. Made, with its Deny, for the first such card.
+        private readonly Grid _said;
+        private readonly SelectableLabel _body;
+        private readonly BoxView _saidRule = new() { InputTransparent = true, IsVisible = false };
+        private readonly ContentView _reachPlace = new() { IsVisible = false };
+        private NetworkReachPart? _reach;
         private readonly List<ContentButton> _allowing;
         private readonly WrapRow _buttons;
         private readonly CardWatch _watch;
@@ -139,41 +190,41 @@ public sealed partial class TranscriptRowTemplate
             StatusMark mark = new() { Kind = StatusMarkKind.NeedsYou, Margin = Metrics.ApprovalCard.MarkMargin, VerticalOptions = LayoutOptions.Center };
             SemanticProperties.SetDescription(mark, "Needs you");
             DesignId.SetId(mark, CardNeedsYouId);
-            _title.SetDynamicResource(StyleProperty, TextStyles.FailureTitle);
-            _title.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
-            _title.VerticalOptions = LayoutOptions.Center;
-            _title.LineBreakMode = LineBreakMode.CharacterWrap;
-            _title.StyleClass = [ControlClasses.NoHyphens];
-            DesignId.SetId(_title, CardTitleId);
+            SelectableLabel title = Part(CardTexts.Title, Said(TextStyles.FailureTitle, "Color.TitleInk"));
+            title.VerticalOptions = LayoutOptions.Center;
+            title.LineBreakMode = LineBreakMode.CharacterWrap;
+            title.StyleClass = [ControlClasses.NoHyphens, ControlClasses.NoStop];
+            DesignId.SetId(title, CardTitleId);
             Grid heading = new()
             {
                 ColumnSpacing = Metrics.ApprovalCard.TitleGap,
                 ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)],
             };
             heading.Add(mark, 0, 0);
-            heading.Add(_title, 1, 0);
+            heading.Add(title, 1, 0);
 
-            _commandBox = OutsideText(_command);
-            // Infosec L-1: a run step's source, in the rule line's caption style, under the command (PLACEHOLDER, DQ-187).
-            _source.SetDynamicResource(StyleProperty, TextStyles.CaptionWrap);
-            _source.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
-            _source.IsVisible = false;
-            DesignId.SetId(_source, CardSourceId);
+            _commandBox = OutsideText(Drawn(CardTexts.Command, new SelectableLabel { LineBreakMode = LineBreakMode.CharacterWrap, StyleClass = [ControlClasses.NoHyphens] }));
+            // Infosec L-1: a run step's source, in the rule line's caption style, over the command (CommandCards, DQ-238).
+            SelectableLabel source = Part(CardTexts.Source, Said(TextStyles.CaptionWrap, "Color.TextSecondary"));
+            DesignId.SetId(source, CardSourceId);
 
-            _body.SetDynamicResource(StyleProperty, TextStyles.ThreadText);
-            _body.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
+            _body = Part(CardTexts.Reason, Said(TextStyles.ThreadText, "Color.TextPrimary"));
             DesignId.SetId(_body, CardReasonId);
+            _saidRule.SetDynamicResource(BoxView.ColorProperty, "Color.BorderColor");
+            _said = new Grid { ColumnSpacing = 0, ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)] };
+            _saidRule.WidthRequest = Metrics.ApprovalCard.SaidRule;
+            _saidRule.Margin = new Thickness(0, 0, Metrics.ApprovalCard.SaidGap, 0);
+            _said.Add(_saidRule, 0, 0);
+            _said.Add(_body, 1, 0);
 
-            // Feature 0024, infosec M-1 (PLACEHOLDER, DQ-232): Saffron's own sentence, in the card's heading weight, so the
+            // Feature 0024, infosec M-1 (DQ-232): Saffron's own sentence, in the card's heading weight, so the
             // agent's words under it never read as Saffron's.
-            _lead.SetDynamicResource(StyleProperty, TextStyles.BodySemibold);
-            _lead.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
-            _lead.IsVisible = false;
-            DesignId.SetId(_lead, CardLeadId);
+            SelectableLabel lead = Part(CardTexts.Lead, Said(TextStyles.BodySemiboldWrap, "Color.TitleInk"));
+            DesignId.SetId(lead, CardLeadId);
 
             // DQ-36: the rule on its own 12px line, after a 12px shield, in secondary ink.
-            _rule.SetDynamicResource(StyleProperty, TextStyles.CaptionWrap);
-            _rule.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            SelectableLabel rule = Drawn(CardTexts.Rule, Said(TextStyles.CaptionWrap, "Color.TextSecondary"));
+            rule.VerticalOptions = LayoutOptions.Center;
             Microsoft.Maui.Controls.Shapes.Path shield = TranscriptIcon(IconPaths.Shield, Metrics.ApprovalCard.RuleIconSize, Metrics.ApprovalCard.RuleIconStroke, "Color.TextSecondary");
             DesignId.SetId(shield, RuleShieldId);
             _ruleLine = new Grid
@@ -182,7 +233,7 @@ public sealed partial class TranscriptRowTemplate
                 ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)],
             };
             _ruleLine.Add(shield, 0, 0);
-            _ruleLine.Add(_rule, 1, 0);
+            _ruleLine.Add(rule, 1, 0);
 
             _allowOnce = PrimaryButton(RunSentences.AllowOnce, _allowOnceSpinner);
             _alwaysAllow = RaisedButton(RunSentences.AlwaysAllowExact, _alwaysAllowSpinner);
@@ -190,42 +241,41 @@ public sealed partial class TranscriptRowTemplate
             _allowance = RaisedButton(RunSentences.AllowForThread, _allowanceSpinner);
 
             // Feature 0031, AC-3: in the rule line's caption style, under it.
-            _allowanceNote.SetDynamicResource(StyleProperty, TextStyles.CaptionWrap);
-            _allowanceNote.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
-            _allowanceNote.IsVisible = false;
-            DesignId.SetId(_allowanceNote, CardAllowanceId);
-            _startFolder.SetDynamicResource(StyleProperty, TextStyles.Mono12Wrap);
-            _startFolder.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
-            _startFolder.IsVisible = false;
-            DesignId.SetId(_startFolder, CardStartFolderId);
+            SelectableLabel allowanceNote = Part(CardTexts.Allowance, Said(TextStyles.CaptionWrap, "Color.TextSecondary"));
+            DesignId.SetId(allowanceNote, CardAllowanceId);
+
+            // Feature 0031, round 2 (infosec L-4; PLACEHOLDER placement): where the command starts, under the command, when not the working folder.
+            SelectableLabel startFolder = Part(CardTexts.StartFolder, Said(TextStyles.Mono12Wrap, "Color.TextSecondary"));
+            DesignId.SetId(startFolder, CardStartFolderId);
             _acceptTool = RaisedButton(RunSentences.AllowToolFromNowOn, _acceptToolSpinner);
             _toolInThread = RaisedButton(RunSentences.AllowToolInThread, _toolInThreadSpinner);
 
             // Names and paths among them: a hyphen where one wraps would read as part of it.
-            _allowanceNote.StyleClass = _startFolder.StyleClass = [ControlClasses.NoHyphens];
+            allowanceNote.StyleClass = startFolder.StyleClass = [ControlClasses.NoHyphens, ControlClasses.NoStop];
             _deny = RaisedButton(RunSentences.Deny, _denySpinner);
             _withNetwork = RaisedButton(RunSentences.AllowWithNetwork, _withNetworkSpinner);
-            _withoutNetwork = PrimaryButton(RunSentences.RunWithoutNetwork, _withoutNetworkSpinner);
+            _withoutNetwork = RaisedButton(RunSentences.RunWithoutNetwork, _withoutNetworkSpinner);
 
-            _filler.SetDynamicResource(StyleProperty, TextStyles.Caption);
-            _filler.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            SelectableLabel filler = Drawn(CardTexts.Paused, Said(TextStyles.Caption, "Color.TextSecondary"));
+            filler.HorizontalTextAlignment = TextAlignment.End;
+            filler.VerticalOptions = LayoutOptions.Center;
             _buttons = new()
             {
                 Spacing = Metrics.ApprovalCard.ButtonGap,
                 FillerMinWidth = Metrics.ApprovalCard.PausedMinWidth,
-                Children = { _withNetwork, _allowOnce, _withoutNetwork, _alwaysAllow, _forThread, _acceptTool, _toolInThread, _allowance, _deny, _filler },
+                Children = { _allowOnce, _withoutNetwork, _withNetwork, _alwaysAllow, _forThread, _acceptTool, _toolInThread, _allowance, _deny, filler },
             };
 
             _allowing = [_allowOnce, _alwaysAllow, _forThread, _acceptTool, _toolInThread, _allowance, _withNetwork, _withoutNetwork];
 
             // A connection's title names the agent and the connection, so it has to be seen; a command's says only that one is asked about, and never holds it.
-            View[] asked = [_connectionPlace, _commandBox, _startFolder, _source, _lead, _body, _ruleLine, _allowanceNote];
+            View[] asked = [_connectionPlace, source, _commandBox, startFolder, lead, _said, _reachPlace, _ruleLine, allowanceNote];
             View[] titled = [heading, .. asked];
             _watch = new CardWatch(this, () => _row is { Card.Connection: not null } ? titled : asked, _buttons, () => _connection?.Boxes ?? []);
             _allowing.ForEach(_watch.ShowsCard);
 
             _card = new StopWithOthers();
-            _held = new HeldLine(this, _watch, _card);
+            _held = new HeldLine(this, _watch, _card, text => Drawn(CardTexts.Held, text));
             _card.StrokeThickness = Metrics.ApprovalCard.Border;
             _card.StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.Radius };
             _card.Padding = Metrics.ApprovalCard.Padding;
@@ -256,15 +306,7 @@ public sealed partial class TranscriptRowTemplate
             KeyboardStop.SetKeys(card, static _ => false);
         }
 
-        /// <summary>The most lines of a text that can be selected: with more, the window hangs for seconds when Tab reaches it.</summary>
-        private const int SelectableLines = 2_000;
-
-        private static void Show(SelectableLabel label, string text)
-        {
-            label.StyleClass = ApprovalCardRow.Lines(text) > SelectableLines ? [ControlClasses.NoHyphens, ControlClasses.NoSelection] : [ControlClasses.NoHyphens];
-            label.Text = text;
-            label.IsVisible = text.Length > 0;
-        }
+        public override IEnumerable<ISelectionBox> Boxes => _connection is { } connection && _row is { Card.Connection: not null } ? connection.Boxes.Where(box => box.IsVisible) : [];
 
         /// <summary>The box a command, an input or a server's description is in: text that is not Saffron's.</summary>
         public static Border OutsideText(SelectableLabel text)
@@ -318,6 +360,7 @@ public sealed partial class TranscriptRowTemplate
             ApprovalCardRow? row = _row = BindingContext as ApprovalCardRow;
             if (row is null)
             {
+                Say(null);
                 return;
             }
 
@@ -336,34 +379,34 @@ public sealed partial class TranscriptRowTemplate
                 button.FocusGiven = row.Restart;
             }
 
-            _deny.AcceptsPointerPress = row.AcceptsPointerPress;
-            _deny.AcceptsKeyPress = row.AcceptsKeyPress;
-            _deny.FocusGiven = row.Restart;
+            foreach (ContentButton deny in new[] { _deny, _denyNetwork }.OfType<ContentButton>())
+            {
+                deny.AcceptsPointerPress = row.AcceptsPointerPress;
+                deny.AcceptsKeyPress = row.AcceptsKeyPress;
+                deny.FocusGiven = row.Restart;
+                deny.Command = row.DenyCommand;
+            }
 
-            _title.Text = row.Title;
+            _deny.IsVisible = !row.OffersNetwork;
+            _denyNetwork?.IsVisible = row.OffersNetwork;
+
             SemanticProperties.SetDescription(_card, row.AccessibleName);
             _connection?.Show(row);
+            _reach?.Show(row);
             _connectionPlace.IsVisible = row.Card.Connection is not null;
-            Show(_command, row.Card.Connection is null ? row.Command : string.Empty);
             _commandBox.IsVisible = row.Card.Connection is null;
             SemanticProperties.SetDescription(_commandBox, row.CommandName);
-            _source.Text = row.SourceSentence;
-            _source.IsVisible = row.HasSource;
-            _lead.Text = row.Lead;
-            _lead.IsVisible = row.HasLead;
-            _body.Text = row.Body;
-            _body.IsVisible = row.HasBody;
-            _rule.Text = row.RuleSentence;
+            _body.SetDynamicResource(StyleProperty, row.OffersNetwork ? TextStyles.BodyWrap : TextStyles.ThreadText);
+            ShowInTwoInks(_body, row.Body, row.OffersNetwork && row.HasBody ? RunSentences.AgentSays.TrimEnd().Length : 0, "Color.TextSecondary", null);
+            _saidRule.IsVisible = row.OffersNetwork;
+            _said.IsVisible = row.HasBody;
+            _reachPlace.IsVisible = row.OffersNetwork;
             _ruleLine.IsVisible = row.RuleSentence.Length > 0;
             _alwaysAllow.IsVisible = row.OffersAlwaysAllow && !row.OffersForThread;
             _forThread.IsVisible = row.OffersForThread;
             _forThread.Command = row.AlwaysAllowCommand;
             _allowance.IsVisible = row.OffersAllowance;
             _allowance.Command = row.AllowForThreadCommand;
-            _startFolder.Text = row.StartFolderLine;
-            _startFolder.IsVisible = row.StartFolderLine.Length > 0;
-            _allowanceNote.Text = row.AllowanceSentence;
-            _allowanceNote.IsVisible = row.AllowanceSentence.Length > 0;
             _acceptTool.IsVisible = row.OffersAcceptTool;
             _acceptTool.Command = row.AlwaysAllowCommand;
             _toolInThread.IsVisible = row.OffersToolInThread;
@@ -381,10 +424,9 @@ public sealed partial class TranscriptRowTemplate
             _withoutNetwork.Command = row.AllowOnceCommand;
             _allowOnce.Command = row.AllowOnceCommand;
             _alwaysAllow.Command = row.AlwaysAllowCommand;
-            _deny.Command = row.DenyCommand;
-            _filler.Text = row.FillerText;
             ShowPending(row);
             ShowHeld(row);
+            Say(row);
         }
 
         // What only a connection's card has, before it is followed or drawn.
@@ -392,7 +434,14 @@ public sealed partial class TranscriptRowTemplate
         {
             if (row.Card.Connection is not null && _connection is null)
             {
-                _connectionPlace.Content = _connection = new ConnectionAskPart();
+                _connectionPlace.Content = _connection = new ConnectionAskPart(Part, Drawn);
+            }
+
+            if (row.OffersNetwork && _reach is null)
+            {
+                _reachPlace.Content = _reach = new NetworkReachPart(Drawn, DrawnReaches);
+                _denyNetwork = BorderlessButton(RunSentences.Deny, _denyNetworkSpinner, ButtonVariant.CardGhost, "Color.TitleInk", fill: null);
+                _buttons.Insert(_buttons.IndexOf(_deny) + 1, _denyNetwork);
             }
 
             if (!row.IsPlain && _unfilledAllowOnce is null)
@@ -407,7 +456,7 @@ public sealed partial class TranscriptRowTemplate
         // What allows looks disabled and says why while a part of what it allows was never in view.
         private void ShowHeld(ApprovalCardRow row)
         {
-            string? outOfView = row.Sight.IsHeld ? row.OutOfView : null;
+            string? outOfView = row.HeldSentence;
             _held.Show(outOfView, row.IsPending);
             foreach (ContentButton button in _allowing)
             {
@@ -430,6 +479,7 @@ public sealed partial class TranscriptRowTemplate
 
             ShowPending(row);
             ShowHeld(row);
+            row.TellSight();
             row.HeightChanged?.Invoke();
         }
 
@@ -446,6 +496,7 @@ public sealed partial class TranscriptRowTemplate
             _withNetwork.IsEnabled = allows && row.OffersNetwork;
             _withoutNetwork.IsEnabled = allows && row.OffersNetwork;
             _deny.IsEnabled = row.IsPending;
+            _denyNetwork?.IsEnabled = row.IsPending;
             Spin(_allowOnceSpinner, row.Pressed == ApprovalAnswer.AllowOnce && !row.OffersNetwork && row.IsPlain);
             Spin(_unfilledSpinner, row.Pressed == ApprovalAnswer.AllowOnce && !row.OffersNetwork && !row.IsPlain);
             Spin(_withoutNetworkSpinner, row.Pressed == ApprovalAnswer.AllowOnce && row.OffersNetwork);
@@ -455,7 +506,8 @@ public sealed partial class TranscriptRowTemplate
             Spin(_toolInThreadSpinner, row.Pressed == ApprovalAnswer.AllowForThread && row.OffersToolInThread);
             Spin(_forThreadSpinner, row.Pressed == ApprovalAnswer.AlwaysAllow && row.OffersForThread);
             Spin(_allowanceSpinner, row.Pressed == ApprovalAnswer.AllowForThread && !row.OffersToolInThread);
-            Spin(_denySpinner, row.Pressed == ApprovalAnswer.Deny);
+            Spin(_denySpinner, row.Pressed == ApprovalAnswer.Deny && !row.OffersNetwork);
+            Spin(_denyNetworkSpinner, row.Pressed == ApprovalAnswer.Deny && row.OffersNetwork);
         }
 
         private static void Spin(ActivityIndicator spinner, bool pressed)
@@ -470,6 +522,11 @@ public sealed partial class TranscriptRowTemplate
             {
                 ShowPending(_row);
                 ShowHeld(_row);
+            }
+            else if (_row is not null && args.PropertyName == nameof(ApprovalCardRow.InputLength))
+            {
+                _connection?.ShowLength(_row);
+                _row.HeightChanged?.Invoke();
             }
         }
     }

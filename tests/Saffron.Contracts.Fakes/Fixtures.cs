@@ -19,6 +19,12 @@ public static partial class Fixtures
     public const string WsNew = "WsNew";
     public const string Main = "Main";
     public const string Providers = "Providers";
+
+    /// <summary>Settings, Projects with a project open (docs/design/SettingsProjectCommands.dc.html; feature 0047, round D).</summary>
+    public const string SettingsProjectCommands = "SettingsProjectCommands";
+
+    /// <summary>Settings, Sandbox (docs/design/SettingsSandbox.dc.html; feature 0047, round D).</summary>
+    public const string SettingsSandbox = "SettingsSandbox";
     public const string Agents = "Agents";
 
     /// <summary>AgentsMarkdown.dc.html (DQ-88): developer open in the Markdown view with its third line edited and not saved.</summary>
@@ -73,7 +79,7 @@ public static partial class Fixtures
     /// <summary>Feature 0025 (review round 1, item 5): a command whose proxy reached one registry and refused another host.</summary>
     public const string RegistryRow = "registry-row";
 
-    /// <summary>Feature 0034, AC-9 (DQ-238 provisional): a workflow's run of a detected project command, its source under its row.</summary>
+    /// <summary>Feature 0034, AC-9 (DQ-238): a workflow's run of a detected project command, its source under its row.</summary>
     public const string RunRowSource = "run-row-source";
 
     /// <summary>Issues #83 and #84: the Main and WsNew frames' message boxes, whose text the head sets from code once <see cref="SetTextTwice"/> is typed.</summary>
@@ -163,6 +169,8 @@ public static partial class Fixtures
         AllThreadsPaused,
         ThreadPaused,
         SettingsGeneral,
+        SettingsProjectCommands,
+        SettingsSandbox,
         ConnectionsServers, ConnectionsLeft, ConnectionsEmpty, ConnectionsValue, ConnectionsFailed, ConnectionsFolder, ConnectionsFileProblem, ConnectionsRemoving, ConnectionsAdding,
         Terminal, TerminalEmpty, TerminalWaiting, TerminalWaitingLong, TerminalWaitingTall, TerminalWaitingUnseen, TerminalLive,
         Shell, ShellLooks, ShellLive, ShellBenchPlain, ShellBenchColoured, ShellBenchMarks, ShellBenchPlainTall, ShellBenchColouredTall, ShellBenchMarksTall, ShellLeaks,
@@ -288,6 +296,8 @@ public static partial class Fixtures
             AllThreadsPaused => WithPausedThreads(time),
             ThreadPaused => WithPausedThreadOpen(time),
             SettingsGeneral => Connected(time, FixtureScreen.General),
+            SettingsProjectCommands => WithProjectCommands(time),
+            SettingsSandbox => WithSandboxLists(time),
             FileViewLarge => WithFileView(time, new FileViewText(FileViewLargeText, IsMarkdown: false)),
             _ => WithConnections(parts[0], time),
         };
@@ -614,7 +624,7 @@ public static partial class Fixtures
         return world;
     }
 
-    // No frame (feature 0025, DQ-233 provisional): one command whose proxy reached registries and refused hosts, each line
+    // No frame (feature 0025, DQ-233): one command whose proxy reached registries and refused hosts, each line
     // with more names than it shows, under a failed command's tail; the agent says what happened.
     private static FakeWorld WithRegistryUse(TimeProvider? time)
     {
@@ -640,7 +650,7 @@ public static partial class Fixtures
         return world;
     }
 
-    // No frame (feature 0034, DQ-238 provisional): a workflow's run of a detected project command that reached a registry,
+    // No frame (feature 0034, DQ-238): a workflow's run of a detected project command that reached a registry,
     // so its source line sits above a Reached line under the row.
     private static FakeWorld WithRunRowSource(TimeProvider? time)
     {
@@ -694,10 +704,6 @@ public static partial class Fixtures
 
     private sealed record WaitingCommand(string Command, ApprovalOfferKind Offer, string? Workflow = null, RunCommandSource? Source = null);
 
-    /// <summary>Core's rule line for a command that asks for the network (feature 0024; PLACEHOLDER, DQ-232).</summary>
-    private const string NetworkReaches =
-        "With the network it can reach the internet, your local network and services on this computer, which may let it act as you. The folders the sandbox hides stay hidden.";
-
     /// <summary>Core's rule line for a workflow's run step (infosec L-3; PLACEHOLDER, DQ-187).</summary>
     private const string WorkflowCommandAsks = "A workflow's command asks every time it runs.";
 
@@ -736,9 +742,12 @@ public static partial class Fixtures
                 RequestSeq: seq++, callSeq, "Bash", ToolKind.Command, command.Command,
                 command.Workflow is not null ? null : "It adds a dev dependency so the contract tests can fake a provider that stalls.",
                 command.Workflow is not null ? WorkflowCommandAsks
-                    : command.Offer == ApprovalOfferKind.Network ? NetworkReaches
+                    : command.Offer == ApprovalOfferKind.Network ? string.Empty
                     : command.Offer == ApprovalOfferKind.None ? OnlyPlainCommands : EveryCommandAsks, command.Offer, OfferLabel: null, MoreWaiting: 0,
-                command.Workflow, command.Source));
+                command.Workflow, command.Source)
+            {
+                ReachesAbstractSockets = command.Offer == ApprovalOfferKind.Network,
+            });
         }
 
         world.Threads.AddThread(

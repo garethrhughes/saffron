@@ -518,12 +518,12 @@ public sealed class SettingsAndSessionTests
     }
 
     [Fact]
-    public void Settings_lists_six_sections_and_opens_on_providers_with_a_card_per_provider()
+    public void Settings_lists_seven_sections_and_opens_on_providers_with_a_card_per_provider()
     {
         using Harness harness = new(Fixtures.Create(Fixtures.Providers)!);
         SettingsViewModel settings = new(harness.Providers);
 
-        harness.Ui.Run(() => settings.Sections.Select(section => section.Name).ToList()).ShouldBe(["General", "Providers", "Connections", "Projects", "Appearance", "Keyboard"]);
+        harness.Ui.Run(() => settings.Sections.Select(section => section.Name).ToList()).ShouldBe(["General", "Providers", "Connections", "Projects", "Appearance", "Keyboard", "Sandbox"]);
         harness.Ui.Run(() => settings.Sections.Single(section => section.IsSelected).Name).ShouldBe("Providers");
         harness.Ui.Run(() => settings.Cards.ToList()).ShouldHaveSingleItem().Name.ShouldBe("Anthropic");
 

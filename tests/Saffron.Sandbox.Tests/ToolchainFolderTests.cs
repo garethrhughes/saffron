@@ -159,6 +159,22 @@ public sealed class ToolchainFolderTests : IDisposable
         plan.Refused.ShouldBe(2);
     }
 
+    /// <summary>Feature 0047, D-S13: a folder is checked again each time a command's folders are bound, not only when it is added.</summary>
+    [Fact]
+    public void A_folder_that_becomes_a_link_into_a_denied_one_after_it_was_added_is_no_longer_bound()
+    {
+        Directory.CreateDirectory(In("sdk"));
+        ToolchainRequest request = new(Home, Data, [In("sdk")]);
+        Check(In("sdk")).ShouldBeNull();
+        ToolchainFolders.Plan(request, accountHome: null).Binds.ShouldBe([new ToolchainBind(In("sdk"), In("sdk"))]);
+
+        Directory.Delete(In("sdk"));
+        File.CreateSymbolicLink(In("sdk"), In(".ssh"));
+
+        ToolchainPlan next = ToolchainFolders.Plan(request, accountHome: null);
+        (next.Binds.Count, next.Refused).ShouldBe((0, 1));
+    }
+
     [Fact]
     public void The_search_path_gains_each_folders_shims_and_bin_and_a_folder_that_holds_a_program()
     {

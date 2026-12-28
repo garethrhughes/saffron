@@ -26,7 +26,11 @@ public enum PermissionFlags
 /// <param name="Reason">The agent's own explanation (for a command, its description), shown on the card; may be null.</param>
 public sealed record PermissionRequest(
     string CallId, string Tool, ToolEffect Effect, string Target, string InputJson, ToolVerdict Verdict,
-    string? Command, string? Reason, PermissionFlags Flags);
+    string? Command, string? Reason, PermissionFlags Flags)
+{
+    /// <inheritdoc cref="ToolCallStarted.Filter"/>
+    public SearchFilter? Filter { get; init; }
+}
 
 /// <summary>Core's answer to a <see cref="PermissionRequest"/>. A closed set: allowed or denied.</summary>
 public abstract record PermissionDecision;

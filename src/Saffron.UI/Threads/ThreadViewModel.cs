@@ -57,6 +57,9 @@ public sealed record ThreadServices(
     /// <summary>Writes a copy as Markdown (feature 0048, AC-4c); null: it isn't offered.</summary>
     public IReplyMarkdown? Markdown { get; init; }
 
+    /// <summary>What selecting text needs of these, also outside of a thread: in a dialog (feature 0048).</summary>
+    public Selecting.SelectionServices Selecting => new(Ui, Time, Clipboard, PrimarySelection, Markdown, Failed);
+
     /// <summary>Told the type's name of an exception that ends in the thread's view, for the log. Never the exception: its message may hold what the thread says.</summary>
     public Action<string>? Failed { get; init; }
 
@@ -158,12 +161,27 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     {
         _services = services;
         Id = id;
-        Selection = new ThreadSelection(Rows, services.Ui, services.Time, services.Clipboard, services.PrimarySelection) { LoadAll = LoadAllOlderAsync, Failed = services.Failed };
+        Selection = new ThreadSelection(Rows, services.Ui, services.Time, services.Clipboard, services.PrimarySelection)
+        {
+            LoadAll = LoadAllOlderAsync,
+            Failed = services.Failed,
+            Places = services.Dialogs.Places,
+        };
         Selection.Announced += OnChangesAnnounced;
         TextMenu.Announced += OnChangesAnnounced;
         Copies = new ThreadCopies(Rows, Selection, services.Markdown, seq => KeptOutputAsync(seq, _filesStopped.Token));
+        Selectable = new SelectablePlace(Selection, TextMenu, services.Keyboard, services.Dialogs.Places)
+        {
+            Time = services.Time,
+            Markdown = services.Markdown,
+            Copies = Copies,
+            Dialogs = services.Dialogs,
+            IsUnderAnother = () => IsMoreMenuOpen || Composer?.IsAllowanceListOpen == true || services.Dialogs.Current is not null,
+            IsMain = true,
+        };
         ChangesPanel = changesPanel ?? new ChangesPanelState();
         Changes = new ChangesViewModel(services.Changes, services.Ui, services.Time, id);
+        Changes.Selectable = PlaceFor(Changes.Reading);
         Changes.Announced += OnChangesAnnounced;
         Changes.ProvidersRequested += services.OpenProviders;
         Commit = new CommitViewModel(services.Commits, services.CommitDrafts, services.Ui, services.Dialogs, id, new CardPointerGuard(services.Time, services.Keyboard)) { Rules = services.ReviewRules, ThreadFiles = services.Files, PullRequests = services.PullRequests, Agents = (project, stop) => services.Threads.ListAgentsAsync(new ProjectSource(project), stop) };
@@ -180,7 +198,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         ReplyLinkDialog links = new(services, CopyText);
         _openLink = links.CanOpen ? (link, text) => _ = links.OpenAsync(link, text) : null;
         Strip = new WorkflowStripViewModel(OpenStages, ShowConversation, _files.Open);
-        Stages = new StagesViewModel(services.Stages, services.Ui, id, DetailRowsFor, LeaveStages, _files.Open);
+        Stages = new StagesViewModel(services.Stages, services.Ui, id, DetailRowsFor, LeaveStages, _files.Open) { PlaceFor = PlaceFor };
         _deleteFromMenu = new RelayCommand(DeleteFromMenu);
         _memory = memory ??= new ThreadMemory();
         Terminal = new TerminalViewModel(services, id, memory, terminalSize ?? new TerminalSize(services.WindowSizes, services.Ui, services.Time), Attach, _filesStopped.Token);
@@ -226,6 +244,27 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>What that menu copies.</summary>
     internal ThreadCopies Copies { get; }
+
+    /// <summary>The transcript as a place whose text can be selected.</summary>
+    internal SelectablePlace Selectable { get; }
+
+    /// <summary>
+    /// Another place of the thread, its Changes or a page of a stage, with a selection of its own (AC-19 to AC-21). It shares the thread's menu, which has nothing there but
+    /// what is of the selection. The caller disposes the selection with the place.
+    /// </summary>
+    /// <param name="rows">What is read there, from top to bottom.</param>
+    internal SelectablePlace PlaceFor(IVirtualListSource rows)
+    {
+        ThreadSelection selection = new(rows, _services.Ui, _services.Time, _services.Clipboard, _services.PrimarySelection) { Failed = _services.Failed, Places = _services.Dialogs.Places };
+        selection.Announced += OnChangesAnnounced;
+        return new SelectablePlace(selection, TextMenu, _services.Keyboard, _services.Dialogs.Places)
+        {
+            Time = _services.Time,
+            Markdown = _services.Markdown,
+            Dialogs = _services.Dialogs,
+            IsUnderAnother = Selectable.IsUnderAnother,
+        };
+    }
 
     /// <summary>The keys of the window, for what the thread's view does with them.</summary>
     internal IKeyboardService Keyboard => _services.Keyboard;
@@ -1917,13 +1956,20 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             return;
         }
 
-        // A step's outcome changes its header in place (feature 0013, section 6); the row's height does not change.
+        // A step's outcome changes its header in place (feature 0013, section 6); the row's height changes only with a note under its line.
         if (item is StepHeaderItem step && Rows[last] is StepHeaderRow header)
         {
+            bool hadNote = header.Note.Length > 0;
+
             // Review of 1e03c80, item 4: a step's end is said, as the approval card is.
             if (header.Update(step) && step.Outcome != StepOutcome.None)
             {
                 Announced?.Invoke(header.Announcement);
+            }
+
+            if (header.Note.Length > 0 != hadNote)
+            {
+                Rows.Invalidate(last);
             }
 
             return;

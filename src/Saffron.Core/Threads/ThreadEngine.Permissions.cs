@@ -511,11 +511,12 @@ internal sealed partial class ThreadEngine
                 ProjectCommandOrigin? origin = runStep is not null
                     ? runStep.Source is { ProjectCommand: not null } from ? from.Origin : null
                     : committed ? Projects.ProjectCommandSets.OriginOf(named!.Source) : null;
-                OpenToolCall call = entry.OpenCalls.TryGetValue(request.CallId, out OpenToolCall? open) ? open : OpenCallFromRequest(entry, stepExecutionId, request, blob, ops, origin);
+                string? commandName = origin is null ? null : runStep is not null ? runStep.Source?.ProjectCommand : Text.HiddenCharacters.Replace(named!.Name);
+                OpenToolCall call = entry.OpenCalls.TryGetValue(request.CallId, out OpenToolCall? open) ? open : OpenCallFromRequest(entry, stepExecutionId, request, blob, ops, origin, commandName);
                 if (origin is not null && call.Origin is null)
                 {
                     // An agent's call was opened as the provider reported it, before Saffron knew whose line it runs; its result keeps it.
-                    call = call with { Origin = origin };
+                    call = call with { Origin = origin, CommandName = commandName };
                     entry.OpenCalls[request.CallId] = call;
                 }
 
@@ -558,12 +559,17 @@ internal sealed partial class ThreadEngine
                             },
                             EventJson.Default.RequestPayload),
                         stepExecutionId, refSeq: call.Seq);
+                    string input = request.Command is string asks ? CommandRules.ForDisplay(asks) : Text.ServerText.OnOneLine(request.Target);
                     ApprovalCard card = new(
-                        asked.Seq, call.Seq, request.Tool, call.Kind, request.Command is string asks ? CommandRules.ForDisplay(asks) : Text.ServerText.OnOneLine(request.Target), CommandRules.ReasonForDisplay(request.Reason),
+                        asked.Seq, call.Seq, request.Tool, call.Kind, input, CommandRules.ReasonForDisplay(request.Reason),
                         CardSentence(evaluation, listedLine: runStep is null && committed, lastCommit),
                         evaluation.Offer!.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, source, evaluation.Offer.Allowance, StartFolderOf(folders))
                     {
                         Checker = CardNoteOf(outcome, checking),
+
+                        // Drawn letter for letter, what looks like a code in it is the command's own.
+                        InputMayHoldCodes = input != (request.Command ?? request.Target),
+                        ReachesAbstractSockets = evaluation.Rule == PermissionRules.Network && !commands.NetworkRunsScopeAbstractSockets,
                     };
                     pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), request.Effect, folders is null ? null : KeyOf(request, folders));
                     (row, owed, moved) = AskUser(entry, pending, asked, ops);
@@ -580,7 +586,17 @@ internal sealed partial class ThreadEngine
                     if (!allowed)
                     {
                         // DQ-58: every no that is not the user's is a fixed rule's, and its row says refused.
-                        entry.DeniedTails[request.CallId] = PermissionRules.RowTailFor(evaluation);
+                        entry.DeniedTails[request.CallId] = evaluation.Message!;
+                        if (evaluation.Rule != PermissionRules.SandboxUnavailable)
+                        {
+                            // Its own lines, over any the sandbox's check left: that is not what refused it.
+                            _ = entry.SaffronSays.Remove(request.CallId);
+                            if (Commands.RefusalLines.ForRule(evaluation.Rule) is WhyLines lines)
+                            {
+                                entry.SaffronSays[request.CallId] = new RowWords(evaluation.Message!, lines);
+                            }
+                        }
+
                         entry.Refused.Add(request.CallId);
                     }
                     else if (evaluation.By == PermissionBy.ThreadAllowance)
@@ -722,6 +738,13 @@ internal sealed partial class ThreadEngine
         return (row, owed, Moved: row is not null);
     }
 
+    /// <summary>The command's row reads denied, and says that Saffron couldn't save its request. Under the thread's lock.</summary>
+    private static void SayNotSaved(ThreadEntry entry, string callId, long callSeq)
+    {
+        entry.SaffronSays[callId] = new RowWords(PermissionMessages.RequestNotSaved, Commands.RefusalLines.RequestNotSaved);
+        PostWaitingRow(entry, callSeq, ToolCallStatus.Denied, PermissionMessages.RequestNotSaved, why: Commands.RefusalLines.RequestNotSaved);
+    }
+
     /// <summary>
     /// Issue #55: a request the store refused waits for nobody. The caller's exception ends the agent's call, so nothing runs; here
     /// its card goes, its row reads denied, and the thread works on unless another request still waits. No decision is written for it, as
@@ -739,8 +762,7 @@ internal sealed partial class ThreadEngine
             // Once its turn is over the thread's state and rows are the end's, or the next turn's: a gate can be asking by now.
             if (entry.Turn == turn)
             {
-                entry.DeniedTails[refused.CallId] = PermissionMessages.RequestNotSaved;
-                PostWaitingRow(entry, refused.CallSeq, ToolCallStatus.Denied, PermissionMessages.RequestNotSaved);
+                SayNotSaved(entry, refused.CallId, refused.CallSeq);
                 List<WriteOp> ops = [];
                 row = BackToWorkingIfNoneWait(entry, ops);
                 PostCard(entry);
@@ -931,17 +953,18 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>The card's rule line: an agent's listed line's own (infosec R2-3), and the note when the last commit does not list it.</summary>
-    private string CardSentence(PermissionEvaluation evaluation, bool listedLine, LastCommit? lastCommit)
+    private static string CardSentence(PermissionEvaluation evaluation, bool listedLine, LastCommit? lastCommit)
     {
         string sentence = listedLine && evaluation.Rule == PermissionRules.ProjectCommand
             ? PermissionRules.ListedLineSentence
-            : RuleSentence(evaluation);
-        return lastCommit switch
+            : PermissionRules.SentenceFor(evaluation.Rule, evaluation.Offer!.Kind);
+        string? note = lastCommit switch
         {
-            LastCommit.DoesNotList => sentence + " " + PermissionRules.NotInLastCommitNote,
-            LastCommit.None => sentence + " " + PermissionRules.NoCommitNote,
-            _ => sentence,
+            LastCommit.DoesNotList => PermissionRules.NotInLastCommitNote,
+            LastCommit.None => PermissionRules.NoCommitNote,
+            _ => null,
         };
+        return string.Join(' ', new[] { sentence, note }.Where(part => !string.IsNullOrEmpty(part)));
     }
 
     /// <summary>The run tool's field that asks for the network (feature 0024, AC-1).</summary>
@@ -1064,7 +1087,7 @@ internal sealed partial class ThreadEngine
     /// <summary>A <c>tool_call</c> made from the request, when the stream's line has not arrived (section 5.1, step 1). Called under the thread's lock.</summary>
     /// <param name="connection">For a call of a connection's tool, the user's name for the connection.</param>
     private OpenToolCall OpenCallFromRequest(
-        ThreadEntry entry, string stepExecutionId, PermissionRequest request, BlobWrite? blob, List<WriteOp> ops, ProjectCommandOrigin? origin = null, ConnectionRef? connection = null)
+        ThreadEntry entry, string stepExecutionId, PermissionRequest request, BlobWrite? blob, List<WriteOp> ops, ProjectCommandOrigin? origin = null, string? commandName = null, ConnectionRef? connection = null)
     {
         string effect = Snake(request.Effect.ToString());
         ToolCallPayload payload = new(
@@ -1073,10 +1096,13 @@ internal sealed partial class ThreadEngine
         {
             Connection = connection?.Id,
             Scope = connection is null ? null : ConnectionScope.OfEvent(connection),
+            Name = commandName,
+            FilterAt = request.Filter?.At,
+            FilterAdded = request.Filter is { Added: > 0 } filter ? filter.Added : null,
         };
         ToolKind kind = EventProjection.KindOf(payload);
         StoredEvent stored = NewEvent(entry, EventKinds.ToolCall, JsonSerializer.Serialize(payload, EventJson.Default.ToolCallPayload), stepExecutionId, blob?.Hash);
-        OpenToolCall call = new(request.CallId, stored.Seq, request.Tool, kind, request.Target, time.GetTimestamp(), origin, AskedRun(entry, kind, request.InputJson, request.Target));
+        OpenToolCall call = new(request.CallId, stored.Seq, request.Tool, kind, request.Target, time.GetTimestamp(), origin, AskedRun(entry, kind, request.InputJson, request.Target)) { CommandName = commandName, Search = EventProjection.SearchOf(payload) };
         PostOpenRow(entry, call, call.Row(ToolCallStatus.Running));
         ops.Add(new AppendEvent(stored));
         string loggedTool = ToolNames.ForLog(request.Tool, provider.KnownToolNames);
@@ -1112,21 +1138,12 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>The row of a waiting (or just answered) call. Called under the thread's lock.</summary>
-    private static void PostWaitingRow(ThreadEntry entry, long callSeq, ToolCallStatus status, string? tail, ToolCallDecision decision = ToolCallDecision.None, bool network = false)
+    private static void PostWaitingRow(ThreadEntry entry, long callSeq, ToolCallStatus status, string? tail, ToolCallDecision decision = ToolCallDecision.None, bool network = false, WhyLines? why = null)
     {
         if (entry.OpenCalls.Values.FirstOrDefault(call => call.Seq == callSeq) is OpenToolCall open)
         {
-            PostOpenRow(entry, open, open.Row(status, tail, decision, network));
+            PostOpenRow(entry, open, open.Row(status, tail, decision, network) with { Why = why });
         }
-    }
-
-    /// <summary>The card's rule line; for a network ask, with what the kernel cannot keep out (ADR 0068, point 10).</summary>
-    private string RuleSentence(PermissionEvaluation evaluation)
-    {
-        string sentence = PermissionRules.SentenceFor(evaluation.Rule, evaluation.Offer!.Kind);
-        return evaluation.Rule == PermissionRules.Network && !commands.NetworkRunsScopeAbstractSockets
-            ? sentence + " " + PermissionRules.NetworkUnscopedSentence
-            : sentence;
     }
 
     /// <param name="commandKey">With <paramref name="isCommand"/>, what the command is known by again.</param>

@@ -60,6 +60,8 @@ public sealed partial class Gtk4Shell
         ("header:all threads", "surface", palette => palette.Surface, -6, 6),
         ("header:general", "surface", palette => palette.Surface, -6, 6),
         ("header:connections", "surface", palette => palette.Surface, -6, 6),
+        ("header:projects", "surface", palette => palette.Surface, -6, 6),
+        ("header:sandbox", "surface", palette => palette.Surface, -6, 6),
         ("group:share_note", "surface-raised", palette => palette.SurfaceRaised, -44, 1),
         ("div:Filter", "surface-raised", palette => palette.SurfaceRaised, 120, 1),
         ("button:header New thread", "primary", palette => palette.Primary, 5, 5),
@@ -106,6 +108,20 @@ public sealed partial class Gtk4Shell
             {
                 shell.Settings?.Select(Saffron.UI.Settings.SettingsViewModel.GeneralSection);
                 shell.SelectedDestination = RailDestination.Settings;
+            }
+            else if (world?.Screen == FixtureScreen.Sandbox)
+            {
+                shell.Settings?.Select(Saffron.UI.Settings.SettingsViewModel.SandboxSection);
+                shell.SelectedDestination = RailDestination.Settings;
+            }
+            else if (world?.Screen == FixtureScreen.Projects)
+            {
+                shell.Settings?.Select(Saffron.UI.Settings.SettingsViewModel.ProjectsSection);
+                shell.SelectedDestination = RailDestination.Settings;
+                if (shell.Settings?.Projects is { } projects)
+                {
+                    _ = OpenProjectAsync(projects);
+                }
             }
             else if (world?.Screen == FixtureScreen.Connections)
             {
@@ -249,6 +265,38 @@ public sealed partial class Gtk4Shell
         }
 
         clock.OnAfterPaint += OnAfterPaint;
+    }
+
+    // SettingsProjectCommands: a project open, the user's own lint command half typed, as presses would. On the UI thread throughout.
+    private static async Task OpenProjectAsync(Saffron.UI.Settings.ProjectsSettingsViewModel projects)
+    {
+        // The page is made before the Workspace has read its projects, and a project's commands are drawn after its answer came.
+        await projects.RefreshAsync();
+        Saffron.UI.Settings.ProjectSettingsItem opened = await WhenThereAsync(projects.Projects, project => project.Id == Fixtures.OpenedProject);
+        await opened.ToggleCommand.ExecuteAsync(null);
+        Saffron.UI.Settings.ProjectCommandItem lint = await WhenThereAsync(projects.Opened!.Commands, command => command.Name == "lint");
+        lint.EditCommand.Execute(null);
+        lint.Text = "dotnet format --verify-no-changes";
+    }
+
+    private static async Task<T> WhenThereAsync<T>(System.Collections.ObjectModel.ObservableCollection<T> items, Func<T, bool> isIt)
+        where T : class
+    {
+        TaskCompletionSource<T> there = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Look()
+        {
+            if (items.FirstOrDefault(isIt) is { } item)
+            {
+                there.TrySetResult(item);
+            }
+        }
+
+        void OnChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs change) => Look();
+        items.CollectionChanged += OnChanged;
+        Look();
+        T found = await there.Task;
+        items.CollectionChanged -= OnChanged;
+        return found;
     }
 
     private static void WhenConnectionsRead(Saffron.UI.Settings.ConnectionsViewModel connections, Action action)
@@ -559,9 +607,9 @@ public sealed partial class Gtk4Shell
                 await File.WriteAllLinesAsync(Path.Combine(directory, ColouredScrollersFileName), coloured);
             }
 
-            if (world is not null && options.FidelityFixture is Fixtures.TextSelection or Fixtures.TextSelectionLong && FindTranscript(page) is { } texts)
+            if (world is not null)
             {
-                AnswerTheTextDrive(page, window, texts, world, directory);
+                AnswerTheTextDrive(page, window, world, options.FidelityFixture, directory);
             }
 
             await File.WriteAllTextAsync(Path.Combine(directory, ReadyFileName), string.Empty);

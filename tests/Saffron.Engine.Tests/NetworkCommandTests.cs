@@ -51,7 +51,7 @@ public sealed class NetworkCommandTests : IAsyncDisposable
         {
             ApprovalCard card = view.Approval!;
 
-            (card.Offer, card.Reason, card.RuleSentence).ShouldBe((ApprovalOfferKind.Network, "Install the packages", PermissionRules.NetworkSentence));
+            (card.Offer, card.Reason, card.RuleSentence, card.ReachesAbstractSockets).ShouldBe((ApprovalOfferKind.Network, "Install the packages", string.Empty, false));
         }
     }
 
@@ -199,23 +199,40 @@ public sealed class NetworkCommandTests : IAsyncDisposable
         }
     }
 
-    [Fact]
-    public async Task Where_abstract_sockets_cannot_be_scoped_the_card_says_they_are_reachable_too()
+    /// <summary>Feature 0048, AC-14: what a card gives to be copied has no character that hides or turns the text around, and says whether a code in the command is one.</summary>
+    [Theory]
+    [InlineData("rm \u202Eb\u200B\U000E0041", @"rm \u{202E}b\u{200B}\u{E0041}", true)]
+    [InlineData(@"echo \u{202E} é", @"echo \u{202E} é", false)]
+    public async Task A_cards_command_says_whether_its_codes_are_Saffrons(string command, string shown, bool mayHoldCodes)
     {
-        // ADR 0068, point 10: on a kernel without Landlock's scope the run goes on, and the card adds one sentence.
-        _fixture.CommandSandbox.NetworkRunsScopeAbstractSockets = false;
-        (_, ThreadView view, _) = await AskAsync(Networked("c1", "npm ci"));
+        (_, ThreadView view, _) = await AskAsync(FakeAsk.Command("c1", command).Request);
         await using (view)
         {
-            view.Approval!.RuleSentence.ShouldBe(PermissionRules.NetworkSentence + " " + PermissionRules.NetworkUnscopedSentence);
+            (view.Approval!.Input, view.Approval.InputMayHoldCodes).ShouldBe((shown, mayHoldCodes));
         }
     }
 
     [Fact]
-    public void The_network_sentence_says_it_may_act_as_you()
+    public async Task Where_abstract_sockets_cannot_be_scoped_the_card_is_told_so_as_a_fact_of_its_own()
     {
-        PermissionRules.NetworkSentence.ShouldBe(
-            "With the network it can reach the internet, your local network and services on this computer, which may let it act as you. The folders the sandbox hides stay hidden.");
+        // ADR 0068, point 10: on a kernel without Landlock's scope the run goes on, and the card says so (feature 0047, D-S22).
+        _fixture.CommandSandbox.NetworkRunsScopeAbstractSockets = false;
+        (_, ThreadView view, _) = await AskAsync(Networked("c1", "npm ci"));
+        await using (view)
+        {
+            (view.Approval!.ReachesAbstractSockets, view.Approval.RuleSentence).ShouldBe((true, string.Empty));
+        }
+    }
+
+    [Fact]
+    public async Task An_ordinary_card_never_says_what_the_network_reaches()
+    {
+        _fixture.CommandSandbox.NetworkRunsScopeAbstractSockets = false;
+        (_, ThreadView view, _) = await AskAsync(FakeAsk.Command("c1", "npm ci", reason: "Install").Request);
+        await using (view)
+        {
+            view.Approval!.ReachesAbstractSockets.ShouldBeFalse();
+        }
     }
 
     [Fact]

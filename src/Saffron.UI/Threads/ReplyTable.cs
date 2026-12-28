@@ -39,14 +39,7 @@ internal sealed class ReplyTable : Layout, ICellMeasure
     // The rows with a link that can be pressed, from the first to the last.
     private int[] _linkRows = [];
 
-    private readonly bool _inThread;
-
-    /// <param name="inThread">Its cells are part of the thread's selection.</param>
-    public ReplyTable(bool inThread = false)
-    {
-        _inThread = inThread;
-        AddMeasure(_headerMeasure);
-    }
+    public ReplyTable() => AddMeasure(_headerMeasure);
 
     /// <summary>The cells that have views, in the order they are read.</summary>
     public IEnumerable<PartLabel> Texts => _table is not { } table ? [] : _shown.OrderBy(row => row.Key)
@@ -135,9 +128,9 @@ internal sealed class ReplyTable : Layout, ICellMeasure
 
     protected override ILayoutManager CreateLayoutManager() => new Manager(this);
 
-    private static SelectableLabel CellLabel(bool isHeader, bool inThread = false)
+    private static SelectableLabel CellLabel(bool isHeader)
     {
-        SelectableLabel label = new() { IsPartOfSelection = inThread, StyleClass = [ControlClasses.NoStop, ControlClasses.NoHyphens], LineBreakMode = LineBreakMode.CharacterWrap };
+        SelectableLabel label = new() { StyleClass = [ControlClasses.NoStop, ControlClasses.NoHyphens], LineBreakMode = LineBreakMode.CharacterWrap };
         label.SetDynamicResource(StyleProperty, isHeader ? TextStyles.ThreadHeading : TextStyles.ThreadText);
         label.SetDynamicResource(Label.TextColorProperty, isHeader ? "Color.TitleInk" : "Color.TextPrimary");
         return label;
@@ -239,7 +232,7 @@ internal sealed class ReplyTable : Layout, ICellMeasure
         views.Line.IsVisible = true;
         while (views.Cells.Count < columns)
         {
-            SelectableLabel cell = CellLabel(isHeader, _inThread);
+            SelectableLabel cell = CellLabel(isHeader);
             views.Cells.Add(cell);
             views.Links.Add(null);
             Add(cell);

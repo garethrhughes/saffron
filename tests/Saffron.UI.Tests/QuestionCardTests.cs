@@ -174,7 +174,7 @@ public sealed class QuestionCardTests : IDisposable
         Label[] labels = [.. Labels(view)];
         string[] read = [.. labels.Select(label => label.FormattedText?.ToString() ?? label.Text)];
         read.Take(4).ShouldBe([card.Title, "What it said", blocked.Blocked!.Text, card.Body]);
-        labels[2].ShouldBeOfType<SelectableLabel>().IsPartOfSelection.ShouldBeFalse();
+        labels[2].ShouldBeOfType<SelectableLabel>().IsPartOfSelection.ShouldBeTrue();
         labels[2].LineBreakMode.ShouldBe(LineBreakMode.CharacterWrap);
         labels[2].FormattedText.Spans.Select(span => span.Text).ShouldBe(["No key store.\n", "[4 blank lines]", "\nApproved."]);
     }
@@ -375,16 +375,16 @@ public sealed class QuestionCardTests : IDisposable
     }
 
     [Theory]
-    [InlineData(ProjectCommandOrigin.Detected, "Detected by Saffron (check).")]
-    [InlineData(ProjectCommandOrigin.Repository, "From this project's .saffron/commands.yml (check).")]
-    [InlineData(ProjectCommandOrigin.Agent, "Named by an agent (check).")]
-    [InlineData(ProjectCommandOrigin.User, "Yours (check).")]
+    [InlineData(ProjectCommandOrigin.Detected, "check · Detected by Saffron")]
+    [InlineData(ProjectCommandOrigin.Repository, "check · From this project's .saffron/commands.yml")]
+    [InlineData(ProjectCommandOrigin.Agent, "check · Named by an agent")]
+    [InlineData(ProjectCommandOrigin.User, "check · Yours, from Settings")]
     public void The_check_failing_before_any_change_says_where_the_check_came_from(ProjectCommandOrigin origin, string sentence)
     {
-        // Feature 0034, AC-9 (PLACEHOLDER words, DQ-238).
+        // Feature 0034, AC-9; DQ-229, DQ-238.
         GateCardRow card = new(Gate with { Kind = GateCardKind.CheckFailsBefore, Answers = ["accept"], CheckOrigin = origin }, (_, _) => Task.CompletedTask, new TestKeyboard());
 
-        (card.HasBody, card.Body).ShouldBe((true, sentence));
+        (card.Body, card.CheckSource).ShouldBe(("Saffron ran it before the first step, so what fails here was already failing.", sentence));
     }
 
     [Fact]
@@ -402,41 +402,90 @@ public sealed class QuestionCardTests : IDisposable
     [Fact]
     public void The_commands_card_asks_whether_to_accept_and_says_what_accepting_does()
     {
-        // Feature 0034, AC-7 (PLACEHOLDER words, DQ-237).
+        // Feature 0034, AC-7 (DQ-237).
         GateCardRow card = new(Commands, (_, _) => Task.CompletedTask, new TestKeyboard());
 
         (card.Title, card.Body).ShouldBe((RunSentences.AcceptCommandsTitle, RunSentences.AcceptCommandsBody));
     }
 
+    /// <summary>DQ-229, D-S29: the check's line and its last lines, each in a box of its own, as plain text; its buttons in the frame's look.</summary>
     [Fact]
-    public void The_commands_card_lists_each_command_by_name_its_line_as_a_literal_and_where_it_came_from()
+    public void The_check_failing_before_any_change_shows_its_command_and_its_last_lines()
     {
-        GateCardRow card = new(Commands, (_, _) => Task.CompletedTask, new TestKeyboard());
+        GateCardRow card = new(
+            Gate with
+            {
+                Kind = GateCardKind.CheckFailsBefore,
+                Answers = ["accept"],
+                CheckOrigin = ProjectCommandOrigin.Detected,
+                CheckLine = "dotnet build && dotnet test",
+                Shown = [new ReturnedField("output", ReturnedValueKind.Text, ["Failed One", "**Failed: 1**"], Note: "And 48 earlier lines.")],
+            },
+            (_, _) => Task.CompletedTask, new TestKeyboard());
+        View view = CardView(card);
 
-        card.Fields.Select(field => (field.Name, field.Kind, string.Join('|', field.Lines), field.Note)).ShouldBe(
-        [
-            ("test", ReturnedValueKind.Value, "npm test", "From this project's .saffron/commands.yml."),
-            ("lint", ReturnedValueKind.Value, "npm run lint", "Named by an agent."),
-        ]);
+        Texts(view, TranscriptRowTemplate.CheckSourceId).ShouldBe(["check · Detected by Saffron"]);
+        Texts(view, TranscriptRowTemplate.CheckLineId).ShouldBe(["dotnet build && dotnet test"]);
+        Texts(view, TranscriptRowTemplate.CheckOutputId).ShouldBe(["And 48 earlier lines.\nFailed One\n**Failed: 1**"]);
+        card.Fields.ShouldBeEmpty();
+        card.Buttons.Select(button => (button.Label, button.Look)).ShouldBe([("Carry on", QuestionButtonLook.PrimaryBordered), ("Stop", QuestionButtonLook.Raised)]);
+        card.FillerText.ShouldBe("The workflow is waiting for you");
+    }
+
+    private static View CardView(QuestionCardRow card)
+    {
+        View view = TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(card));
+        view.BindingContext = card;
+        return view;
+    }
+
+    private static string?[] Texts(View view, string id) =>
+        [.. ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<VisualElement>().Where(element => DesignId.GetId(element) == id)
+            .SelectMany(element => element is Label label ? [label] : ((IVisualTreeElement)element).GetVisualTreeDescendants().OfType<Label>()).Select(label => label.Text)];
+
+    /// <summary>D-S3, infosec's words over DQ-237: each source stands once over its own commands, as a card can hold the file's and an agent's.</summary>
+    [Fact]
+    public void The_commands_card_lists_each_command_under_the_one_place_it_came_from()
+    {
+        GateCardRow card = new(
+            Commands with { Commands = [.. Commands.Commands, new CommandToAccept("test", "echo never-shown", ProjectCommandOrigin.Agent) { ShadowedBy = ProjectCommandOrigin.Repository }] },
+            (_, _) => Task.CompletedTask, new TestKeyboard());
+        View view = CardView(card);
+
+        Texts(view, TranscriptRowTemplate.CommandGroupId).ShouldBe(["From this project's .saffron/commands.yml", "Named by an agent"]);
+        Texts(view, TranscriptRowTemplate.AcceptRowId).ShouldBe(
+            ["test", "npm test", "lint", "npm run lint", "test", "echo never-shown", "Not used while this project's .saffron/commands.yml sets this name."]);
+        card.Fields.ShouldBeEmpty();
     }
 
     [Theory]
-    [InlineData(ProjectCommandOrigin.Repository, "Named by an agent. Not used while this project's .saffron/commands.yml sets this name.")]
-    [InlineData(ProjectCommandOrigin.User, "Named by an agent. Not used while your own command sets this name.")]
-    public void A_command_another_source_overrides_says_so_after_where_it_came_from(ProjectCommandOrigin by, string note)
+    [InlineData(ProjectCommandOrigin.Repository, "Not used while this project's .saffron/commands.yml sets this name.")]
+    [InlineData(ProjectCommandOrigin.User, "Not used while your own command sets this name.")]
+    public void A_command_another_source_overrides_says_so(ProjectCommandOrigin by, string note)
     {
-        // Review round 2, Major 1 (PLACEHOLDER words, DQ-237): Accept trusts it too, so the card shows it, marked.
+        // Review round 2, Major 1 (DQ-237): Accept trusts it too, so the card shows it, marked.
         GateCardRow card = new(Commands with { Commands = [new CommandToAccept("test", "echo never-shown", ProjectCommandOrigin.Agent) { ShadowedBy = by }] }, (_, _) => Task.CompletedTask, new TestKeyboard());
 
-        card.Fields.Single().Note.ShouldBe(note);
+        card.Groups.Single().Commands.Single().ShouldBe(new CommandToAcceptRow("test", "echo never-shown", note));
     }
 
+    /// <summary>Infosec's words: a workflow still runs a command that isn't accepted.</summary>
     [Fact]
-    public void The_commands_card_offers_accept_filled_and_not_now_raised_and_no_stop()
+    public void The_commands_card_says_by_its_buttons_what_not_now_does()
     {
         GateCardRow card = new(Commands, (_, _) => Task.CompletedTask, new TestKeyboard());
 
-        card.Buttons.Select(button => (button.Label, button.Look)).ShouldBe([("Accept", QuestionButtonLook.PrimaryBordered), ("Not now", QuestionButtonLook.Raised)]);
+        (card.Body, card.Hint).ShouldBe((
+            "Accepted commands are listed to this project's agents and can be allowed for a thread.",
+            "Not now leaves them unlisted. A workflow can still run them, asking you each time, and the next thread asks you again."));
+    }
+
+    [Fact]
+    public void The_commands_card_offers_accept_raised_and_not_now_as_a_ghost_and_no_stop()
+    {
+        GateCardRow card = new(Commands, (_, _) => Task.CompletedTask, new TestKeyboard());
+
+        card.Buttons.Select(button => (button.Label, button.Look)).ShouldBe([("Accept", QuestionButtonLook.Raised), ("Not now", QuestionButtonLook.Ghost)]);
     }
 
     [Fact]
@@ -444,7 +493,7 @@ public sealed class QuestionCardTests : IDisposable
     {
         GateCardRow card = new(Commands, (_, _) => Task.CompletedTask, new TestKeyboard());
 
-        (card.TakesRevise, card.HasHint, card.FillerText).ShouldBe((false, false, RunSentences.CommandsWaiting));
+        (card.TakesRevise, card.FillerText).ShouldBe((false, "The thread waits for your answer"));
     }
 
     [Theory]

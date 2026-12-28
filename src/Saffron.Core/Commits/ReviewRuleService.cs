@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Saffron.Contracts.Commits;
 using Saffron.Core.Definitions;
 using Saffron.Core.Diagnostics;
+using Saffron.Core.Projects;
 using Saffron.Core.Storage;
 using Saffron.Core.Text;
 
@@ -32,11 +33,17 @@ internal sealed class ReviewRuleService(IThreadStore store, Func<string, string?
 
     private const string Stale = "The repository's suggestion changed since it was shown. Look at it again.";
 
+    /// <summary>The id of a suggestion whose folder didn't answer.</summary>
+    private const string NoAnswer = "no-answer";
+
     private static readonly ReviewRequirement[] DefaultRule = [new(ReviewRuleView.DefaultAgent, ReviewRuleView.DefaultCondition)];
 
     private readonly Lock _gate = new();
 
-    /// <summary>The last read or change: each waits for the one before it, so two changes never write over each other.</summary>
+    /// <summary>
+    /// The last read or change of a stored rule, any project's: each waits for the one before it, so two changes never write over each other. A project's folder is never
+    /// looked at in here: one that doesn't answer would hold up every project's rule.
+    /// </summary>
     private Task _tail = Task.CompletedTask;
 
     private Task<T> OneAtATimeAsync<T>(Func<Task<T>> work)
@@ -91,24 +98,24 @@ internal sealed class ReviewRuleService(IThreadStore store, Func<string, string?
     {
         ArgumentNullException.ThrowIfNull(projectId);
         ArgumentNullException.ThrowIfNull(suggestionId);
+        Suggested? suggested = await LookForSuggestionAsync(projectId, cancellationToken).ConfigureAwait(false);
         return await OneAtATimeAsync(async () =>
         {
             (StoredRule? stored, bool readable) = await LoadAsync(projectId, cancellationToken).ConfigureAwait(false);
-            Suggested? suggested = await ReadSuggestionAsync(projectId, cancellationToken).ConfigureAwait(false);
             if (!readable || suggested is not { Problem: null } || !string.Equals(suggested.Id, suggestionId, StringComparison.Ordinal))
             {
-                return await ViewCoreAsync(projectId, readable ? Stale : Unreadable, cancellationToken).ConfigureAwait(false);
+                return await ViewCoreAsync(projectId, !readable ? Unreadable : suggested?.Id == NoAnswer ? suggested.Problem : Stale, suggested, cancellationToken).ConfigureAwait(false);
             }
 
             IReadOnlyList<ReviewRequirement> rule = RuleOf(stored);
             ReviewRequirement[] merged = [.. rule, .. Adds(rule, suggested.Reviewers)];
             if (merged.Length > ReviewRuleView.MostReviewers)
             {
-                return await ViewCoreAsync(projectId, $"A rule names at most {ReviewRuleView.MostReviewers} reviewers.", cancellationToken).ConfigureAwait(false);
+                return await ViewCoreAsync(projectId, $"A rule names at most {ReviewRuleView.MostReviewers} reviewers.", suggested, cancellationToken).ConfigureAwait(false);
             }
 
             await SaveAsync(projectId, new StoredRule([.. merged.Select(StoredRequirement.Of)], suggestionId), cancellationToken).ConfigureAwait(false);
-            return await ViewCoreAsync(projectId, problem: null, cancellationToken).ConfigureAwait(false);
+            return await ViewCoreAsync(projectId, problem: null, suggested, cancellationToken).ConfigureAwait(false);
         }).ConfigureAwait(false);
     }
 
@@ -116,7 +123,11 @@ internal sealed class ReviewRuleService(IThreadStore store, Func<string, string?
     {
         ArgumentNullException.ThrowIfNull(projectId);
         ArgumentNullException.ThrowIfNull(suggestionId);
-        return ChangeAsync(projectId, stored => stored with { Answered = suggestionId }, cancellationToken);
+
+        // A folder that didn't answer holds a file nobody has seen: there is nothing to refuse, and the answer to an earlier file stays.
+        return suggestionId == NoAnswer
+            ? ViewAsync(projectId, problem: null, cancellationToken)
+            : ChangeAsync(projectId, stored => stored with { Answered = suggestionId }, cancellationToken);
     }
 
     /// <summary>
@@ -129,8 +140,9 @@ internal sealed class ReviewRuleService(IThreadStore store, Func<string, string?
         return readable ? RuleOf(stored) : null;
     }
 
-    private Task<ReviewRuleView> ChangeAsync(string projectId, Func<StoredRule, StoredRule> change, CancellationToken cancellationToken) =>
-        OneAtATimeAsync(async () =>
+    private async Task<ReviewRuleView> ChangeAsync(string projectId, Func<StoredRule, StoredRule> change, CancellationToken cancellationToken)
+    {
+        string? problem = await OneAtATimeAsync(async () =>
         {
             (StoredRule? stored, bool readable) = await LoadAsync(projectId, cancellationToken).ConfigureAwait(false);
 
@@ -139,17 +151,22 @@ internal sealed class ReviewRuleService(IThreadStore store, Func<string, string?
             StoredRule changed = change(start);
             if (!readable && changed.Reviewers is { Length: 0 })
             {
-                return await ViewCoreAsync(projectId, Unreadable, cancellationToken).ConfigureAwait(false);
+                return Unreadable;
             }
 
             await SaveAsync(projectId, changed, cancellationToken).ConfigureAwait(false);
-            return await ViewCoreAsync(projectId, problem: null, cancellationToken).ConfigureAwait(false);
-        });
+            return null;
+        }).ConfigureAwait(false);
+        return await ViewAsync(projectId, problem, cancellationToken).ConfigureAwait(false);
+    }
 
-    private Task<ReviewRuleView> ViewAsync(string projectId, string? problem, CancellationToken cancellationToken) =>
-        OneAtATimeAsync(() => ViewCoreAsync(projectId, problem, cancellationToken));
+    private async Task<ReviewRuleView> ViewAsync(string projectId, string? problem, CancellationToken cancellationToken)
+    {
+        Suggested? suggested = await LookForSuggestionAsync(projectId, cancellationToken).ConfigureAwait(false);
+        return await OneAtATimeAsync(() => ViewCoreAsync(projectId, problem, suggested, cancellationToken)).ConfigureAwait(false);
+    }
 
-    private async Task<ReviewRuleView> ViewCoreAsync(string projectId, string? problem, CancellationToken cancellationToken)
+    private async Task<ReviewRuleView> ViewCoreAsync(string projectId, string? problem, Suggested? suggested, CancellationToken cancellationToken)
     {
         if (projectFolder(projectId) is null)
         {
@@ -164,7 +181,6 @@ internal sealed class ReviewRuleService(IThreadStore store, Func<string, string?
 
         IReadOnlyList<ReviewRequirement> rule = RuleOf(stored);
         RuleSuggestion? suggestion = null;
-        Suggested? suggested = await ReadSuggestionAsync(projectId, cancellationToken).ConfigureAwait(false);
         if (suggested is not null && !string.Equals(stored?.Answered, suggested.Id, StringComparison.Ordinal))
         {
             ReviewRequirement[] adds = [.. Adds(rule, suggested.Reviewers)];
@@ -236,6 +252,10 @@ internal sealed class ReviewRuleService(IThreadStore store, Func<string, string?
         await store.WriteAsync(
             new WriteCommand([new SetSetting(SettingPrefix + projectId, JsonSerializer.Serialize(rule, ReviewRuleJson.Default.StoredRule), time.GetUtcNow())], Flush: true), cancellationToken).ConfigureAwait(false);
 
+    /// <summary>The suggestion, or that the folder didn't answer: never none for a file that couldn't be looked for.</summary>
+    private Task<Suggested?> LookForSuggestionAsync(string projectId, CancellationToken cancellationToken) =>
+        FolderLook.AtMostAsync<Suggested?>(stop => ReadSuggestionAsync(projectId, stop), Refused(NoAnswer, "The project's folder didn't answer."), time, cancellationToken);
+
     /// <summary>
     /// The project's <c>.saffron/review.yml</c> as Saffron reads every repository file: no link on the way, a regular file, bounded,
     /// UTF-8. Null when there is none. Its id is the hash of its bytes, so a changed file is offered again.
@@ -288,11 +308,11 @@ internal sealed class ReviewRuleService(IThreadStore store, Func<string, string?
             string where = failure.Line is int line ? string.Create(CultureInfo.InvariantCulture, $"line {line}: ") : string.Empty;
             return Refused(id, where + failure.Message);
         }
-
-        // The reason can echo the file's text (a key, a name): drawn as DefinitionProblem draws one (infosec over stream A, L-1).
-        static Suggested Refused(string id, string problem) =>
-            new(id, [], HiddenCharacters.Replace($".saffron/{ReviewRuleView.SuggestionFile} can't be used: {problem}"));
     }
+
+    // The reason can echo the file's text (a key, a name): drawn as DefinitionProblem draws one (infosec over stream A, L-1).
+    private static Suggested Refused(string id, string problem) =>
+        new(id, [], HiddenCharacters.Replace($".saffron/{ReviewRuleView.SuggestionFile} can't be used: {problem}"));
 
     /// <summary>
     /// <c>reviewers:</c>, a list of <c>agent:</c> and <c>condition:</c> pairs. Pure. Throws <see cref="DefinitionFormatException"/> with the

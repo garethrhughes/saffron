@@ -100,6 +100,30 @@ public sealed class ToolEventTests : IAsyncDisposable
         after.ToolCalls.Select(call => call.Target).ShouldBe([Shown, ShownPath]);
     }
 
+    /// <summary>Feature 0047, DQ-276: what Saffron added to a search is said in words, live and read back; a filter that only reads the same is shown as it is.</summary>
+    [Fact]
+    public async Task A_search_saffron_kept_out_of_git_folders_says_so_and_no_other_does()
+    {
+        await _fixture.StartAsync();
+        static ToolCallStarted Search(string id, SearchFilter filter) => new(id, "Grep", ToolEffect.Reads, "alpha in * !.git", "{}", ToolVerdict.Allowed) { Filter = filter };
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(Search("c1", new SearchFilter(5, 6))).Emit(Search("c2", new SearchFilter(5, 0))).Emit(Search("c3", new SearchFilter(99, 6)))
+            .Emit(Done("c1")).Emit(Done("c2")).Emit(Done("c3")).Emit(new TurnCompleted()));
+
+        ThreadId thread = await _fixture.StartThreadAsync("Look for it");
+        SearchShown?[] expected = [new SearchShown("alpha", " in *", LeavesGitOut: true), new SearchShown("alpha", " in * !.git", LeavesGitOut: false), null];
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await view.WaitForStateAsync(ThreadState.Done);
+            view.ToolCalls.Select(call => call.Search).ShouldBe(expected);
+        }
+
+        await _fixture.RestartAsync();
+        await using ThreadView after = _fixture.Observe(thread);
+        await after.WaitForAsync(seen => seen.Header is not null);
+        after.ToolCalls.Select(call => call.Search).ShouldBe(expected);
+        after.ToolCalls.ShouldAllBe(call => call.Target == "alpha in * !.git");
+    }
+
     /// <summary>
     /// The name of a tool there is none of is the agent's to write: its row and the event log show it on one line, nothing hidden, at most 64 characters (infosec over
     /// e79b6919, L-3). The event keeps it whole, and what is decided by a name still reads that one. A granted tool's is as it was.

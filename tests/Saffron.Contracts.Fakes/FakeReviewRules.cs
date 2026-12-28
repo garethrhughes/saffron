@@ -33,6 +33,9 @@ public sealed class FakeReviewRules : IReviewRules
         }
     }
 
+    /// <summary>The next read of a rule fails with this, once.</summary>
+    public Exception? FailNextRead { get; set; }
+
     /// <summary>Holds the next read of a rule, once, after it has looked (issue #64).</summary>
     public TaskCompletionSource? ReadHold { get; set; }
 
@@ -41,6 +44,12 @@ public sealed class FakeReviewRules : IReviewRules
 
     public async Task<ReviewRuleView> ReadAsync(string projectId, CancellationToken cancellationToken)
     {
+        if (FailNextRead is { } failure)
+        {
+            FailNextRead = null;
+            throw failure;
+        }
+
         ReviewRuleView read = View(projectId, problem: null);
         if (ReadHold is { } hold)
         {

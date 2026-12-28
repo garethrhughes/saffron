@@ -9,8 +9,9 @@ using Saffron.UI.Threads;
 namespace Saffron.UI.Selecting;
 
 /// <summary>
-/// What the pointer and the keys do to a thread's selection (feature 0048, AC-2, AC-6 and AC-6a). It answers no card and gives no button the keyboard: a press that is a
-/// selection is nobody else's, and while one is held the list shows nobody what comes by (<see cref="VirtualList.IsSelecting"/>). UI thread only.
+/// What the pointer and the keys do to the selection of a thread, or of another place in the window (feature 0048, AC-2, AC-6, AC-6a, AC-11 to AC-13 and AC-19 to AC-22). It answers
+/// no card and no dialog and gives no button the keyboard: a press that is a selection is nobody else's, and while one is held a list shows nobody what comes by
+/// (<see cref="VirtualList.IsSelecting"/>). UI thread only.
 /// </summary>
 internal sealed partial class ThreadSelector
 {
@@ -23,10 +24,10 @@ internal sealed partial class ThreadSelector
         Whole,
     }
 
-    private readonly VirtualList _list;
+    private readonly TextSurface _surface;
     private readonly TextOnScreen _screen;
     private readonly List<IDisposable> _keys = [];
-    private ThreadViewModel? _thread;
+    private SelectablePlace? _place;
 
     // The press: where it went down, and once it selects, what it began with.
     private Point _pressedAt;
@@ -35,7 +36,10 @@ internal sealed partial class ThreadSelector
     private bool _isSelecting;
     private Unit _unit;
     private (SelectionEnd First, SelectionEnd Last) _began;
-    private (TranscriptRow Row, View View, ISelectionBox Box)? _box;
+    private (TextRow Row, View View, ISelectionBox Box)? _box;
+
+    // The list or page that moves by itself in which the press was: what goes on from there stays in it.
+    private TextArea? _area;
     private bool _isMoving;
     private long _movedAt;
 
@@ -45,58 +49,75 @@ internal sealed partial class ThreadSelector
     // Where Shift with Up and Down keeps to, and whether Shift has been down since a key moved an end.
     private double? _column;
     private bool _isByKeys;
+    private bool _escapeWasAnothers;
     private bool _wasEscaped;
 
     // The menu has closed, and Enter or Space hasn't been pressed anew since.
     private bool _wasInMenu;
 
+    // Its menu is open: it may be another place's too.
+    private bool _hasMenu;
+
     public ThreadSelector(VirtualList list)
+        : this(new TextSurface(list))
     {
-        _list = list;
-        _screen = new TextOnScreen(list);
-        TextDrag.SetDrag(list, new TextDrag { Pressed = Press, Moved = Move, Released = () => End(isReleased: true), Broken = () => End(isReleased: false) });
-        SecondPress.SetPressed(list, PressSecond);
-        list.SizeChanged += (_, _) => TellWidth();
-        list.Hidden += () =>
-        {
-            _thread?.TextMenu.Close(givesKeysBack: true);
-            LetGo();
-        };
     }
 
-    private ThreadSelection? Selection => _thread?.Selection;
-
-    /// <summary>Another thread is shown in the list, or none.</summary>
-    public void Follow(ThreadViewModel? thread)
+    public ThreadSelector(TextSurface surface)
     {
-        if (ReferenceEquals(thread, _thread))
+        _surface = surface;
+        _screen = new TextOnScreen(surface);
+        TextDrag.SetDrag(surface.Root, new TextDrag { Pressed = Press, Moved = Move, Released = () => End(isReleased: true), Broken = () => End(isReleased: false) });
+        SecondPress.SetPressed(surface.Root, PressSecond);
+        surface.Root.SizeChanged += (_, _) => TellWidth();
+        foreach (VirtualList list in surface.Lists)
+        {
+            if (!ReferenceEquals(list, surface.Root))
+            {
+                list.SizeChanged += (_, _) => TellWidth();
+            }
+        }
+
+        surface.Hidden += OnHidden;
+    }
+
+    private ThreadSelection? Selection => _place?.Selection;
+
+    /// <summary>Where it is drawn; for a test and the fidelity hooks.</summary>
+    internal TextSurface Surface => _surface;
+
+    /// <summary>Another thread is shown here, or another file, or nothing.</summary>
+    public void Follow(SelectablePlace? place)
+    {
+        if (ReferenceEquals(place, _place))
         {
             return;
         }
 
-        if (_thread is { } before)
+        if (_place is { } before)
         {
-            before.TextMenu.Close(givesKeysBack: true);
-            before.TextMenu.Closing -= OnMenuCloses;
-            before.Dialogs.PropertyChanged -= OnDialog;
+            CloseMenu();
+            before.Menu.Closing -= OnMenuCloses;
+            before.Dialogs?.PropertyChanged -= OnDialog;
+            LetGo();
+            before.Places.Leaves(before);
         }
 
-        LetGo();
         foreach (IDisposable key in _keys)
         {
             key.Dispose();
         }
 
         _keys.Clear();
-        _thread = thread;
-        if (thread is null)
+        _place = place;
+        if (place is null)
         {
             return;
         }
 
         TellWidth();
-        thread.TextMenu.Closing += OnMenuCloses;
-        thread.Dialogs.PropertyChanged += OnDialog;
+        place.Menu.Closing += OnMenuCloses;
+        place.Dialogs?.PropertyChanged += OnDialog;
         Listen(Escape, OnEscape);
         Listen(KeyboardStop.Menu, OnMenuKey);
         Listen(KeyboardStop.MenuAsKeys, OnMenuKey);
@@ -109,37 +130,64 @@ internal sealed partial class ThreadSelector
             Listen(new KeyChord(KeyModifiers.Shift, key), () => OnArrow(key));
         }
 
-        void Listen(KeyChord chord, Func<bool> handler) => _keys.Add(thread.Keyboard.RegisterFirst(chord, handler));
+        void Listen(KeyChord chord, Func<bool> handler) => _keys.Add(place.Keyboard.RegisterFirst(chord, handler));
     }
 
-    private void TellWidth() => Selection?.Width = _list.Width;
+    // It is hidden, itself or with what it is in: the user is somewhere else.
+    private void OnHidden()
+    {
+        CloseMenu();
+        LetGo();
+        _place?.Places.Leaves(_place);
+    }
+
+    private void TellWidth() => Selection?.Width = _surface.Width;
 
     private void LetGo()
     {
         End(isReleased: false);
-        Selection?.LetGo();
+        if (Selection is { Exists: true } selection)
+        {
+            selection.LetGo();
+            _place!.Held?.Invoke(false);
+        }
+    }
+
+    // What says that a selection is being made here: the lists, for the cards in them, and a dialog, for its buttons.
+    private void TellHeld()
+    {
+        bool isHeld = _isSelecting || _isByKeys;
+        foreach (VirtualList list in _surface.Lists)
+        {
+            list.IsSelecting = isHeld;
+            list.HasMenu = _hasMenu;
+        }
+
+        _place?.Held?.Invoke(isHeld || _hasMenu);
     }
 
     private TextPress Press(PointerSpot spot, int count)
     {
         End(isReleased: false);
         Point point = new(spot.X, spot.Y);
-        if (Selection is not { } selection || _screen.RowAt(point.Y) is not { } on || !on.Row.HasText || on.View is not IDrawsSelection drawn
-            || point.Y < on.View.Y - _list.ScrollY || point.Y > on.View.Y + on.View.Height - _list.ScrollY || IsOnButton(on.View, drawn, point))
+        if (Selection is not { } selection || TextUnder(point) is not { } on || IsOnButton(on.View, on.Texts, point))
         {
             _row = null;
             return TextPress.Passed;
         }
 
-        ISelectionBox? box = drawn.Boxes.FirstOrDefault(box => box.Scrolls && _screen.BoundsOf(box.Pane).Contains(point));
-        if ((box is null ? _screen.At(point, selection) : _screen.At(point, on.Row, box)) is not { } hit)
+        ISelectionBox? box = on.Texts.Boxes.FirstOrDefault(box => box.Scrolls && _screen.BoundsOf(box.Pane).Contains(point));
+        if ((box is null ? _screen.At(point, selection, on.Area) : _screen.At(point, on.Row, box)) is not { } hit)
         {
             return TextPress.Passed;
         }
 
         LeaveOthers();
+        _place!.Places.Pressed = _place;
+        _place.Places.Begins(selection);
         (_pressedAt, _pointer, _pressed) = (point, point, hit);
         _box = box is null ? null : (on.Row, on.View, box);
+        _area = on.Area.Scrolls ? on.Area : null;
         if (spot.Shift && selection.Exists)
         {
             Begin(Unit.Letter);
@@ -160,8 +208,14 @@ internal sealed partial class ThreadSelector
             return TextPress.Selects;
         }
 
+        bool had = selection.Exists;
         selection.LetGo();
-        _row = drawn.RowButton is not null && on.Row is ToolCallRow call ? (call, call.IsOpen, hit) : null;
+        if (had)
+        {
+            _place.Held?.Invoke(false);
+        }
+
+        _row = on.Texts.RowButton is not null && on.Row is ToolCallRow call ? (call, call.IsOpen, hit) : null;
         _began = (hit.End, hit.End);
         return TextPress.MayBecome;
     }
@@ -200,18 +254,23 @@ internal sealed partial class ThreadSelector
     private void Begin(Unit unit)
     {
         (_isSelecting, _unit) = (true, unit);
-        _list.IsSelecting = true;
+        TellHeld();
         _box?.Box.SetSelecting(true);
     }
 
     private void End(bool isReleased)
     {
         bool selected = _isSelecting;
+        bool wasHeld = _isSelecting || _isByKeys;
         (_pressed, _isSelecting) = (null, false);
         (_isByKeys, _column) = (false, null);
         _box?.Box.SetSelecting(false);
-        _box = null;
-        _list.IsSelecting = false;
+        (_box, _area) = (null, null);
+        if (wasHeld)
+        {
+            TellHeld();
+        }
+
         if (selected && isReleased)
         {
             _ = Selection?.TakenAsync();
@@ -244,40 +303,46 @@ internal sealed partial class ThreadSelector
             return ReferenceEquals(within.View.BindingContext, within.Row) ? _screen.At(_pointer, within.Row, within.Box) : null;
         }
 
-        return _screen.At(new Point(_pointer.X, Math.Clamp(_pointer.Y, 0, _list.Height)), selection);
+        if (_area is not { } area)
+        {
+            return _screen.At(_pointer, selection);
+        }
+
+        Rect pane = area.Pane;
+        return _screen.At(new Point(area.IsWide ? Math.Clamp(_pointer.X, pane.Left, pane.Right) : _pointer.X, Math.Clamp(_pointer.Y, pane.Top, Math.Max(pane.Top, pane.Bottom))), selection, area);
     }
 
     // While the pointer is held past an edge, what is selected in moves under it, once for each frame that is painted.
     private void FollowPointer()
     {
-        if (_isMoving || _thread is not { } thread || Step(1) == default)
+        if (_isMoving || _place is not { } place || Step(1) == default)
         {
             return;
         }
 
-        (_isMoving, _movedAt) = (true, thread.Time.GetTimestamp());
-        thread.Frames.AfterPaint(MoveOn);
+        (_isMoving, _movedAt) = (true, place.Time.GetTimestamp());
+        place.Keyboard.AfterPaint(MoveOn);
     }
 
     private void MoveOn()
     {
         _isMoving = false;
-        if (!_isSelecting || _thread is not { } thread)
+        if (!_isSelecting || _place is not { } place)
         {
             return;
         }
 
         // A window that stood still for a while doesn't jump.
-        double seconds = Math.Min(thread.Time.GetElapsedTime(_movedAt).TotalSeconds, 0.1);
+        double seconds = Math.Min(place.Time.GetElapsedTime(_movedAt).TotalSeconds, 0.1);
         (double x, double y) = Step(seconds);
         bool isSoon = (x, y) != default && Math.Abs(x) < 1 && Math.Abs(y) < 1;
-        bool moved = !isSoon && (_box is { } within ? within.Box.ScrollBy(x, y) : y != 0 && _list.ScrollBySelection(y));
+        bool moved = !isSoon && (_box is { } within ? within.Box.ScrollBy(x, y) : _area?.ScrollBy(x, y) == true);
         Reach();
         if (isSoon)
         {
             // Less than a pixel to go: what passed of the time counts for the next frame.
             _isMoving = true;
-            thread.Frames.AfterPaint(MoveOn);
+            place.Keyboard.AfterPaint(MoveOn);
         }
         else if (moved)
         {
@@ -287,13 +352,13 @@ internal sealed partial class ThreadSelector
 
     private (double X, double Y) Step(double seconds)
     {
-        if (_box is not { } within)
+        if (_box is null && _area is null)
         {
-            return (0, Speed(_pointer.Y, 0, _list.Height) * seconds);
+            return default;
         }
 
-        Rect pane = _screen.BoundsOf(within.Box.Pane);
-        return (Speed(_pointer.X, pane.Left, pane.Right) * seconds, Speed(_pointer.Y, pane.Top, pane.Bottom) * seconds);
+        Rect pane = _box is { } within ? _screen.BoundsOf(within.Box.Pane) : _area!.Pane;
+        return (_box is null && !_area!.IsWide ? 0 : Speed(_pointer.X, pane.Left, pane.Right) * seconds, Speed(_pointer.Y, pane.Top, pane.Bottom) * seconds);
     }
 
     private static double Speed(double at, double from, double to)
@@ -304,7 +369,7 @@ internal sealed partial class ThreadSelector
 
     private (SelectionEnd First, SelectionEnd Last) UnitAt(TextHit hit)
     {
-        TranscriptRow row = hit.End.Row;
+        TextRow row = hit.End.Row;
         if (Selection?.TextOf(row) is not { } text || text.Find(hit.End.Place.Part) is not { } part)
         {
             return (hit.End, hit.End);
@@ -345,8 +410,8 @@ internal sealed partial class ThreadSelector
     }
 
     // A press on one is the button's, also when it can't be pressed; the one that is all of a command's row is text as well, and a link's stop lets the pointer through.
-    private bool IsOnButton(View view, IDrawsSelection drawn, Point point) => ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<ContentButton>()
-        .Any(button => !button.InputTransparent && !ReferenceEquals(button, drawn.RowButton) && IsShownIn(button, view) && _screen.BoundsOf(button).Contains(point));
+    private bool IsOnButton(View view, IDrawsSelection drawn, Point point) => ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<View>()
+        .Any(button => button is ContentButton or Button or InputView or CheckBox or Switch && !button.InputTransparent && !ReferenceEquals(button, drawn.RowButton) && IsShownIn(button, view) && _screen.BoundsOf(button).Contains(point));
 
     private static bool IsShownIn(VisualElement part, VisualElement view)
     {
@@ -366,10 +431,24 @@ internal sealed partial class ThreadSelector
         return true;
     }
 
-    // What has the keyboard outside of the thread lets go of it, as a field did when a text was pressed; nothing in the thread is given it (AC-6).
+    /// <summary>What says something at a point: nothing beside the rows, or under the last of them.</summary>
+    private (TextRow Row, View View, TextArea Area, IDrawsSelection Texts)? TextUnder(Point point)
+    {
+        if (_screen.RowAt(point.Y) is not { } on || !on.Row.HasText || TextOnScreen.TextsOn(on.View, on.Area) is not { } texts)
+        {
+            return null;
+        }
+
+        Rect bounds = on.Area is ListArea ? _screen.BoundsOf(on.View) : on.Area.Pane;
+        Rect pane = on.Area.Pane;
+        return point.Y >= bounds.Top && point.Y <= bounds.Bottom && point.Y >= pane.Top && point.Y <= pane.Bottom ? (on.Row, on.View, on.Area, texts) : null;
+    }
+
+    // What has the keyboard outside of the place lets go of it, as a field did when a text was pressed; nothing in it is given it (AC-6). In a dialog it stays where it is, on the
+    // screen as for the dialog: Enter would answer with a button that doesn't look as if it had it (AC-22).
     private void LeaveOthers()
     {
-        if (!KeyboardFocus.IsIn(_list))
+        if (_place is { IsDialog: false } && !KeyboardFocus.IsIn(_surface.Root))
         {
             KeyboardFocus.LeaveInPlatform?.Invoke();
         }
@@ -377,25 +456,32 @@ internal sealed partial class ThreadSelector
 
     private bool OnEscape()
     {
-        if (_thread is not { } thread || Selection is not { } selection)
+        if (_place is not { } place || Selection is not { } selection)
         {
             return false;
         }
 
-        // Still the press that closed the menu, or let go of the selection.
-        if (_wasEscaped && thread.Keyboard.IsRepeat)
+        if (place.IsUnderAnother())
+        {
+            _escapeWasAnothers = true;
+            return false;
+        }
+
+        // Still the press that closed the menu, or let go of the selection; or the one that closed what was on top, which is nothing to what is selected here.
+        _escapeWasAnothers &= place.Keyboard.IsRepeat;
+        if ((_wasEscaped && place.Keyboard.IsRepeat) || (_escapeWasAnothers && (selection.Exists || place.Menu.IsOpen)))
         {
             return true;
         }
 
-        if (thread.TextMenu.IsOpen)
+        if (place.Menu.IsOpen)
         {
-            thread.TextMenu.Close();
+            place.Menu.Close();
             _wasEscaped = true;
             return true;
         }
 
-        if ((selection.Exists || _isSelecting) && _list.IsShown)
+        if ((selection.Exists || _isSelecting) && _surface.IsShown)
         {
             LetGo();
             _wasEscaped = true;
@@ -409,24 +495,24 @@ internal sealed partial class ThreadSelector
     // Still the press that chose an entry: what has the keyboard again, as a call's row, isn't pressed by it.
     private bool OnChoosing()
     {
-        _wasInMenu = _wasInMenu && _thread is { Keyboard.IsRepeat: true };
+        _wasInMenu = _wasInMenu && _place is { Keyboard.IsRepeat: true };
         return _wasInMenu;
     }
 
     private bool OnCopy()
     {
-        if (_thread is { TextMenu.IsOpen: true } under)
+        if (_place is { Menu.IsOpen: true } under)
         {
-            under.TextMenu.Take(under.Keyboard.Describe(KeyboardStop.Copy));
+            under.Menu.Take(under.Keyboard.Describe(KeyboardStop.Copy));
             return true;
         }
 
-        if (_thread is not { } thread || Selection is not { Exists: true } selection || !_list.IsShown || IsStopElsewhere())
+        if (_place is not { } place || Selection is not { Exists: true } selection || !_surface.IsShown || IsStopElsewhere() || place.IsUnderAnother() || (place.IsDialog && IsInField()))
         {
             return false;
         }
 
-        if (!thread.Keyboard.IsRepeat)
+        if (!place.Keyboard.IsRepeat)
         {
             _ = selection.CopyAsync(IsMoreThanShown(selection));
         }
@@ -436,18 +522,18 @@ internal sealed partial class ThreadSelector
 
     private bool OnSelectAll()
     {
-        if (_thread is { TextMenu.IsOpen: true } under)
+        if (_place is { Menu.IsOpen: true } under)
         {
-            under.TextMenu.Take(under.Keyboard.Describe(KeyboardStop.SelectAll));
+            under.Menu.Take(under.Keyboard.Describe(KeyboardStop.SelectAll));
             return true;
         }
 
-        if (_thread is not { } thread || !IsForThread(thread))
+        if (_place is not { } place || !HasTheKeys(place))
         {
             return false;
         }
 
-        if (!thread.Keyboard.IsRepeat)
+        if (!place.Keyboard.IsRepeat)
         {
             SelectAll();
         }
@@ -459,11 +545,12 @@ internal sealed partial class ThreadSelector
     {
         End(isReleased: false);
         _ = Selection?.SelectAllAsync();
+        _place?.Held?.Invoke(false);
     }
 
     private bool OnArrow(string key)
     {
-        if (_thread is not { } thread || Selection is not { Exists: true, Moving: { } moving } selection || _isSelecting || !IsForThread(thread))
+        if (_place is not { } place || Selection is not { Exists: true, Moving: { } moving } selection || _isSelecting || !HasTheKeys(place))
         {
             return false;
         }
@@ -483,14 +570,14 @@ internal sealed partial class ThreadSelector
         if (!_isByKeys)
         {
             _isByKeys = true;
-            _list.IsSelecting = true;
-            thread.Keyboard.WhenShiftIsUp(() =>
+            TellHeld();
+            place.Keyboard.WhenShiftIsUp(() =>
             {
                 if (_isByKeys)
                 {
                     _isByKeys = false;
                     _column = null;
-                    _list.IsSelecting = false;
+                    TellHeld();
                     _ = selection.TakenAsync();
                 }
             });
@@ -505,16 +592,25 @@ internal sealed partial class ThreadSelector
         return true;
     }
 
-    // The keys are the thread's: no text or list elsewhere has them, and nothing is open over it that takes keys.
-    private bool IsForThread(ThreadViewModel thread) => _list.IsShown && !IsStopElsewhere() && KeyboardFocus.IsInTextInPlatform?.Invoke() != true
-        && thread.Dialogs.Current is null && !thread.IsMoreMenuOpen && !thread.Composer.IsAllowanceListOpen
-        && !thread.TextMenu.IsOpen;
+    // The keys are this place's: no text or list elsewhere has them, and nothing is open over it that takes keys. Those that are nowhere are for the place that was pressed last.
+    private bool HasTheKeys(SelectablePlace place) => _surface.IsShown && !IsStopElsewhere() && !IsInField() && !place.IsUnderAnother() && !place.Menu.IsOpen
+        && (place.IsDialog || IsStopHere() || KeyboardFocus.IsIn(_surface.Root) || (place.Places.Pressed is { } pressed ? ReferenceEquals(pressed, place) : place.IsMain));
+
+    private static bool IsInField() => KeyboardFocus.IsInTextInPlatform?.Invoke() == true;
+
+    private bool IsStopHere() => KeyboardStop.Focused is not null && !IsStopElsewhere();
 
     private bool IsStopElsewhere()
     {
+        // Nothing under a dialog has the keys, also when it was given them as they were taken from a shell (AC-20).
+        if (_place is { IsDialog: true })
+        {
+            return false;
+        }
+
         for (Element? at = KeyboardStop.Focused; at is not null; at = at.Parent)
         {
-            if (ReferenceEquals(at, _list))
+            if (ReferenceEquals(at, _surface.Root))
             {
                 return false;
             }
@@ -587,8 +683,23 @@ internal sealed partial class ThreadSelector
             : null;
     }
 
-    private IReadOnlyList<ShownText> Shown(TranscriptRow row) =>
-        _list.RealisedRows.Select(one => one.View).FirstOrDefault(view => ReferenceEquals(view.BindingContext, row)) is IDrawsSelection drawn ? _screen.TextsOf(drawn) : [];
+    private IReadOnlyList<ShownText> Shown(TextRow row) => DrawnOf(row) is { } drawn ? _screen.TextsOf(drawn) : [];
+
+    private IDrawsSelection? DrawnOf(TextRow row)
+    {
+        foreach (TextArea area in _surface.Areas)
+        {
+            foreach ((TextRow shown, View view) in area.Rows)
+            {
+                if (ReferenceEquals(shown, row))
+                {
+                    return TextOnScreen.TextsOn(view, area);
+                }
+            }
+        }
+
+        return null;
+    }
 
     // An end that is all of a row's, as the part and the letter it is.
     private static (RowText Text, int Index, int Letter)? Settled(ThreadSelection selection, SelectionEnd end)
@@ -602,7 +713,7 @@ internal sealed partial class ThreadSelector
         return index < 0 ? null : (text, index, end.Place == TextPlace.End ? text.Parts[index].Text.Length : Math.Min(end.Place.Letter, text.Parts[index].Text.Length));
     }
 
-    private static (SelectionEnd End, RowPart Part)? Beside(ThreadSelection selection, TranscriptRow row, RowText text, int index, int step)
+    private static (SelectionEnd End, RowPart Part)? Beside(ThreadSelection selection, TextRow row, RowText text, int index, int step)
     {
         if (index + step >= 0 && index + step < text.Parts.Count)
         {
@@ -623,17 +734,22 @@ internal sealed partial class ThreadSelector
     // The end that a key moved is brought into view.
     private void ShowEnd(ThreadSelection selection, SelectionEnd end)
     {
+        if (_surface.AreaOf(end.Row) is not { Scrolls: true } area)
+        {
+            return;
+        }
+
+        Rect view = area.Pane;
         ShownText? label = Shown(end.Row).Where(text => text.Text.Part == end.Place.Part).Select(text => (ShownText?)text).FirstOrDefault();
         if (label is not { } shown || TextOnScreen.PlaceOf(shown, end.Place.Letter) is not { } place)
         {
             // It is in a box and out of its view, or its row has none.
-            double top = _list.ShownTopOf(selection.IndexOf(end.Row));
-            _ = _list.ScrollBySelection(top < 0 ? top : top > _list.Height ? top - (_list.Height / 2) : 0);
+            double top = area.TopOf(end.Row) - view.Top;
+            _ = area.ScrollBy(0, top < 0 ? top : top > view.Height ? top - (view.Height / 2) : 0);
             return;
         }
 
-        ISelectionBox? box = _list.RealisedRows.Select(row => row.View).OfType<IDrawsSelection>().Where(view => ReferenceEquals(((View)view).BindingContext, end.Row))
-            .SelectMany(view => view.Boxes).FirstOrDefault(box => box.Scrolls && box.Texts.Any(text => ReferenceEquals(text.Label, shown.Text.Label)));
+        ISelectionBox? box = DrawnOf(end.Row)?.Boxes.FirstOrDefault(box => box.Scrolls && box.Texts.Any(text => ReferenceEquals(text.Label, shown.Text.Label)));
         if (box is not null)
         {
             Rect pane = _screen.BoundsOf(box.Pane);
@@ -642,29 +758,37 @@ internal sealed partial class ThreadSelector
             place = place.Offset(-x, -y);
         }
 
-        _ = _list.ScrollBySelection(Past(place.Top, place.Bottom, 0, _list.Height));
+        _ = area.ScrollBy(area.IsWide ? Past(place.Left, place.Right, view.Left, view.Right) : 0, Past(place.Top, place.Bottom, view.Top, view.Bottom));
     }
 
     private static double Past(double from, double to, double first, double last) => from < first ? from - first : to > last ? to - last : 0;
 
     // AC-4b: an end that isn't on the screen, or something of a box that the user would have to scroll to.
-    private bool IsMoreThanShown(ThreadSelection selection)
-    {
-        return selection.Range is { } range && IsMoreThanShown(range, static row => row.Selected);
-    }
+    private bool IsMoreThanShown(ThreadSelection selection) => selection.Exists && IsMoreThanShown(selection.Rows, static row => row.Selected);
 
-    private bool IsMoreThanShown((int First, int Last) range, Func<TranscriptRow, RowSelection?> selectionOf)
+    private bool IsMoreThanShown(int count, Func<TextRow, RowSelection?> selectionOf)
     {
-        (int Index, View View)[] rows = [.. _list.RealisedRows.Where(row => row.Index >= range.First && row.Index <= range.Last)];
-        if (rows.Length == 0 || rows[0].Index != range.First || rows[^1].Index != range.Last)
+        foreach (TextArea area in _surface.Areas)
         {
-            return true;
+            foreach ((TextRow row, View view) in area.Rows)
+            {
+                if (selectionOf(row) is not { } selected)
+                {
+                    continue;
+                }
+
+                count--;
+                if (TextOnScreen.TextsOn(view, area) is { } drawn && IsCut(drawn, area, selected))
+                {
+                    return true;
+                }
+            }
         }
 
-        return rows.Any(row => row.View is IDrawsSelection drawn && row.View.BindingContext is TranscriptRow shown && selectionOf(shown) is { } selected && IsCut(drawn, selected));
+        return count > 0;
     }
 
-    private bool IsCut(IDrawsSelection drawn, RowSelection selected)
+    private bool IsCut(IDrawsSelection drawn, TextArea area, RowSelection selected)
     {
         IReadOnlyList<ShownText> texts = _screen.TextsOf(drawn);
         foreach (ISelectionBox box in drawn.Boxes.Where(box => box.Scrolls))
@@ -680,8 +804,9 @@ internal sealed partial class ThreadSelector
             }
         }
 
-        Rect view = new(0, 0, _list.Width, _list.Height);
-        return texts.Any(text => IsOutside(text, selected, view with { X = double.MinValue / 4, Width = double.MaxValue / 2 }));
+        // In a list that isn't moved sideways nothing is beside it.
+        Rect view = area.Pane;
+        return texts.Any(text => IsOutside(text, selected, area.IsWide ? view : view with { X = double.MinValue / 4, Width = double.MaxValue / 2 }));
     }
 
     // Some of what is selected of a label isn't in the pane: its first or its last letter.

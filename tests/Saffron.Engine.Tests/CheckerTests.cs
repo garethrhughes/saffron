@@ -959,6 +959,27 @@ public sealed class CheckerTests : IAsyncDisposable
         (request.ModelAlias, request.Runtime, request.WorkingDirectory == request.ProviderStateDirectory).ShouldBe(("fake-default", Fixture.Provider.Requests[0].Runtime, false));
     }
 
+    /// <summary>AC-12, with the two lines of feature 0047's round D.</summary>
+    [Theory]
+    [InlineData("allow")]
+    [InlineData("deny")]
+    public async Task An_answer_the_store_refuses_lets_nothing_run_and_the_row_says_why_in_two_lines(string answer)
+    {
+        Fixture.WrapStore = inner => new InterceptingStore(inner) { FailWrite = command => command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Decision) };
+        _world.Answers(CheckerWorld.Said(answer));
+        await _world.StartAsync();
+
+        await Should.ThrowAsync<StoreWriteException>(() => _world.RunAsync("echo hi"));
+
+        await _world.View.WaitWhileAtWorkAsync(view => view.ToolCalls.Any(call => call.Status == ToolCallStatus.Denied));
+        ToolCallItem row = Row("echo hi");
+        (row.Tail, row.Why, row.Checker).ShouldBe((PermissionMessages.RequestNotSaved, RefusalLines.RequestNotSaved, null));
+        _world.View.Approval.ShouldBeNull();
+        Decisions().ShouldBeEmpty();
+        string thread = _world.Thread.Value;
+        Fixture.CommandSandbox.Started.ShouldNotContain(policy => policy.WorkingDirectory.Contains(thread, StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -1066,11 +1087,16 @@ public sealed class CheckerTests : IAsyncDisposable
         string tail = Fixture.Column("SELECT json_extract(payload_json, '$.tail') FROM event WHERE kind = 'tool_result'").ShouldHaveSingleItem();
         tail.ShouldContain(socket.Name);
         tail.ShouldContain("canaryd");
+        await _world.View.WaitWhileAtWorkAsync(view => view.ToolCalls.Any(call => call.Why is not null));
+        WhyLines why = Row("echo first").Why.ShouldNotBeNull();
+        string[] lines = [why.First, why.Second.ShouldNotBeNull()];
+        Fixture.Column("SELECT value FROM event, json_each(payload_json, '$.why') WHERE kind = 'tool_result'").ShouldBe(lines);
+        string.Concat(lines).ShouldContain("canaryd");
 
         await _world.RunAsync("echo second");
 
         CheckRequest asked = Fixture.Provider.CheckRequests.ShouldHaveSingleItem();
-        foreach (string told in (string[])[tail, socket.Name, "held.sock", "canaryd", "424242", "as the model saw it"])
+        foreach (string told in (string[])[tail, .. lines, socket.Name, "held.sock", "canaryd", "424242", "as the model saw it"])
         {
             (asked.Message + asked.Instructions).ShouldNotContain(told);
         }

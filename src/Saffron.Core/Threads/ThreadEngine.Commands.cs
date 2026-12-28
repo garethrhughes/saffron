@@ -44,7 +44,7 @@ internal sealed partial class ThreadEngine
         if (unavailable is not null)
         {
             notices.SandboxRefused(unavailable);
-            KeepSandboxTail(entry, request.CallId, check.ForUserOnly);
+            SayInRow(entry, request.CallId, RowWords.Of(unavailable, check.Detail));
         }
 
         // Review of c90393f, m3: the folder the check reads is the folder the command starts in, read once.
@@ -77,7 +77,7 @@ internal sealed partial class ThreadEngine
                 }
 
                 notices.SandboxRefused(failed);
-                KeepSandboxTail(entry, request.CallId, networkCheck.ForUserOnly);
+                SayInRow(entry, request.CallId, RowWords.Of(failed, networkCheck.Detail));
                 return new CommandReply(networkCheck.Message!, IsError: true, Allowed: true);
             }
         }
@@ -104,7 +104,7 @@ internal sealed partial class ThreadEngine
             if (proven.Reason is string refused)
             {
                 notices.SandboxRefused(refused);
-                KeepSandboxTail(entry, request.CallId, proven.ForUserOnly);
+                SayInRow(entry, request.CallId, RowWords.Of(refused, proven.Detail));
                 return new CommandReply(proven.Message!, IsError: true, Allowed: true);
             }
         }
@@ -121,7 +121,7 @@ internal sealed partial class ThreadEngine
         if (result.SandboxFailure is string reason)
         {
             notices.SandboxRefused(reason);
-            KeepSandboxTail(entry, request.CallId, result.ForUserOnly);
+            SayInRow(entry, request.CallId, RowWords.Of(reason, result.Detail));
             // Logged once, by the runner (1093). The agent is told the plain reason: a program's name never goes to the provider.
             return new CommandReply(SandboxMessages.For(reason), IsError: true, Allowed: true);
         }
@@ -141,29 +141,30 @@ internal sealed partial class ThreadEngine
             entry.CommandResults[request.CallId] = result;
         }
 
-        KeepSandboxTail(entry, request.CallId, result.StatusUnknown ? CommandRunner.StatusUnknownNote : null);
+        if (result.StatusUnknown)
+        {
+            SayInRow(entry, request.CallId, EndUnknown);
+        }
 
         return new CommandReply(told, result.IsError, Allowed: true);
+    }
+
+    /// <summary>Its end was not read (ADR 0079): it ran, so its opened row shows its output, and its tail is what the agent is told of it.</summary>
+    private static RowWords EndUnknown { get; } = new(CommandRunner.StatusUnknownNote, RefusalLines.StatusUnknown);
+
+    /// <summary>The command's row says <paramref name="words"/>, in place of its tail.</summary>
+    private static void SayInRow(ThreadEntry entry, string callId, RowWords words)
+    {
+        lock (entry.Gate)
+        {
+            entry.SaffronSays[callId] = words;
+        }
     }
 
     /// <summary>
     /// The folders a command's text is checked against (feature 0022, AC-9 and AC-12): the working folder the policy is built
     /// from, and the folder the command starts in, both resolved; none when no policy could be made (nothing runs then).
     /// </summary>
-    /// <summary>A refused command's row says <paramref name="forUser"/> in place of what the agent was told; nothing when it is null.</summary>
-    private static void KeepSandboxTail(ThreadEntry entry, string callId, string? forUser)
-    {
-        if (forUser is null)
-        {
-            return;
-        }
-
-        lock (entry.Gate)
-        {
-            entry.SandboxTails[callId] = forUser;
-        }
-    }
-
     /// <param name="remembered">The folder the command starts in, as the caller read it once; null for the working folder.</param>
     private static CommandFolders? FoldersOf(SandboxPolicy? policy, string? remembered)
     {

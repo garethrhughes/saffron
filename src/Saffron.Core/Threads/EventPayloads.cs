@@ -211,6 +211,15 @@ public sealed record ToolCallPayload(string CallId, string Tool, string Effect, 
 
     /// <summary>Feature 0040, AC-22: for a project's connection, whose it is (<c>ConnectionScope.Of</c>). Without it the connection is the user's.</summary>
     public string? Scope { get; init; }
+
+    /// <summary>Feature 0047, DQ-276: for a search with a filter, where it begins in <paramref name="Target"/>; left out for any other call, and on every call written before it.</summary>
+    public int? FilterAt { get; init; }
+
+    /// <summary>How many characters at the target's end Saffron added to leave git folders out; left out when none.</summary>
+    public int? FilterAdded { get; init; }
+
+    /// <summary>Feature 0047, DQ-238: with <paramref name="Source"/>, the project command's name; left out for any other call, and on every call written before it.</summary>
+    public string? Name { get; init; }
 }
 
 /// <summary>Feature 0034, AC-7: one line the acceptance card showed, in its request (review round 2, Major 1).</summary>
@@ -230,6 +239,9 @@ public sealed record ToolResultPayload(
     string CallId, string Outcome, int OutputChars, string? Output, bool OutputTruncated, int OmittedBlocks, string? Tail = null, int? ExitCode = null, string? Decision = null,
     bool? Network = null, string[]? Reached = null, int? ReachedMore = null, string[]? Refused = null, int? RefusedMore = null, string? Source = null)
 {
+    /// <summary>Feature 0047, DQ-238: with <paramref name="Source"/>, the project command's name.</summary>
+    public string? Name { get; init; }
+
     /// <summary>Feature 0038, AC-10: for a check of one of Saffron's own files, <c>loads</c> or <c>does_not_load</c>; left out for any other call, and when it gave no answer.</summary>
     public string? Check { get; init; }
 
@@ -247,6 +259,12 @@ public sealed record ToolResultPayload(
 
     /// <summary>Feature 0046, AC-13: what the checker answered for the command, for its row; left out for any other call.</summary>
     public CheckedPayload? Checker { get; init; }
+
+    /// <summary>
+    /// Feature 0047: the one or two lines Saffron says under the row (<see cref="WhyLines"/>); left out when it says none, and on every result written before it. The
+    /// second can hold a path of the user's (confidential). Like <c>Tail</c> it is the user's only: nothing that builds a prompt reads either (D-S24).
+    /// </summary>
+    public string[]? Why { get; init; }
 }
 
 /// <summary>What the checker answered for a command (feature 0046).</summary>
@@ -478,6 +496,9 @@ public sealed record StepFinishedPayload(
     string Outcome, JsonElement? Output = null, IReadOnlyDictionary<string, string>? Types = null, IReadOnlyList<string>? Problems = null, string? Step = null,
     int? Diff = null, bool? DiffNone = null, string? Skipped = null, bool? SessionBegan = null, bool? Stopped = null)
 {
+    /// <summary>Feature 0047, DQ-239: for <c>command-finder</c>, how many commands it found; left out when it gave no answer, and on any other step.</summary>
+    public int? Found { get; init; }
+
     /// <summary>This payload with what <paramref name="given"/> says the step was sent for <c>thread.diff</c>; unchanged when null.</summary>
     internal StepFinishedPayload WithDiff(GivenDiff? given) =>
         given is null ? this : this with { Diff = given.Characters, DiffNone = given.Characters is null ? true : null };

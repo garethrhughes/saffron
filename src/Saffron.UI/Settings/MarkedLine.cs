@@ -25,12 +25,20 @@ public sealed class MarkedLine : ContentView
     public static readonly BindableProperty HasMarkProperty =
         BindableProperty.Create(nameof(HasMark), typeof(bool), typeof(MarkedLine), true, propertyChanged: (line, _, _) => ((MarkedLine)line).ShowMark());
 
-    private readonly Label _words = new() { LineBreakMode = LineBreakMode.CharacterWrap, StyleClass = [ControlClasses.NoHyphens] };
+    private readonly Label _words;
     private readonly Grid _row = new() { ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)] };
     private readonly ContentView _mark = new() { VerticalOptions = LayoutOptions.Start, Margin = Metrics.Connections.LineMarkMargin };
 
     public MarkedLine()
+        : this(new Label { StyleClass = [ControlClasses.NoHyphens] })
     {
+    }
+
+    /// <param name="words">What its words are drawn in: a text that can be selected with what is around it (feature 0048).</param>
+    internal MarkedLine(Label words)
+    {
+        _words = words;
+        _words.LineBreakMode = LineBreakMode.CharacterWrap;
         _words.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
         AutomationProperties.SetIsInAccessibleTree(_mark, false);
         _row.Add(_mark);

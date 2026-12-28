@@ -13,29 +13,22 @@ public sealed class OutputLineRowTemplate : IVirtualRowTemplate
 {
     private static readonly object Line = new();
 
-    private readonly bool _inThread;
-
-    private OutputLineRowTemplate(bool inThread) => _inThread = inThread;
-
-    public static OutputLineRowTemplate Instance { get; } = new(inThread: false);
-
-    /// <summary>In a thread, whose selection goes through the lines (feature 0048).</summary>
-    public static OutputLineRowTemplate InThread { get; } = new(inThread: true);
+    public static OutputLineRowTemplate Instance { get; } = new();
 
     /// <summary>The label of a line's view.</summary>
     internal static SelectableLabel LabelOf(View line) => ((RowView)line).Text;
 
     public object KeyOf(object row) => Line;
 
-    public View Create(object key) => new RowView(_inThread);
+    public View Create(object key) => new RowView();
 
     private sealed class RowView : ContentView
     {
         private readonly SelectableLabel _text;
 
-        public RowView(bool inThread)
+        public RowView()
         {
-            _text = new SelectableLabel { LineBreakMode = LineBreakMode.NoWrap, IsPartOfSelection = inThread };
+            _text = new SelectableLabel { LineBreakMode = LineBreakMode.NoWrap };
             _text.SetDynamicResource(StyleProperty, TextStyles.ToolTail);
             Content = _text;
         }

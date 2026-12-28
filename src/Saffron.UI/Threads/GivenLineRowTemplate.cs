@@ -2,6 +2,7 @@ using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Threads;
 
@@ -20,8 +21,9 @@ public sealed class GivenLineRowTemplate : IVirtualRowTemplate
 
     public View Create(object key) => new RowView();
 
-    private sealed class RowView : ContentView
+    private sealed class RowView : LineView
     {
+        // Tab stops at it, as it did: the list is no stop itself.
         private readonly SelectableLabel _text = new() { LineBreakMode = LineBreakMode.CharacterWrap };
 
         public RowView()
@@ -42,6 +44,7 @@ public sealed class GivenLineRowTemplate : IVirtualRowTemplate
             // An empty line keeps its height: a label with no text measures to nothing on GTK.
             _text.Text = line is { Text.Length: > 0 } ? line.Text : " ";
             _text.SetDynamicResource(Label.TextColorProperty, line is { IsDiffLine: true } ? "Color.TextSecondary" : "Color.TextPrimary");
+            Shows(line, line is null ? [] : [new PartLabel(LineTexts.Line, _text, line.Text.Length)]);
         }
     }
 }

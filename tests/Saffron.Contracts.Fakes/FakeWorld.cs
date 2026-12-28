@@ -10,6 +10,12 @@ public enum FixtureScreen
     Workspace,
     Providers,
 
+    /// <summary>Settings, Projects (feature 0047, round D).</summary>
+    Projects,
+
+    /// <summary>Settings, Sandbox (feature 0047, round D).</summary>
+    Sandbox,
+
     /// <summary>Settings, General (feature 0037, AC-16).</summary>
     General,
 
@@ -64,11 +70,14 @@ public sealed class FakeWorld
     /// <summary>What the file view reads (feature 0018, section 4). Not joined to the others: a fixture or a test sets it.</summary>
     public FakeThreadFiles Files { get; } = new();
 
-    /// <summary>The folders commands can read (ADR 0059): one allowed and one refused, for the Providers page's placeholder card.</summary>
+    /// <summary>The folders commands can read (ADR 0059): one allowed and one refused, for Settings, Sandbox.</summary>
     public FakeToolchainSettings Toolchains { get; } = new();
 
-    /// <summary>The package registries commands can reach (feature 0025), for the Providers page's placeholder card.</summary>
+    /// <summary>The package registries commands can reach (feature 0025), for Settings, Sandbox.</summary>
     public FakeRegistrySettings Registries { get; } = new();
+
+    /// <summary>Each project's commands and place for new threads (feature 0047, round D).</summary>
+    public FakeProjectSettings ProjectSettings { get; } = new();
 
     /// <summary>The running cap and the notifications switch (feature 0037), joined to All threads' footer.</summary>
     public FakeRunSettings RunSettings { get; } = new();

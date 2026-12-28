@@ -162,7 +162,7 @@ public sealed partial class CommandRunner
     /// <summary>What a command's result begins with when the last one ended outside the working folder (feature 0022, AC-11).</summary>
     public const string StartedOverNote = "Started in the project folder; the last command ended outside it.";
 
-    /// <summary>PLACEHOLDER wording (DQ-270, ADR 0079): what the agent and the user's row are told when a command's status was lost.</summary>
+    /// <summary>What the agent and the user's row are told when a command's status was lost.</summary>
     public const string StatusUnknownNote = "Saffron couldn't read how this command ended, so it doesn't count as passed. Run it again.";
 
     /// <summary>

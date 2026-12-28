@@ -8,6 +8,7 @@
              xmlns:c="clr-namespace:Saffron.UI.Controls"
              xmlns:d="clr-namespace:Saffron.UI.Design"
              xmlns:g="clr-namespace:Saffron.UI.Changes"
+             xmlns:s="clr-namespace:Saffron.UI.Selecting"
              x:Class="Saffron.UI.Changes.ChangesView"
              x:DataType="g:ChangesViewModel"
              d:DesignId.Id="aside:Changes"
@@ -98,16 +99,15 @@
             </Grid>
 
             <!-- DQ-73: a snapshot being taken, or one that failed (in danger). -->
-            <Label Grid.Row="1" x:Name="Status" Text="{Binding StatusText}" Style="{StaticResource Text.CaptionWrap}"
+            <c:SelectableLabel Grid.Row="1" x:Name="Status" Style="{StaticResource Text.CaptionWrap}"
                    TextColor="{DynamicResource Color.TextSecondary}"
-                   Padding="{x:Static d:Metrics+DiffPanel.StatusPadding}"
-                   IsVisible="{Binding HasStatus}">
-                <Label.Triggers>
-                    <DataTrigger TargetType="Label" Binding="{Binding StatusIsDanger}" Value="True">
+                   Padding="{x:Static d:Metrics+DiffPanel.StatusPadding}">
+                <c:SelectableLabel.Triggers>
+                    <DataTrigger TargetType="c:SelectableLabel" Binding="{Binding StatusIsDanger}" Value="True">
                         <Setter Property="TextColor" Value="{DynamicResource Color.Danger}" />
                     </DataTrigger>
-                </Label.Triggers>
-            </Label>
+                </c:SelectableLabel.Triggers>
+            </c:SelectableLabel>
 
             <!-- Lines 197 to 200. The frame gives the list no height limit: at most eight rows, then it scrolls (DQ-66). -->
             <!-- The list is one stop in the Tab order: the group takes focus and the keys, the rows take clicks. -->
@@ -126,23 +126,8 @@
             </ContentView>
 
             <!-- DQ-73, DQ-82, DQ-84: one line per note, 12 px text-secondary after a 12 px info icon, in the frame's order. -->
-            <VerticalStackLayout Grid.Row="3" Spacing="{x:Static d:Metrics+DiffPanel.NoteGap}"
-                                 Padding="{x:Static d:Metrics+DiffPanel.NotesPadding}"
-                                 BindableLayout.ItemsSource="{Binding Notes}" IsVisible="{Binding HasNotes}">
-                <BindableLayout.ItemTemplate>
-                    <DataTemplate x:DataType="x:String">
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+DiffPanel.NoteIconGap}">
-                            <Path Grid.Column="0" c:Icon.Data="{x:Static c:IconPaths.Info}"
-                                  c:Icon.Size="{x:Static d:Metrics+DiffPanel.NoteIconSize}"
-                                  c:Icon.StrokeWidth="{x:Static d:Metrics+DiffPanel.NoteIconStroke}"
-                                  Stroke="{DynamicResource Color.TextSecondary}"
-                                  Margin="{x:Static d:Metrics+DiffPanel.NoteIconMargin}" VerticalOptions="Start" />
-                            <Label Grid.Column="1" Text="{Binding .}" Style="{StaticResource Text.CaptionWrap}"
-                                   TextColor="{DynamicResource Color.TextSecondary}" />
-                        </Grid>
-                    </DataTemplate>
-                </BindableLayout.ItemTemplate>
-            </VerticalStackLayout>
+            <VerticalStackLayout Grid.Row="3" x:Name="NoteStack" Spacing="{x:Static d:Metrics+DiffPanel.NoteGap}"
+                                 Padding="{x:Static d:Metrics+DiffPanel.NotesPadding}" IsVisible="{Binding HasNotes}" />
 
             <BoxView Grid.Row="4" HeightRequest="{x:Static d:Metrics+DiffPanel.BorderWidth}"
                      Color="{DynamicResource Color.BorderColor}" />
@@ -178,7 +163,7 @@
                 <!-- DQ-67, DQ-85: why there is nothing to list, 12.5 px; a 14 px spinner while something is happening; Open
                      Providers when Saffron can't run git. -->
                 <VerticalStackLayout Padding="{x:Static d:Metrics+DiffPanel.SentencePadding}"
-                                     Spacing="{x:Static d:Metrics+DiffPanel.SentenceButtonGap}"
+                                     x:Name="EmptyStack" Spacing="{x:Static d:Metrics+DiffPanel.SentenceButtonGap}"
                                      VerticalOptions="Start" IsVisible="{Binding HasEmptyText}">
                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+DiffPanel.SentenceGap}">
                         <Path Grid.Column="0" x:Name="Spinner"
@@ -188,7 +173,7 @@
                               c:Icon.StrokeWidth="{x:Static d:Metrics+NewThreadStates.SpinnerStroke}"
                               Stroke="{DynamicResource Color.TextSecondary}"
                               VerticalOptions="Center" IsVisible="{Binding ShowsSpinner}" />
-                        <Label Grid.Column="1" x:Name="Empty" Text="{Binding EmptyText}" Style="{StaticResource Text.DiffSentence}"
+                        <c:SelectableLabel Grid.Column="1" x:Name="Empty" Style="{StaticResource Text.DiffSentence}"
                                TextColor="{DynamicResource Color.TextSecondary}" />
                     </Grid>
                     <c:ContentButton Variant="Raised" d:DesignId.Id="button:Open Providers" HorizontalOptions="Start"
@@ -204,6 +189,7 @@
                         </Border>
                     </c:ContentButton>
                 </VerticalStackLayout>
+                <s:CopyNotice x:Name="Notice" />
             </Grid>
         </Grid>
     </Grid>

@@ -62,6 +62,6 @@ public sealed class FileCheckRowTests
         row.ToggleCommand.Execute(null);
 
         (row.IsOpen, row.AccessibleName).ShouldBe((opens, $"{tool} x, {word}" + (opens ? ", reason shown" : string.Empty)));
-        row.OutputRows.Rows.Select(line => line.Text).ShouldBe(opens ? ["why", "who", "what to do"] : []);
+        row.OpenReason.ShouldBe(opens ? "why\nwho\nwhat to do" : null);
     }
 }

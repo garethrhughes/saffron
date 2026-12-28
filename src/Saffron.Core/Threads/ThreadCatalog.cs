@@ -100,6 +100,16 @@ internal sealed class ConnectionCall(long seq, Storage.ConnectionToolKey key)
     public string? Problem { get; set; }
 }
 
+/// <summary>What Saffron says of a command in its row: all of it, which the opened row shows, and the lines drawn under the row.</summary>
+internal sealed record RowWords(string Whole, WhyLines Lines)
+{
+    /// <summary>What refused it, with the detail only the user is told.</summary>
+    public static RowWords Of(string reason, Commands.RefusalDetail? detail) => new(Commands.SandboxMessages.For(reason, detail), Commands.RefusalLines.For(reason, detail));
+
+    /// <summary>Its name alone: a log or an exception must never hold a path.</summary>
+    public override string ToString() => nameof(RowWords);
+}
+
 /// <summary>A tool call whose result has not arrived: what its row shows, and when it opened.</summary>
 /// <param name="Tool">The name as its event has it, which is the one to decide by; a row shows it on one line, cut.</param>
 /// <param name="Target">What the call was for as its event has it: a row shows it on one line, with hidden characters as codes.</param>
@@ -110,9 +120,15 @@ internal sealed record OpenToolCall(string CallId, long Seq, string Tool, ToolKi
     /// <summary>The row the thread's observers were last given for it: the record says only that it was asked for, so whoever opens the thread now gets this one.</summary>
     public ToolCallItem? Shown { get; init; }
 
+    /// <summary>With <see cref="Origin"/>, the project command's name, as it is shown.</summary>
+    public string? CommandName { get; init; }
+
+    /// <summary>For a search with a filter, how its target is drawn.</summary>
+    public SearchShown? Search { get; init; }
+
     /// <summary>The call's row with <paramref name="status"/>.</summary>
     public ToolCallItem Row(ToolCallStatus status, string? tail = null, ToolCallDecision decision = ToolCallDecision.None, bool network = false, RegistryUse? registries = null) =>
-        new(Seq, Text.ServerText.ToolName(Tool), Kind, Text.ServerText.OnOneLine(Target), status, tail, decision, network, registries) { CommandOrigin = Origin, Run = Run, CallEnd = Kind == ToolKind.Connection ? ThreadEngine.CallEndOf(tail) : ConnectionCallEnd.None };
+        new(Seq, Text.ServerText.ToolName(Tool), Kind, Text.ServerText.OnOneLine(Target), status, tail, decision, network, registries) { CommandOrigin = Origin, CommandName = CommandName, Run = Run, Search = Search, CallEnd = Kind == ToolKind.Connection ? ThreadEngine.CallEndOf(tail) : ConnectionCallEnd.None };
 }
 
 /// <summary>A turn that is running: how to stop it, and why it was stopped.</summary>
@@ -435,10 +451,10 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     public Dictionary<string, string> DeniedTails { get; } = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// A refused command's row tail when it says more than the agent was told: the program holding a host socket (feature
-    /// 0023, round 5). Shown to the user, kept in the row's event, never sent to the provider.
+    /// By call id, what Saffron says of a command it didn't run, or whose end it couldn't read, until its row is written: over <see cref="DeniedTails"/> (feature 0047,
+    /// D-2). It can name a path or the program holding a socket: shown to the user, kept in the row's event, never sent to a provider (D-S24).
     /// </summary>
-    public Dictionary<string, string> SandboxTails { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, RowWords> SaffronSays { get; } = new(StringComparer.Ordinal);
 
     /// <summary>A check of one of Saffron's own files is running (feature 0038, AC-11): one at a time in a thread.</summary>
     public bool CheckingFile { get; set; }

@@ -44,26 +44,26 @@ public sealed class ApprovalCardTests : IDisposable
     }
 
     [Theory]
-    [InlineData(ProjectCommandOrigin.Repository, "From this project's .saffron/commands.yml (check).")]
-    [InlineData(ProjectCommandOrigin.Detected, "Detected by Saffron (check).")]
-    [InlineData(ProjectCommandOrigin.Agent, "Named by an agent (check).")]
-    [InlineData(ProjectCommandOrigin.User, "Yours (check).")]
+    [InlineData(ProjectCommandOrigin.Repository, "check · From this project's .saffron/commands.yml")]
+    [InlineData(ProjectCommandOrigin.Detected, "check · Detected by Saffron")]
+    [InlineData(ProjectCommandOrigin.Agent, "check · Named by an agent")]
+    [InlineData(ProjectCommandOrigin.User, "check · Yours, from Settings")]
     public void A_project_commands_card_says_which_source_it_came_from(ProjectCommandOrigin origin, string sentence)
     {
-        // Feature 0034, AC-9: one sentence per source (PLACEHOLDER words, DQ-238), for a run step and an agent's call alike.
+        // Feature 0034, AC-9: one sentence per source (DQ-238), for a run step and an agent's call alike.
         ApprovalCardRow step = new(Card() with { Source = new RunCommandSource("check", AgentOrigin.Project) { Origin = origin } }, (_, _) => System.Threading.Tasks.Task.CompletedTask, new TestKeyboard());
 
         (step.HasSource, step.SourceSentence).ShouldBe((true, sentence));
     }
 
     [Theory]
-    [InlineData("check", AgentOrigin.EveryProject, "From this project's .saffron/commands.yml (check).")]
+    [InlineData("check", AgentOrigin.EveryProject, "check · From this project's .saffron/commands.yml")]
     [InlineData(null, AgentOrigin.Project, "From the workflow file in this project.")]
     [InlineData(null, AgentOrigin.EveryProject, "From the workflow file in ~/" + AppIdentity.GlobalFolderName + ".")]
     [InlineData(null, AgentOrigin.Saffron, "From Saffron's own workflow file.")]
     public void A_run_steps_card_names_where_its_command_came_from(string? command, AgentOrigin from, string sentence)
     {
-        // Infosec L-1 (final review): PLACEHOLDER words, DQ-187.
+        // Infosec L-1 (final review): DQ-187's words.
         ApprovalCardRow step = new(Card() with { Workflow = "Build with review", Source = new RunCommandSource(command, from) }, (_, _) => System.Threading.Tasks.Task.CompletedTask, new TestKeyboard());
 
         (step.HasSource, step.SourceSentence).ShouldBe((true, sentence));

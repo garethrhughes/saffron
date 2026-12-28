@@ -11,7 +11,7 @@ namespace Saffron.Core.Commits;
 /// </summary>
 /// <remarks>
 /// Feature 0036 keeps the PR switch (<c>commit.pull_request.</c>, AC-7) and "Open as a draft" (<c>commit.draft.</c>, AC-6) the same way,
-/// each under its own prefix.
+/// each under its own prefix; feature 0047's round D keeps where a project's new threads start so too.
 /// </remarks>
 internal sealed class PushSwitches(IThreadStore store, TimeProvider time, string prefix = PushSwitches.SettingPrefix)
 {
@@ -23,6 +23,9 @@ internal sealed class PushSwitches(IThreadStore store, TimeProvider time, string
 
     /// <summary>"Open as a draft"'s key, before the project's id (feature 0036, AC-6).</summary>
     public const string DraftPrefix = "commit.draft.";
+
+    /// <summary>A project's new threads start in the checkout, not a new worktree (feature 0047, round D): the key, before the project's id.</summary>
+    public const string MyCheckoutPrefix = "workspace.my_checkout.";
 
     public async Task<bool> ReadAsync(string projectId, CancellationToken cancellationToken)
     {

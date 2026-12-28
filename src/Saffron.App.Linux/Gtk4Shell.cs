@@ -141,6 +141,9 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
             TextButton(TextButtonKind.SmallGhostDanger, null, palette.Danger, palette),
             TextButton(TextButtonKind.SmallGhost, null, palette.TitleInk, palette, border: Transparent),
             TextButton(TextButtonKind.SmallFilled, Hex(palette.Primary), palette.PrimaryFg, palette, border: Hex(palette.Primary)),
+            TextButton(TextButtonKind.TinyRaised, Hex(palette.SurfaceRaised), palette.TitleInk, palette),
+            TextButton(TextButtonKind.TinyGhost, null, palette.TitleInk, palette, border: Transparent),
+            TextButton(TextButtonKind.TinyFilled, Hex(palette.Primary), palette.PrimaryFg, palette, border: Hex(palette.Primary)),
         ],
         Fields:
         [
@@ -235,10 +238,11 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
     {
         ButtonStateColours colours = ButtonStates.ColoursOf(ButtonStates.KindOf(kind), palette);
         bool small = kind is TextButtonKind.SmallRaised or TextButtonKind.SmallGhostDanger or TextButtonKind.SmallGhost or TextButtonKind.SmallFilled;
+        bool tiny = kind is TextButtonKind.TinyRaised or TextButtonKind.TinyGhost or TextButtonKind.TinyFilled;
         return new Gtk4TextButtonStyle(
             ButtonStates.ClassOf(kind),
-            small ? Metrics.TextButton.SmallPaddingVertical : Metrics.TextButton.PaddingVertical,
-            small ? Metrics.TextButton.SmallPaddingHorizontal : Metrics.TextButton.PaddingHorizontal, Metrics.TextButton.Radius, Metrics.TextButton.Border,
+            tiny ? Metrics.TextButton.TinyPaddingVertical : small ? Metrics.TextButton.SmallPaddingVertical : Metrics.TextButton.PaddingVertical,
+            tiny ? Metrics.TextButton.TinyPaddingHorizontal : small ? Metrics.TextButton.SmallPaddingHorizontal : Metrics.TextButton.PaddingHorizontal, Metrics.TextButton.Radius, Metrics.TextButton.Border,
             BorderHex: border ?? Hex(palette.BorderColor), FillHex: fillHex, InkHex: Hex(ink), LabelLineHeight: Factor(InheritedLineHeight),
             HoverColour: Css(colours.Hover), PressColour: Css(colours.Pressed));
     }
@@ -350,30 +354,19 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
     // focused side-panel row deletes its thread after asking (DQ-23).
     private void AttachDialogs(Gtk.Window window)
     {
-        DialogHost.CaptureFocus = () => window.GetFocus() is { } widget ? () => FocusScrollsPastWhatIsTall.StayingPut(() => GiveFocusBack(widget)) : null;
+        DialogHost.CaptureFocus = () => window.GetFocus() is { } widget ? () => FocusScrollsPastWhatIsTall.StayingPut(widget is Gtk.Text text ? text.GrabFocusWithoutSelecting : widget.GrabFocus) : null;
         KeyboardFocus.IsInPlatform = view => view.Handler?.PlatformView is Gtk.Widget widget && window.GetFocus() is { } focused
             && (focused.Handle.DangerousGetHandle() == widget.Handle.DangerousGetHandle() || focused.IsAncestor(widget));
         KeyboardFocus.HolderInPlatform = window.GetFocus;
         KeyboardFocus.LeaveInPlatform = () => window.SetFocus(null);
-        KeyboardFocus.IsInTextInPlatform = () => window.GetFocus() is Gtk.Text or Gtk.TextView or Gtk.Label { Selectable: true };
+        KeyboardFocus.KeepOutInPlatform = (view, isOut) => KeyboardIsKeptOut.Set(window, view.Handler?.PlatformView as Gtk.Widget, isOut);
+        KeyboardRing ring = new(window);
+        KeyboardFocus.IsShownInPlatform = () => ring.IsShown;
+        KeyboardFocus.KeepShownInPlatform = ring.Keep;
+        KeyboardFocus.GiveToFieldInPlatform = view => view.Handler?.PlatformView is Gtk.Entry entry && entry.GrabFocusWithoutSelecting();
+        KeyboardFocus.IsInTextInPlatform = () => window.GetFocus() is Gtk.Text or Gtk.TextView;
         KeyChord delete = new(KeyModifiers.None, KeyNames.Delete);
         keyboard.Register(delete, () => ContentButton.OfferDelete() || KeyboardStop.Offer(delete));
-    }
-
-    // GTK selects all of a label's text as it is given the focus: after a link's dialog the whole paragraph was marked. What was selected before is again.
-    private static bool GiveFocusBack(Gtk.Widget widget)
-    {
-        if (widget is not Gtk.Label { Selectable: true } label)
-        {
-            return widget.GrabFocus();
-        }
-
-        // A cell of a table takes no focus but by a press (LabelHasNoTextSelection.PassBy), and lost it as the dialog opened.
-        label.SetCanFocus(true);
-        bool selected = label.GetSelectionBounds(out int start, out int end);
-        bool took = label.GrabFocus();
-        label.SelectRegion(selected ? start : 0, selected ? end : 0);
-        return took;
     }
 
     private static void AttachDragRegions(Page page, Gtk.Window window)
