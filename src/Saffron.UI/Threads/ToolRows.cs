@@ -424,8 +424,15 @@ public sealed partial class ToolCallRow : TranscriptRow
         if (Kind == ToolKind.Connection)
         {
             // H-S20: of a call that may have taken effect the line stays, whatever the server wrote.
-            string[] said = Status == ToolCallStatus.Failed && CallEnd == ConnectionCallEnd.None && Boxes?.Result is { } result ? LastOf(result.Text.Split('\n'), line => line) : [];
-            return lines.All(line => said.Any(each => line.EndsWith(each, StringComparison.Ordinal)));
+            // Only the very lines that Saffron made of the answer's last ones: its own words can end as an answer does.
+            if (Status != ToolCallStatus.Failed || CallEnd != ConnectionCallEnd.None || Boxes?.Result is not { } result || LastOf(result.Text.Split('\n'), line => line) is not { Length: > 0 } said)
+            {
+                return false;
+            }
+
+            Array.Reverse(said);
+            said[0] = ConnectionTails.ServerSays + said[0];
+            return lines.SequenceEqual(said, StringComparer.Ordinal);
         }
 
         if (OpenReason is not null)

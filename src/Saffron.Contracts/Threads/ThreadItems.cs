@@ -431,6 +431,12 @@ public sealed record WhyLines(string First, string? Second = null)
     public override string ToString() => nameof(WhyLines);
 }
 
+/// <summary>What Saffron puts before a server's own words in a call's tail; Saffron's own words are without it (features 0039 and 0047, DQ-297 to DQ-302).</summary>
+public static class ConnectionTails
+{
+    public const string ServerSays = "The server says: ";
+}
+
 /// <summary>Where a call of a connection's tool was broken off (feature 0039, AC-18; feature 0047, item 7).</summary>
 public enum ConnectionCallEnd
 {

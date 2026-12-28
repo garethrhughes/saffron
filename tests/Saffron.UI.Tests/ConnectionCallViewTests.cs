@@ -504,20 +504,35 @@ public sealed class ConnectionCallViewTests : IDisposable
 
     /// <summary>DQ-462, H-S20: what the server said is in its box once the row is open; that a call may have taken effect is Saffron's to say, and stays whatever the server wrote.</summary>
     [Theory]
-    [InlineData(ToolCallStatus.Failed, ConnectionCallEnd.None, "The server says: boom", 0)]
-    [InlineData(ToolCallStatus.Failed, ConnectionCallEnd.None, "It didn't work.", 1)]
-    [InlineData(ToolCallStatus.Failed, ConnectionCallEnd.CutOff, "It stopped. It may have taken effect, boom", 1)]
-    [InlineData(ToolCallStatus.Interrupted, ConnectionCallEnd.CutOff, "Cut off. It may have taken effect, boom", 1)]
+    [InlineData(ToolCallStatus.Failed, ConnectionCallEnd.None, "The server says: first\nboom.", 0)]
+    [InlineData(ToolCallStatus.Failed, ConnectionCallEnd.None, "The server says: boom.", 1)]
+    [InlineData(ToolCallStatus.Failed, ConnectionCallEnd.None, "It didn't work.\nboom.", 2)]
+    [InlineData(ToolCallStatus.Failed, ConnectionCallEnd.CutOff, "It stopped. It may have taken effect, boom.", 1)]
+    [InlineData(ToolCallStatus.Interrupted, ConnectionCallEnd.CutOff, "Cut off. It may have taken effect, boom.", 1)]
     [InlineData(ToolCallStatus.Refused, ConnectionCallEnd.None, "boom", 1)]
     public void An_open_call_gives_what_the_server_said_once(ToolCallStatus status, ConnectionCallEnd end, string tail, int left)
     {
-        ToolOutput kept = new(["first", "boom"], Truncated: false) { Input = [Input] };
+        LinesOnceOpen(["first", "boom."], status, end, tail).ShouldBe(left);
+    }
+
+    /// <summary>Infosec, L-3 of round H: a line of Saffron's own never goes because the server's answer ends as it does.</summary>
+    [Theory]
+    [InlineData(".", "It didn't work.", 1)]
+    [InlineData(".", "The server says: It didn't work.", 1)]
+    [InlineData("It didn't work.", "It didn't work.", 1)]
+    [InlineData(".", "The server says: .", 0)]
+    public void Only_the_very_line_that_saffron_made_of_the_answer_goes(string answer, string tail, int left) =>
+        LinesOnceOpen([answer], ToolCallStatus.Failed, ConnectionCallEnd.None, tail).ShouldBe(left);
+
+    private static int LinesOnceOpen(string[] answer, ToolCallStatus status, ConnectionCallEnd end, string tail)
+    {
+        ToolOutput kept = new(answer, Truncated: false) { Input = [Input] };
         ToolCallRow row = new(new ToolCallItem(1, "mail__send", ToolKind.Connection, "mail \u00b7 send", status, tail) { CallEnd = end }, GroupPosition.Only, (_, show) => show(ToolCallRow.Kept(kept)));
-        row.TailLines.Count.ShouldBe(1);
+        row.TailLines.Count.ShouldBe(tail.Split('\n').Length);
 
         row.ToggleCommand.Execute(null);
 
-        row.TailLines.Count.ShouldBe(left);
+        return row.TailLines.Count;
     }
 
     /// <summary>Opened, the row has the input and the result as the card has its texts (DQ-307), and is as high as they are.</summary>

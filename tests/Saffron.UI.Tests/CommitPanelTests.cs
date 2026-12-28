@@ -457,6 +457,50 @@ public sealed class CommitPanelTests : IDisposable
         _harness.Ui.Run(() => _panel.Refusal!.DoText).ShouldBe("Press Commit without review again. Any git hooks will run.");
     }
 
+    /// <summary>H-S10: once the rule is met there is no Commit without review, so the refusal that names it goes; another read leaves it.</summary>
+    [Fact]
+    public async Task A_refusal_that_names_commit_without_review_goes_with_that_button()
+    {
+        await RefuseWithoutReviewAsync(CommitRefusal.HooksNotChanged);
+        await _harness.Ui.RunAsync(_panel.RefreshAsync);
+        _harness.Ui.Run(() => (_panel.ShowsCommitWithoutReview, _panel.Refusal?.DoText)).ShouldBe((true, "Press Commit without review again. Any git hooks will run."));
+
+        _harness.World.Commits.Set(State(met: true));
+        await _harness.Ui.RunAsync(_panel.RefreshAsync);
+
+        _harness.Ui.Run(() => (_panel.ShowsCommitWithoutReview, _panel.RefusalLine)).ShouldBe((false, string.Empty));
+    }
+
+    /// <summary>And when the rule was met while the commit was under way, the sentence names no button at all.</summary>
+    [Fact]
+    public async Task A_commit_without_review_refused_once_its_button_has_gone_names_none()
+    {
+        await RefuseWithoutReviewAsync(CommitRefusal.HooksAnswerChanged, met: true);
+
+        _harness.Ui.Run(() => (_panel.ShowsCommitWithoutReview, _panel.RefusalLine)).ShouldBe((false, "Nothing was committed yet: this project's answer about git hooks changed."));
+    }
+
+    private async Task RefuseWithoutReviewAsync(CommitRefusal reason, bool met = false)
+    {
+        await ShowAsync(State(met: false, new ReviewerCheck("reviewer", ReviewRuleView.DefaultCondition, ReviewerStatus.NotReviewed, null)));
+        _harness.World.Commits.NextRefusal = new CommitRefused(CommitRefusal.HooksChanged) { OffersWithoutHooks = true };
+        Task commit = _harness.Ui.RunAsync(() => _panel.CommitWithoutReviewCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+        _harness.Ui.Post(() => _harness.Dialogs.Choose(1));
+        await commit;
+        await _harness.Ui.Until(() => _panel.WithoutHooksText.Length > 0 && !_panel.IsBusy);
+        if (met)
+        {
+            _harness.World.Commits.Set(State(met: true));
+            await _harness.Ui.RunAsync(_panel.RefreshAsync);
+        }
+
+        _harness.Time.Advance(CardPointerGuard.Length);
+        _harness.World.Commits.NextRefusal = new CommitRefused(reason);
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.Refusal is { IsWarning: true } && !_panel.IsBusy);
+    }
+
     /// <summary>DQ-445: the last commit has its line, the others are counted over it.</summary>
     [Theory]
     [InlineData(0, "")]

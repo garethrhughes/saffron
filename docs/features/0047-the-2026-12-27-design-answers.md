@@ -739,7 +739,9 @@ Made before its code, 2026-12-29.
 - **What `Row.Problem` can hold, infosec's open point.** Only a sentence of Saffron's own: `ConnectionCodes.Sentence(code)`, or for a sign-in `SignInCodes.Sentence`. A code that neither knows gives "It didn't
   work.". It never has a server's text, a path, an address or a value. It is empty for a server that starts, runs or isn't running, also when its code says that the file changed or wasn't accepted.
 - **A row's reason is left out** where it only repeats the state: a value or a key that is missing, and a sign-in. A project's file that changed says so in the row's accessible name.
-- **The sentence about hooks follows its button.** It is made again when the button's name changes, so it never names one that isn't there.
+- **The sentence about hooks follows its button (infosec over 42441341, L-2).** It is made again when the button's name changes, and goes once a read says that the button is gone: Commit without review when the rule is met, Push
+  when files change. Refused with the button gone already, it says what happened and names no button.
+- **An open call's lines go only when they are the very ones** that Saffron made of the answer's last lines (L-3): "It didn't work." stays, whatever the server wrote.
 - **"always allowed · done" replaces "allowed · done"** in a connection's call, as in a command's row.
 - **A pattern in a thread from before this change** is cut as it was: its record doesn't say how long the pattern is.
 - **An open call keeps what its opened part doesn't have:** "may have taken effect", and the two lines of a refusal.
@@ -749,11 +751,11 @@ Made before its code, 2026-12-29.
   `ManyThreads` (the empty Done list). The guards of `tests/fidelity` that moved with them: `ConnectionApproval`, `ConnectionRows` and `WsTerminalMinimum` (2 px, DQ-431), `ConnectionRows` (22 more, the plain card's heading),
   `ConnectionsSignInDialogLongest` (8 more, the longest name there can be, over 13 lines) and `AllThreadsEmpty` (a longer sentence). `RunView` and `WsTerminal` are still in `docs/design/queued/round-h/`: they belong to the other half.
 
-For the designer (no numbers yet):
+For the designer:
 
-- With nothing to commit there is no message box, so "Not drafted yet." under the pull request's fields has no "Draft a message" beside it to start both. What should start the pull request's text there?
-- A refused call keeps its two lines (why, and what to do) while its row is open, as the opened part doesn't have the second. Should they go too, and the opened part say both?
-- A connection's row has "always allowed · done" where the sheet of the round before had "allowed · done". Is the longer word right when nothing went wrong?
+- **DQ-533.** With nothing to commit there is no message box, so "Not drafted yet." under the pull request's fields has no "Draft a message" beside it to start both. What should start the pull request's text there?
+- **DQ-534.** A refused call keeps its two lines (why, and what to do) while its row is open, as the opened part doesn't have the second. Should they go too, and the opened part say both?
+- **DQ-535.** A connection's row has "always allowed · done" where the sheet of the round before had "allowed · done". Is the longer word right when nothing went wrong?
 
 ## Tool rows: one box for each run
 

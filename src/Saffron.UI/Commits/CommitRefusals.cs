@@ -20,7 +20,7 @@ public static class CommitRefusals
     public static RefusalText Switch(string sentence) => new(sentence, isWarning: true);
 
     /// <param name="button">The button to press again where there was nothing to leave out, as it is drawn (H-S10).</param>
-    public static RefusalText Of(CommitRefused refused, string button = CommitSentences.Commit)
+    public static RefusalText Of(CommitRefused refused, string? button = CommitSentences.Commit)
     {
         ArgumentNullException.ThrowIfNull(refused);
         return refused.Reason switch
@@ -36,7 +36,7 @@ public static class CommitRefusals
     }
 
     /// <param name="button">As for a commit.</param>
-    public static RefusalText Of(PushRefused refused, string button = CommitSentences.PushOffer)
+    public static RefusalText Of(PushRefused refused, string? button = CommitSentences.PushOffer)
     {
         ArgumentNullException.ThrowIfNull(refused);
         return refused.Reason switch
@@ -109,11 +109,14 @@ public static class CommitRefusals
         $"Saffron won't run them. {(offersWithoutHooks ? leavesOut + " Or look" : $"Git's settings have a hook too, which Saffron can't leave out, so {cant} without hooks here. Look")} at what changed, then start a new thread or {there}, where they run.");
 
     // DQ-441 in infosec's words (H-S8): the press without hooks found nothing to leave out. Nothing is tried again; the next press is an ordinary one.
-    private static RefusalText NoChangedHook(string nothing, string button) =>
-        new($"{nothing}: there is no changed hook to leave out any more.", $"Press {button} again. Any git hooks will run.", isWarning: true);
+    private static RefusalText NoChangedHook(string nothing, string? button) =>
+        new($"{nothing}: there is no changed hook to leave out any more.", PressAgain(button, "Any git hooks will run."), isWarning: true);
 
-    private static RefusalText AnswerChanged(string nothing, string button) =>
-        new($"{nothing}: this project's answer about git hooks changed.", $"Press {button} again. It goes by the answer as it is now.", isWarning: true);
+    private static RefusalText AnswerChanged(string nothing, string? button) =>
+        new($"{nothing}: this project's answer about git hooks changed.", PressAgain(button, "It goes by the answer as it is now."), isWarning: true);
+
+    // H-S10: no button is named that isn't there.
+    private static string PressAgain(string? button, string then) => button is null ? string.Empty : $"Press {button} again. {then}";
 
     private const string CantCommit = "you can't commit";
 

@@ -530,12 +530,44 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     private Refused? _refusedForHooks;
 
-    // The refusal shown when there was nothing to leave out, made anew with the button's name as it is then (H-S10).
-    private Func<RefusalText>? _nothingLeftOut;
+    /// <summary>The refusal shown when there was nothing to leave out (H-S10): it names the button to press again, as that is called now, and goes with it.</summary>
+    /// <param name="Button">The button's name, or null once there is no such button.</param>
+    /// <param name="Said">The refusal with that name in it; for null, without what to press.</param>
+    private sealed record PressAgain(Func<string?> Button, Func<string?, RefusalText> Said);
+
+    private PressAgain? _pressAgain;
+
+    private void RefuseAgain(PressAgain again)
+    {
+        string? button = again.Button();
+        Refusal = again.Said(button);
+        _pressAgain = button is null ? null : again;
+    }
+
+    /// <summary>The button has another name now, or, once a read says so, it is gone: a sentence that names it would send the user looking for it.</summary>
+    private void FollowPressAgain(bool isRead = false)
+    {
+        if (_pressAgain is not { } again)
+        {
+            return;
+        }
+
+        if (again.Button() is not { } button)
+        {
+            if (isRead)
+            {
+                Refusal = null;
+            }
+        }
+        else if (again.Said(button).Line != RefusalLine)
+        {
+            RefuseAgain(again);
+        }
+    }
 
     partial void OnRefusalChanged(RefusalText? value)
     {
-        _nothingLeftOut = null;
+        _pressAgain = null;
         OfferWithoutHooks(null);
         FollowRefusedHooks();
     }
@@ -681,11 +713,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         if (e.PropertyName is nameof(ShowsPushOffer) or nameof(ShowsOpenOffer) or nameof(ShowsCommitButton) or nameof(PushButtonText) or nameof(CommitButtonText))
         {
             WatchPrimary();
-            if (_nothingLeftOut is { } again && again() is { } named && named.Line != RefusalLine)
-            {
-                Refusal = named;
-                _nothingLeftOut = again;
-            }
+            FollowPressAgain();
         }
 
         if (e.PropertyName is nameof(HasChanges) or nameof(RuleMet) or nameof(IsPushing) or nameof(CanOfferPush) or nameof(CanOfferOpen) or nameof(ShowsTokenLine))
@@ -1184,6 +1212,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HasReport));
         OnPropertyChanged(nameof(IsOffered));
         OnPropertyChanged(nameof(CanGoWithoutHooks));
+        FollowPressAgain(isRead: true);
         FollowRefusedHooks();
         if (offered != IsOffered)
         {
@@ -1765,8 +1794,16 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
                 break;
             case PushRefused refused:
-                Refusal = CommitRefusals.Of(refused, PushButtonText);
-                _nothingLeftOut = refused.Reason is PushRefusal.HooksNotChanged or PushRefusal.HooksAnswerChanged ? () => CommitRefusals.Of(refused, PushButtonText) : null;
+                if (refused.Reason is PushRefusal.HooksNotChanged or PushRefusal.HooksAnswerChanged)
+                {
+                    // Of a commit just made, whether there is something to push is not read yet.
+                    RefuseAgain(new PressAgain(() => CanOfferPush || _awaitsRead ? PushButtonText : null, button => CommitRefusals.Of(refused, button)));
+                }
+                else
+                {
+                    Refusal = CommitRefusals.Of(refused, PushButtonText);
+                }
+
                 _hooksRefusal = refused.Reason == PushRefusal.HooksChanged ? Refusal : null;
                 FollowRefusedHooks();
                 if (refused is { Reason: PushRefusal.HooksChanged, OffersWithoutHooks: true })
@@ -1813,9 +1850,16 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
                 break;
             case CommitRefused refused:
-                string Button() => withoutReview ? CommitSentences.CommitWithoutReview : CommitButtonText;
-                Refusal = CommitRefusals.Of(refused, Button());
-                _nothingLeftOut = refused.Reason is CommitRefusal.HooksNotChanged or CommitRefusal.HooksAnswerChanged ? () => CommitRefusals.Of(refused, Button()) : null;
+                string? Button() => !HasChanges || (withoutReview && RuleMet) ? null : withoutReview ? CommitSentences.CommitWithoutReview : CommitButtonText;
+                if (refused.Reason is CommitRefusal.HooksNotChanged or CommitRefusal.HooksAnswerChanged)
+                {
+                    RefuseAgain(new PressAgain(Button, button => CommitRefusals.Of(refused, button)));
+                }
+                else
+                {
+                    Refusal = CommitRefusals.Of(refused, Button());
+                }
+
                 _hooksRefusal = refused.Reason == CommitRefusal.HooksChanged ? Refusal : null;
                 FollowRefusedHooks();
                 if (refused is { Reason: CommitRefusal.HooksChanged, OffersWithoutHooks: true })

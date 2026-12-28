@@ -235,6 +235,27 @@ public sealed class PushPanelTests : IDisposable
         _harness.World.Commits.Pushes.Select(push => push.WithoutHooks).ShouldBe([false, true, false]);
     }
 
+    /// <summary>H-S10: files that change after the refusal make Push into Commit, so the refusal that names Push goes; another read leaves it.</summary>
+    [Fact]
+    public async Task A_refusal_that_names_push_goes_with_that_button()
+    {
+        await ShowAsync(NothingToCommit(ToOrigin));
+        _harness.World.Commits.NextPushRefusal = new PushRefused(PushRefusal.HooksChanged) { OffersWithoutHooks = true };
+        await _harness.Ui.RunAsync(() => _panel.PushCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.WithoutHooksText.Length > 0 && _panel.CanGoWithoutHooks);
+        _harness.Time.Advance(CardPointerGuard.Length);
+        _harness.World.Commits.NextPushRefusal = new PushRefused(PushRefusal.HooksNotChanged);
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.Refusal is { IsWarning: true } && !_panel.IsPushing);
+        await _harness.Ui.RunAsync(_panel.RefreshAsync);
+        _harness.Ui.Run(() => _panel.Refusal?.DoText).ShouldBe("Press Push again. Any git hooks will run.");
+
+        _harness.World.Commits.Set(WithChanges(ToOrigin));
+        await _harness.Ui.RunAsync(_panel.RefreshAsync);
+
+        _harness.Ui.Run(() => (_panel.ShowsPushOffer, _panel.ShowsCommitButton, _panel.RefusalLine)).ShouldBe((false, true, string.Empty));
+    }
+
     /// <summary>Code review, minor: a press that would do nothing is not offered as one that does.</summary>
     [Fact]
     public async Task Push_without_hooks_is_disabled_when_the_read_after_the_refusal_finds_nothing_to_push()
