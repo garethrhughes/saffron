@@ -97,11 +97,6 @@ internal sealed class ConnectionCall(long seq, Storage.ConnectionToolKey key)
     public string? Problem { get; set; }
 }
 
-/// <summary>A tool call whose result has not arrived: what its row shows, and when it opened.</summary>
-/// <param name="Tool">The name as its event has it, which is the one to decide by; a row shows it on one line, cut.</param>
-/// <param name="Target">What the call was for as its event has it: a row shows it on one line, with hidden characters as codes.</param>
-/// <param name="Origin">Feature 0034, AC-9: for a workflow's run of a project command, where its line came from; null otherwise.</param>
-/// <param name="Run">Feature 0044: for a command, what its tab needs; null otherwise.</param>
 /// <summary>What Saffron says of a command in its row: all of it, which the opened row shows, and the lines drawn under the row.</summary>
 internal sealed record RowWords(string Whole, WhyLines Lines)
 {
@@ -112,17 +107,25 @@ internal sealed record RowWords(string Whole, WhyLines Lines)
     public override string ToString() => nameof(RowWords);
 }
 
+/// <summary>A tool call whose result has not arrived: what its row shows, and when it opened.</summary>
+/// <param name="Tool">The name as its event has it, which is the one to decide by; a row shows it on one line, cut.</param>
+/// <param name="Target">What the call was for as its event has it: a row shows it on one line, with hidden characters as codes.</param>
+/// <param name="Origin">Feature 0034, AC-9: for a workflow's run of a project command, where its line came from; null otherwise.</param>
+/// <param name="Run">Feature 0044: for a command, what its tab needs; null otherwise.</param>
 internal sealed record OpenToolCall(string CallId, long Seq, string Tool, ToolKind Kind, string Target, long OpenedAt, ProjectCommandOrigin? Origin = null, CommandRun? Run = null)
 {
     /// <summary>The row the thread's observers were last given for it: the record says only that it was asked for, so whoever opens the thread now gets this one.</summary>
     public ToolCallItem? Shown { get; init; }
+
+    /// <summary>With <see cref="Origin"/>, the project command's name, as it is shown.</summary>
+    public string? CommandName { get; init; }
 
     /// <summary>For a search with a filter, how its target is drawn.</summary>
     public SearchShown? Search { get; init; }
 
     /// <summary>The call's row with <paramref name="status"/>.</summary>
     public ToolCallItem Row(ToolCallStatus status, string? tail = null, ToolCallDecision decision = ToolCallDecision.None, bool network = false, RegistryUse? registries = null) =>
-        new(Seq, Text.ServerText.ToolName(Tool), Kind, Text.ServerText.OnOneLine(Target), status, tail, decision, network, registries) { CommandOrigin = Origin, Run = Run, Search = Search, CallEnd = Kind == ToolKind.Connection ? ThreadEngine.CallEndOf(tail) : ConnectionCallEnd.None };
+        new(Seq, Text.ServerText.ToolName(Tool), Kind, Text.ServerText.OnOneLine(Target), status, tail, decision, network, registries) { CommandOrigin = Origin, CommandName = CommandName, Run = Run, Search = Search, CallEnd = Kind == ToolKind.Connection ? ThreadEngine.CallEndOf(tail) : ConnectionCallEnd.None };
 }
 
 /// <summary>A turn that is running: how to stop it, and why it was stopped.</summary>

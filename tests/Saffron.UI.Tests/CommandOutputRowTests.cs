@@ -38,7 +38,7 @@ public sealed class CommandOutputRowTests : IDisposable
     private static string[] Shown(ToolCallRow row) => [.. row.OutputRows.Rows.Select(line => line.Text)];
 
     private static double OutputBlock(int lines) =>
-        Metrics.ToolBox.Gap + Math.Min(Metrics.ToolBox.OutputMaxHeight, (2 * (Metrics.ToolBox.OutputBorder + Metrics.ToolBox.OutputPadding)) + (lines * Metrics.ToolBox.TailLineHeight));
+        3 + 4 + 6 + Math.Min(Metrics.ToolBox.OutputMaxHeight, (2 * (1 + 8)) + (lines * Metrics.ToolBox.TailLineHeight));
 
     [Fact]
     public void A_running_command_shows_the_last_two_lines_that_arrived()
@@ -118,9 +118,9 @@ public sealed class CommandOutputRowTests : IDisposable
         ToolCallRow row = Only(thread);
 
         _harness.Ui.Run(() => { row.ToggleCommand.Execute(null); return 0; });
-        await _harness.Ui.Until(() => row.OutputRows.Count == 2);
+        await _harness.Ui.Until(() => row.HasFoot);
 
-        row.OutputRows[1].ShouldBe(new OutputLine("The rest of the output wasn't kept.", IsNote: true));
+        (row.OutputRows.Count, row.HasFoot).ShouldBe((1, true));
     }
 
     [Fact]
@@ -163,7 +163,7 @@ public sealed class CommandOutputRowTests : IDisposable
 
         row.ShowLive(string.Join('\n', Enumerable.Range(1, 500)), "499\n500");
 
-        row.Height.ShouldBe(closed + Metrics.ToolBox.Gap + Metrics.ToolBox.OutputMaxHeight + (2 * Metrics.ToolBox.TailLineHeight) + Metrics.ToolBox.Gap + Metrics.ToolBox.TailMarginTop + Metrics.ToolBox.TailMarginBottom);
+        row.Height.ShouldBe(closed + Metrics.ToolBox.OutputMarginTop + Metrics.ToolBox.OutputMarginBottom + Metrics.ToolBox.Gap + Metrics.ToolBox.OutputMaxHeight + (2 * Metrics.ToolBox.TailLineHeight) + Metrics.ToolBox.Gap + Metrics.ToolBox.TailMarginTop + Metrics.ToolBox.TailMarginBottom);
     }
 
     [Fact]

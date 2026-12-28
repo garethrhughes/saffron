@@ -503,11 +503,12 @@ internal sealed partial class ThreadEngine
                 ProjectCommandOrigin? origin = runStep is not null
                     ? runStep.Source is { ProjectCommand: not null } from ? from.Origin : null
                     : committed ? Projects.ProjectCommandSets.OriginOf(named!.Source) : null;
-                OpenToolCall call = entry.OpenCalls.TryGetValue(request.CallId, out OpenToolCall? open) ? open : OpenCallFromRequest(entry, stepExecutionId, request, blob, ops, origin);
+                string? commandName = origin is null ? null : runStep is not null ? runStep.Source?.ProjectCommand : Text.HiddenCharacters.Replace(named!.Name);
+                OpenToolCall call = entry.OpenCalls.TryGetValue(request.CallId, out OpenToolCall? open) ? open : OpenCallFromRequest(entry, stepExecutionId, request, blob, ops, origin, commandName);
                 if (origin is not null && call.Origin is null)
                 {
                     // An agent's call was opened as the provider reported it, before Saffron knew whose line it runs; its result keeps it.
-                    call = call with { Origin = origin };
+                    call = call with { Origin = origin, CommandName = commandName };
                     entry.OpenCalls[request.CallId] = call;
                 }
 
@@ -977,7 +978,7 @@ internal sealed partial class ThreadEngine
     /// <summary>A <c>tool_call</c> made from the request, when the stream's line has not arrived (section 5.1, step 1). Called under the thread's lock.</summary>
     /// <param name="connection">For a call of a connection's tool, the user's name for the connection.</param>
     private OpenToolCall OpenCallFromRequest(
-        ThreadEntry entry, string stepExecutionId, PermissionRequest request, BlobWrite? blob, List<WriteOp> ops, ProjectCommandOrigin? origin = null, ConnectionRef? connection = null)
+        ThreadEntry entry, string stepExecutionId, PermissionRequest request, BlobWrite? blob, List<WriteOp> ops, ProjectCommandOrigin? origin = null, string? commandName = null, ConnectionRef? connection = null)
     {
         string effect = Snake(request.Effect.ToString());
         ToolCallPayload payload = new(
@@ -986,12 +987,13 @@ internal sealed partial class ThreadEngine
         {
             Connection = connection?.Id,
             Scope = connection is null ? null : ConnectionScope.OfEvent(connection),
+            Name = commandName,
             FilterAt = request.Filter?.At,
             FilterAdded = request.Filter is { Added: > 0 } filter ? filter.Added : null,
         };
         ToolKind kind = EventProjection.KindOf(payload);
         StoredEvent stored = NewEvent(entry, EventKinds.ToolCall, JsonSerializer.Serialize(payload, EventJson.Default.ToolCallPayload), stepExecutionId, blob?.Hash);
-        OpenToolCall call = new(request.CallId, stored.Seq, request.Tool, kind, request.Target, time.GetTimestamp(), origin, AskedRun(entry, kind, request.InputJson, request.Target)) { Search = EventProjection.SearchOf(payload) };
+        OpenToolCall call = new(request.CallId, stored.Seq, request.Tool, kind, request.Target, time.GetTimestamp(), origin, AskedRun(entry, kind, request.InputJson, request.Target)) { CommandName = commandName, Search = EventProjection.SearchOf(payload) };
         PostOpenRow(entry, call, call.Row(ToolCallStatus.Running));
         ops.Add(new AppendEvent(stored));
         string loggedTool = ToolNames.ForLog(request.Tool, provider.KnownToolNames);

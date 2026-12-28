@@ -8,7 +8,7 @@ using Xunit;
 namespace Saffron.UI.Tests;
 
 /// <summary>
-/// Feature 0025, AC-10 (DQ-233, PLACEHOLDER look): a command row whose run reached or was refused package registries shows
+/// Feature 0025, AC-10 (CommandRows, DQ-233): a command row whose run reached or was refused package registries shows
 /// "Reached: …" and "Refused: …" under it, each with "and N more" past the names it was given, in the tail's style; the row's
 /// height grows by them; assistive technology hears them; a row without them is as before.
 /// </summary>
@@ -57,7 +57,7 @@ public sealed class RegistryRowTests
     [Fact]
     public void The_view_shows_each_line()
     {
-        Lines(Bound(Row(Both))).Where(label => label.IsVisible).Select(label => label.Text).ShouldBe(["Reached: registry.npmjs.org, pypi.org and 3 more", "Refused: example.com"]);
+        Lines(Bound(Row(Both))).Where(label => label.IsVisible).Select(label => label.FormattedText?.ToString() ?? label.Text).ShouldBe(["Reached: registry.npmjs.org, pypi.org and 3 more", "Refused: example.com"]);
     }
 
     [Fact]

@@ -375,10 +375,10 @@ public sealed class QuestionCardTests : IDisposable
     }
 
     [Theory]
-    [InlineData(ProjectCommandOrigin.Detected, "Detected by Saffron (check).")]
-    [InlineData(ProjectCommandOrigin.Repository, "From this project's .saffron/commands.yml (check).")]
-    [InlineData(ProjectCommandOrigin.Agent, "Named by an agent (check).")]
-    [InlineData(ProjectCommandOrigin.User, "Yours (check).")]
+    [InlineData(ProjectCommandOrigin.Detected, "check · Detected by Saffron")]
+    [InlineData(ProjectCommandOrigin.Repository, "check · From this project's .saffron/commands.yml")]
+    [InlineData(ProjectCommandOrigin.Agent, "check · Named by an agent")]
+    [InlineData(ProjectCommandOrigin.User, "check · Yours, from Settings")]
     public void The_check_failing_before_any_change_says_where_the_check_came_from(ProjectCommandOrigin origin, string sentence)
     {
         // Feature 0034, AC-9 (PLACEHOLDER words, DQ-238).
@@ -415,8 +415,8 @@ public sealed class QuestionCardTests : IDisposable
 
         card.Fields.Select(field => (field.Name, field.Kind, string.Join('|', field.Lines), field.Note)).ShouldBe(
         [
-            ("test", ReturnedValueKind.Value, "npm test", "From this project's .saffron/commands.yml."),
-            ("lint", ReturnedValueKind.Value, "npm run lint", "Named by an agent."),
+            ("test", ReturnedValueKind.Value, "npm test", "From this project's .saffron/commands.yml"),
+            ("lint", ReturnedValueKind.Value, "npm run lint", "Named by an agent"),
         ]);
     }
 

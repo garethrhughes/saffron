@@ -1184,15 +1184,38 @@ public static class Metrics
         /// <summary>How far lower the words at a row's right are drawn than in its middle: their smaller type then ends on the command's baseline (DELTA-2026-12-27-tool-rows).</summary>
         public const double StatusDrop = 2;
 
+        /// <summary>A command row's hover, pressed and focus fill.</summary>
+        public const double RowRadius = 6;
+
         /// <summary>
-        /// Feature 0022, AC-3 (no frame yet; DQ-226): a command's opened output under its line and tail, indented to the
-        /// target, a 1px border-color box of radius 6 with 8 inside, its lines the tail's (11.5 at 1.5), at most 320 high
-        /// with its own scroll.
+        /// Feature 0022, AC-3 (CommandRows, DQ-226): a command's opened output under its line and tail, from where the target starts, 4 under them and 6 over what comes next:
+        /// a surface ground, a 1px border-color line, corners of 8, 8 by 12 inside, its lines the tail's (11.5 in 17), at most 320 high with its own scroll. Its foot, in Geist 12
+        /// at 1.6 with 5 by 12 around it, under a line of its own.
         /// </summary>
         public const double OutputMaxHeight = 320;
         public const double OutputBorder = 1;
-        public const double OutputPadding = 8;
-        public const double OutputRadius = 6;
+        public const double OutputPaddingVertical = 8;
+        public const double OutputPaddingHorizontal = 12;
+        public const double OutputRadius = 8;
+        public const double OutputMarginTop = 4;
+        public const double OutputMarginBottom = 6;
+        public const double OutputFootPadding = 5;
+        public const double OutputFootLine = 19.2;
+        public const double OutputFootHeight = OutputBorder + (2 * OutputFootPadding) + OutputFootLine;
+
+        /// <summary>One of the lines under a command Saffron didn't run (CommandRows, DQ-228): Geist 12.5 at 1.5.</summary>
+        public const double WhyLineHeight = 18.75;
+
+        /// <summary>The most characters of the second of them: it can hold a path. All of it is in the opened row.</summary>
+        public const int LongestWhy = 160;
+
+        /// <summary>
+        /// "network" (CommandRows, DQ-231): Geist 11 at 1.5 on surface-raised with 1 by 8 around it, fully rounded. The word is 42.845 wide by its font; a pixel more for how
+        /// the letters are placed.
+        /// </summary>
+        public const double PillPaddingVertical = 1;
+        public const double PillPaddingHorizontal = 8;
+        public const double PillWidth = 44 + (2 * PillPaddingHorizontal);
 
         /// <summary>Between the input and the result of an opened call of a connection's tool.</summary>
         public const double BoxGap = 8;
@@ -1381,6 +1404,9 @@ public static class Metrics
         /// <summary>A running step (Main.dc.html line 150): a 7px dot in warn, 5 before "Working" in 12px warn.</summary>
         public const double WorkingDot = 7;
         public const double WorkingGap = 5;
+
+        /// <summary>Under the line, what a search for the project's commands that found none means (CommandRows, DQ-239).</summary>
+        public const double NoteGap = 4;
     }
 
     /// <summary>The Retried divider (States, DQ-33): 8 between its parts, a 12px icon at stroke 2, a 1px rule, the note 4 under it and 20 in.</summary>

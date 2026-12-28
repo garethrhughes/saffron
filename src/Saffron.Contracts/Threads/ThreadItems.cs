@@ -269,7 +269,14 @@ public sealed record StepHeaderItem(
     /// changed nothing, or an agent is blocked); null when it did not.
     /// </summary>
     public LoopEndReason? LoopEnd { get; init; }
+
+    /// <summary>Feature 0047, DQ-239: for Saffron's own first step that looks for the project's commands; null for any other.</summary>
+    public CommandSearch? Search { get; init; }
 }
+
+/// <summary>Saffron's own step "Find this project's commands", which has no number and no agent of the user's.</summary>
+/// <param name="Found">How many commands it found, once it ended with an answer; null before, and when it gave none.</param>
+public sealed record CommandSearch(int? Found);
 
 public sealed record RunErrorItem(long Seq, RunErrorKind Kind, bool Retryable, DateTimeOffset? RetryAfter) : ThreadItem(Seq);
 
@@ -304,6 +311,9 @@ public sealed record ToolCallItem(
 {
     /// <summary>Feature 0034, AC-9: for a workflow's run of a project command, where its line came from; null for any other call.</summary>
     public ProjectCommandOrigin? CommandOrigin { get; init; }
+
+    /// <summary>With <see cref="CommandOrigin"/>, the name the project has the command under, hidden characters as codes; null in a log written before feature 0047's round D.</summary>
+    public string? CommandName { get; init; }
 
     /// <summary>Feature 0038, AC-10: for a check of one of Saffron's own files that ended with an answer, which; else none.</summary>
     public FileCheckResult FileCheck { get; init; }

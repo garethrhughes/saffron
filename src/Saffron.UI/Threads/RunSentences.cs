@@ -415,13 +415,22 @@ public static class RunSentences
         ToolCallDecision.AllowedOnce => "allowed once · " + ToolStatus(status),
         ToolCallDecision.AlwaysAllowed => "always allowed · " + ToolStatus(status),
 
-        // Feature 0023, AC-11, by DQ-41's words: a project command allowed for the thread.
-        ToolCallDecision.AllowedForThread => "allowed · " + ToolStatus(status),
-
-        // Feature 0031, AC-4: a command a thread allowance covered (PLACEHOLDER, a designer question).
-        ToolCallDecision.AllowedByThreadAllowance => "allowed for this thread · " + ToolStatus(status),
+        // A project's command allowed for the thread (feature 0023, AC-11; DQ-230), or one a thread allowance covered (feature 0031, AC-4).
+        ToolCallDecision.AllowedForThread or ToolCallDecision.AllowedByThreadAllowance => "allowed for this thread · " + ToolStatus(status),
         _ => ToolStatus(status),
     };
+
+    /// <summary>DQ-270 (CommandRows): the word of a command that ran and whose end couldn't be read: neither a failure nor a pass. Who decided leads it as any other's.</summary>
+    public static string StatusUnknown(ToolCallDecision decision)
+    {
+        const string word = "unknown";
+        string done = ToolStatus(ToolCallStatus.Succeeded);
+        string led = ToolStatus(ToolCallStatus.Succeeded, decision);
+        return led[..^done.Length] + word;
+    }
+
+    /// <summary>DQ-276 (CommandRows): after a search's filter, when Saffron had it leave git folders out.</summary>
+    public const string NotInGit = " · not in .git";
 
     /// <summary>
     /// Feature 0038, AC-10 (words: DQ-283): a finished check of one of Saffron's own files says what it found in place of "done".
@@ -512,17 +521,15 @@ public static class RunSentences
         _ => $"Not used while this project's {AppIdentity.ProjectFolderName}/commands.yml sets this name.",
     };
 
-    /// <summary>PLACEHOLDER (DQ-238; feature 0034, AC-9): where a project command came from, one sentence per source.</summary>
-    public static string CommandSource(ProjectCommandOrigin origin) => CommandSourceWords(origin) + ".";
+    /// <summary>DQ-238 (CommandCards; feature 0034, AC-9): "test · Detected by Saffron": the project command's name, then where it came from. No name in an older record.</summary>
+    public static string CommandSource(ProjectCommandOrigin origin, string? name) => name is null ? CommandSource(origin) : $"{name} · {CommandSource(origin)}";
 
-    /// <summary>PLACEHOLDER (DQ-238): where a named project command came from, with its name.</summary>
-    public static string CommandSource(ProjectCommandOrigin origin, string name) => $"{CommandSourceWords(origin)} ({name}).";
-
-    private static string CommandSourceWords(ProjectCommandOrigin origin) => origin switch
+    /// <summary>Where a project's command came from.</summary>
+    public static string CommandSource(ProjectCommandOrigin origin) => origin switch
     {
         ProjectCommandOrigin.Detected => "Detected by Saffron",
         ProjectCommandOrigin.Agent => "Named by an agent",
-        ProjectCommandOrigin.User => "Yours",
+        ProjectCommandOrigin.User => "Yours, from Settings",
         _ => $"From this project's {AppIdentity.ProjectFolderName}/commands.yml",
     };
 
@@ -761,11 +768,6 @@ public static class RunSentences
     /// <summary>The requests queued behind the one shown, in the paused text's place (DQ-38); empty when none.</summary>
     public static string MoreWaiting(int count) =>
         count <= 0 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"{count} more waiting");
-
-    /// <summary>A tool row's accessible name, "{tool} {target}, {status}", with the status word as drawn.</summary>
-    public static string ToolRowName(
-        string tool, string target, ToolCallStatus status, ToolCallDecision decision = ToolCallDecision.None, FileCheckResult check = FileCheckResult.None) =>
-        $"{tool} {target}, {ToolStatus(status, decision, check)}";
 
     /// <summary>The same for a call of a connection's tool.</summary>
     public static string ConnectionRowNamed(string target, ToolCallStatus status, ToolCallDecision decision, ConnectionCallEnd end) =>

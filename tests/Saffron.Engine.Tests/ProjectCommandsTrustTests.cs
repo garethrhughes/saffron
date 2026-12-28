@@ -740,7 +740,7 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
         await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
 
         (view.Approval!.Source!.ProjectCommand, view.Approval.Source.Origin).ShouldBe(("check", origin));
-        view.ToolCalls.Single().CommandOrigin.ShouldBe(origin);
+        (view.ToolCalls.Single().CommandOrigin, view.ToolCalls.Single().CommandName).ShouldBe((origin, view.Approval!.Source!.ProjectCommand));
     }
 
     [Fact]
@@ -755,7 +755,7 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(seen => seen.ToolCalls.Count == 1);
 
-        view.ToolCalls.Single().CommandOrigin.ShouldBe(ProjectCommandOrigin.Detected);
+        (view.ToolCalls.Single().CommandOrigin, view.ToolCalls.Single().CommandName).ShouldBe((ProjectCommandOrigin.Detected, "check"));
     }
 
     [Fact]
@@ -784,7 +784,7 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
 
-        view.ToolCalls.Single().CommandOrigin.ShouldBe(ProjectCommandOrigin.Detected);
+        (view.ToolCalls.Single().CommandOrigin, view.ToolCalls.Single().CommandName).ShouldBe((ProjectCommandOrigin.Detected, "check"));
     }
 
     [Fact]
@@ -819,7 +819,7 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(seen => seen.ToolCalls.Count == 1);
 
-        view.ToolCalls.Single().CommandOrigin.ShouldBe(ProjectCommandOrigin.Detected);
+        (view.ToolCalls.Single().CommandOrigin, view.ToolCalls.Single().CommandName).ShouldBe((ProjectCommandOrigin.Detected, "check"));
     }
 
     [Fact]

@@ -597,6 +597,34 @@ public sealed class CommandFinderTests : IAsyncDisposable
 
             // Running it again on the same files would find the same: the user names the check, then starts again.
             failure => failure.CanRetry.ShouldBeFalse());
+        await FinderSaysAsync(thread, view, 0, StepOutcome.Failed);
+    }
+
+    /// <summary>Feature 0047, DQ-239: its header has how many it found, live and read back.</summary>
+    [Theory]
+    [InlineData(Found, 2, StepOutcome.Done)]
+    [InlineData(NothingFound, 0, StepOutcome.HandedOff)]
+    public async Task Its_header_says_how_many_commands_it_found(string returned, int found, StepOutcome outcome)
+    {
+        await StartAndAddAsync();
+        EnqueueFinderAndSteps(returned);
+
+        ThreadId thread = await StartWorkflowAsync();
+        await AnswerEveryApprovalAsync(thread, ApprovalAnswer.AllowOnce, ThreadState.Done);
+
+        await using ThreadView view = _fixture.Observe(thread);
+        await FinderSaysAsync(thread, view, found, outcome);
+        view.Items.OfType<StepHeaderItem>().Skip(1).ShouldAllBe(step => step.Search == null);
+    }
+
+    private async Task FinderSaysAsync(ThreadId thread, ThreadView live, int found, StepOutcome outcome)
+    {
+        await live.WaitForAsync(seen => seen.Items.OfType<StepHeaderItem>().Any());
+        StepHeaderItem header = live.Items.OfType<StepHeaderItem>().First();
+        (header.Search, header.Outcome).ShouldBe((new CommandSearch(found), outcome));
+        await using ThreadView again = _fixture.Observe(thread);
+        await again.WaitForAsync(seen => seen.Items.OfType<StepHeaderItem>().Any());
+        again.Items.OfType<StepHeaderItem>().First().ShouldBe(header);
     }
 
     [Fact]

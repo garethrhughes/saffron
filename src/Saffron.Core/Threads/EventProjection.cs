@@ -94,6 +94,7 @@ public static class EventProjection
                     {
                         // Feature 0034, AC-9: a run step's project command's source, as its call recorded it.
                         CommandOrigin = Projects.ProjectCommandSets.OriginNamed(call.Source),
+                        CommandName = call.Name,
                         Search = SearchOf(call),
 
                         // Feature 0044: who ran it is its step's to say, and an input in a blob is read by the engine.
@@ -573,6 +574,7 @@ public static class EventProjection
                 // Feature 0034, AC-9 (review round 2, suggestion 8): an agent's call of a listed line learns its source only when
                 // Saffron decides it, so its result says it.
                 CommandOrigin = call.CommandOrigin ?? Projects.ProjectCommandSets.OriginNamed(payload.Source),
+                CommandName = call.CommandName ?? payload.Name,
                 Run = call.Run is CommandRun run ? CommandRuns.Ended(run, payload) : null,
                 CanRunAgain = call.Kind == ToolKind.Command && CommandRuns.RanIn(payload) is not null,
                 Why = payload.Why switch { [var first] => new WhyLines(first), [var first, var second, ..] => new WhyLines(first, second), _ => null },

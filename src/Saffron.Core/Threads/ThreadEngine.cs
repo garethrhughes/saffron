@@ -2208,6 +2208,7 @@ internal sealed partial class ThreadEngine(
             registries is null ? null : [.. registries.Refused], registries?.RefusedMore is > 0 ? registries.RefusedMore : null,
             open.Origin is ProjectCommandOrigin origin ? Projects.ProjectCommandSets.OriginName(origin) : null)
         {
+            Name = open.CommandName,
             Check = EventProjection.CheckName(check),
             Ended = open.Run is null ? null : CommandRuns.NameOf(EndOf(result, ran, cutOff is not null, stopped)),
             Folder = folder,
@@ -2277,6 +2278,7 @@ internal sealed partial class ThreadEngine(
                 open.CallId, ToolOutcomes.Interrupted, kept?.Length ?? 0, kept is null ? string.Empty : kept.Output, kept?.Truncated ?? false, OmittedBlocks: 0, tail, kept?.ExitCode, ToolDecisions.Of(decision),
                 Network: network ? true : null, Source: open.Origin is ProjectCommandOrigin origin ? Projects.ProjectCommandSets.OriginName(origin) : null)
             {
+                Name = open.CommandName,
                 Ended = open.Run is null ? null : CommandRuns.NameOf(kept?.State ?? CommandState.NotStarted),
                 Folder = entry.RunningCommands.GetValueOrDefault(open.CallId)?.Folder,
             };

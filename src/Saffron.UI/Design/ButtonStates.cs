@@ -138,7 +138,7 @@ public static class ButtonStates
         // WorkflowRows (DQ-124): a row that can't be chosen draws its words at 55% itself, so the button stays opaque.
         new(ButtonVariant.PopoverRow, "popover-row", Metrics.Popover.RowRadius, ButtonKind.Transparent, DisabledOpacity: 1),
         // A command row that cannot open (refused or denied) looks as any tool row; off, it is not a tab stop.
-        new(ButtonVariant.CommandRow, "command-row", Metrics.ToolBox.OutputRadius, ButtonKind.Transparent, DisabledOpacity: 1),
+        new(ButtonVariant.CommandRow, "command-row", Metrics.ToolBox.RowRadius, ButtonKind.Transparent, DisabledOpacity: 1),
         new(ButtonVariant.SmallPrimary, "small-primary", Metrics.Terminal.SmallButtonRadius, ButtonKind.Filled),
         new(ButtonVariant.Switch, "switch", Metrics.CommitPanel.SwitchRadius, ButtonKind.Transparent),
     ];

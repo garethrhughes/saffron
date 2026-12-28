@@ -7,8 +7,8 @@ using Xunit;
 namespace Saffron.UI.Tests;
 
 /// <summary>
-/// Issue #31: a refusal that says more than two lines (which program, which socket). The row draws the last two, who and what to
-/// do; opened, it shows them all, as its kept output is only what the agent was told.
+/// Issue #31: a refusal that says more than two lines (which program, which socket), in a record from before feature 0047, which has no lines of Saffron's own. The row
+/// draws the last two, who and what to do; opened, it shows them all, as its kept output is only what the agent was told.
 /// </summary>
 public sealed class RefusalRowTests
 {
@@ -30,7 +30,7 @@ public sealed class RefusalRowTests
 
         row.ToggleCommand.Execute(null);
 
-        row.OutputRows.Rows.Select(line => line.Text).ShouldBe(Refusal.Split('\n'));
+        (row.OpenReason, row.OutputRows.Count, row.IsMeasured).ShouldBe((Refusal, 0, true));
         read.ShouldBeFalse("the kept output is the agent's words, which name nothing");
     }
 

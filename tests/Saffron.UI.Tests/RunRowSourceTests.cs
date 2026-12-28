@@ -8,14 +8,14 @@ using Xunit;
 namespace Saffron.UI.Tests;
 
 /// <summary>
-/// Feature 0034, AC-9 (DQ-238, PLACEHOLDER words and look): a workflow's run of a project command says under its row where the
+/// Feature 0034, AC-9 (CommandCards, DQ-238): a workflow's run of a project command says under its row where the
 /// command came from, in the tail's style, before any registry line; the row grows by it and assistive technology hears it; a
 /// row with no source (an agent's call, or one written before the feature) is as before.
 /// </summary>
 public sealed class RunRowSourceTests
 {
     private static ToolCallRow Row(ProjectCommandOrigin? origin, RegistryUse? use = null) =>
-        new(new ToolCallItem(1, "run", ToolKind.Command, "npm test", ToolCallStatus.Succeeded, null, ToolCallDecision.AllowedOnce, Registries: use) { CommandOrigin = origin }, GroupPosition.Only);
+        new(new ToolCallItem(1, "run", ToolKind.Command, "npm test", ToolCallStatus.Succeeded, null, ToolCallDecision.AllowedOnce, Registries: use) { CommandOrigin = origin, CommandName = "test" }, GroupPosition.Only);
 
     private static View Bound(TranscriptRow row)
     {
@@ -28,10 +28,10 @@ public sealed class RunRowSourceTests
         ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<Label>().Single(label => DesignId.GetId(label) is TranscriptRowTemplate.ToolSourceId);
 
     [Theory]
-    [InlineData(ProjectCommandOrigin.Detected, "Detected by Saffron.")]
-    [InlineData(ProjectCommandOrigin.Agent, "Named by an agent.")]
-    [InlineData(ProjectCommandOrigin.Repository, "From this project's .saffron/commands.yml.")]
-    [InlineData(ProjectCommandOrigin.User, "Yours.")]
+    [InlineData(ProjectCommandOrigin.Detected, "test · Detected by Saffron")]
+    [InlineData(ProjectCommandOrigin.Agent, "test · Named by an agent")]
+    [InlineData(ProjectCommandOrigin.Repository, "test · From this project's .saffron/commands.yml")]
+    [InlineData(ProjectCommandOrigin.User, "test · Yours, from Settings")]
     public void The_row_says_where_its_command_came_from(ProjectCommandOrigin origin, string sentence)
     {
         Row(origin).SourceLine.ShouldBe(sentence);
@@ -60,7 +60,7 @@ public sealed class RunRowSourceTests
     [Fact]
     public void Assistive_technology_hears_the_source()
     {
-        Row(ProjectCommandOrigin.Agent).AccessibleName.ShouldEndWith(", Named by an agent.");
+        Row(ProjectCommandOrigin.Agent).AccessibleName.ShouldEndWith(", test · Named by an agent");
     }
 
     [Fact]
@@ -69,6 +69,6 @@ public sealed class RunRowSourceTests
         Label shown = SourceLabel(Bound(Row(ProjectCommandOrigin.User)));
         Label hidden = SourceLabel(Bound(Row(null)));
 
-        (shown.IsVisible, shown.Text, hidden.IsVisible).ShouldBe((true, "Yours.", false));
+        (shown.IsVisible, shown.Text, hidden.IsVisible).ShouldBe((true, "test · Yours, from Settings", false));
     }
 }
