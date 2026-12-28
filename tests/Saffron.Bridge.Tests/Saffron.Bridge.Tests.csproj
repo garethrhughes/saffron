@@ -23,6 +23,8 @@
     <ProjectReference Include="..\..\src\Saffron.Bridge.Protocol\Saffron.Bridge.Protocol.csproj" />
     <ProjectReference Include="..\..\src\Saffron.Bridge\Saffron.Bridge.csproj" />
     <ProjectReference Include="..\..\src\Saffron.Core\Saffron.Core.csproj" />
+    <!-- Feature 0046, AC-20: the live run's preflight makes its canary with Saffron's git, as the app does. -->
+    <ProjectReference Include="..\..\src\Saffron.Git\Saffron.Git.csproj" />
     <ProjectReference Include="..\..\src\Saffron.Platform.Linux\Saffron.Platform.Linux.csproj" />
     <!-- X2b-I3: the adapter's permission tool behind the real bridge and hub. -->
     <ProjectReference Include="..\..\src\Saffron.Providers.ClaudeCode\Saffron.Providers.ClaudeCode.csproj" />
@@ -34,6 +36,11 @@
   <ItemGroup>
     <!-- The CLI's recorded MCP messages (V2b-1), from the adapter's fixtures. -->
     <None Include="..\Saffron.Providers.ClaudeCode.Tests\Fixtures\bash-mcp-exchange.jsonl" Link="Fixtures\bash-mcp-exchange.jsonl" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Feature 0046: a recorded call, for a run of the live check with no program. -->
+    <None Include="..\Saffron.Providers.ClaudeCode.Tests\Fixtures\init.jsonl;..\Saffron.Providers.ClaudeCode.Tests\Fixtures\completed.jsonl;..\Saffron.Providers.ClaudeCode.Tests\Fixtures\usage-limit-429.jsonl" LinkBase="Fixtures" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Feature 0046, AC-20: the checker's cases. Every file here is one more list; a new one needs nothing else. Always: by date, an older
+         list from git would leave the built copy of a newer one in its place. -->
+    <None Include="Checker\Cases\*.json" CopyToOutputDirectory="Always" />
   </ItemGroup>
 
   <!-- The real AOT bridge, for the tests that run it (section 12: progress, the watchdog, a real claim). -->

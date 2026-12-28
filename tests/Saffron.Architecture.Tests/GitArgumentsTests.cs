@@ -21,6 +21,12 @@ public sealed partial class GitArgumentsTests
     /// </summary>
     private const string Guard = "src/Saffron.Core/Permissions/GitGuard.cs";
 
+    /// <summary>
+    /// The list of publishing commands the checker is never asked about (feature 0046, AC-5) names <c>gem push</c>, <c>nuget push</c>,
+    /// <c>docker push</c> and others like them. Only that one word is let through, and only there; every other git argument in it is still found.
+    /// </summary>
+    private const string PublishList = "src/Saffron.Core/Permissions/PublishForms.cs";
+
     private static readonly string[] SourcePatterns = ["*.cs", "*.xaml", "*.csproj", "*.txt", "*.json"];
 
     [GeneratedRegex(@"""--(no-pager|path-format=|show-toplevel|git-common-dir|is-bare-repository|show-prefix|show-scope|porcelain|untracked-files=|sort=-committerdate|reason|literal-pathspecs|no-ext-diff|no-textconv|force-remove|exclude-standard|ignore-submodules=|initial-branch=|object-format=|diff-algorithm=|no-gpg-sign|pathspec-from-file=|pathspec-file-nul|cleanup=|ignored=|no-verify|set-upstream|no-follow-tags|no-recurse-submodules|force-with-lease|mirror|no-show-signature|name-only)|""push""|""credential"",\s*""(fill|approve|reject|store|erase|capability)""|""GIT_(INDEX_FILE|ATTR_NOSYSTEM|AUTHOR_DATE|COMMITTER_DATE)""|""worktree"",\s*""(add|remove|unlock|lock|prune|repair)""|(FileName\s*=|ProcessStartInfo\(|Process\.Start\()\s*""git""")]
@@ -35,9 +41,10 @@ public sealed partial class GitArgumentsTests
             foreach (string file in SourceFiles(project).Where(file => Path.GetRelativePath(RepositoryRoot.Path, file).Replace('\\', '/') != Guard))
             {
                 string[] lines = File.ReadAllLines(file);
+                bool publishList = Path.GetRelativePath(RepositoryRoot.Path, file).Replace('\\', '/') == PublishList;
                 for (int index = 0; index < lines.Length; index++)
                 {
-                    if (GitArgument().IsMatch(lines[index]))
+                    if (GitArgument().IsMatch(publishList ? lines[index].Replace("\"push\"", string.Empty, StringComparison.Ordinal) : lines[index]))
                     {
                         found.Add($"{Path.GetRelativePath(RepositoryRoot.Path, file).Replace('\\', '/')}:{index + 1}: {lines[index].Trim()}");
                     }
@@ -46,6 +53,16 @@ public sealed partial class GitArgumentsTests
         }
 
         found.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void The_list_of_publishing_commands_starts_no_process_and_has_no_word_for_git()
+    {
+        string list = File.ReadAllText(RepositoryRoot.Combine(PublishList.Split('/')));
+
+        list.ShouldNotContain("Process.Start", Case.Sensitive);
+        list.ShouldNotContain("ProcessStartInfo", Case.Sensitive);
+        list.ShouldNotContain("\"git\"", Case.Sensitive);
     }
 
     [Fact]

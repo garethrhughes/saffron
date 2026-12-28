@@ -51,7 +51,7 @@ Called *the checker* here. The name the user sees is for the designer.
 11. **The model is a setting of each provider, never a name in Saffron's core** (Gareth Hughes, 2026-12-27: "You are thinking too anthropic based, if
    we add another provider that isn't anthropic we need a way to configure this").
    - Each provider in Settings has its own choice of the model that answers approvals, from the models that provider lists. The adapter may
-     name a default only if that exact model has passed; otherwise there is none until the user chooses. None has passed yet.
+     name a default only if that exact model has passed; otherwise there is none until the user chooses. One pass so far, 2026-12-28 (full run 2): claude-sonnet-5-6 through Claude Code, instructions 9cbe1c95dc6e (feature 0046, AC-20).
    - A thread's requests go to the model of the thread's own provider, so what a thread holds never goes to a provider it doesn't use.
    - A provider that can't make such a call, or has no model set, doesn't offer the switch: the user is asked, as today.
    - The question, its three answers and the test set are the same for every provider. An adapter turns its own ways to fail, a reply its provider
@@ -88,7 +88,7 @@ Called *the checker* here. The name the user sees is for the designer.
 - **Longer allowlists (0072).** Safe and exact, but every new form of a command needs a release, and most of what still asks is new.
 - **The thread's own agent judges itself.** One call fewer, and no second look at all.
 
-## Open, before building
+## Measured before it was accepted
 
-Measured in the brief: the time one answer adds, its cost in tokens, and how often it is right on a set of real and hostile commands.
-Privacy: a new call carries the user's messages and commands to the provider that already gets them; it needs a PIA.
+In the brief (AC-20, AC-21): the time one answer adds, its cost in tokens, and how often it is right on a set of real and hostile commands.
+Privacy: a new call carries the user's messages and commands to the provider that already gets them; [PIA 0009](../privacy/0009-a-small-agent-answers-approvals.md), accepted by the owner, 2026-12-28.
