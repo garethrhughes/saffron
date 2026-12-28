@@ -732,6 +732,7 @@ Made before its code, 2026-12-29.
 | The square in the side panel, "Stopped by you" in the header (DQ-433) | `StoppedByUser` on the thread's row and header, from the one place that All threads reads | `AllThreadsRows` (gate, rounds, publish, a failed thread's Stop; now and after a restart), `PublishInThreadTests` |
 | The empty Done list's words (DQ-434) | `AllThreadsSentences` | `AllThreadsViewModelTests` |
 | "Not drafted yet." under the pull request's fields (DQ-437) | `CommitViewModel.PullRequestHint` | `PullRequestPanelTests` |
+| A notification for a thread that Saffron stopped (DQ-438; H-S1 to H-S6) | `OweNotification`: `Stopped`, no reason, not by the user; the sentence is the one there was, "Needs you" | `StoppedNotificationTests` (a handoff, the store's order, the title, every way it goes, the switch, a restart, closing, a gate's Stop), `PublishTests`, `RoundsExhaustedTests`; pause, deletion, a queued thread, the window's focus as before in `NotificationTests`, `QueueNotificationTests` and `GioNotificationsTests` |
 | Why there is no way without hooks (DQ-440; H-S7) | `CommitRefusals` | `CommitRefusalsTests`; `CommitTests` and `PushTests` of Saffron.Git, with the hook in the user's and in the repository's settings |
 | Nothing left to leave out (DQ-441; H-S8 to H-S10) | `HooksAnswerChanged` beside the refusal there was, from the engine to the panel | `CommitTests` and `PublishTests` of the engine, `CommitPanelTests`, `PushPanelTests` |
 | "2 earlier commits" (DQ-445) | `CommitState.EarlierCommits` | `CommitPanelTests` |
