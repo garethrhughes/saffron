@@ -100,6 +100,12 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     /// <summary>DQ-232: what a network card says the network reaches, one thing a line; empty on any other. The last is Core's fact, never read from a sentence (feature 0047, D-S22).</summary>
     public IReadOnlyList<string> Reaches => OffersNetwork ? RunSentences.NetworkReaches(Card.ReachesAbstractSockets) : [];
 
+    /// <summary>What stands over <see cref="Reaches"/>; empty on any other card.</summary>
+    public string ReachesLead => OffersNetwork ? RunSentences.NetworkReachesLead : string.Empty;
+
+    /// <summary>What stands under <see cref="Reaches"/>: the hidden folders stay hidden; empty on any other card.</summary>
+    public string ReachesEnd => OffersNetwork ? RunSentences.HiddenFoldersStayHidden : string.Empty;
+
     /// <summary>Saffron's own sentence that leads a network card, in a label of its own (feature 0024, AC-3, infosec M-1); empty on any other.</summary>
     public string Lead => OffersNetwork ? RunSentences.NetworkAsk : string.Empty;
 

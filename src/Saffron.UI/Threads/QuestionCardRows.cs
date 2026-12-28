@@ -325,6 +325,12 @@ public sealed class GateCardRow : QuestionCardRow
     /// <summary>Where the check that failed came from (feature 0034, AC-9; DQ-238); empty on any other card.</summary>
     public string CheckSource => Card is { Kind: GateCardKind.CheckFailsBefore, CheckOrigin: ProjectCommandOrigin origin } ? RunSentences.CommandSource(origin, "check") : string.Empty;
 
+    /// <summary>The line of the check that failed, cleaned by Core (DQ-229); empty on any other card.</summary>
+    public string CheckLine => Card.CheckLine ?? string.Empty;
+
+    /// <summary>What stands over <see cref="LastLines"/>; empty with none.</summary>
+    public string LastLinesTitle => LastLines.Length > 0 ? RunSentences.ItsLastLines : string.Empty;
+
     /// <summary>The check's own last lines, cleaned by Core (DQ-229); empty on any other card.</summary>
     public string LastLines { get; } = string.Empty;
 

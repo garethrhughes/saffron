@@ -23,22 +23,25 @@ public sealed partial class TranscriptRowTemplate
     private sealed class NetworkReachPart : VerticalStackLayout
     {
         private readonly VerticalStackLayout _points = new() { Spacing = 0 };
+        private readonly Label _lead = Sentence();
+        private readonly Label _hidden = Sentence();
 
         public NetworkReachPart()
         {
             Spacing = Metrics.ApprovalCard.ReachGap;
             DesignId.SetId(this, ReachId);
-            Children.Add(Sentence(RunSentences.NetworkReachesLead));
+            Children.Add(_lead);
             Children.Add(_points);
-            Label hidden = Sentence(RunSentences.HiddenFoldersStayHidden);
-            DesignId.SetId(hidden, HiddenFoldersId);
-            Children.Add(hidden);
+            DesignId.SetId(_hidden, HiddenFoldersId);
+            Children.Add(_hidden);
         }
 
-        public void Show(IReadOnlyList<string> reaches)
+        public void Show(ApprovalCardRow row)
         {
+            _lead.Text = row.ReachesLead;
+            _hidden.Text = row.ReachesEnd;
             _points.Children.Clear();
-            foreach (string reach in reaches)
+            foreach (string reach in row.Reaches)
             {
                 Label text = new() { Text = reach };
                 text.SetDynamicResource(StyleProperty, TextStyles.DialogPoint);
@@ -62,9 +65,9 @@ public sealed partial class TranscriptRowTemplate
             }
         }
 
-        private static Label Sentence(string text)
+        private static Label Sentence()
         {
-            Label label = new() { Text = text };
+            Label label = new();
             label.SetDynamicResource(StyleProperty, TextStyles.BodyLoose);
             label.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
             return label;
@@ -87,20 +90,20 @@ public sealed partial class TranscriptRowTemplate
                 Children.Add(Source(row.CheckSource, CheckSourceId));
             }
 
-            if (row.Card.CheckLine is string line)
+            if (row.CheckLine.Length > 0)
             {
-                Children.Add(Outside(line, "Color.TitleInk", RunSentences.CommandName(line), CheckLineId));
+                Children.Add(Outside(row.CheckLine, "Color.TitleInk", RunSentences.CommandName(row.CheckLine), CheckLineId));
             }
 
             if (row.LastLines.Length > 0)
             {
-                Label label = new() { Text = RunSentences.ItsLastLines };
+                Label label = new() { Text = row.LastLinesTitle };
                 label.SetDynamicResource(StyleProperty, TextStyles.Mono11);
                 label.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
                 Children.Add(new VerticalStackLayout
                 {
                     Spacing = Metrics.QuestionCard.SaidGap,
-                    Children = { label, Outside(row.LastLines, "Color.TextPrimary", RunSentences.ItsLastLines, CheckOutputId) },
+                    Children = { label, Outside(row.LastLines, "Color.TextPrimary", row.LastLinesTitle, CheckOutputId) },
                 });
             }
 

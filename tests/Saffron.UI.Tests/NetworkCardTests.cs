@@ -46,6 +46,19 @@ public sealed class NetworkCardTests
         Row().ButtonLabels.ShouldBe(["Run without network", "Allow with network", "Deny"]);
     }
 
+    /// <summary>The coordinator's ask for feature 0048, part 3: what the list draws is the row's own named texts, so a copy can take them from there.</summary>
+    [Fact]
+    public void What_the_network_reaches_is_drawn_from_the_rows_own_texts()
+    {
+        ApprovalCardRow row = Row();
+
+        string[] drawn = [.. Tree(Bound(row)).OfType<VerticalStackLayout>().Single(part => Design.DesignId.GetId(part) == TranscriptRowTemplate.ReachId)
+            .GetVisualTreeDescendants().OfType<Label>().Select(label => label.Text)];
+
+        drawn.ShouldBe([row.ReachesLead, .. row.Reaches, row.ReachesEnd]);
+        drawn.ShouldAllBe(text => text.Length > 0);
+    }
+
     [Fact]
     public void The_card_draws_the_three_choices_in_order_and_no_other()
     {
@@ -95,7 +108,7 @@ public sealed class NetworkCardTests
     [Fact]
     public void Saffrons_ask_and_the_agents_words_are_apart()
     {
-        // Infosec round 1, M-1 (DQ-232, PLACEHOLDER): the agent's words can never read as Saffron's own sentence.
+        // Infosec round 1, M-1 (DQ-232): the agent's words can never read as Saffron's own sentence.
         ApprovalCardRow row = Row();
 
         (row.Lead, row.Body).ShouldBe(("This command asks for the network.", "The agent says: Install the packages"));

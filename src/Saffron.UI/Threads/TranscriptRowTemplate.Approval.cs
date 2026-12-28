@@ -428,7 +428,7 @@ public sealed partial class TranscriptRowTemplate
             ShowInTwoInks(_body, row.Body, row.OffersNetwork && row.HasBody ? RunSentences.AgentSays.TrimEnd().Length : 0, "Color.TextSecondary", null);
             _saidRule.IsVisible = row.OffersNetwork;
             _said.IsVisible = _body.IsVisible = row.HasBody;
-            _reach?.Show(row.Reaches);
+            _reach?.Show(row);
             _reachPlace.IsVisible = row.OffersNetwork;
             _rule.Text = row.RuleSentence;
             _ruleLine.IsVisible = row.RuleSentence.Length > 0;
