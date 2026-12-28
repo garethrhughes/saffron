@@ -77,8 +77,16 @@ public sealed class ClipboardWritingTests
         using CancellationTokenSource read = new();
         _ = Task.Delay(Patience, read.Token).ContinueWith(
             static _ => Environment.FailFast("GTK's main thread hung as another program read the clipboard."), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
-        byte[]? got = await InTurnsAsync(Task.Run(() => AnotherProgram.Read(selection, kind)));
-        await read.CancelAsync();
+        byte[]? got;
+        try
+        {
+            got = await InTurnsAsync(Task.Run(() => AnotherProgram.Read(selection, kind)));
+        }
+        finally
+        {
+            // Also when the reading itself fails: that is no hang.
+            await read.CancelAsync();
+        }
 
         // GTK ends a STRING with a zero.
         Encoding.UTF8.GetString(got!).TrimEnd('\0').ShouldBe(text);
