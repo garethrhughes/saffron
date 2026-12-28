@@ -47,7 +47,7 @@
 # written 2026-12-23 and not yet run.
 # S46 is feature 0046: answers. The permission chip lets the model set for approvals answer; a harmless command is allowed
 # with no card, and switched off the next one asks. Each answer is one more call to Claude, to the model
-# that passed the approvals test, which the script sets in Settings, not Haiku. It runs only when PHASES names it: written 2026-12-29, rehearsed, and not yet passed live.
+# that passed the approvals test, which the script sets in Settings, not Haiku. It runs only when PHASES names it: written 2026-12-29, rehearsed, and passed live the same day (Claude Code 2.1.355).
 # REHEARSE runs that launch with no model, no CLI and no login: scripted turns run the command each task names, and every approval is given the one
 # answer (none: the provider can answer no approvals). The window, the engine, the bridge and the sandbox are the real ones, with a HOME of its own.
 # It checks this script and the app, and nothing of a model; allow is the one that should pass, the others show what a failure says.
