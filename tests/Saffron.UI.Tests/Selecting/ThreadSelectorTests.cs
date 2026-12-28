@@ -6,6 +6,7 @@ using Saffron.Contracts.Threads;
 using Saffron.Contracts.Windowing;
 using Saffron.UI.Controls;
 using Saffron.UI.Selecting;
+using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
 using Shouldly;
 using Xunit;
@@ -28,6 +29,15 @@ public sealed class ThreadSelectorTests : IDisposable
     }
 
     private static UserMessageItem Message(long seq, string text) => new(seq, text);
+
+    private static TextBlock TableOf(int columns)
+    {
+        string[] names = [.. Enumerable.Range(1, columns).Select(column => $"a column with a long name {column}")];
+        return new TextBlock(TextBlockKind.Table, [new TextSpan("source")])
+        {
+            Table = new([.. names.Select(_ => ColumnAlignment.None)], [.. names.Select(name => new TableCell([new TextSpan(name)]))], [[.. names.Select(name => new TableCell([new TextSpan("cell of " + name)]))]]),
+        };
+    }
 
     private static ApprovalCard Card(long seq) => new(seq, CallSeq: seq - 1, "Bash", ToolKind.Command, "npm install", null, "Every command asks first in this thread.", ApprovalOfferKind.Exact, OfferLabel: null, 0);
 
@@ -264,8 +274,7 @@ public sealed class ThreadSelectorTests : IDisposable
     public async Task A_drag_that_begins_in_a_wide_table_stays_in_it_and_scrolls_it_sideways()
     {
         string[] names = [.. Enumerable.Range(1, 12).Select(column => $"a column with a long name {column}")];
-        TextTable table = new([.. names.Select(_ => ColumnAlignment.None)], [.. names.Select(name => new TableCell([new TextSpan(name)]))], [[.. names.Select(name => new TableCell([new TextSpan("cell of " + name)]))]]);
-        using ShownThread thread = new(High, new AgentMessageItem(1, [new TextBlock(TextBlockKind.Table, [new TextSpan("source")]) { Table = table }], IsStreaming: false, WasInterrupted: false), Message(2, "under it"));
+        using ShownThread thread = new(High, new AgentMessageItem(1, [TableOf(12)], IsStreaming: false, WasInterrupted: false), Message(2, "under it"));
         ScrollView scroller = ((IVisualTreeElement)thread.ViewOf(0)).GetVisualTreeDescendants().OfType<ScrollView>().First();
         ((IScrollViewController)scroller).ScrollToRequested += (_, args) => ((IScrollViewController)scroller).SetScrolledPosition(args.ScrollX, 0);
 
@@ -376,20 +385,115 @@ public sealed class ThreadSelectorTests : IDisposable
         (await thread.CopyAsync()).ShouldBe("one\n\nt");
     }
 
-    /// <summary>GTK's label has a few pixels under its last line: what is there is still that line, and no line under it (found by check-text-selection.sh).</summary>
-    [Fact]
-    public async Task What_a_label_has_under_its_last_line_is_no_line()
+    /// <summary>
+    /// Down and Up go a line at a time, in a text of several lines too: a letter is lower than its line, so just beside it is no other line yet, and a label can have a few pixels
+    /// under its last (seen in GTK). <c>-</c> stands for Down and <c>^</c> for Up, <c>$</c> for End and <c>></c> for Right.
+    /// </summary>
+    [Theory]
+    [InlineData("two lines\nof a message", "-", "two lines\n")]
+    [InlineData("two lines\nof a message", "--", "two lines\nof a message")]
+    [InlineData("two lines\nof a message", "$^", "two lines")]
+    [InlineData("two lines\nof a message", "$^^", "two lines")]
+    [InlineData("two lines\nof a message", "$-", "two lines\nof a message\n\nafter")]
+    [InlineData("two lines\nof a message", "-->", "two lines\nof a message\n\na")]
+    [InlineData("two lines\nof a message", "$^^-", "two lines\nof a message")]
+    [InlineData("a long one\nshort\nanother one", ">>>>>>>>--^", "a long one\nshort")]
+    [InlineData("one", "-", "one")]
+    [InlineData("one", "->", "one")]
+    [InlineData("one\n\nthree", "--", "one\n\n")]
+    [InlineData("oneₓₓ\ntwoₓₓ", ">>>-", "oneₓₓ\ntwo")]
+    [InlineData("oneₓₓ\ntwoₓₓ", ">>>-^", "one")]
+    [InlineData("oneₓₓ\ntwoₓₓ", ">>>>-", "oneₓₓ\ntwoₓ")]
+    [InlineData("ₓₓ", "-", "ₓₓ")]
+    [InlineData("ₓₓ one", ">-", "ₓₓ one")]
+    public async Task Down_and_up_go_by_the_line(string text, string keys, string taken)
     {
-        using ShownThread thread = new(High, Message(1, "one"), Message(2, "two"));
+        foreach (double under in new[] { 0d, 4 })
+        {
+            using ShownThread thread = new(High, Message(1, text), Message(2, "after"));
+            SelectableLabel paragraph = ParagraphOf(thread, 0);
+            FocusOn(thread, paragraph);
+            thread.Do(() => ((IView)paragraph).Arrange(paragraph.Frame with { Height = paragraph.Frame.Height + under }));
+
+            Take(thread, keys);
+
+            await ShouldHaveAsync(thread, taken, $"{under} under it");
+        }
+    }
+
+    /// <summary>A line that the label breaks itself: where one ends the next begins, and the place between them is drawn on the next.</summary>
+    [Theory]
+    [InlineData("-", 40)]
+    [InlineData("--", 80)]
+    [InlineData("$^", 75)]
+    [InlineData("$^^", 35)]
+    [InlineData(">>>>>-^", 5)]
+    public async Task Down_and_up_go_by_the_line_where_the_label_breaks_it(string keys, int letters)
+    {
+        string text = string.Concat(Enumerable.Range(0, 115).Select(letter => (char)('a' + (letter % 26))));
+        using ShownThread thread = new(High, Message(1, text), Message(2, "after"));
         SelectableLabel paragraph = ParagraphOf(thread, 0);
         FocusOn(thread, paragraph);
-        thread.Do(() => ((IView)paragraph).Arrange(paragraph.Frame with { Height = paragraph.Frame.Height + 4 }));
+        thread.Do(() => ((IView)paragraph).Arrange(paragraph.Frame with { Width = 40 * LaidOut.CharacterWidth, Height = 3 * LaidOut.LineHeight }));
 
-        thread.Key(KeyModifiers.Shift, KeyboardStop.Down).ShouldBeTrue();
-        (await thread.CopyAsync()).ShouldBe("one");
-        thread.Key(KeyModifiers.Shift, KeyboardStop.Down).ShouldBeTrue();
-        thread.Key(KeyModifiers.Shift, KeyboardStop.Right).ShouldBeTrue();
-        (await thread.CopyAsync()).ShouldBe("one\n\nt");
+        Take(thread, keys);
+
+        await ShouldHaveAsync(thread, text[..letters], keys);
+    }
+
+    /// <summary>From past the end of a line that the label breaks, a line at a time all the same: none is passed over and none keeps the end.</summary>
+    [Fact]
+    public void A_line_shorter_than_the_column_is_neither_passed_over_nor_where_it_stops()
+    {
+        const string text = "0123456789\nabcdefghij";
+        using ShownThread thread = new(High, Message(1, "a line that is much longer than those"), Message(2, text));
+        SelectableLabel paragraph = ParagraphOf(thread, 1);
+        thread.Do(() => ((IView)paragraph).Arrange(paragraph.Frame with { Width = 5 * LaidOut.CharacterWidth, Height = 4 * LaidOut.LineHeight }));
+        thread.Do(() => thread.Selection.Select(At(thread.Row(0), 0), At(thread.Row(0), 36)));
+
+        List<int> ends = [];
+        foreach (string key in new[] { KeyboardStop.Down, KeyboardStop.Down, KeyboardStop.Down, KeyboardStop.Down, KeyboardStop.Up, KeyboardStop.Up, KeyboardStop.Up, KeyboardStop.Up })
+        {
+            thread.Key(KeyModifiers.Shift, key).ShouldBeTrue();
+            ends.Add(thread.Selection.Moving!.Value.Place.Letter);
+        }
+
+        ends.ShouldBe([4, 10, 15, 21, 15, 10, 4, 36]);
+        thread.Selection.Moving!.Value.Row.ShouldBe(thread.Row(0));
+    }
+
+    [Fact]
+    public void An_empty_paragraph_has_nothing_to_take()
+    {
+        using ShownThread thread = new(High, new AgentMessageItem(1, [new TextBlock(TextBlockKind.Paragraph, [new TextSpan(string.Empty)])], IsStreaming: false, WasInterrupted: false), Message(2, "after"));
+        if (thread.List.RealisedViewAt(0) is IDrawsSelection { Texts: var texts } && texts.FirstOrDefault() is { } empty)
+        {
+            FocusOn(thread, empty.Label);
+        }
+
+        foreach (string key in new[] { KeyboardStop.Right, KeyboardStop.Down, KeyboardStop.End })
+        {
+            thread.Key(KeyModifiers.Shift, key);
+            thread.Do(thread.Harness.Keyboard.ReleaseShift);
+            (thread.Selection.Exists, thread.List.IsSelecting).ShouldBe((false, false));
+        }
+    }
+
+    private static void Take(ShownThread thread, string keys)
+    {
+        foreach (char key in keys)
+        {
+            thread.Key(KeyModifiers.Shift, key switch { '-' => KeyboardStop.Down, '^' => KeyboardStop.Up, '$' => KeyboardStop.End, _ => KeyboardStop.Right }).ShouldBeTrue();
+        }
+    }
+
+    private static async Task ShouldHaveAsync(ShownThread thread, string taken, string why)
+    {
+        thread.Selection.Exists.ShouldBe(taken.Length > 0, why);
+        if (taken.Length > 0)
+        {
+            (await thread.CopyAsync()).ShouldBe(taken, why);
+        }
     }
 
     /// <summary>Brought back to nothing with Shift still down, it goes on from where it began, not from the paragraph's first letter.</summary>
@@ -412,6 +516,9 @@ public sealed class ThreadSelectorTests : IDisposable
     [Theory]
     [InlineData("a call")]
     [InlineData("a link")]
+    [InlineData("a table's words")]
+    [InlineData("a table that scrolls")]
+    [InlineData("a box that scrolls")]
     [InlineData("nothing")]
     [InlineData("a menu is open")]
     [InlineData("a dialog is open")]
@@ -419,7 +526,8 @@ public sealed class ThreadSelectorTests : IDisposable
     public void Shift_with_a_key_begins_nothing_anywhere_else(string where)
     {
         TextSpan link = new("a link", Link: new TextLink("https://a.test/", "a.test"));
-        using ShownThread thread = new(High, new AgentMessageItem(1, [new TextBlock(TextBlockKind.Paragraph, [new TextSpan("text with "), link])], IsStreaming: false, WasInterrupted: false), Command(2, "ls"));
+        using ShownThread thread = new(High, new AgentMessageItem(1, [new TextBlock(TextBlockKind.Paragraph, [new TextSpan("text with "), link])], IsStreaming: false, WasInterrupted: false), Command(2, "ls"),
+            new AgentMessageItem(3, [TableOf(2)], IsStreaming: false, WasInterrupted: false), new AgentMessageItem(4, [TableOf(12)], IsStreaming: false, WasInterrupted: false));
         IVisualTreeElement reply = (IVisualTreeElement)thread.ViewOf(0);
         try
         {
@@ -430,6 +538,20 @@ public sealed class ThreadSelectorTests : IDisposable
                     break;
                 case "a link":
                     FocusOn(thread, reply.GetVisualTreeDescendants().OfType<ContentButton>().First());
+                    break;
+                case "a table's words":
+                    FocusOn(thread, ((IDrawsSelection)thread.ViewOf(2)).Texts.First().Label);
+                    break;
+                case "a table that scrolls":
+                    ((IDrawsSelection)thread.ViewOf(3)).Boxes.ShouldHaveSingleItem().Scrolls.ShouldBeTrue();
+                    FocusOn(thread, ((IVisualTreeElement)thread.ViewOf(3)).GetVisualTreeDescendants().OfType<ReplyTableFrame>().Single());
+                    break;
+                case "a box that scrolls":
+                    thread.Apply(new RoundsCardChanged(new RoundsCard(50, 2, "developer") { Reason = LoopEndReason.Blocked, Blocked = new MarkedText(string.Join('\n', Enumerable.Range(1, 80)), []) }));
+                    thread.Settle();
+                    ReadBox said = ((IVisualTreeElement)thread.ViewOf(4)).GetVisualTreeDescendants().OfType<ReadBox>().Single();
+                    said.IsScrolling.ShouldBeTrue();
+                    FocusOn(thread, said.Body);
                     break;
                 case "nothing":
                     KeyboardFocus.IsInPlatform = static _ => false;

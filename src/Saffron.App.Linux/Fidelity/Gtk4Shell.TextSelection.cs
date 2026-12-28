@@ -83,6 +83,9 @@ public sealed partial class Gtk4Shell
                 case "grow":
                     world.Threads.Publish(Fixtures.ScriptedThread, [.. Fixtures.TextSelectionGrows(grown++)]);
                     break;
+                case "paragraphs":
+                    world.Threads.Publish(Fixtures.ScriptedThread, [.. Fixtures.TextSelectionParagraphs]);
+                    break;
                 case "wait":
                     world.Threads.Publish(Fixtures.ScriptedThread, [.. Fixtures.TextSelectionWaits]);
                     break;

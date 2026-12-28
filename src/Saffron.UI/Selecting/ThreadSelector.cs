@@ -774,12 +774,14 @@ internal sealed partial class ThreadSelector
         if (label is { } shown && TextOnScreen.PlaceOf(shown, letter) is { } place)
         {
             double x = _column ??= place.X;
-            double y = step > 0 ? place.Bottom + 1 : place.Top - 1;
+
+            // Half a line further: a letter is lower than its line, and a point just beside it is in that line still (GTK).
+            double y = step > 0 ? place.Bottom + (place.Height / 2) : place.Top - (place.Height / 2);
             Rect whole = _screen.BoundsOf(shown.Text.Label);
-            if (y > whole.Top && y < whole.Bottom && TextOnScreen.In(at.Row, shown with { Shown = whole }, new Point(x, y))?.End is { } other
-                && TextOnScreen.PlaceOf(shown, other.Place.Letter) is { } there && Math.Abs(there.Top - place.Top) >= 1)
+            if (y > whole.Top && y < whole.Bottom && OnLine(selection, at.Row, [shown with { Shown = whole }], new Point(x, y)) is { } other
+                && TextOnScreen.PlaceOf(shown, other.Place.Letter) is { } there && (step > 0 ? IsUnder(there, place) : IsUnder(place, there)))
             {
-                // Another line of the same text, also where a box doesn't show it. A label has a few pixels over its first line and under its last, which are no line.
+                // Another line of the same text, also where a box doesn't show it. What a label has over its first line and under its last is no line.
                 return other;
             }
 
@@ -789,14 +791,14 @@ internal sealed partial class ThreadSelector
             if (beyond.Length > 0)
             {
                 double line = step > 0 ? beyond.Min(one => one.Shown.Top) + 1 : beyond.Max(one => one.Shown.Bottom) - 1;
-                return TextOnScreen.In(at.Row, beyond, new Point(x, line))?.End;
+                return OnLine(selection, at.Row, beyond, new Point(x, line));
             }
 
             int row = selection.NextWithText(selection.IndexOf(at.Row) + step, step);
             if (part.Id < CallTexts.FirstLine && row >= 0 && Shown(selection.RowAt(row)) is { Count: > 0 } next)
             {
                 double line = step > 0 ? next.Min(one => one.Shown.Top) + 1 : next.Max(one => one.Shown.Bottom) - 1;
-                return TextOnScreen.In(selection.RowAt(row), next, new Point(x, line))?.End;
+                return OnLine(selection, selection.RowAt(row), next, new Point(x, line));
             }
         }
 
@@ -805,6 +807,24 @@ internal sealed partial class ThreadSelector
             ? beside.End with { Place = new TextPlace(beside.Part.Id, Math.Min(letter, beside.Part.Text.Length)) }
             : null;
     }
+
+    // The place in the line at that point. Past the end of a line that the label breaks itself it is the letter before the break: the place after that is drawn on the next line.
+    private static SelectionEnd? OnLine(ThreadSelection selection, TextRow row, IReadOnlyList<ShownText> texts, Point point)
+    {
+        if (TextOnScreen.In(row, texts, point)?.End is not { } end)
+        {
+            return null;
+        }
+
+        ShownText text = texts.First(one => one.Text.Part == end.Place.Part);
+        return end.Place.Letter > 0 && ByLetter(selection, end, -1) is { } back && back.Place.Part == end.Place.Part && ReferenceEquals(back.Row, end.Row)
+            && TextOnScreen.PlaceOf(text, end.Place.Letter) is { } place && TextOnScreen.PlaceOf(text, back.Place.Letter) is { } before
+            && IsUnder(place, before) && point.Y < (before.Bottom + place.Top) / 2
+            ? back : end;
+    }
+
+    // In a line lower down: in one line what is in a smaller font, as code is, has a lower place that isn't as high.
+    private static bool IsUnder(Rect place, Rect other) => place.Center.Y > other.Bottom;
 
     private IReadOnlyList<ShownText> Shown(TextRow row) => DrawnOf(row) is { } drawn ? _screen.TextsOf(drawn) : [];
 
