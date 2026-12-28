@@ -1,0 +1,267 @@
+{
+ "frame": "BuildAnswers.dc.html",
+ "title": "What building the answers brought up",
+ "viewport": {
+  "w": 1440,
+  "h": 1870
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "What building the answers brought upPictures for",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 61
+  },
+  {
+   "tag": "h1",
+   "label": "What building the answers brought up",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 35
+  },
+  {
+   "tag": "section",
+   "label": "DQ-412 · DQ-413The connections listYourslinearSi",
+   "x": 48,
+   "y": 129,
+   "w": 656,
+   "h": 372
+  },
+  {
+   "tag": "h2",
+   "label": "The connections list",
+   "x": 157,
+   "y": 129,
+   "w": 134.5,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "linearSign in neededhttp",
+   "x": 77,
+   "y": 215,
+   "w": 272,
+   "h": 50
+  },
+  {
+   "tag": "button",
+   "label": "semgrepCan't be used: its program wasn't found, ",
+   "x": 77,
+   "y": 265,
+   "w": 272,
+   "h": 50
+  },
+  {
+   "tag": "button",
+   "label": "metricsNot runningstdio",
+   "x": 77,
+   "y": 342,
+   "w": 272,
+   "h": 50
+  },
+  {
+   "tag": "section",
+   "label": "DQ-421A plain card's inputInputCopy{\"query\": \"te",
+   "x": 48,
+   "y": 529,
+   "w": 656,
+   "h": 172
+  },
+  {
+   "tag": "h2",
+   "label": "A plain card's input",
+   "x": 97.5,
+   "y": 529,
+   "w": 128,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Copy",
+   "x": 654,
+   "y": 584.5,
+   "w": 29,
+   "h": 17.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-433The side panelPrint order questionCompare ",
+   "x": 48,
+   "y": 729.5,
+   "w": 656,
+   "h": 218
+  },
+  {
+   "tag": "h2",
+   "label": "The side panel",
+   "x": 97.5,
+   "y": 729.5,
+   "w": 96.5,
+   "h": 20.5
+  },
+  {
+   "tag": "span",
+   "label": "Stopped by you",
+   "x": 320,
+   "y": 834,
+   "w": 8,
+   "h": 8
+  },
+  {
+   "tag": "section",
+   "label": "DQ-436 · DQ-437Not drafted yetMessageNot drafted",
+   "x": 48,
+   "y": 975.5,
+   "w": 656,
+   "h": 390.5
+  },
+  {
+   "tag": "h2",
+   "label": "Not drafted yet",
+   "x": 157,
+   "y": 975.5,
+   "w": 102.5,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Draft a message",
+   "x": 178,
+   "y": 1121,
+   "w": 92,
+   "h": 17.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-440 · DQ-441 · DQ-445CommittingIn the strip, ",
+   "x": 48,
+   "y": 1394,
+   "w": 656,
+   "h": 425.5
+  },
+  {
+   "tag": "h2",
+   "label": "Committing",
+   "x": 216.5,
+   "y": 1394,
+   "w": 77.5,
+   "h": 20.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-430 · DQ-432 · DQ-462 · DQ-466Tool rowsSelect",
+   "x": 736,
+   "y": 129,
+   "w": 656,
+   "h": 403
+  },
+  {
+   "tag": "h2",
+   "label": "Tool rows",
+   "x": 964,
+   "y": 129,
+   "w": 63.5,
+   "h": 20.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-463 · DQ-464 · DQ-465The notice of a copyOver",
+   "x": 736,
+   "y": 560,
+   "w": 656,
+   "h": 309.5
+  },
+  {
+   "tag": "h2",
+   "label": "The notice of a copy",
+   "x": 904.5,
+   "y": 560,
+   "w": 134.5,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "Copied the whole thread, 5,120 lines.",
+   "x": 936,
+   "y": 646.5,
+   "w": 255.5,
+   "h": 34
+  },
+  {
+   "tag": "div",
+   "label": "Couldn't copy. The clipboard is unchanged.",
+   "x": 919,
+   "y": 745.5,
+   "w": 290,
+   "h": 34
+  },
+  {
+   "tag": "section",
+   "label": "DQ-452Lines that were let goIn the drawer.Your s",
+   "x": 736,
+   "y": 897.5,
+   "w": 656,
+   "h": 222.5
+  },
+  {
+   "tag": "h2",
+   "label": "Lines that were let go",
+   "x": 785.5,
+   "y": 897.5,
+   "w": 144,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "The oldest lines were let go: your shells togeth",
+   "x": 770,
+   "y": 999,
+   "w": 588,
+   "h": 30
+  },
+  {
+   "tag": "button",
+   "label": "Dismiss",
+   "x": 1334,
+   "y": 1006.5,
+   "w": 15,
+   "h": 15
+  },
+  {
+   "tag": "section",
+   "label": "DQ-484What a step ended withOn its header.Step 1",
+   "x": 736,
+   "y": 1148,
+   "w": 656,
+   "h": 246.5
+  },
+  {
+   "tag": "h2",
+   "label": "What a step ended with",
+   "x": 785.5,
+   "y": 1148,
+   "w": 157.5,
+   "h": 20.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-478A security review that gave no approvalIn ",
+   "x": 736,
+   "y": 1422.5,
+   "w": 656,
+   "h": 295
+  },
+  {
+   "tag": "h2",
+   "label": "A security review that gave no approval",
+   "x": 785.5,
+   "y": 1422.5,
+   "w": 263.5,
+   "h": 20.5
+  }
+ ]
+}
