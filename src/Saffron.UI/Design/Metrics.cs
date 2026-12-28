@@ -1093,6 +1093,12 @@ public static class Metrics
 
         /// <summary>How far Left and Right scroll it.</summary>
         public const double SidewaysStep = 60;
+
+        /// <summary>"Copied" over its top right (ReplyMarkdown, DQ-367).</summary>
+        public const double CopiedRight = 8;
+        public const double CopiedTop = 7;
+        public const double CopiedRadius = 6;
+        public static readonly Thickness CopiedPadding = new(8, 1);
     }
 
     /// <summary>Selecting text across a thread (DELTA-2026-12-27-text-selection).</summary>

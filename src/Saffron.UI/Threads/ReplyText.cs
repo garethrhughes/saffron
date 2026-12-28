@@ -100,6 +100,11 @@ internal static class ReplyText
             run.TextDecorations = Microsoft.Maui.TextDecorations.Strikethrough;
         }
 
+        if (span.Style.HasFlag(SpanStyle.Quiet))
+        {
+            run.SetDynamicResource(Span.TextColorProperty, "Color.TextSecondary");
+        }
+
         if (isLink)
         {
             // Infosec: code is in a colour of its own too, so it is the line that says what can be pressed.
@@ -135,9 +140,10 @@ internal static class ReplyText
             }
 
             string title = link.Title is null ? string.Empty : $" \"{link.Title}\"";
-            if (title.Length > 0 || text != link.Address)
+            bool hasAddress = text == link.Address || text.EndsWith($"({link.Address})", StringComparison.Ordinal);
+            if (title.Length > 0 || !hasAddress)
             {
-                shown.Add(new TextSpan($" ({link.Address}{title})"));
+                shown.Add(new TextSpan($" ({link.Address}{title})", SpanStyle.Quiet));
             }
 
             text = string.Empty;

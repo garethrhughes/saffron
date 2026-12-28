@@ -43,6 +43,44 @@ public sealed class ReplyBlockViewTests : IDisposable
     public void A_link_is_its_text_and_its_address_and_nothing_is_left_out(TextSpan[] spans, string text) =>
         TextOf(TextIn(Shown(new TextBlock(TextBlockKind.Paragraph, spans)))).ShouldBe(text);
 
+    /// <summary>Feature 0047, DQ-344 and DQ-368: "Image:" and an address in brackets are quieter than the reply's own words, and still no link.</summary>
+    [Fact]
+    public void What_saffron_put_beside_the_words_is_quieter()
+    {
+        ReplyBlockView view = Shown(new TextBlock(TextBlockKind.Paragraph, [new TextSpan("Image: ", SpanStyle.Quiet), new TextSpan("plan", Link: Link with { Title = null }), new TextSpan(" x")]));
+        view.Resources = new ResourceDictionary { ["Color.TextSecondary"] = Colors.Olive };
+
+        TextIn(view).FormattedText!.Spans.Select(span => (span.Text, Equals(span.TextColor, Colors.Olive), span.TextDecorations))
+            .ShouldBe([("Image: ", true, TextDecorations.None), ("plan", false, TextDecorations.None), (" (https://example.test/a)", true, TextDecorations.None), (" x", false, TextDecorations.None)]);
+    }
+
+    /// <summary>An image's text ends with its address already (AC-3): where links can't be opened it isn't there twice.</summary>
+    [Fact]
+    public void An_images_address_is_there_once()
+    {
+        TextLink image = Link with { Title = null };
+
+        TextOf(TextIn(Shown(new TextBlock(TextBlockKind.Paragraph, [new TextSpan("Image: ", SpanStyle.Quiet), new TextSpan("a cat (https://example.test/a)", Link: image)]))))
+            .ShouldBe("Image: a cat (https://example.test/a)");
+    }
+
+    /// <summary>DQ-361, DQ-364, DQ-366: border-color can hardly be seen in flexoki; the lines between a table's rows keep it.</summary>
+    [Fact]
+    public void A_quotes_bar_a_rule_and_the_line_under_a_header_are_one_colour()
+    {
+        ResourceDictionary roles = new() { ["Color.ReplyLine"] = Colors.Olive, ["Color.BorderColor"] = Colors.Navy };
+        ReplyBlockView quote = Shown(Paragraph("p", Quote, Quote));
+        ReplyBlockView rule = Shown(new TextBlock(TextBlockKind.Rule, [new TextSpan("---")]));
+        ReplyBlockView table = Shown(Table());
+        table.ShowPart(0, table.Frame.Height);
+        LayOut(table);
+        (quote.Resources, rule.Resources, table.Resources) = (roles, roles, roles);
+
+        quote.OfType<BoxView>().Select(bar => bar.Color).ShouldBe([Colors.Olive, Colors.Olive]);
+        rule.OfType<BoxView>().Single().Color.ShouldBe(Colors.Olive);
+        table.Table!.OfType<BoxView>().Where(line => line.IsVisible).OrderBy(line => line.Frame.Y).Select(line => line.Color).ShouldBe([Colors.Olive, Colors.Navy]);
+    }
+
     [Fact]
     public void Struck_through_text_is_struck_through()
     {
@@ -515,7 +553,7 @@ public sealed class ReplyBlockViewTests : IDisposable
     public void Ctrl_C_on_a_table_copies_its_source_and_no_other_key_is_taken_from_a_narrow_one()
     {
         List<string> copied = [];
-        ReplyBlockView view = Show(new ReplyBlockView(TextBlockKind.Table), new AgentBlockRow(2, 0, Table()) { CopyText = copied.Add });
+        ReplyBlockView view = Show(new ReplyBlockView(TextBlockKind.Table), new AgentBlockRow(2, 0, Table()) { CopyTable = (_, source) => copied.Add(source) });
         KeyboardStop.Offer(KeyboardStop.Copy).ShouldBeFalse("the focus is somewhere else");
 
         KeyboardStop.SetFocused(view.OfType<ReplyTableFrame>().Single(), true);
@@ -524,6 +562,33 @@ public sealed class ReplyBlockViewTests : IDisposable
         copied.ShouldBe([Source]);
         KeyboardStop.Offer(Left).ShouldBeFalse();
         KeyboardStop.Offer(Right).ShouldBeFalse();
+    }
+
+    /// <summary>Feature 0047, DQ-367 and G-S17: over the table at its top right, saying nothing of what was copied, and moving nothing.</summary>
+    [Fact]
+    public void Copied_lies_over_the_tables_corner_while_its_row_says_so()
+    {
+        AgentBlockRow row = new(2, 0, Table());
+        ReplyBlockView view = Show(new ReplyBlockView(TextBlockKind.Table), row);
+        double height = view.Frame.Height;
+        view.OfType<CopiedMark>().ShouldBeEmpty("most tables are never copied");
+
+        row.IsCopied = true;
+        LayOut(view);
+
+        CopiedMark mark = view.OfType<CopiedMark>().Single();
+        (mark.IsVisible, mark.InputTransparent, ((Label)mark.Content!).Text).ShouldBe((true, true, "Copied"));
+        Rect table = view.OfType<ReplyTableFrame>().Single().Frame;
+        (table.Right - mark.Frame.Right, mark.Frame.Y - table.Y).ShouldBe((8, 7));
+        view.Frame.Height.ShouldBe(height);
+        AutomationProperties.GetIsInAccessibleTree(mark).ShouldBe(false, "the copy itself is announced");
+
+        row.IsCopied = false;
+        mark.IsVisible.ShouldBeFalse();
+
+        row.IsCopied = true;
+        Show(view, new AgentBlockRow(2, 1, Table()));
+        mark.IsVisible.ShouldBeFalse("another table has not been copied");
     }
 
     [Fact]

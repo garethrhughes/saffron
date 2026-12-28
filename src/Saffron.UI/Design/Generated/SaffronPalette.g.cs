@@ -216,6 +216,9 @@ public sealed record SaffronPalette
     /// <summary>Color.SurfaceAltClear.</summary>
     public required Color SurfaceAltClear { get; init; }
 
+    /// <summary>Color.ReplyLine.</summary>
+    public required Color ReplyLine { get; init; }
+
     /// <summary>Color.RaisedHover.</summary>
     public required Color RaisedHover { get; init; }
 
@@ -331,6 +334,7 @@ public sealed record SaffronPalette
         WarnTag = Color.FromRgba(0xe5, 0xc0, 0x7b, 0x29), // --warn at 16% alpha
         TermBgClear = Color.FromRgba(0x21, 0x25, 0x2b, 0x00), // --term-bg at 0% alpha
         SurfaceAltClear = Color.FromRgba(0x21, 0x25, 0x2b, 0x00), // --surface-alt at 0% alpha
+        ReplyLine = Color.FromRgba(0x9d, 0xa5, 0xb4, 0x66), // --text-secondary at 40% alpha
         RaisedHover = Color.FromRgba(0x4a, 0x50, 0x5d, 0xff), // --hover-wash over --surface-raised
         RaisedPress = Color.FromRgba(0x54, 0x59, 0x66, 0xff), // --press-wash over --surface-raised
         WarnBorder = Color.FromRgba(0x9a, 0x88, 0x68, 0xff), // --warn at 55% over --border-color
@@ -418,6 +422,7 @@ public sealed record SaffronPalette
         WarnTag = Color.FromRgba(0x92, 0x40, 0x0e, 0x29), // --warn at 16% alpha
         TermBgClear = Color.FromRgba(0xf8, 0xfa, 0xfc, 0x00), // --term-bg at 0% alpha
         SurfaceAltClear = Color.FromRgba(0xf8, 0xfa, 0xfc, 0x00), // --surface-alt at 0% alpha
+        ReplyLine = Color.FromRgba(0x47, 0x55, 0x69, 0x66), // --text-secondary at 40% alpha
         RaisedHover = Color.FromRgba(0xd1, 0xd8, 0xe0, 0xff), // --hover-wash over --surface-raised
         RaisedPress = Color.FromRgba(0xc4, 0xca, 0xd4, 0xff), // --press-wash over --surface-raised
         WarnBorder = Color.FromRgba(0xb6, 0x8c, 0x74, 0xff), // --warn at 55% over --border-color
@@ -505,6 +510,7 @@ public sealed record SaffronPalette
         WarnTag = Color.FromRgba(0xd0, 0xa2, 0x15, 0x29), // --warn at 16% alpha
         TermBgClear = Color.FromRgba(0x1c, 0x1b, 0x1a, 0x00), // --term-bg at 0% alpha
         SurfaceAltClear = Color.FromRgba(0x1c, 0x1b, 0x1a, 0x00), // --surface-alt at 0% alpha
+        ReplyLine = Color.FromRgba(0xb7, 0xb5, 0xac, 0x66), // --text-secondary at 40% alpha
         RaisedHover = Color.FromRgba(0x42, 0x41, 0x3e, 0xff), // --hover-wash over --surface-raised
         RaisedPress = Color.FromRgba(0x4d, 0x4c, 0x49, 0xff), // --press-wash over --surface-raised
         WarnBorder = Color.FromRgba(0x84, 0x6b, 0x1d, 0xff), // --warn at 55% over --border-color

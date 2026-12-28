@@ -262,6 +262,44 @@ public sealed class ThreadSelectionTests
         bench.Copied.ShouldBe(["a table"]);
     }
 
+    /// <summary>Feature 0047, DQ-367 and G-S17: "Copied" is there once the clipboard has the text, for a second and a half.</summary>
+    [Fact]
+    public void A_copied_table_says_so_for_a_moment()
+    {
+        AgentBlockRow one = Paragraph(1, "a"), other = Paragraph(2, "b");
+        using SelectionBench bench = new(one, other);
+
+        bench.Selection.CopyTable(one, "source one");
+        (one.IsCopied, other.IsCopied).ShouldBe((true, false));
+        bench.Time.Advance(ThreadSelection.CopiedStays - TimeSpan.FromMilliseconds(1));
+        bench.Selection.CopyTable(other, "source two");
+        (one.IsCopied, other.IsCopied).ShouldBe((false, true), "one at a time");
+        bench.Time.Advance(ThreadSelection.CopiedStays - TimeSpan.FromMilliseconds(1));
+        other.IsCopied.ShouldBeTrue("its time is its own");
+        bench.Time.Advance(TimeSpan.FromMilliseconds(1));
+        other.IsCopied.ShouldBeFalse();
+
+        ThreadSelection.CopiedStays.ShouldBe(TimeSpan.FromSeconds(1.5));
+        bench.Copied.ShouldBe(["source one", "source two"]);
+        bench.Said.ShouldBe(["Copied", "Copied"]);
+    }
+
+    [Fact]
+    public void A_table_that_was_not_copied_does_not_say_it_was()
+    {
+        AgentBlockRow table = Paragraph(1, "a");
+        using SelectionBench bench = new(table);
+        bench.Selection.MostCharacters = 6;
+        bench.Selection.CopyTable(table, "source");
+        table.IsCopied.ShouldBeTrue();
+
+        bench.Selection.CopyTable(table, "sources");
+
+        table.IsCopied.ShouldBeFalse();
+        bench.Copied.ShouldBe(["source"]);
+        bench.Said[^1].ShouldBe(SelectionSentences.TooLarge);
+    }
+
     [Fact]
     public async Task Nothing_that_names_itself_holds_what_is_selected()
     {

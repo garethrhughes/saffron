@@ -32,6 +32,9 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     /// <summary>How long a notice stays: long enough to be read, and it is said to a screen reader as well.</summary>
     internal static readonly TimeSpan NoticeStays = TimeSpan.FromSeconds(6);
 
+    /// <summary>How long a copied table says so (DQ-367).</summary>
+    internal static readonly TimeSpan CopiedStays = TimeSpan.FromSeconds(1.5);
+
     private const long MostParts = 1 << 19;
 
     private readonly VirtualRows<TranscriptRow> _rows;
@@ -61,6 +64,10 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     // Lines that left it, with the live window of an output.
     private int _textChanges;
     private ITimer? _noticeEnds;
+
+    // The table that says it was copied.
+    private AgentBlockRow? _copiedTable;
+    private ITimer? _copiedEnds;
 
     /// <param name="primary">Null where the desktop has none.</param>
     public ThreadSelection(VirtualRows<TranscriptRow> rows, IUiDispatcher ui, TimeProvider time, IClipboardWriter? clipboard = null, IPrimarySelection? primary = null)
@@ -261,10 +268,39 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     internal void CopyInstead(string text)
     {
         _copies++;
-        Put(new ThreadCopy(text));
+        _ = Put(new ThreadCopy(text));
     }
 
-    private void Put(ThreadCopy copy)
+    /// <summary>Copies a table's source, and says so on its row once the clipboard has it: one that wasn't copied says nothing there (feature 0047, G-S17).</summary>
+    internal void CopyTable(AgentBlockRow table, string source)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        _copies++;
+        bool isCopied = Put(new ThreadCopy(source));
+        _copiedEnds?.Dispose();
+        _copiedEnds = null;
+        _copiedTable?.IsCopied = false;
+        _copiedTable = isCopied ? table : null;
+        if (!isCopied)
+        {
+            return;
+        }
+
+        table.IsCopied = true;
+        ITimer? ends = null;
+        ends = _time.CreateTimer(_ => _ui.Post(() =>
+        {
+            // One that was already on its way when the next table was copied is no longer this one's.
+            if (ReferenceEquals(_copiedEnds, ends))
+            {
+                table.IsCopied = false;
+            }
+        }), null, CopiedStays, Timeout.InfiniteTimeSpan);
+        _copiedEnds = ends;
+    }
+
+    /// <returns>Whether the clipboard has the text.</returns>
+    private bool Put(ThreadCopy copy)
     {
         // Nothing to copy, and why; no reason when what was selected went while it was put together.
         if (copy.Text.Length == 0)
@@ -274,13 +310,13 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
                 Say(copy.Notice);
             }
 
-            return;
+            return false;
         }
 
         if (copy.Text.Length > MostCharacters)
         {
             Say(SelectionSentences.TooLarge);
-            return;
+            return false;
         }
 
         try
@@ -291,7 +327,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         {
             Failed?.Invoke(failure.GetType().Name);
             Say(SelectionSentences.NotCopied);
-            return;
+            return false;
         }
 
         Announced?.Invoke(SelectionSentences.Copied);
@@ -303,6 +339,8 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         {
             Notice = string.Empty;
         }
+
+        return true;
     }
 
     private static ThreadCopy Copy(Outcome outcome, PlainSelection? made, bool isMoreThanShown) => outcome switch
@@ -328,6 +366,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     {
         LetGo();
         _noticeEnds?.Dispose();
+        _copiedEnds?.Dispose();
         _rows.WasReset -= LetGo;
         _rows.Inserted -= OnInserted;
         _rows.Removed -= OnRemoved;

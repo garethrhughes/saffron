@@ -684,7 +684,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     }
 
                     AgentBlockRow? before = closedIndex > 0 ? BlockBefore(closedIndex, closed.Seq) : null;
-                    AgentBlockRow other = new(closed.Seq, closed.BlockIndex, closed.Block) { CopyText = CopyText, OpenLink = _openLink };
+                    AgentBlockRow other = new(closed.Seq, closed.BlockIndex, closed.Block) { CopyTable = CopyTable, OpenLink = _openLink };
                     if (!TranscriptRowTemplate.Instance.KeyOf(other).Equals(TranscriptRowTemplate.Instance.KeyOf(closedRow)))
                     {
                         // It turned out to be another kind (a paragraph that was a table's header), or a heading drawn larger than
@@ -1849,7 +1849,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 }
 
                 AgentBlockRow? above = null;
-                foreach (AgentBlockRow row in agent.Blocks.Select((block, index) => new AgentBlockRow(agent.Seq, index, block) { CopyText = CopyText, OpenLink = _openLink }).ToArray())
+                foreach (AgentBlockRow row in agent.Blocks.Select((block, index) => new AgentBlockRow(agent.Seq, index, block) { CopyTable = CopyTable, OpenLink = _openLink }).ToArray())
                 {
                     Follow(above, row, row.Block);
                     yield return above = row;
@@ -2225,7 +2225,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// </summary>
     private void OpenBlock(BlockOpened opened)
     {
-        AgentBlockRow block = new(opened.Seq, opened.BlockIndex, opened.Kind) { CopyText = CopyText, OpenLink = _openLink };
+        AgentBlockRow block = new(opened.Seq, opened.BlockIndex, opened.Kind) { CopyTable = CopyTable, OpenLink = _openLink };
         double gap = TranscriptRowTemplate.GapUnder(opened.Kind);
         if (FindWritingRow(opened.Seq) is (int index, WritingRow dots))
         {
@@ -2263,6 +2263,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     private static int Shared(TextBlock block, TextBlock next) => block.Within.Zip(next.Within).TakeWhile(pair => pair.First == pair.Second).Count();
 
     private Action<string>? CopyText => _services.Clipboard is null ? null : Selection.CopyInstead;
+
+    private Action<AgentBlockRow, string>? CopyTable => _services.Clipboard is null ? null : Selection.CopyTable;
 
     private void RemoveWritingRow(long seq)
     {

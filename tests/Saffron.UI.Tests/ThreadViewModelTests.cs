@@ -238,7 +238,7 @@ public sealed class ThreadViewModelTests : IDisposable
         {
             foreach (AgentBlockRow row in thread.Rows.Rows.OfType<AgentBlockRow>())
             {
-                row.CopyText!(row.Seq + "." + row.BlockIndex);
+                row.CopyTable!(row, row.Seq + "." + row.BlockIndex);
             }
         });
 
