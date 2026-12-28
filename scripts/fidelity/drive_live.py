@@ -1951,6 +1951,9 @@ CHIP = ("Ask before", "Answered for you", "Asks you")
 # Why a command came to the user though the model was on (CheckerOutcomes): these are the model's, and worth a second try. Any other is a fault.
 MODEL_REASONS = ("left_to_user", "unread", "declined", "failed", "timed_out")
 
+NO_CHECKER = ("the app was told that no model can answer. Likely the provider of this run has no Checker, because a wrapper leaves it out "
+              "(src/Saffron.App.Linux/Fidelity, ProviderWrapperTests). No fault of a model, so not tried again")
+
 
 def chip():
     """The permission chip, which reads as the mode or, while a model answers, as that: (its role, its name), or None. A button is found before a label of the same words."""
@@ -1966,8 +1969,7 @@ def open_permission_list():
         return f"no permission chip is shown: no name starts with {', '.join(CHIP)}; the open thread's window may not be there"
     role, name = found
     if role not in BUTTONS:
-        return (f"the chip is there but can't be pressed ({role} '{name}'): the app was told that no model can answer. Likely the provider of this run has no Checker, "
-                "because a wrapper leaves it out (src/Saffron.App.Linux/Fidelity, ProviderWrapperTests). No fault of a model, so not tried again")
+        return f"the chip is there but can't be pressed ({role} '{name}'): {NO_CHECKER}"
     if not press(name):
         return f"the chip '{name}' did not take the press"
     if not wait_for(lambda: find_prefix(ASK_ME) is not None, 5):
@@ -1980,7 +1982,7 @@ def choose_tested_model():
     cheapest one, which hasn't passed, so with nothing chosen there is none to answer. Returns "" or what went wrong."""
     row = "Answers approvals for you, "
     if not press_prefix("Anthropic, ") or not wait_for(lambda: find_prefix(row) is not None, 10):
-        return f"the Providers page has no '{row.strip()}' (the app was told that no model can answer: see the chip's note in open_permission_list)"
+        return f"the Providers page has no 'Answers approvals for you': {NO_CHECKER}"
     tested = lambda: next((name for name in names(BUTTONS) if "Passed Saffron's test" in name), None)
     if not press_prefix(row) or not wait_for(lambda: tested() is not None, 5):
         return f"the list has no model that passed: {names(BUTTONS)}"
@@ -2076,7 +2078,7 @@ def phase_answers():
     version, checked = STATE.get("cliVersion", "?"), checked_versions()
     fits = version in checked
     ok("S46-0", "the CLI is a version the approvals test holds for", fits,
-       f"Claude Code {version}; the test holds for {', '.join(checked) or 'none found'}" + ("" if fits else ". S46-1 and S46-2 were not run: pick a version with SAFFRON_LIVE_VERSION"))
+       f"Claude Code {version}; the test holds for {', '.join(checked) or 'none found'}" + ("" if fits else ". Pick a version with SAFFRON_LIVE_VERSION"))
     fault = choose_tested_model() if fits else "not tried"
     if fits:
         ok("S46-0", "in Settings, the model that passed the approvals test can be set to answer", not fault, fault or "set, and the row names it")
@@ -2084,6 +2086,8 @@ def phase_answers():
         scenario("S46-1", "a model answers for the user", s46_1)
     if STATE.get("s46"):
         scenario("S46-2", "switched off again", s46_2)
+    elif not fits or fault:
+        skip("S46-1", "a model answers for the user, and S46-2, switched off again", "S46-0 failed, so neither was run")
     else:
         skip("S46-2", "switched off again, the next command shows its card", "S46-1 did not come to a thread whose commands a model answers")
     STATE["usageAfterAnswers"] = usage_totals()
