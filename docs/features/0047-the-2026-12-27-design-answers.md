@@ -644,6 +644,77 @@ Queued. The delta's list "What the build has to change" has seven parts: connect
 - **H-3.** DQ-438 changes [ADR 0077](../decisions/0077-slice-5d-many-threads.md), point 13. Confirmed by the owner (Gareth Hughes, 2026-12-28: "yes"). The ADR says so already; it is built with this round, once infosec has looked at what the notification says (H-2).
 - **H-4.** DQ-460, DQ-462 and DQ-465 to DQ-468 change what feature 0048 built. Its criteria on cards and dialogs (AC-6, AC-11 to AC-26) hold for them too: a selection that Shift with an arrow begins (DQ-467) never begins on a card's button, never answers and never counts as reading.
 
+### Round H: infosec's conditions (design review, 2026-12-29)
+
+**APPROVED WITH CONDITIONS**, by reading only; Semgrep waits for the code. The designer's sentences for DQ-440 and DQ-441 aren't true in every case, so the ones below are built.
+
+**DQ-438, a thread that Saffron stopped.** Two stops are new: the next step can't start after a handoff (`ThreadEngine.Workflows.cs:1251`), and the same after a publish step (`ThreadEngine.Publish.cs:398`). A turn that failed closed, a loop's end, a pause, the user's Stop, closing Saffron, deletion and a queued thread stay as they are.
+
+- **H-S1.** `OweNotification` gives `NeedsYou` for `Stopped` only with reason `None` and `StoppedByUser` false. A test for each kind of stop named above.
+- **H-S2.** `StoppedByUser` is set before `OweNotification` is asked, on every path; tests for gates and rounds too.
+- **H-S3.** The body is exactly "Needs you": no provider, folder, step or reason.
+- **H-S4.** A title that is still the task's first line gives "Saffron" and the sentence only. The canary test covers this kind.
+- **H-S5.** Sent only once the state is stored, never while the window has focus or with the switch off. It goes when the thread is opened, runs again or is deleted, when the switch is turned off, and when Saffron closes.
+- **H-S6.** Opening Saffron sends none for threads stopped in an earlier run.
+
+**DQ-440, no button to go without hooks.** The first sentence stays as built. The second, for a commit: "Saffron won't run them. Git's settings have a hook too, which Saffron can't leave out, so you can't commit without hooks here. Look at what changed, then start a new thread or commit from a terminal, where they run." For a push: "…so you can't push without hooks here. … or push from a terminal, where they run."
+
+- **H-S7.** Only for `HooksChanged` with `OffersWithoutHooks` false; with it true the built words stand. All of it is in view, nothing behind Why. Tests for commit and push, with the hook set in the user's and in the repository's configuration.
+
+**DQ-441, nothing to leave out**, with the warn triangle:
+
+| Cause | First sentence | Second sentence |
+|---|---|---|
+| No changed hook is left | Nothing was committed yet: there is no changed hook to leave out any more. | Press Commit again. Any git hooks will run. |
+| The project's answer about hooks changed | Nothing was committed yet: this project's answer about git hooks changed. | Press Commit again. It goes by the answer as it is now. |
+
+For a push: "Nothing was pushed yet: …" and "Press Push again. …".
+
+- **H-S8.** The two causes have codes of their own, from Core to the panel. A test for each, for commit and push.
+- **H-S9.** Nothing is retried by itself. The refused press's permission to skip hooks is gone; the next press is an ordinary one, judged afresh.
+- **H-S10.** The sentence names the button that is there: "Commit without review" when that was refused.
+
+**DQ-458, Escape in the shell's menu.** Confirmed.
+
+- **H-S11.** Where the keys were is noted before `OpenMenu` moves them. They go back there: to the shell only if that shell had them, else to where they were.
+- **H-S12.** The shell gets them only if it is the same shell, still running and in view, with no dialog open. Otherwise they wait on the bar.
+- **H-S13.** Only Escape does this. A press beside the menu, the menu closing by itself or a change of tab keeps today's rule (the bar).
+- **H-S14.** The shell gets 0 bytes from the Escape's press, its repeats and its release, with an input method on too. A new Escape after the release reaches it. Tested with a program that prints each byte, and once with real GTK keys.
+- **H-S15.** An Escape held since before the menu opened neither closes it nor moves the keys.
+
+**DQ-479, "What it said".** Confirmed, and what must be in view decides.
+
+- **H-S16.** The limit is 320 when the window is 800 or higher, else 188; then lowered to what the thread's own view has left after the rest of the card, never under three lines.
+- **H-S17.** With 2,000 characters, the sentence and every button are in view with the box at 960x640, 1440x799, 1440x800 and 1440x900, the last also with the drawer open. If three lines still don't fit, the sentence and buttons win and the thread scrolls.
+- **H-S18.** When the limit changes while the card shows, the card is armed again (400 ms). The text keeps its place, hidden characters stay codes, and all of it can be reached by scrolling.
+
+**The others.** Confirmed: the words of DQ-413, 424, 425, 467 and 478; DQ-484 with limits.
+
+- **H-S19 (DQ-413, DQ-425).** A row's reason comes from `ConnectionCodes.Reason(code)` only, not from `Row.Problem` cut short: never a server's text, a path, an address or a value. The state comes first and is never cut. The whole reason is in the tooltip, by keyboard too, and in the accessible name. An unknown code says "it didn't work".
+- **H-S20 (DQ-424).** Who allowed it ("allowed once", "always allowed", "allowed for this thread") is said only when that decision is recorded, never for a denied, refused or undecided call. The outcome is never the part that is cut. "May have taken effect" stays.
+- **H-S21 (DQ-467).** Shift with an arrow begins a selection only when the focus is on a paragraph of a message or reply. On a card, its box, a button, link, toggle or field, or under a dialog or menu, the key does what it did before.
+- **H-S22 (DQ-467).** While Shift is down the list counts as selecting (AC-12 of feature 0048): nothing counts as read, no card can be answered, and the 250 and 400 ms begin anew. AC-13's test covers Shift+End and every allowing button with nothing selected.
+- **H-S23 (DQ-478).** "ran, and gave no answer" only when the step completed without that field. A failed or interrupted run, and a value of another kind, keep "no value", with the triangle.
+- **H-S24 (DQ-478).** `blocked` and values that mean "needs you" get the triangle too. Nothing claims that a value without one is an approval.
+- **H-S25 (DQ-484).** An agent's word is drawn on a header only for a completed step, and only from a declared `one_of` field that the loop's `until`, another condition or the report's headline reads, or whose value is `blocked`; not simply the first `one_of`, which for an imported developer is `privacy_pia`. Otherwise "Handed off" and "Done" stay. "Failed" as an outcome is Saffron's alone. One line, hidden characters replaced, and the accessible name says that the agent said it.
+- **H-S26 (DQ-484).** Colour, in this order: `danger` when marked, and always for `requires_changes`; `warn` for Blocked; `ok` only when this step's own value met the loop's condition; else `text-secondary`. It changes nothing in the review rule or in what Commit offers, and is the same after a restart.
+
+**Not verified by infosec, for the builder to check:** that GTK never delivers a held Escape as a new press after the focus moves (H-S14); how much room the rest of the card takes at each size (H-S17); what `Row.Problem` can hold for each code.
+
+### Round H: privacy screening
+
+Made before its code, 2026-12-29.
+
+| # | Question | Answer | Why |
+|---|---|---|---|
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | Yes | A thread's short title goes to the desktop on one new occasion: when Saffron itself stops the thread between two steps (DQ-438). The data is the same as before |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | The same readers as PIA 0006 names |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | Such a notification goes at the same moments as the others |
+| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | The desktop's notification service, as before |
+| 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is derived |
+
+**Result:** an addition to PIA [0006](../privacy/0006-thread-titles-in-notifications.md), not yet confirmed by the owner. The part is built last in the round, and doesn't ship before the answer.
+
 ## Tool rows: one box for each run
 
 A fault in what is built, from the owner's screenshot of 2026-12-27: consecutive calls are drawn with lines and gaps between them.
