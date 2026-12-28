@@ -48,8 +48,11 @@ internal sealed class ProjectSettingsService(
 
     public async Task<ProjectSettings?> DetectAgainAsync(string projectId, CancellationToken cancellationToken)
     {
+        // Only the look has a limit: what it found is written with the caller's own token, so the answer is never "as they were" for a write still on its way.
         bool looked = projects.Find(projectId) is ProjectRecord project
-            && await LookAsync(async stop => projects.IsAvailable(project) && await projects.DetectAgainAsync(project, stop).ConfigureAwait(false), late: false, cancellationToken).ConfigureAwait(false);
+            && await FolderLook.AtMostAsync(async stop => projects.IsAvailable(project) ? await projects.DetectAsync(project, stop).ConfigureAwait(false) : null, late: null, time, cancellationToken)
+                .ConfigureAwait(false) is { } found
+            && await projects.StoreDetectedAsync(project, found, namesInLog: false, cancellationToken).ConfigureAwait(false);
         return await ViewAsync(projectId, looked ? null : CouldNotDetect, cancellationToken).ConfigureAwait(false);
     }
 
@@ -84,25 +87,6 @@ internal sealed class ProjectSettingsService(
         return await ViewAsync(projectId, problem: null, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Looks in a project's folder, for <see cref="IProjectSettings.FolderLimit"/> at most (infosec N-1): on a network folder that is gone a read may never end, and may not
-    /// heed a cancellation either, so it is left behind, told to stop.
-    /// </summary>
-    private async Task<T> LookAsync<T>(Func<CancellationToken, Task<T>> look, T late, CancellationToken cancellationToken)
-    {
-        using CancellationTokenSource limit = new(IProjectSettings.FolderLimit, time);
-        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
-        try
-        {
-            CancellationToken stopped = stop.Token;
-            return await Task.Run(() => look(stopped), stopped).WaitAsync(stopped).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-        {
-            return late;
-        }
-    }
-
     private async Task<ProjectSettings?> ViewAsync(string projectId, string? problem, CancellationToken cancellationToken)
     {
         if (projects.Find(projectId) is not ProjectRecord project)
@@ -111,9 +95,9 @@ internal sealed class ProjectSettingsService(
         }
 
         StoredProjectCommands stored = await projects.ReadCommandsAsync(projectId, cancellationToken).ConfigureAwait(false);
-        CommandsFileRead read = await LookAsync(
+        CommandsFileRead read = await FolderLook.AtMostAsync(
             async stop => projects.IsAvailable(project) ? await readFile(project.Path, stop).ConfigureAwait(false) : new CommandsFileRead(null, null),
-            new CommandsFileRead(null, CouldNotRead), cancellationToken).ConfigureAwait(false);
+            new CommandsFileRead(null, CouldNotRead), time, cancellationToken).ConfigureAwait(false);
         ProjectCommandSet set = ProjectCommandSets.Effective(stored, read.File);
         return new ProjectSettings(
             projectId,

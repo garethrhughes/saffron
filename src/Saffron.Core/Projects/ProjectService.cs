@@ -278,16 +278,6 @@ internal sealed partial class ProjectService(
         return await ReadCommandsAsync(project.Id, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// The user asked for it in Settings (feature 0047, round D): the project's files are looked at whatever their fingerprint, and only what Saffron detected is
-    /// replaced. False when that failed; what was stored is then as it was.
-    /// </summary>
-    public async Task<bool> DetectAgainAsync(ProjectRecord project, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(project);
-        return await DetectAndStoreAsync(project, cancellationToken, namesInLog: false).ConfigureAwait(false);
-    }
-
     /// <summary>Completes when every detection that adding a project began has ended (feature 0034): the engine stops after them.</summary>
     public Task EndDetectionsAsync()
     {
@@ -338,21 +328,32 @@ internal sealed partial class ProjectService(
     /// A line that breaks <c>commands.yml</c>'s rules is dropped. A detection that fails stores nothing and is logged by its
     /// event id and the failure's type only (AC-12): never a line, a path or a file's content.
     /// </summary>
-    /// <param name="namesInLog">False when Settings asked: no name is logged then (D-S9).</param>
-    /// <returns>Whether what was found is stored.</returns>
-    private async Task<bool> DetectAndStoreAsync(ProjectRecord project, CancellationToken cancellationToken, bool namesInLog = true)
+    private async Task DetectAndStoreAsync(ProjectRecord project, CancellationToken cancellationToken)
     {
-        ProjectCommandDetection detection;
+        if (await DetectAsync(project, cancellationToken).ConfigureAwait(false) is { } found)
+        {
+            await StoreDetectedAsync(project, found, namesInLog: true, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>What the detector finds in the project's folder; null when it failed. Stores nothing.</summary>
+    internal async Task<ProjectCommandDetection?> DetectAsync(ProjectRecord project, CancellationToken cancellationToken)
+    {
         try
         {
-            detection = await detector.DetectAsync(project.Path, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+            return await detector.DetectAsync(project.Path, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
             DetectionFailed(logger, "detect", failure.GetType().Name);
-            return false;
+            return null;
         }
+    }
 
+    /// <summary>Puts what was found in place of what was detected before, whatever the fingerprint; false when it could not be written, and what was stored is then as it was.</summary>
+    /// <param name="namesInLog">False when Settings asked: no name is logged then (D-S9).</param>
+    internal async Task<bool> StoreDetectedAsync(ProjectRecord project, ProjectCommandDetection detection, bool namesInLog, CancellationToken cancellationToken)
+    {
         List<ProjectCommandLine> usable = [];
         foreach (ProjectCommandLine command in detection.Commands)
         {

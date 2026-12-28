@@ -17,9 +17,6 @@ namespace Saffron.UI.Settings;
 public sealed record ProjectsServices(
     IProjectSettings Settings, IReviewRules Rules, IProjectList Projects, Func<string, CancellationToken, Task<IReadOnlyList<AgentChoice>>> Agents, DialogPresenter Dialogs, IUiDispatcher Ui)
 {
-    /// <summary>The clock of the limit on reading a project's folder.</summary>
-    public TimeProvider Time { get; init; } = TimeProvider.System;
-
     /// <summary>What asks the engine, off the UI thread. A test gives one that runs what it is given in order.</summary>
     public TaskScheduler Work { get; init; } = TaskScheduler.Default;
 }
@@ -425,13 +422,11 @@ public sealed partial class OpenedProject : ObservableObject
     // The stored rule; null when it could not be read, which the row then says.
     private async Task<ReviewRuleView?> AskRuleAsync()
     {
-        // The rule's read looks at the project's folder too, and a network folder that is gone may never answer.
-        using CancellationTokenSource limit = new(IProjectSettings.FolderLimit, _services.Time);
         try
         {
-            return await Task.Run(() => _services.Rules.ReadAsync(Project.Id, limit.Token)).WaitAsync(limit.Token).ConfigureAwait(false);
+            return await Task.Run(() => _services.Rules.ReadAsync(Project.Id, CancellationToken.None)).ConfigureAwait(false);
         }
-        catch (Exception failure) when (failure is not OperationCanceledException || limit.IsCancellationRequested)
+        catch (Exception failure) when (failure is not OperationCanceledException)
         {
             _services.Ui.Post(() => RuleProblem = ProjectSentences.CouldNotRead);
             return null;

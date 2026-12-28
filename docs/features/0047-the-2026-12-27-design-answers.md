@@ -382,6 +382,8 @@ Made before its code, 2026-12-28 (D-S30).
 - **A reviewer the repository suggests isn't offered on this page.** DQ-201 puts Add it there; D-S2 says that Settings has no Accept. The Commit panel still offers it.
 - **New threads in** sets where the new-thread form starts; both places stay offered there. The setting is Saffron's own, for each project. A form already open on the project follows it.
 - **A project's folder has 5 seconds to answer** (infosec, N-1): a look at a network folder that is gone may never end. The page then says "Couldn't read this project's settings.", or that it couldn't look for commands, what is in Saffron's own store is shown and changed all the same, and the next request goes on.
+  A review rule is read and changed at once; the repository's suggestion is looked for beside it, under the same limit, so one project's folder never holds up another's rule (code review, `ProjectFolderNeverAnswersTests`). A
+  suggestion whose folder didn't answer says so, in the Commit panel, and is never taken for none. The rule a commit is checked against is read from Saffron's store alone, as before.
 - **Remove… asks once**, with DQ-52's words, and Cancel has the focus.
 - **Infosec's open points.** (1) A command already running keeps its registry access after the switch goes off: `RegistryProxy` keeps the list it was made with. The page says so (infosec, C-1). (2) ADRs 0038, 0059 and 0072 weren't read in full here either. (3) "Output cut at 4 MiB." isn't in the code: the row's foot is "The rest of the output wasn't kept.", for the record's cap of 4 MiB or 100,000 lines. (4) At 960x640 the network card's four points and its buttons show together (the render of `NetworkApprovalMinimum`).
 

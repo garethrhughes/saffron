@@ -45,7 +45,6 @@ public sealed class ProjectsPageTests : IDisposable
         _page = new ProjectsSettingsViewModel(new ProjectsServices(
             _settings, _harness.World.ReviewRules, _workspace, (_, _) => Task.FromResult<IReadOnlyList<AgentChoice>>([]), _harness.Dialogs, _harness.Ui)
         {
-            Time = _harness.Time,
             Work = _work,
         });
     }
@@ -187,21 +186,6 @@ public sealed class ProjectsPageTests : IDisposable
 
         Ui.Run(() => _page.Opened!.RuleProblem).ShouldBe("Couldn't read this project's settings.");
         Ui.Run(() => _page.Opened!.Commands.Count).ShouldBe(6);
-    }
-
-    /// <summary>Infosec N-1: a folder that never answers.</summary>
-    [Fact]
-    public async Task A_rule_whose_read_never_ends_is_given_up_after_the_limit()
-    {
-        _harness.World.ReviewRules.ReadHold = new TaskCompletionSource();
-        await Ui.RunAsync(_page.RefreshAsync);
-        Task opened = Ui.Run(() => Saffron.ToggleCommand.ExecuteAsync(null));
-        await _harness.World.ReviewRules.ReadHeld.Task;
-
-        _harness.Time.Advance(IProjectSettings.FolderLimit);
-        await opened;
-
-        Ui.Run(() => _page.Opened!.RuleProblem).ShouldBe("Couldn't read this project's settings.");
     }
 
     [Fact]
