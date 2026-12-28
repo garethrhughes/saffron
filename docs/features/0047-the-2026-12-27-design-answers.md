@@ -14,6 +14,7 @@
 | E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Built 2026-12-28; code review PASS WITH COMMENTS, infosec APPROVED (499b2b46) |
 | F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of c892495e: see "As built" below |
 | G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Queued: starts when feature 0048 is merged |
+| H, what building the answers brought up | [DELTA-2026-12-28-build-questions](../design/DELTA-2026-12-28-build-questions.md) | DQ-412 to DQ-485 | Queued, arrived 2026-12-28: starts when rounds D and G and feature 0048 part 3 are merged |
 | Tool rows | [DELTA-2026-12-27-tool-rows](../design/DELTA-2026-12-27-tool-rows.md) | none: a fault from the owner's screenshot | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, their points fixed: see "As built" below |
 
 ## For every round
@@ -571,6 +572,15 @@ Made before its code, 2026-12-28 (D-S30).
 - How a GTK tooltip behaves for part of a label, by pointer and by keyboard, and whether it wraps a 253-character host.
 - `DialogHost`'s focus order after a failure.
 - The G-9 results are what I expect from reading `src/Saffron.Core/Text/LinkAddress.cs`. None was run. For the trailing-dot host I state only that the two places must agree.
+
+## Round H: what building the answers brought up
+
+Queued. The delta's list "What the build has to change" has seven parts: connections, tool rows, many threads, committing, the terminal, selecting and copying, loops and stages.
+
+- **H-1.** The changes of the delta, with `BuildAnswers` as its sheet. `WsTerminal` and `RunView` move out of `docs/design/queued/round-h/` with the round's first commit.
+- **H-2.** Infosec first (AC-5): DQ-438 (what a notification says), DQ-440 and DQ-441 (whether the sentences are true), DQ-458 (the keys go back into a shell), DQ-479 (the limit that they set).
+- **H-3.** DQ-438 changes [ADR 0077](../decisions/0077-slice-5d-many-threads.md), point 13. It waits for the owner; the rest of the round doesn't.
+- **H-4.** DQ-460, DQ-462 and DQ-465 to DQ-468 change what feature 0048 built. Its criteria on cards and dialogs (AC-6, AC-11 to AC-26) hold for them too: a selection that Shift with an arrow begins (DQ-467) never begins on a card's button, never answers and never counts as reading.
 
 ## Tool rows: one box for each run
 

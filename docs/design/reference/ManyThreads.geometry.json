@@ -225,18 +225,18 @@
   },
   {
    "tag": "button",
-   "label": "Resume queue",
+   "label": "Start now",
    "x": 487,
    "y": 1302.5,
-   "w": 105.5,
+   "w": 77,
    "h": 27.5
   },
   {
    "tag": "button",
-   "label": "Start now",
-   "x": 602,
+   "label": "Resume queue",
+   "x": 573.5,
    "y": 1302.5,
-   "w": 77,
+   "w": 105.5,
    "h": 27.5
   },
   {
