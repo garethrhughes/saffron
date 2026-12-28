@@ -284,7 +284,7 @@ public sealed class CardSelectionTests : IDisposable
         TranscriptRow before = thread.Row(1);
         await thread.DragAsync(thread.PointOf(0, 2), thread.PointOf(1, 4, CardTexts.PlainInput));
         string copied = await thread.CopyAsync();
-        copied.ShouldEndWith("\n\n{\"q\"");
+        copied.ShouldEndWith("\n\nInput\n{\"q\"");
 
         thread.Apply(new ApprovalChanged(Connection(50) with { MoreWaiting = 1 }));
 

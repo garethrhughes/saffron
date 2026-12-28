@@ -107,7 +107,7 @@ public sealed partial class TranscriptRowTemplate
             _plainInputBox.Padding = Metrics.ApprovalCard.InputPadding;
             _plainInput.SetDynamicResource(StyleProperty, TextStyles.OutsideText);
             DesignId.SetId(_plainInputBox, CardPlainInputId);
-            Grid plainHeading = PlainHeading(out _copyPlain);
+            Grid plainHeading = PlainHeading(drawn(CardTexts.PlainInputHeading, new SelectableLabel { StyleClass = [ControlClasses.NoStop] }), out _copyPlain);
             _copyPlain.Clicked += (_, _) => _row?.CopyText?.Invoke(_row.Input.Text);
             _plain = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.InputHeadingGap, Children = { plainHeading, _plainInputBox } };
             SelectableLabel tool = TranscriptRowTemplate.Said(TextStyles.CommandBox, "Color.TitleInk");
@@ -158,9 +158,9 @@ public sealed partial class TranscriptRowTemplate
         }
 
         // DQ-421: as over any other box from outside, on the card's own ground.
-        private static Grid PlainHeading(out ContentButton copy)
+        private static Grid PlainHeading(SelectableLabel heading, out ContentButton copy)
         {
-            Label heading = new() { Text = RunSentences.InputHeading, VerticalOptions = LayoutOptions.Center };
+            (heading.Text, heading.VerticalOptions) = (RunSentences.InputHeading, LayoutOptions.Center);
             Label word = new() { Text = RunSentences.CopyBox, TextDecorations = TextDecorations.Underline, VerticalOptions = LayoutOptions.Center };
             foreach (Label label in (Label[])[heading, word])
             {
