@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Commands;
@@ -519,6 +520,8 @@ public sealed class CheckerTests : IAsyncDisposable
     {
         TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource go = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ConcurrentQueue<Task> started = [];
+        Fixture.Signals.CheckStarted = started.Enqueue;
         Fixture.Signals.BeforeCheck = () =>
         {
             reached.TrySetResult();
@@ -550,7 +553,10 @@ public sealed class CheckerTests : IAsyncDisposable
             (reply.IsCompletedSuccessfully && (await reply).Allowed).ShouldBeFalse();
         }
 
+        // One that was started may send a moment later, or be too late to: it is over before this looks.
+        await Task.WhenAll(started).WaitAsync(Patience.Limit, Token);
         Checks.ShouldBe(0);
+        started.ShouldBeEmpty();
     }
 
     /// <summary>AC-12b: also after its time was up, when the user has the card already.</summary>

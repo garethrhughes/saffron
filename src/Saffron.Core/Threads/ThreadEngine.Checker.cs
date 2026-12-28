@@ -628,6 +628,7 @@ internal sealed partial class ThreadEngine
             CancellationTokenSource stop = new();
             TaskCompletionSource<CheckEnd> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
             Task done = Task.Run(() => RunCheckAsync(entry, question, alias, answer, stop), CancellationToken.None);
+            Signals.CheckStarted?.Invoke(done);
             return entry.Check = new CheckCall(stop, answer.Task, done);
         }
     }

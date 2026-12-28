@@ -158,6 +158,9 @@ public sealed class EngineSignals
     /// <summary>A request for the checker (feature 0046, AC-12b) found the thread's one before it not over, its process among it, and waits. Called only when the await really suspends.</summary>
     public Action? CheckQueued { get; set; }
 
+    /// <summary>A call to the checker (feature 0046) is started, whether or not anything of it is sent. Given what completes when it is over, its process and its folders gone. Called under the thread's lock.</summary>
+    public Action<Task>? CheckStarted { get; set; }
+
     /// <summary>
     /// A command's wait for the user ended (a stop, or the runtime gave up) after its answer was taken, and waits for that answer to be
     /// written. Called as it starts to wait.
