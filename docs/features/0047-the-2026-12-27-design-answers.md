@@ -206,6 +206,133 @@ What the "as built" answers' frames had and the build lacked was added too: a sp
 - **D-6.** A path in a refusal is shown to the user only, never sent to the agent or logged.
 - **D-7.** Round B's review rule editor is the one the opened project shows (DQ-200). If round B put it in the project's card, it moves into this frame's place.
 
+### Round D: words and criteria (infosec, 2026-12-28, before it is built: REQUIRES CHANGES, all taken in here)
+
+Line numbers are of main at 128be8cd. Where a word below differs from the delta, the word below is built and the designer is told.
+
+**Decided on record:** Withdraw acceptance is built with this round. The owner accepted R-085 "for now" on 2026-12-21, with it to come with this page. It clears the stored acceptance of the repository's file or the agent's set; the next thread asks again; threads that have begun keep their copy. The frame doesn't draw it, so its look is a question for the designer. `check` isn't joined across sources, and no default host is added.
+
+Per AC-5, the built words stand wherever this says "Replace", until the replacement is used.
+
+#### Network card
+Source: `src/Saffron.Core/Permissions/PermissionEngine.cs`:170-177.
+
+| Designer's words | Answer |
+|---|---|
+| "This command asks for the network." / "The agent says:" | Confirmed |
+| "With the network it can reach:" the internet / your local network / services on this computer, which may let it act as you | Confirmed |
+| "The folders the sandbox hides stay hidden." | Confirmed |
+| The abstract sockets point | **Replace:** "abstract sockets on this computer, such as the display's, which may let it act as you" (R-078 (a)) |
+
+- The abstract sockets point shows only when `NetworkRunsScopeAbstractSockets` is false (`ThreadEngine.Permissions.cs`:1027-1033).
+- The frame leaves out "Starts in …". It stays whenever it applies.
+
+#### "Allow for this thread" card (DQ-230)
+- "allowed for this thread · done": confirmed for a project command allowed for the thread. A rule from "Always allow this exact command" keeps its own words.
+- The frame leaves out the rule line, the allowance line, the start folder and the last-commit notes (`PermissionEngine.cs`:158, :183, :190, :193). The delta says "As built", so **all of them stay**.
+
+#### Refused rows
+Source: `src/Saffron.Core/Commands/ICommandSandbox.cs`:344-566 unless another file is named.
+
+| Case | Answer |
+|---|---|
+| Outside the folder: "It names a path outside this thread's folder." / "An agent's commands stay inside it." | **Replace both:** "It leaves this thread's folder, or Saffron can't tell where it goes." / "Commands run inside it: use paths inside this thread's folder." Why: `src/Saffron.Core/Permissions/FolderCheck.cs`:5-20 does **not** refuse an absolute path that isn't a `cd` target. It does refuse `popd`, a `cd` to a variable, and text it can't read, none of which need name an outside path. |
+| Git unsure, one line (`PermissionEngine.cs`:227) | Confirmed. By my count it is just over the 74-character limit, so let it wrap, never cut it. |
+| Git publish (:221) | Confirmed |
+| Every DQ-282 socket pair (:449-515) | Confirmed. The session, Saffron-command, .NET, "others" and too-many variants each keep **their own** second line. "Close process N" must never replace "don't close it". |
+| Sockets kept closing; check took too long | Confirmed |
+| Check keeps running out of time | First line confirmed. **Replace the second:** "The first command 5 minutes after the last check tries it again." (:383) |
+| The same, network runs | First line confirmed. **Replace the second:** "Run it without the network, or try again 5 minutes after the last check." (:387) |
+| No program known | Confirmed only when there is no socket detail. A known socket with no visible holder keeps :483-484. |
+| `.git` in the way, with its path | Confirmed. With no path: "Saffron couldn't protect a git repository inside this thread's folder." / "A .git there is a link, can't be read, or has a name it can't use." |
+| Too many repositories, "about 500" | Confirmed (`src/Saffron.Sandbox/GitFolderSearch.cs`:16; a mount limit at :22 can stop it a little earlier) |
+| Branches outside the git folder | Confirmed. "Its settings file: …" stays in the opened text. |
+| Request not saved / "Ask the agent to try again." | Confirmed |
+| Status unknown | Confirmed. That command **did run**, so it must not be drawn as one Saffron refused. |
+
+These reasons have **no designed pair** and keep the built words:
+- protected path unsafe
+- folder too large
+- scope unavailable
+- scope wrapper writable
+- sandbox missing, too old or unsupported
+- home unknown
+- denied by the user
+
+Bring any new pair for them back to infosec.
+
+#### Accept card
+- "Accepted commands are listed to this project's agents and can be allowed for a thread.": confirmed.
+- "Not now goes on without them and asks again in the next thread.": **untrue, and untrue as built** (`src/Saffron.UI/Threads/RunSentences.cs`:492-493). A workflow still runs a command that wasn't accepted, asking each time (`src/Saffron.Core/Projects/ProjectCommands.cs`:107-108; ADR 0074 point 7). **Replace:** "Not now leaves them unlisted. A workflow can still run them, asking you each time, and the next thread asks you again."
+- "The source stands once over the list": one card can hold the file **and** an agent's set (`ThreadEngine.CommandsCard.cs`:299-307). So use one source heading per group. The "Not used while…" notes stay.
+
+#### Settings › Sandbox
+- The line under the switch shows while it is on too, so "Off, …" can be read as the current state. **Replace:** "When this is off, commands reach none of them, and a restore needs the network."
+- Footer "A command can't reach anything else.": untrue for a run allowed the network. **Replace:** "Unless you allow a command the network, it can't reach anything else." I also recommend adding, from R-080, that commands can send data to these hosts too.
+- The folders sentence and the page's subtitle: confirmed. The built sentences for defaults, an empty list and an unreadable setting stay.
+
+#### Settings › Projects
+- "What workflows run to check this project. A change counts from the next thread.": incomplete. **Replace:** "What workflows run to check this project, and what agents are told to use. A change counts from the next thread."
+- The own-line field. **Replace:** "One line, used in place of any other of this name from the next thread on. Agents are told it, and you can allow it for a thread."
+- `check`, "Joined from the ones above": **false**. Each name is resolved separately (`ProjectCommands.cs`:275-320), so a detected `check` ignores the user's own `test`. Show its real source. If it needs explaining: "Joined from the stages Saffron detected. Your own commands above aren't in it."
+- "…, not accepted yet", in `warn`: confirmed.
+
+#### The rest
+- The four sources, including "Yours, from Settings", the gate's sentence, "network", "Refused:", "The rest of the output wasn't kept." and the finder's rows: confirmed.
+- "Add one in Settings › Projects, …" only once that page ships.
+- "not in .git": confirmed, but only from the adapter's own record that it added the exclusion (`src/Saffron.Providers.ClaudeCode/Tools/FolderToolPolicy.cs`:48). An agent can type the same pattern.
+
+**Criteria (infosec)**
+
+**Project commands in Settings**
+- **D-S1.** Set, Change, Clear and Detect again write only to Saffron's store. A test compares the repository tree before and after each: byte-identical, `.saffron/` included.
+- **D-S2.** Settings has no Accept control. Opening a project accepts nothing, starts nothing and runs no agent. Acceptance happens only through the card at a thread's start.
+- **D-S3.** The accept card keeps its guards. Accept counts only when every line has been in view, and hashes that don't match the copy accept nothing (`MatchesItsLines`, `ThreadEngine.CommandsCard.cs`:289). Accept is raised and Not now is ghost.
+- **D-S4.** The user's own line passes `ProjectCommandSets.IsUsable`, and hidden or bidirectional characters are refused with a reason. It gets no privilege: sandbox, git guard, folder check and approval all still apply.
+- **D-S5.** Clear brings back the next source by ADR 0074's order. If that source isn't accepted, it returns as not accepted.
+- **D-S6.** Detect again replaces only detected rows. User rows, agent rows and stored acceptances are unchanged.
+- **D-S7.** A thread that has started keeps its copy after any change in Settings.
+- **D-S8.** The page reads the repository's file through the existing bounded loader. Names and lines are drawn with hidden characters replaced. A bad file shows its problem.
+- **D-S9.** No name, line or hash is logged. A write that fails says so and leaves the shown value unchanged.
+- **D-S10.** In the review rule, a reviewer from the project's own files is marked "project".
+
+**Settings › Sandbox**
+- **D-S11.** The page uses the same services and setting keys as today (`sandbox.registry_access`, `sandbox.registry_hosts`, `sandbox.toolchain_folders`). Existing settings survive the upgrade unchanged.
+- **D-S12.** `RegistryHosts.Check`, the shared-suffix refusals and the 7 defaults (`src/Saffron.Core/Commands/Registry/RegistryHosts.cs`:19-142) are unchanged. The frame's `*.pythonhosted.org` and `proxy.golang.org` are examples and **must not** become defaults.
+- **D-S13.** `DeniedInHome` and `MaskedInHome` (`src/Saffron.Sandbox/ToolchainFolders.cs`:55-75) are unchanged. Folders are checked on entry **and** again each time mounts are built. A test adds a denied folder, and one that becomes a link after it was added.
+- **D-S14.** The switch controls registry access only, and its accessible name says so. Nothing on the page turns the sandbox off or suggests it can.
+- **D-S15.** When off, every command that starts from then on gets an empty list, including one that was waiting for approval (`ThreadEngine.Commands.cs`:92-95). The hosts are kept. Turning it on runs the registry self-test before any proxy is given (:97-108).
+- **D-S16.** An unreadable setting reads as off, with its problem shown. A failed save leaves the switch where it was.
+- **D-S17.** Both cards are gone from Providers, so there is one place to change each setting.
+
+**Network card**
+- **D-S18.** The order is Run without network, Allow with network (both raised), Deny (ghost). None is filled, none has the focus by default, and nothing is remembered for the next run.
+- **D-S19.** Each point, "The folders the sandbox hides stay hidden.", the reason and the start folder are all in the card's `asked` list (`src/Saffron.UI/Threads/TranscriptRowTemplate.Approval.cs`:222).
+- **D-S20.** Neither run button counts until all of D-S19 has stayed in view for `CardWatch.LongEnough` (250 ms). The 400 ms press guard stays. Test at 960x640 with the fourth point showing. Deny is never held.
+- **D-S21.** After the reorder, tests press each button by pointer and by key and check the stored answer. Run without network must never store `network: true`.
+- **D-S22.** Core sends the fourth point as a fact of its own. The UI doesn't take it from the sentence.
+
+**Refused rows**
+- **D-S23.** Core chooses the two lines from the reason code, never from a command's text or output. The Geist two-line look is used only for a row Saffron itself refused, so output can't imitate it.
+- **D-S24.** A path, a socket's name, a program's name or a process id is in the user's row only. Tests assert it is absent from `CommandReply.Text`, the logs, and anything else sent to a provider: a workflow's handoff, the thread's name, the approvals checker. The row's tail **is** stored in Saffron's local record (`ThreadEngine.cs`:2195-2206), so nothing that builds a prompt may read `Tail`.
+- **D-S25.** What the agent is told is byte-identical to today for every reason. A test holds this.
+- **D-S26.** Other programs' words keep `Quoted`, `PathLine` and `LongestProgramName` (:401-441). The first line never holds them, except in the built process pair.
+- **D-S27.** A refused row opens to the whole text even when that is two lines or fewer.
+
+**Output**
+- **D-S28.** The foot stands outside the scrolled output. "unknown" is in `warn` and is never counted as done or passed.
+- **D-S29.** The gate's command and last lines are drawn as cleaned, plain data.
+
+**Privacy**
+- **D-S30.** Do round D's own privacy screening before code. It covers storing the user's own command lines and telling them to agents, and so to the provider.
+
+**Not verified by infosec, for the builder to check**
+
+- Whether a command **already running** keeps registry access after the switch goes off: `RegistryProxy` wasn't read. The page shouldn't claim either way until the builder checks.
+- ADRs 0038, 0059 and 0072 weren't read in full. I judged against the code, the register and AGENTS.md.
+- Where "Output cut at 4 MiB." comes from.
+- Whether every point fits and can be reached at 960x640.
+
 ## Round E: loops, stages and workflows
 
 - **E-1.** The seven changes of the delta.
@@ -302,6 +429,68 @@ What the "as built" answers' frames had and the build lacked was added too: a sp
 
 - **G-1.** The six changes of the delta.
 - **G-2.** Infosec looks at "Image:" and at the site shown for a link before they are built (DQ-344, DQ-369). The host is the one the dialog shows, from the same place, in ASCII. Nothing is fetched, on a hover either.
+
+### Round G: words and criteria (infosec, 2026-12-28, before it is built: APPROVED WITH CONDITIONS)
+
+**Decided on record:** an image's address stays on the screen, as ADR 0084 point 4 says. The frame drops it; the designer is told.
+
+- **"Image:" (DQ-344): confirmed as written**, in `text-secondary`, outside the link.
+- **The image's address.** The frame drops it. The build shows it (`src/Saffron.Core/Text/InlineParser.cs`:712-731), and ADR 0084 point 4 says "An image is shown as its text and address, as a link." **Keep it** until the owner answers (G3).
+- **The site shown (DQ-369): confirmed.** It is the host in ASCII, plus the port when it isn't the usual one, and nothing else of the address.
+- **The dialog's title, sentences and "The link's text names another site: "**: confirmed as built. The not-encrypted line, the local-network line and "Reads as …" stay, though the frame doesn't draw them.
+- **"Your browser couldn't be opened. You can copy the address instead."**: confirmed.
+- **"Copied"**: confirmed, shown only after the clipboard has taken the text.
+
+**Criteria (infosec)**
+
+**Image**
+- **G-S1.** Core adds "Image:" from the parsed structure. It isn't in the link's span, `OtherHost`'s comparison or the dialog's "Link text".
+- **G-S2.** An agent can type "Image:" itself, so nothing may treat the word as proof of anything.
+- **G-S3.** The address always shows when it was refused, when links can't be opened, and when the image has no text. This holds whatever the owner answers in G3.
+- **G-S4.** An image inside a link stays part of the outer link. Its site is the outer link's.
+
+**Site**
+- **G-S5.** One function gives the site, from `TextLink.Host` and `TextLink.Port`, to the tooltip, the dialog's line and the dialog's spoken text. Today the line is built inline (`src/Saffron.UI/Threads/ReplyLinkDialog.cs`:55), and the spoken text (:76) **leaves out the port**. Fix that here.
+- **G-S6.** The site is never taken from the link's text, its title or a second parse. The Unicode form is never shown alone, and the tooltip never shows it.
+- **G-S7.** The whole host shows, wrapped and never cut, up to 253 characters. `github.com.evil.example` must be readable to its end.
+- **G-S8.** No word, colour or icon says that a site is safe.
+- **G-S9.** Tests on the shown site:
+
+| Input | Expected |
+|---|---|
+| `https://github.com@evil.example/` | not a link |
+| full-width `＠` or `／` in the host, a `%`-encoded host, a backslash | not a link |
+| U+202E or a zero-width character in the address | not a link |
+| a Cyrillic lookalike of a known host | `xn--…` |
+| an IPv4 lookalike (short, hex or octal) | not a link |
+| `https://example.com:443/` | `example.com` |
+| `https://example.com:8443/` | `example.com:8443` |
+| `[::1]:8080` over http | bracketed, with its port |
+| trailing-dot host | the same in tooltip and dialog |
+| link text `github.com`, address elsewhere | the real host; the dialog still warns |
+
+**Tooltip**
+- **G-S10.** It follows the link under the pointer (`PartAt`, `src/Saffron.UI/Threads/LinkStops.cs`:96) or the focused stop, in tables too. Two links on one line each show their own site.
+- **G-S11.** It goes when the row is rebound, scrolled or changed by streaming, so an old site never stands over a new link.
+- **G-S12.** It is plain text, takes no press and is never logged. Pressing the link still opens the dialog, never the browser.
+
+**Nothing fetched**
+- **G-S13.** Drawing, hover, focus and opening the dialog make no DNS lookup, connection, favicon, preview or preconnect. `Saffron.UI` still references `Saffron.Contracts` only. A test with a fake opener shows no call until Open in browser is pressed.
+
+**Dialog and copy**
+- **G-S14.** Open in browser becomes raised (today `Filled`, :64). Cancel keeps the first focus.
+- **G-S15.** After a failure, Copy address has the focus. A key still held from the failed Open must not press it. The site, the address and every warning stay visible.
+- **G-S16.** Open and Copy use the exact canonical `TextLink.Address`. The opener's own re-check stays (`src/Saffron.Platform.Linux/Links/Gtk4ReplyLinkOpener.cs`:43).
+- **G-S17.** "Copied" never shows or speaks the copied content. A failed copy doesn't say "Copied".
+
+**Privacy**
+- **G-S18.** Do round G's own privacy screening. I expect no new data: nothing new is stored, logged or sent.
+
+**Not verified by infosec, for the builder to check**
+
+- How a GTK tooltip behaves for part of a label, by pointer and by keyboard, and whether it wraps a 253-character host.
+- `DialogHost`'s focus order after a failure.
+- The G-9 results are what I expect from reading `src/Saffron.Core/Text/LinkAddress.cs`. None was run. For the trailing-dot host I state only that the two places must agree.
 
 ## Tool rows: one box for each run
 
