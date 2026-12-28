@@ -1,10 +1,10 @@
 # 0086. A small agent can answer approvals for the user
 
-**Status:** Proposed (2026-12-27); infosec's design review the same day: REQUIRES CHANGES, 2 High, 7 Medium, 8 Low, all taken in here and in the brief. The owner asked for it, ahead of slice 8 (Gareth Hughes, 2026-12-27: "Yeah, let's do this first", and
+**Status:** Accepted by the owner, 2026-12-28 (Gareth Hughes, "Yes to all 3": R-100, a security exception, and PIA 0009), after the full run passed. Proposed 2026-12-27; infosec's design review the same day: REQUIRES CHANGES, 2 High, 7 Medium, 8 Low, all taken in here and in the brief. The owner asked for it, ahead of slice 8 (Gareth Hughes, 2026-12-27: "Yeah, let's do this first", and
 "instead of it being fully auto, could it use a small agent to answer questions on behalf of me? That way something external is
 still answering the ask?"), and answered three questions the same day: commands only; a refusal is told to the agent, and the user is
 asked after three in a row; the checker, not the user, answers for the open network. It is a security exception: its residual risk goes to the owner after infosec has reviewed the design.
-**Amends, once accepted:** feature 0003 section 4.2 (a step before the user is asked), [0058](0058-slice-4bs-decisions.md) point 5 and
+**Amends:** feature 0003 section 4.2 (a step before the user is asked), [0058](0058-slice-4bs-decisions.md) point 5 and
 R-067 (a workflow's `run` asks every round), and [0068](0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md) points 1 and 9 (the user approves each network run).
 **Feature:** [0046](../features/0046-a-small-agent-answers-approvals.md) · **Risk:** R-100 · **PIA:** [0009](../privacy/0009-a-small-agent-answers-approvals.md)
 **Builds on:** [0038](0038-saffron-runs-commands-in-its-own-sandbox.md) (the sandbox), [0070](0070-a-small-model-names-each-thread.md) (a small

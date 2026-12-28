@@ -357,4 +357,4 @@ on the merge.
 | 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | No call is added |
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is derived |
 
-**Result:** one Yes (Q2), covered by [PIA 0001](../privacy/0001-architecture-plan.md), brought up to date with this feature and accepted by the owner, 2026-12-27 and 2026-12-28. Part 3 (2026-12-28) stays a Yes on Q2: its words are in PIA 0001 and wait for the owner's answer, which part 3 needs before it ships.
+**Result:** one Yes (Q2), covered by [PIA 0001](../privacy/0001-architecture-plan.md), brought up to date with this feature and accepted by the owner, 2026-12-27 and 2026-12-28. Part 3 (2026-12-28) stays a Yes on Q2: its words are in PIA 0001, accepted by the owner, 2026-12-28 ("Yes to all 3").
