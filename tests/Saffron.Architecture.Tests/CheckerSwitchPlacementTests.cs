@@ -29,6 +29,16 @@ public sealed partial class CheckerSwitchPlacementTests
             .ShouldBe([Threads + "ThreadEngine.Commands.cs", Threads + "ThreadEngine.FileCheck.cs", Threads + "ThreadEngine.Permissions.cs", Threads + "ThreadEngine.WorkflowSteps.cs"]);
     }
 
+    /// <summary>What a refused command's row says can hold a path, a socket or a process, for the user only. Its question is built without a look at any result's words.</summary>
+    [Fact]
+    public void What_builds_its_question_reads_nothing_of_a_rows_words()
+    {
+        string[] builders = [Threads + "CheckerQuestion.cs", Threads + "CheckerHistory.cs", Threads + "ThreadEngine.Checker.cs"];
+
+        Files(text => RowsWords().IsMatch(text)).Intersect(builders).ShouldBeEmpty();
+        Files(text => RowsWords().IsMatch(text)).ShouldNotBeEmpty();
+    }
+
     private static List<string> Calls(string name) => Files(text => text.Contains(name + "(", StringComparison.Ordinal) || text.Contains(name + " =>", StringComparison.Ordinal) || text.Contains("." + name, StringComparison.Ordinal));
 
     private static List<string> Files(Func<string, bool> holds)
@@ -40,6 +50,9 @@ public sealed partial class CheckerSwitchPlacementTests
             .Where(file => holds(File.ReadAllText(Path.Combine(source, file))))
             .Order(StringComparer.Ordinal)];
     }
+
+    [GeneratedRegex(@"\.(Tail|Why|Output)\b|\b(SaffronSays|RowWords)\b", RegexOptions.CultureInvariant)]
+    private static partial Regex RowsWords();
 
     [GeneratedRegex(@"[Cc]heckerModels!?\??\.SetAsync\(", RegexOptions.CultureInvariant)]
     private static partial Regex ModelsSet();

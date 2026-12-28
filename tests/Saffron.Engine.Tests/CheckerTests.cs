@@ -321,6 +321,59 @@ public sealed class CheckerTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task An_answer_from_before_the_user_confirmed_it_anew_is_dropped()
+    {
+        TaskCompletionSource<CheckReply?> held = Held();
+        Task asked = HoldCheck(held);
+        await _world.StartAsync();
+        Task<CommandReply> reply = _world.RunAsync("echo hi");
+        await asked.WaitAsync(Patience.Limit, Token);
+
+        await _world.TurnOnAsync();
+        held.SetResult(CheckerWorld.Said("allow"));
+
+        await _world.View.WaitWhileAtWorkAsync(view => view.Approval is not null);
+        (_world.Codes().ShouldHaveSingleItem(), reply.IsCompleted).ShouldBe(("changed", false));
+    }
+
+    [Fact]
+    public async Task A_line_the_last_commit_no_longer_lists_when_it_answers_is_the_users()
+    {
+        const string File = "check: make check\n";
+        TaskCompletionSource<CheckReply?> held = Held();
+        Task asked = HoldCheck(held);
+        Fixture.Git.CommittedFiles[".saffron/commands.yml"] = File;
+        await _world.StartAsync(project: async () =>
+        {
+            string project = await _world.ProjectAsync(File);
+            await Fixture.AcceptCommandsFileAsync(project, File);
+            return project;
+        });
+        Task<CommandReply> reply = _world.RunAsync("make check");
+        await asked.WaitAsync(Patience.Limit, Token);
+
+        Fixture.Git.CommittedFiles.Remove(".saffron/commands.yml").ShouldBeTrue();
+        held.SetResult(CheckerWorld.Said("allow"));
+
+        await _world.View.WaitWhileAtWorkAsync(view => view.Approval is not null);
+        (_world.Codes()[^1], reply.IsCompleted).ShouldBe(("changed", false));
+    }
+
+    [Theory]
+    [InlineData(ApprovalAnswer.Deny)]
+    [InlineData(ApprovalAnswer.AllowOnce)]
+    public async Task The_users_answer_to_a_commands_card_is_stored_as_one_so_that_the_counts_begin_again(ApprovalAnswer answer)
+    {
+        await _world.StartAsync(on: false);
+        (Task<CommandReply> reply, ApprovalCard card) = await _world.CardAsync("echo hi");
+
+        await _world.AnswerAsync(card, answer);
+        await reply;
+
+        Fixture.Column("SELECT json_extract(payload_json, '$.command') FROM event WHERE kind = 'decision'").ShouldBe(["1"]);
+    }
+
+    [Fact]
     public async Task What_the_rules_allow_by_then_is_theirs_and_not_its_own()
     {
         TaskCompletionSource<CheckReply?> held = Held();
@@ -411,7 +464,8 @@ public sealed class CheckerTests : IAsyncDisposable
         };
         await stopping.WaitAsync(Patience.Limit, Token);
         (await Fixture.Store.ReadCheckerAsync(_world.Thread.Value, Token)).ShouldNotBeNull();
-        (_world.View.Removed, _world.View.Header!.State).ShouldBe((false, ThreadState.Working));
+        await Fixture.Store.FlushAsync(Token);
+        (ending.IsCompleted, _world.View.Removed, _world.View.Header!.State).ShouldBe((false, false, ThreadState.Working));
         gone.SetResult();
         await ending.WaitAsync(Patience.Limit, Token);
         if (how == "stop")
@@ -712,6 +766,37 @@ public sealed class CheckerTests : IAsyncDisposable
         await _world.View.WaitForTurnAsync(2, ThreadState.Done);
 
         Fixture.Provider.Requests.Select(request => request.UserMessage.Contains(SaffronPreamble.CheckerApproves, StringComparison.Ordinal)).ShouldBe([false, true]);
+    }
+
+    [Fact]
+    public async Task Nothing_that_a_refused_commands_row_tells_only_the_user_is_in_a_question()
+    {
+        // A path, a socket's name, a program and its process: the row says them to the user, and nobody else is told (round D of feature 0047).
+        HostSocketAtFault socket = new("/opt/canary/held.sock") { Holder = new SocketHolder("canaryd", 424242, SocketHolderKind.Program) };
+        PermissionRequest first = FakeAsk.Command("first", "echo first").Request;
+        _world.Answers(CheckerWorld.Said("allow"));
+        Fixture.CommandSandbox.FailNextStart = SandboxReasons.HostSocketUnsafe;
+        Fixture.CommandSandbox.FailNextStartHeldBy = "canaryd";
+        Fixture.CommandSandbox.FailNextStartSocket = socket;
+        await _world.StartAsync(waits: false, before: turn => turn
+            .Emit(new ToolCallStarted(first.CallId, first.Tool, first.Effect, first.Target, first.InputJson, first.Verdict))
+            .Host(async (host, cancellationToken) => await host.RunCommandAsync(first, timeout: null, cancellationToken))
+            .Emit(new ToolResult(first.CallId, ToolOutcome.Failed, "as the model saw it", OmittedBlocks: 0)));
+        await _world.View.WaitWhileAtWorkAsync(view => view.Approval is not null);
+        await _world.AnswerAsync(_world.View.Approval!, ApprovalAnswer.AllowOnce);
+        await _world.TurnOnAsync();
+        await Fixture.Store.FlushAsync(Token);
+        string tail = Fixture.Column("SELECT json_extract(payload_json, '$.tail') FROM event WHERE kind = 'tool_result'").ShouldHaveSingleItem();
+        tail.ShouldContain(socket.Name);
+        tail.ShouldContain("canaryd");
+
+        await _world.RunAsync("echo second");
+
+        CheckRequest asked = Fixture.Provider.CheckRequests.ShouldHaveSingleItem();
+        foreach (string told in (string[])[tail, socket.Name, "held.sock", "canaryd", "424242", "as the model saw it"])
+        {
+            (asked.Message + asked.Instructions).ShouldNotContain(told);
+        }
     }
 
     // AC-19 and the first of PIA 0009's tests.

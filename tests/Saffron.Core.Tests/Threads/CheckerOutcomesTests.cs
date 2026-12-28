@@ -14,7 +14,7 @@ public sealed class CheckerOutcomesTests
     private static readonly string[] Silent =
         [CheckerOutcomes.Allowed, CheckerOutcomes.Refused, CheckerOutcomes.NoProxy, CheckerOutcomes.SwitchedOff, CheckerOutcomes.Changed, CheckerOutcomes.Stopped, CheckerOutcomes.GaveUp];
 
-    private static List<string> Codes => [.. typeof(CheckerOutcomes).GetFields(BindingFlags.Public | BindingFlags.Static).Select(field => (string)field.GetRawConstantValue()!)];
+    private static List<string> Codes => [.. typeof(CheckerOutcomes).GetFields(BindingFlags.Public | BindingFlags.Static).Select(code => (string)code.GetRawConstantValue()!)];
 
     [Fact]
     public void Every_code_is_its_own_and_plain()
