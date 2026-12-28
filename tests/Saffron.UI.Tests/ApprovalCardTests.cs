@@ -50,7 +50,7 @@ public sealed class ApprovalCardTests : IDisposable
     [InlineData(ProjectCommandOrigin.User, "check · Yours, from Settings")]
     public void A_project_commands_card_says_which_source_it_came_from(ProjectCommandOrigin origin, string sentence)
     {
-        // Feature 0034, AC-9: one sentence per source (PLACEHOLDER words, DQ-238), for a run step and an agent's call alike.
+        // Feature 0034, AC-9: one sentence per source (DQ-238), for a run step and an agent's call alike.
         ApprovalCardRow step = new(Card() with { Source = new RunCommandSource("check", AgentOrigin.Project) { Origin = origin } }, (_, _) => System.Threading.Tasks.Task.CompletedTask, new TestKeyboard());
 
         (step.HasSource, step.SourceSentence).ShouldBe((true, sentence));

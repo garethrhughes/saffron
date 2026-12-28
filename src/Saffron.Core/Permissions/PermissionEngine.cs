@@ -154,7 +154,7 @@ public static class PermissionRules
     /// <summary>Feature 0023, AC-11: a workflow's run of the project's named command, which can be allowed for the thread.</summary>
     public const string ProjectCommand = "ask:project_command";
 
-    /// <summary>PLACEHOLDER (DQ-230): the card's rule line for <see cref="ProjectCommand"/>.</summary>
+    /// <summary>DQ-230: the card's rule line for <see cref="ProjectCommand"/>.</summary>
     public const string ProjectCommandSentence = "The project's own command. Allowed for this thread, it runs again here while it reads the same.";
 
     /// <summary>
@@ -164,7 +164,7 @@ public static class PermissionRules
     public const string Network = "ask:network";
 
     /// <summary>
-    /// PLACEHOLDER (DQ-230; feature 0026, round 3, infosec R2-3): the card's rule line for an agent's run of a listed line, whose
+    /// (DQ-230; feature 0026, round 3, infosec R2-3): the card's rule line for an agent's run of a listed line, whose
     /// rule is the project's command's, so it covers the workflow's run of the same line in the thread too.
     /// </summary>
     public const string ListedLineSentence =

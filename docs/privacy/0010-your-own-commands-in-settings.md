@@ -3,7 +3,7 @@
 **Feature:** [0047, round D](../features/0047-the-2026-12-27-design-answers.md) · **Proposal:** none
 **Date:** 2026-12-28
 **Author:** Claude, for Gareth Hughes
-**Screening answers that triggered it:** 1, 2
+**Screening answers that triggered it:** 1, 2, 3
 
 ## What changes
 
@@ -26,7 +26,8 @@ Settings › Projects lets the user type a project's build, test, lint, install 
 ## Transparency
 
 - Under the field: "One line, used in place of any other of this name from the next thread on. Agents are told it, and you can allow it for a thread."
-- At the head of the section: "What workflows run to check this project, and what agents are told to use."
+- At the head of the section: "What workflows run to check this project, and what agents are told to use. A change counts from the next thread."
+- By Withdraw acceptance: "You accepted commands from this project's file or an agent. Withdraw takes back both, and the next thread asks again. Threads that have begun keep theirs."
 - Changelog: an entry with round D.
 
 ## User rights
@@ -56,9 +57,10 @@ legal review needed
 ## Residual risk and decision
 
 - **Residual risk:** R-013, R-080.
+- **Not decided yet.** The decision below is a proposal, for Gareth Hughes to make.
 - **Decision:** proceed with conditions
-- **Conditions:** infosec's criteria D-S1 to D-S10 pass
-- **Decided by:** on Gareth Hughes's behalf, pending their review, 2026-12-28
+- **Conditions proposed:** infosec's criteria D-S1 to D-S10 pass
+- **Decided by:** pending, Gareth Hughes
 
 ## Review
 

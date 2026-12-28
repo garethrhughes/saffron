@@ -35,7 +35,7 @@ public static class ProjectSentences
     public const string CheckIsSeparate = "Joined from the stages Saffron detected. Your own commands above aren't in it.";
 
     /// <summary>Not drawn by the designer yet: the acceptance of a file's or an agent's commands taken back (ADR 0074; R-085).</summary>
-    public const string Accepted = "You accepted commands from this project or an agent. Withdraw that, and the next thread asks again.";
+    public const string Accepted = "You accepted commands from this project's file or an agent. Withdraw takes back both, and the next thread asks again. Threads that have begun keep theirs.";
     public const string Withdraw = "Withdraw acceptance";
 
     public const string CouldNotSave = "Couldn't save the change.";

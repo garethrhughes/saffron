@@ -402,7 +402,7 @@ public sealed class QuestionCardTests : IDisposable
     [Fact]
     public void The_commands_card_asks_whether_to_accept_and_says_what_accepting_does()
     {
-        // Feature 0034, AC-7 (PLACEHOLDER words, DQ-237).
+        // Feature 0034, AC-7 (DQ-237).
         GateCardRow card = new(Commands, (_, _) => Task.CompletedTask, new TestKeyboard());
 
         (card.Title, card.Body).ShouldBe((RunSentences.AcceptCommandsTitle, RunSentences.AcceptCommandsBody));

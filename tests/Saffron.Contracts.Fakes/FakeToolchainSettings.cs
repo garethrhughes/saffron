@@ -3,8 +3,8 @@ using Saffron.Contracts.Sandbox;
 namespace Saffron.Contracts.Fakes;
 
 /// <summary>
-/// The toolchain folders list for the fixtures (ADR 0059): one folder the sandbox allows and one it refuses, so the
-/// Providers page draws the placeholder card (DQ-182) with both kinds of row. Remove and Add change the list in memory.
+/// The toolchain folders list for the fixtures (ADR 0059; Settings, Sandbox): one folder the sandbox allows and one it refuses, found by Saffron, until
+/// <see cref="Set"/> gives others. Remove and Add change the list in memory.
 /// </summary>
 public sealed class FakeToolchainSettings : IToolchainSettings
 {
@@ -16,6 +16,17 @@ public sealed class FakeToolchainSettings : IToolchainSettings
     ];
 
     private bool _changed;
+
+    /// <summary>The user's own list.</summary>
+    public void Set(params ToolchainFolderRow[] rows)
+    {
+        lock (_gate)
+        {
+            _changed = true;
+            _rows.Clear();
+            _rows.AddRange(rows);
+        }
+    }
 
     public Task<ToolchainList> ReadAsync(CancellationToken cancellationToken) => Task.FromResult(List());
 

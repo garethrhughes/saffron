@@ -267,7 +267,7 @@ Bring any new pair for them back to infosec.
 - "The source stands once over the list": one card can hold the file **and** an agent's set (`ThreadEngine.CommandsCard.cs`:299-307). So use one source heading per group. The "Not used while…" notes stay.
 
 #### Settings › Sandbox
-- The line under the switch shows while it is on too, so "Off, …" can be read as the current state. **Replace:** "When this is off, commands reach none of them, and a restore needs the network."
+- The line under the switch shows while it is on too, so "Off, …" can be read as the current state. **Replace:** "When this is off, new commands reach none of them, and a restore needs the network. One that is already running keeps them until it ends." (its second sentence is infosec's of 2026-12-28, over 1d30af1d)
 - Footer "A command can't reach anything else.": untrue for a run allowed the network. **Replace:** "Unless you allow a command the network, it can't reach anything else." I also recommend adding, from R-080, that commands can send data to these hosts too.
 - The folders sentence and the page's subtitle: confirmed. The built sentences for defaults, an empty list and an unreadable setting stay.
 
@@ -341,11 +341,49 @@ Made before its code, 2026-12-28 (D-S30).
 |---|---|---|---|
 | 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | Yes | The user can type a command of their own, and it can hold a path with their name. The store has had its row since feature 0034, but nothing could fill it |
 | 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | Yes | Agents, and so the provider, are told the user's own line, as ADR 0074 settled. The refused rows add nothing: what the agent is told stays as it is |
-| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | A line goes with Clear or with the project; Withdraw acceptance only clears a hash |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | Yes | Two new ways to delete: Clear deletes the user's line, and Withdraw acceptance clears both hashes. Removing the project deletes both, as before |
 | 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | No call is added, and no host is added to the default list |
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is derived |
 
 **Result:** PIA [0010](../privacy/0010-your-own-commands-in-settings.md).
+
+### Round D: as built
+
+2026-12-28:
+
+- [x] The delta's twelve changes: rows, cards, output, sources, the finder's rows (D-1).
+- [x] Refusals in two lines, chosen by Core from the reason (D-2, D-6). What the agent is told is byte for byte as it was (D-S25, `AgentIsToldTests`).
+- [x] The network card: a list, no button filled, Run without network first (D-5).
+- [x] Settings › Sandbox; both cards are gone from Providers (D-4).
+- [x] Settings › Projects: place of new threads, review rule, commands, Withdraw acceptance (D-3, D-7).
+
+| Criterion | Test |
+|---|---|
+| D-S1, D-S2, D-S4 to D-S9 | `ProjectCommandSettingsTests` (engine); the page: `ProjectsPageTests` |
+| D-S3 | `CardSeenWholeTests.Nothing_allows_until_every_part_has_been_in_view`, `QuestionCardTests`, `ProjectCommandsTrustTests` |
+| D-S10 | `ProjectsPageTests.A_reviewer_from_the_projects_own_files_is_marked` |
+| D-S11, D-S12 | `RegistrySettingsTests`, `RegistryHostsTests`, `ToolchainSettingsTests` |
+| D-S13 | `ToolchainFolderTests.A_folder_that_becomes_a_link_into_a_denied_one_after_it_was_added_is_no_longer_bound`, `ToolchainSettingsTests` |
+| D-S14, D-S17 | `SandboxPageTests` |
+| D-S15 | `RegistrySettingsTests.Access_turned_off_while_a_command_waits_applies_to_that_command`, `…Access_turned_on_while_a_command_waits_gets_its_self_test_before_a_proxy`, `RegistryAccessTests.Off_keeps_every_entry_listed_at_half_strength` |
+| D-S16 | `RegistrySettingsTests.An_unreadable_switch_is_off_with_a_problem`, `RegistryAccessTests.A_change_that_could_not_be_saved_says_so_and_keeps_the_list_shown` |
+| D-S18, D-S22 | `NetworkCardTests`, `NetworkCommandTests` |
+| D-S19 to D-S21 | `CardSeenWholeTests.Each_run_button_of_the_network_card_waits_for_every_point_and_stores_its_own_answer`, `…Deny_on_the_network_card_is_never_held_and_denies` |
+| D-S23, D-S26 | `RefusalLinesTests`, `CommandTests.A_command_that_ran_never_has_lines_of_saffrons_whatever_it_prints` |
+| D-S24 | `CommandTests.What_only_the_user_is_told_of_a_refusal_is_in_its_row_and_nowhere_that_leaves_saffron`, `RowWordsPlacementTests` |
+| D-S25 | `AgentIsToldTests` against `AgentIsTold.txt` |
+| D-S27, D-S28 | `CommandAnswersRowTests` |
+| D-S29 | `QuestionCardTests` |
+| D-S30 | the screening above, PIA 0010, `scripts/__tests__/privacy-screening.test.mjs` |
+
+**Where the words differ from the delta** (infosec's are built): the outside-folder pair; the second line of the two "keeps running out of time" pairs; the `.git` pair without a path; the abstract sockets point; what Not now does; the line under the registries' switch; the registries' sentence, which also says that commands can send data there; the Projects intro; the sentence under the user's own line; `check` shows its real source; one source heading for each group on the accept card. Kept though the frames leave them out: the start folder, the rule line, the allowance line and the last-commit notes.
+
+- **"Use my own" starts empty for a repository's or an agent's line** (ADR 0074, amendment point 3): Save would otherwise make a line the user never accepted their own.
+- **Withdraw acceptance is the last row of the opened project's commands**, shown only while something is accepted. It takes back the file's and the agent's together, for this project only, and says so in infosec's words (C-2). The designer hasn't drawn it.
+- **A reviewer the repository suggests isn't offered on this page.** DQ-201 puts Add it there; D-S2 says that Settings has no Accept. The Commit panel still offers it.
+- **New threads in** sets where the new-thread form starts; both places stay offered there. The setting is Saffron's own, for each project. A form already open on the project follows it.
+- **Remove… asks once**, with DQ-52's words, and Cancel has the focus.
+- **Infosec's open points.** (1) A command already running keeps its registry access after the switch goes off: `RegistryProxy` keeps the list it was made with. The page says so (infosec, C-1). (2) ADRs 0038, 0059 and 0072 weren't read in full here either. (3) "Output cut at 4 MiB." isn't in the code: the row's foot is "The rest of the output wasn't kept.", for the record's cap of 4 MiB or 100,000 lines. (4) see the geometry at 960x640.
 
 ## Round E: loops, stages and workflows
 

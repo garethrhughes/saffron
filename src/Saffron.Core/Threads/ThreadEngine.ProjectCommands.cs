@@ -30,7 +30,7 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>The commands file of the project in <paramref name="folder"/>, for Settings (feature 0047, D-S8).</summary>
-    internal Task<ProjectFileRead> ReadCommandsFileAsync(string folder, CancellationToken cancellationToken) =>
+    internal Task<CommandsFileRead> ReadCommandsFileAsync(string folder, CancellationToken cancellationToken) =>
         Definitions.ProjectCommandsForUserAsync(Path.Combine(folder, AppIdentity.ProjectFolderName), cancellationToken);
 
     /// <summary>AC-2: the project's commands brought up to date before a thread in it starts: detected again if its marker files changed.</summary>

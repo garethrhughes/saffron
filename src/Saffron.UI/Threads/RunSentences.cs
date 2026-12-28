@@ -312,7 +312,7 @@ public static class RunSentences
         RunErrorKind.RunDenied => "The workflow's command wasn't allowed, so the step stopped. Retry asks again.",
         RunErrorKind.RunFailed => "The workflow's command couldn't run. Its row says why. Retry runs it again.",
 
-        // PLACEHOLDER, DQ-270 (ADR 0079): no frame draws a command whose status was lost. It ran; its row says the same.
+        // DQ-270 (ADR 0079): no frame draws a command whose status was lost. It ran; its row says the same.
         RunErrorKind.RunStatusUnknown => "Saffron couldn't read how the workflow's command ended, so it doesn't count as passed. Retry runs it again.",
 
         // PLACEHOLDER, DQ-180 (feature 0016, section 8): no frame draws a report that could not be written.
@@ -752,16 +752,16 @@ public static class RunSentences
     /// <summary>Under the list.</summary>
     public const string HiddenFoldersStayHidden = "The folders the sandbox hides stay hidden.";
 
-    /// <summary>Feature 0024, AC-6 (PLACEHOLDER, DQ-231): the label beside a command whose run had the network.</summary>
+    /// <summary>Feature 0024, AC-6 (DQ-231): the label beside a command whose run had the network.</summary>
     public const string NetworkLabel = "network";
 
     /// <summary>Feature 0024, AC-6: what a row that had the network adds to its name.</summary>
     public const string WithTheNetwork = "with the network";
 
-    /// <summary>Feature 0025, AC-10 (PLACEHOLDER, DQ-233): the line under a command naming the registries its proxy reached.</summary>
+    /// <summary>Feature 0025, AC-10 (DQ-233): the line under a command naming the registries its proxy reached.</summary>
     public const string RegistriesReached = "Reached: ";
 
-    /// <summary>Feature 0025, AC-10 (PLACEHOLDER, DQ-233): the line naming the hosts its proxy refused.</summary>
+    /// <summary>Feature 0025, AC-10 (DQ-233): the line naming the hosts its proxy refused.</summary>
     public const string RegistriesRefused = "Refused: ";
 
     /// <summary>Feature 0025, AC-10: a registry line, "Reached: a, b and 3 more".</summary>

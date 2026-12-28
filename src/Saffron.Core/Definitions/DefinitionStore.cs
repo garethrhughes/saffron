@@ -445,16 +445,16 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, string, FileO
     }
 
     /// <summary>The same file for the user's own page (feature 0047, D-S8): what could be read, or why it couldn't.</summary>
-    internal async Task<Projects.ProjectFileRead> ProjectCommandsForUserAsync(string projectRoot, CancellationToken cancellationToken)
+    internal async Task<Projects.CommandsFileRead> ProjectCommandsForUserAsync(string projectRoot, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(projectRoot);
         try
         {
-            return new Projects.ProjectFileRead(await ReadCommandsAsync(new DefinitionRoot(DefinitionRootKind.Project, projectRoot), cancellationToken).ConfigureAwait(false), Problem: null);
+            return new Projects.CommandsFileRead(await ReadCommandsAsync(new DefinitionRoot(DefinitionRootKind.Project, projectRoot), cancellationToken).ConfigureAwait(false), Problem: null);
         }
         catch (DefinitionFormatException exception)
         {
-            return new Projects.ProjectFileRead(null, exception.Message);
+            return new Projects.CommandsFileRead(null, exception.Message);
         }
     }
 

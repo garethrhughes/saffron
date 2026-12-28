@@ -27,7 +27,7 @@ public static class GivenValues
     public const string UnnamedLoop = "the loop";
 
     /// <summary>
-    /// Provisional (DQ-241; feature 0034, AC-11): the first line of a passed-over step's value from a loop inside another. {0}
+    /// (DQ-241; feature 0034, AC-11): the first line of a passed-over step's value from a loop inside another. {0}
     /// and {1} are as in <see cref="PassedOverFormat"/> for the innermost loop; {2} is every loop around it, innermost first,
     /// each as <see cref="EnclosingRoundFormat"/> and joined by <see cref="EnclosingRoundSeparator"/>. Every enclosing round
     /// is given, not only the next one out: a round of a middle loop is as ambiguous without its own outer round as the
@@ -35,7 +35,7 @@ public static class GivenValues
     /// </summary>
     public const string PassedOverNestedFormat = "(from round {0} of {1}, {2}; passed over since)";
 
-    /// <summary>Provisional (DQ-241): one loop around the innermost in <see cref="PassedOverNestedFormat"/>; {0} its round, {1} its name.</summary>
+    /// <summary>DQ-241: one loop around the innermost in <see cref="PassedOverNestedFormat"/>; {0} its round, {1} its name.</summary>
     public const string EnclosingRoundFormat = "in round {0} of {1}";
 
     /// <summary>Between the enclosing rounds of <see cref="PassedOverNestedFormat"/>.</summary>

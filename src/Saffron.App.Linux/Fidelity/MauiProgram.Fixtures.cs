@@ -120,6 +120,7 @@ public static partial class MauiProgram
         services.AddSingleton<Saffron.Contracts.Sandbox.IToolchainSettings>(world.Toolchains);
         services.AddSingleton<Saffron.Contracts.Sandbox.IRegistrySettings>(world.Registries);
         services.AddSingleton<IRunSettings>(world.RunSettings);
+        services.AddSingleton<IProjectSettings>(world.ProjectSettings);
         services.AddSingleton<Saffron.Contracts.Windowing.IWindowSizes>(world.WindowSizes);
         services.AddSingleton<Saffron.Contracts.Connections.IConnectionSettings>(world.Connections);
         services.AddSingleton<Saffron.Contracts.Connections.IProjectConnections>(world.Connections);

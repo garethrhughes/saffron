@@ -61,7 +61,7 @@ public sealed class ListedLineTests : IAsyncDisposable
     [Fact]
     public async Task The_card_for_a_listed_line_says_its_rule_covers_the_workflows_run_of_the_command_too()
     {
-        // Infosec R2-3: the rule is the project's command's, which a workflow's run of it meets too. PLACEHOLDER (DQ-230).
+        // Infosec R2-3: the rule is the project's command's, which a workflow's run of it meets too. (DQ-230).
         (_, ThreadView view) = await AskedAsync([Run("c1", Check)]);
         await using (view)
         {

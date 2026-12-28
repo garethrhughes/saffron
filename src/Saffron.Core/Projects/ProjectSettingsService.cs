@@ -9,7 +9,7 @@ using Saffron.Core.Workflows;
 namespace Saffron.Core.Projects;
 
 /// <summary>What of a project's <c>.saffron/commands.yml</c> could be read, and why not when it couldn't.</summary>
-internal sealed record ProjectFileRead(LoadedCommands? File, string? Problem);
+internal sealed record CommandsFileRead(LoadedCommands? File, string? Problem);
 
 /// <summary>
 /// Settings, Projects (feature 0047, round D; D-S1 to D-S9): a project's commands as the next thread would take them, and the user's own among them. It writes only
@@ -18,7 +18,7 @@ internal sealed record ProjectFileRead(LoadedCommands? File, string? Problem);
 /// <param name="readFile">Reads the commands file of a project's folder.</param>
 /// <param name="myCheckout">Which projects' new threads start in the checkout (<see cref="PushSwitches.MyCheckoutPrefix"/>).</param>
 internal sealed class ProjectSettingsService(
-    IThreadStore store, ProjectService projects, Func<string, CancellationToken, Task<ProjectFileRead>> readFile, PushSwitches myCheckout) : IProjectSettings
+    IThreadStore store, ProjectService projects, Func<string, CancellationToken, Task<CommandsFileRead>> readFile, PushSwitches myCheckout) : IProjectSettings
 {
     internal const string Empty = "Type the command first.";
     internal const string OneLine = "Type one line. A command can't have a line break.";
@@ -91,7 +91,7 @@ internal sealed class ProjectSettingsService(
         }
 
         StoredProjectCommands stored = await projects.ReadCommandsAsync(projectId, cancellationToken).ConfigureAwait(false);
-        ProjectFileRead read = projects.IsAvailable(project) ? await readFile(project.Path, cancellationToken).ConfigureAwait(false) : new ProjectFileRead(null, null);
+        CommandsFileRead read = projects.IsAvailable(project) ? await readFile(project.Path, cancellationToken).ConfigureAwait(false) : new CommandsFileRead(null, null);
         ProjectCommandSet set = ProjectCommandSets.Effective(stored, read.File);
         return new ProjectSettings(
             projectId,

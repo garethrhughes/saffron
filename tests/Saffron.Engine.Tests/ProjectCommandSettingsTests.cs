@@ -306,6 +306,27 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
         await view.WaitForAsync(shown => shown.Gate is { Kind: GateCardKind.ProjectCommands });
     }
 
+    /// <summary>Infosec, C-3.</summary>
+    [Fact]
+    public async Task Withdraw_acceptance_leaves_another_projects()
+    {
+        await StartAndAddAsync();
+        string folder = Path.Combine(_fixture.Root, "projects", "other");
+        Directory.CreateDirectory(folder);
+        string other = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(folder, Token)).ProjectId;
+        foreach (string project in new[] { _projectId, other })
+        {
+            await WriteAsync(new AcceptProjectCommandsFile(project, "file-hash"), new AcceptAgentProjectCommands(project, "agent-hash"));
+        }
+
+        await Settings.WithdrawAcceptanceAsync(_projectId, Token);
+
+        StoredProjectCommands withdrawn = await StoredAsync();
+        StoredProjectCommands kept = await _fixture.Store.ReadProjectCommandsAsync(other, Token);
+        (withdrawn.State.AcceptedFileSha256, withdrawn.State.AcceptedAgentSha256).ShouldBe((null, null));
+        (kept.State.AcceptedFileSha256, kept.State.AcceptedAgentSha256).ShouldBe(("file-hash", "agent-hash"));
+    }
+
     // --- New threads in
 
     [Fact]
