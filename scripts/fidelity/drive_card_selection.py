@@ -41,7 +41,7 @@ def uncut(told, name):
 
 def nobody_answered(name, told, had):
     """Nothing was answered or asked, and the keyboard is where it was: on `had`, the button of a card that has it."""
-    check(name, told["answers"] == 0 and told["button"] == had and "dialog" not in told["ids"], (told["answers"], told["button"], had))
+    check(name, told["answers"] == 0 and told["button"] == had and "div:dialog" not in told["ids"], (told["answers"], told["button"], had))
 
 
 def leaves_the_buttons():

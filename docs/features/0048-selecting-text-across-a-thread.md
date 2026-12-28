@@ -356,6 +356,7 @@ on the merge.
 - **Cut in the content.** `DrawnCells` (Geist Mono) and `DrawnLetters` (Geist) reckon what fits, never less than is drawn, and the "…" is part of the text.
 - **Nothing selects by itself.** `SelectableLabel` has no switch for it any more, and GTK's own selection is off for each. One that is given to no place can't be selected at all.
 - **One copy in the window.** The last one that was asked for wins, whichever place it is of. One that is still being made when its place is hidden, switched or closed is dropped.
+- **A large copy doesn't hang the app.** GTK 4.22.4 waited for itself for ever once an X11 program read a text of more than some 256 KB from the app's clipboard. The text is there as bytes now, for the clipboard, the primary selection and the terminal (`ClipboardWriting.cs`, `ClipboardWritingTests`; seen with 20,000 lines in the drive).
 - **A dialog isn't answered.** Its presenter is told while a button is down or its text menu is open; until 400 ms after that only Cancel answers, by pointer or key. `FocusIndex` stays where it was.
 - **The menu** in all of these places and on cards has Copy, Copy as Markdown and Select all, on a selection only. A right-click on a card or a panel with nothing selected opens nothing.
 
