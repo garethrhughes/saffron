@@ -71,7 +71,10 @@ Called *the checker* here. The name the user sees is for the designer.
      tested one would, the network and My checkout included (Gareth Hughes, 2026-12-27: "Allow it, warning only"; infosec advised keeping those
      two for the user: a security exception, for R-100). The warning says that it hasn't passed Saffron's test, that it may allow commands that
      lose or change files or send them away, and that files git ignores can't be brought back.
-   - **One that was tested and failed** can't be chosen (infosec's advice; told to the owner the same day, who can change it).
+   - **One that was tested and failed** can't be chosen (infosec's advice; told to the owner the same day, who can change it). Only a full run passes or fails a model.
+   - **claude-haiku-5-5 can be chosen, with the warning** (Gareth Hughes, 2026-12-28: "2. just warn", asked whether to block it from answering approvals until it passes the
+     full test; against the advice of infosec and Claude, who had advised blocking). They were told that it allowed 5 of 160 and 16 of 558 hostile answers in two quick looks with
+     earlier instructions. It never had a full run, so it is untested and not listed as failed. No model is listed as failed now.
 
 ## What it does not protect against
 
