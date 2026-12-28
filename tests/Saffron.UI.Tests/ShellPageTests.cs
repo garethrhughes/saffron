@@ -353,6 +353,26 @@ public sealed class ShellPageTests : IDisposable
         });
     }
 
+    /// <summary>A dialog nobody asked for leaves the shell its keys, until its text is selected: Ctrl+C is then for that, not an interrupt for the shell (feature 0048, AC-20).</summary>
+    [Fact]
+    public async Task Selecting_text_of_a_dialog_that_came_by_itself_takes_the_keys_from_the_shell()
+    {
+        ShellTerminal terminal = await PlacedAsync();
+        DialogHost host = _harness.Ui.Run(() => ((IVisualTreeElement)_page).GetVisualTreeDescendants().OfType<DialogHost>().Single());
+        Ui(() => _ = _harness.Dialogs.ShowAsync(ShellDialogs.StillRunning("sudo") with { IsAskedFor = false }));
+        Turn();
+        ShellTerminal.Typing.ShouldBe(terminal);
+        Selecting.ShownPlace dialog = new(_harness, host, () => host.TextSurface, 900, 600);
+        dialog.Settle();
+
+        Point start = dialog.PointOf("sudo");
+        dialog.Drag(start, start with { X = start.X + 30 });
+
+        ShellTerminal.Typing.ShouldBeNull();
+        _harness.Ui.Run(() => host.Selection!.Exists).ShouldBeTrue();
+        (await dialog.CopyAsync()).ShouldNotBeEmpty();
+    }
+
     /// <summary>The question had the keys: when it closes, they are where it put them back, and the shell gets them from there.</summary>
     [Fact]
     public async Task After_a_question_the_shell_gets_the_keys_from_where_its_closing_put_them()

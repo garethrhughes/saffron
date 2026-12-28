@@ -596,6 +596,12 @@ internal sealed partial class ThreadSelector
 
     private bool IsStopElsewhere()
     {
+        // Nothing under a dialog has the keys, also when it was given them as they were taken from a shell (AC-20).
+        if (_place is { IsDialog: true })
+        {
+            return false;
+        }
+
         for (Element? at = KeyboardStop.Focused; at is not null; at = at.Parent)
         {
             if (ReferenceEquals(at, _surface.Root))
