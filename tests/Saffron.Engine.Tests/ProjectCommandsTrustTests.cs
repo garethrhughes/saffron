@@ -887,13 +887,13 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
 
     private void Flow(string text) => WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), text);
 
+    // A line that is shown as it runs: no code in it is Saffron's (feature 0048, AC-14).
+    private static CommandToAccept Listed(string name, string line, ProjectCommandOrigin origin) => new(name, line, origin) { MayHoldCodes = false };
+
     /// <summary>
     /// A git project (unless <paramref name="repository"/> is false) whose <c>check</c> is <see cref="Line"/> from
     /// <paramref name="source"/>, accepted for the project or not; its last commit's commands file is <paramref name="committed"/>.
     /// </summary>
-    // A line that is shown as it runs: no code in it is Saffron's (feature 0048, AC-14).
-    private static CommandToAccept Listed(string name, string line, ProjectCommandOrigin origin) => new(name, line, origin) { MayHoldCodes = false };
-
     private async System.Threading.Tasks.Task ArrangeAsync(Source source, bool accepted, string committed = File, bool repository = true, string line = Line)
     {
         if (repository)

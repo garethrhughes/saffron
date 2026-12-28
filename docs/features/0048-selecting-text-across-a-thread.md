@@ -373,7 +373,7 @@ on the merge.
 | AC-18 | `SaidRowsTests.A_row_gives_each_text_it_draws_...`, `What_does_not_fit_is_cut_in_the_content`, `DrawnLettersTests`, `ChangesSelectionTests.What_is_copied_of_all_of_the_panel_...`, `ReplyLinkDialogTests`; the drives ask each label whether it cuts |
 | AC-19 | `ChangesSelectionTests.One_place_of_the_window_...`, `Another_file_or_a_closed_panel_lets_go_...`, `A_copy_still_being_made_is_dropped_as_the_panel_is_hidden`, `An_older_copy_of_one_place_never_takes_the_place_of_a_newer_one_of_another` (AC-4e), `StagesSelectionTests.Another_tab_or_the_way_back_...`, `DialogSelectionTests.One_place_of_the_window_...`, `A_new_dialog_has_nothing_of_the_one_before` |
 | AC-20, 6a | `CardSelectionTests.Under_a_dialog_copy_and_Escape_are_not_the_threads`, `StagesSelectionTests.The_tab_that_shows_has_the_keys_...`, `DialogSelectionTests.Escape_lets_go_of_the_selection_and_the_next_press_cancels` |
-| AC-21 | `DialogSelectionTests.What_is_typed_in_a_field_is_in_no_copy`, `A_press_on_the_field_is_the_fields` |
+| AC-21 | `DialogSelectionTests.What_is_typed_in_a_field_is_in_no_copy`, `A_press_on_the_field_is_the_fields`, `OwnSelectionGuardTests.No_page_of_Settings_has_a_selection` (an imported value shown with Show stands on such a page) |
 | AC-22 | `DialogSelectionTests.A_press_on_a_button_a_finding_or_the_checkbox_selects_nothing`, `Selecting_moves_no_focus_...`, `Nothing_but_Cancel_is_answered_while_a_selection_is_made_nor_for_a_moment_after`, `A_press_that_lets_go_of_a_selection_begins_the_wait_again`, `Cancel_is_answered_at_any_time` |
 | AC-23 | `DialogSelectionTests.A_links_address_is_copied_as_it_is_opened_...`, `A_text_to_read_is_copied_line_for_line_...`, `A_file_is_copied_with_its_name_...`, `FileLineRowTests` |
 | AC-24 | `ChangesSelectionTests.A_drag_over_the_diff_...`, `A_copy_with_no_tag_...`, `A_press_or_a_drag_that_begins_on_a_files_row_selects_nothing`, `StagesSelectionTests` |
@@ -403,6 +403,7 @@ The eight places where the code would have gone wrong, each with a test that was
 
 **Known limits**
 
+- Selecting tells each selected row that it is, on the UI thread: a file of 100,000 lines takes some tens of milliseconds there. The texts are put together off it. A range instead would change every row and view that draws a selection.
 - Another file in the Changes panel lets go of the selection, but a copy asked for before it still comes.
 - A text that is reckoned to be too long for its line is cut up to about 3% earlier than GTK would have.
 - A stage's conversation has replies and commands too, but its menu has the selection's entries alone: no Copy reply and no Copy command there.
@@ -414,7 +415,7 @@ The eight places where the code would have gone wrong, each with a test that was
 - DQ-488: Ctrl+A in Changes takes the status, the file list with its M, A and D, the notes and the diff. Should it take the diff alone?
 - DQ-489: The findings of a push or import dialog, their names too, are the words of a button that opens them, so they can't be selected. Should they be?
 - DQ-490: The header of an opened stage, a dialog's mark beside its title ("Read-only") and tags are passed over. Is that right?
-- DQ-491: "Line 214" between two parts of a diff is passed over. Should the copy show that lines are missing there?
+- DQ-491: "Line 214" between two parts of a diff is passed over, and leaves an empty line in the copy. Should the copy show that lines are missing there?
 - DQ-492: Ctrl+C with the keyboard in a dialog's field is the field's, also when text of the dialog is selected. In the thread the message box gives it to the thread's selection. Should a dialog do the same?
 - DQ-493: A panel and a dialog have a menu on a selection only. Should a right-click beside one offer Select all?
 - DQ-494: The notice of a copy from a dialog stands at the window's lower edge, over the scrim. Is that its place?

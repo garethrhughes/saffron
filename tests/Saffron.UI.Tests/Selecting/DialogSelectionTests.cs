@@ -93,6 +93,9 @@ public sealed class DialogSelectionTests : IDisposable
         ((IButtonController)_host.Buttons[index]).SendClicked();
     });
 
+    // The primary selection is put together by itself, not with the copy.
+    private Task TakingAsync() => _harness.Ui.Run(() => _host.Selection!.Taking);
+
     private async Task<string> CopyAllAsync()
     {
         _shown.Key(KeyModifiers.Primary, "A").ShouldBeTrue();
@@ -120,6 +123,7 @@ public sealed class DialogSelectionTests : IDisposable
 
             Look at it first.
             """.ReplaceLineEndings("\n"));
+        await TakingAsync();
         _primary.Taken.ShouldBeEmpty();
     }
 
@@ -147,6 +151,7 @@ public sealed class DialogSelectionTests : IDisposable
 
         // From the title over the field to the buttons.
         _shown.Drag(_shown.PointOf("GitHub"), OnButton(1));
+        await TakingAsync();
         (await _shown.CopyAsync()).ShouldBe(said);
         _primary.Taken.ShouldBe([said]);
 

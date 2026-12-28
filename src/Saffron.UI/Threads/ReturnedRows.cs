@@ -129,10 +129,10 @@ public sealed partial class ReturnedRow : TranscriptRow
     /// <summary>The reply as indented JSON, read-only.</summary>
     public string Json { get; }
 
-    /// <summary>True while the rows are swapped for the raw JSON.</summary>
     /// <inheritdoc cref="ReturnedItem.MayHoldCodes"/>
     public bool MayHoldCodes { get; }
 
+    /// <summary>True while the rows are swapped for the raw JSON.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ToggleName))]
     public partial bool ShowsJson { get; private set; }

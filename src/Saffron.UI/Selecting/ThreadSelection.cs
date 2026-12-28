@@ -53,6 +53,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     private bool _isFromAll;
     private bool _areRowsChanged;
     private int _changes;
+    private int _puts;
 
     // What was taken since: a text that was still being put together then isn't what the user has now.
     private int _turn;
@@ -220,7 +221,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     /// <summary>Copies rows, all of each, whatever is selected (AC-4f): a reply, a message.</summary>
     internal Task CopyRowsAsync(IReadOnlyList<TextRow> rows, bool isMoreThanShown, IReplyMarkdown? markdown = null)
     {
-        List<SelectedRow> gathered = Gather(rows, static _ => new RowSelection(TextPlace.Start, TextPlace.End));
+        List<GatheredRow> gathered = Gather(rows, static _ => new RowSelection(TextPlace.Start, TextPlace.End));
         return CopyAsync(async () =>
         {
             (Outcome outcome, PlainSelection? made) = await PutTogetherAsync(gathered, markdown).ConfigureAwait(false);
@@ -407,11 +408,14 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         if (first != last)
         {
             int end = IndexOf(last.Row);
-            for (int index = IndexOf(first.Row); index >= 0 && index <= end; index++)
+            int start = IndexOf(first.Row);
+            rows.EnsureCapacity(end - start + 1);
+            for (int index = start; index >= 0 && index <= end; index++)
             {
-                if (RowAt(index).HasText)
+                TextRow row = RowAt(index);
+                if (row.HasText)
                 {
-                    rows.Add(RowAt(index));
+                    rows.Add(row);
                 }
             }
         }
@@ -422,10 +426,15 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     private void Put(List<TextRow> rows, SelectionEnd first, SelectionEnd last)
     {
         bool had = Exists;
-        HashSet<TextRow> now = new(rows, ReferenceEqualityComparer.Instance);
+        int put = ++_puts;
+        foreach (TextRow row in rows)
+        {
+            row.SelectedAt = put;
+        }
+
         foreach (TextRow row in _selected)
         {
-            if (!now.Contains(row))
+            if (row.SelectedAt != put)
             {
                 Forget(row);
                 row.Selected = null;
@@ -434,11 +443,12 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
 
         _selected.Clear();
         _selected.AddRange(rows);
+        RowSelection whole = new(TextPlace.Start, TextPlace.End);
         foreach (TextRow row in rows)
         {
-            row.Selected = new RowSelection(
-                ReferenceEquals(row, first.Row) ? first.Place : TextPlace.Start,
-                ReferenceEquals(row, last.Row) ? last.Place : TextPlace.End);
+            bool isFirst = ReferenceEquals(row, first.Row);
+            bool isLast = ReferenceEquals(row, last.Row);
+            row.Selected = !isFirst && !isLast ? whole : new RowSelection(isFirst ? first.Place : TextPlace.Start, isLast ? last.Place : TextPlace.End);
             if (!row.IsTextFixed && !_held.ContainsKey(row) && row.TextAt(Width) is { } text)
             {
                 _held.Add(row, text);
@@ -750,7 +760,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
             }
 
             // In turns of the UI thread that this comes back to.
-            TaskCompletionSource<IReadOnlyList<SelectedRow>?> gathered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource<IReadOnlyList<GatheredRow>?> gathered = new(TaskCreationOptions.RunContinuationsAsynchronously);
             int turn = _turn;
             bool hasAll = await load().ConfigureAwait(false);
             _ui.Post(() =>
@@ -774,42 +784,57 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         }
     }
 
-    private async Task<(Outcome Outcome, PlainSelection? Text)> PutTogetherAsync(IReadOnlyList<SelectedRow> rows, IReplyMarkdown? markdown)
+    private async Task<(Outcome Outcome, PlainSelection? Text)> PutTogetherAsync(IReadOnlyList<GatheredRow> gathered, IReplyMarkdown? markdown)
     {
+        double width = Width;
         try
         {
-            return await Task.Run(() => markdown is null ? PlainText.Of(rows, MostCharacters) : MarkdownParts.Of(rows, markdown, MostCharacters)).ConfigureAwait(false) is { } made ? (Outcome.Made, made) : (Outcome.TooLarge, null);
+            return await Task.Run(Made).ConfigureAwait(false) is { } made ? (Outcome.Made, made) : (Outcome.TooLarge, null);
         }
         catch (OutOfMemoryException)
         {
             // As any that is too large: nothing is copied, and never a part.
             return (Outcome.TooLarge, null);
         }
+
+        PlainSelection? Made()
+        {
+            // A text that never changes is asked for here: a file has a hundred thousand of them.
+            SelectedRow[] rows = [.. gathered.Select(row => new SelectedRow(row.Text ?? row.Row.TextAt(width)!, row.Selection, row.FollowsTheLast) { Passed = row.Passed ?? [], Block = row.Block })];
+            return markdown is null ? PlainText.Of(rows, MostCharacters) : MarkdownParts.Of(rows, markdown, MostCharacters);
+        }
     }
 
-    private List<SelectedRow> Gather() => Gather(_selected, static row => row.Selected!.Value);
+    /// <summary>What is taken of a row on the UI thread.</summary>
+    /// <param name="Text">What it draws now; null for one whose text never changes.</param>
+    private readonly record struct GatheredRow(TextRow Row, RowText? Text, RowSelection Selection, bool FollowsTheLast, List<ReplyBlock>? Passed, ReplyBlock? Block)
+    {
+        public override string ToString() => nameof(GatheredRow);
+    }
+
+    private List<GatheredRow> Gather() => Gather(_selected, static row => row.Selected!.Value);
 
     /// <param name="chosen">In the thread's order.</param>
-    private List<SelectedRow> Gather(IReadOnlyList<TextRow> chosen, Func<TextRow, RowSelection> selectionOf)
+    private List<GatheredRow> Gather(IReadOnlyList<TextRow> chosen, Func<TextRow, RowSelection> selectionOf)
     {
-        List<SelectedRow> rows = new(chosen.Count);
+        List<GatheredRow> rows = new(chosen.Count);
         int last = -1;
         int index = chosen.Count > 0 ? IndexOf(chosen[0]) : 0;
         foreach (TextRow row in chosen)
         {
             bool follows = true;
-            List<ReplyBlock> passed = [];
+            List<ReplyBlock>? passed = null;
             for (; !ReferenceEquals(RowAt(index), row); index++)
             {
                 follows &= last < 0 || RowAt(index).DrawsNothing;
                 if (last >= 0 && RowAt(index) is AgentBlockRow { Block: { } between } reply)
                 {
-                    passed.Add(new ReplyBlock(reply.Seq, between));
+                    (passed ??= []).Add(new ReplyBlock(reply.Seq, between));
                 }
             }
 
             last = index++;
-            rows.Add(new SelectedRow(TextOf(row)!, selectionOf(row), follows) { Passed = passed, Block = row is AgentBlockRow { Block: { } block } drawn ? new ReplyBlock(drawn.Seq, block) : null });
+            rows.Add(new GatheredRow(row, _held.GetValueOrDefault(row) ?? (row.IsTextFixed ? null : row.TextAt(Width)!), selectionOf(row), follows, passed, row is AgentBlockRow { Block: { } block } drawn ? new ReplyBlock(drawn.Seq, block) : null));
         }
 
         return rows;

@@ -76,6 +76,8 @@ public sealed class ChangesSelectionTests : IDisposable
                 new FileDiffOpened(new FileDiffHeader(file.Id, file.Path, file.Kind, FileDiffKind.Text, 10, 12, IsLink: false, "100644", "100644")),
                 new DiffLinesAppended(
                 [
+                    // The first hunk of a file draws no divider (DQ-69).
+                    new DiffLine(DiffLineKind.Hunk, "@@ -1,3 +1,3 @@", 1, 1),
                     new DiffLine(DiffLineKind.Context, "  keep", 1, 1),
                     new DiffLine(DiffLineKind.Removed, "gone", OldNumber: 2),
                     new DiffLine(DiffLineKind.Added, "came\uFFFDhere", NewNumber: 2, Hidden: [new HiddenCharacter(4, 0x200B)]),
@@ -96,7 +98,7 @@ public sealed class ChangesSelectionTests : IDisposable
 
         _panel.Drag(_panel.PointOf("keep") with { X = 0 }, _panel.PointOf("later", 5));
 
-        (await _panel.CopyAsync()).ShouldBe("  keep\ngone\ncameU+200Bhere\n\n\u4E2D later");
+        (await _panel.CopyAsync()).ShouldBe("  keep\ngone\ncameU+200Bhere\n\n\n\u4E2D later");
         _harness.Ui.Run(() => Selection.Notice).ShouldContain(SelectionSentences.TextHoldsCodes);
     }
 
@@ -107,7 +109,7 @@ public sealed class ChangesSelectionTests : IDisposable
 
         _panel.Drag(_panel.PointOf("keep") with { X = 0 }, _panel.PointOf("later", 5));
 
-        (await _panel.MarkdownAsync(Selection)).ShouldBe("lines:  keep\ngone\ncameU+200Bhere\n\n\u4E2D later");
+        (await _panel.MarkdownAsync(Selection)).ShouldBe("lines:  keep\ngone\ncameU+200Bhere\n\n\n\u4E2D later");
         _harness.Ui.Run(() => Selection.Notice).ShouldContain(SelectionSentences.TextHoldsCodes);
     }
 
@@ -138,13 +140,16 @@ public sealed class ChangesSelectionTests : IDisposable
         path.Length.ShouldBeLessThan(LongPath.Length);
         copied.ShouldStartWith($"M  src/a.cs\nA  {path}\n{ChangesSentences.MoreFiles(312)}\n\n{_thread.Changes.Notes.Single()}\n\nsrc/a.cs\n  keep\n");
         copied.ShouldEndWith("\n" + _thread.Changes.Lines[_thread.Changes.Lines.Count - 1].Text);
-        foreach (string text in drawn.Where(static text => text.Length > 0 && text != "Line 214"))
+        foreach (string text in drawn.Where(static text => text.Length > 0))
         {
             copied.ShouldContain(text);
         }
 
+        // The divider between two hunks is drawn, and passed over.
+        _harness.Ui.Run(() => ((IVisualTreeElement)_panel.View).GetVisualTreeDescendants().OfType<Label>().Select(static label => label.Text).ToArray()).ShouldContain("Line 214");
         copied.ShouldNotContain("Line 214");
         copied.ShouldNotContain("@@");
+        await _harness.Ui.Run(() => Selection.Taking);
         _primary.Taken.ShouldBeEmpty();
     }
 

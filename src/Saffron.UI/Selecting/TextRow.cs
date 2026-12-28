@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Saffron.UI.Controls;
 
@@ -9,6 +10,8 @@ namespace Saffron.UI.Selecting;
 /// </summary>
 public abstract class TextRow : ObservableObject
 {
+    private static readonly PropertyChangedEventArgs SelectedChanged = new(nameof(Selected));
+
     /// <summary>The row takes no room: it is of a reply that has no words.</summary>
     internal bool DrawsNothing { get; set; }
 
@@ -31,8 +34,19 @@ public abstract class TextRow : ObservableObject
     internal RowSelection? Selected
     {
         get;
-        set => SetProperty(ref field, value);
+        set
+        {
+            // By hand: all of a file is a hundred thousand of these at once, and most have nobody listening.
+            if (field != value)
+            {
+                field = value;
+                OnPropertyChanged(SelectedChanged);
+            }
+        }
     }
+
+    /// <summary>The last selection that it was in, for <see cref="ThreadSelection"/> alone: which rows are in it no more, without looking each one up.</summary>
+    internal int SelectedAt { get; set; }
 }
 
 /// <summary>What a page or a panel says around its lists, as one row: its view fills it, and draws from it.</summary>

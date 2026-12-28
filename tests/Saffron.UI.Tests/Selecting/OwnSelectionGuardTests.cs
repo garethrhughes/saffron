@@ -21,7 +21,7 @@ public sealed partial class OwnSelectionGuardTests
         "src/Saffron.Platform.Linux/Corrections/LabelHasNoTextSelection.cs",
     ];
 
-    [GeneratedRegex(@"SetSelectable\(|\bSelectable = true|\.SelectRegion\(|IsTextSelectionEnabled")]
+    [GeneratedRegex(@"SetSelectable\s*\((?!\s*false\b)|\bSelectable\s*=(?!=)\s*(?!false\b|new SelectablePlace\b|PlaceFor\b)\S|SelectRegion\s*\(|IsTextSelectionEnabled|new\s+(?:Gtk\.)?TextView\b|\bTextView\.New\w*\(")]
     private static partial Regex OwnSelection { get; }
 
     [Fact]
@@ -44,6 +44,35 @@ public sealed partial class OwnSelectionGuardTests
         string[] found = [.. sources.Where(file => OwnSelection.IsMatch(File.ReadAllText(Path.Combine(root, file))))];
 
         found.ShouldBe(Named, ignoreOrder: true);
+    }
+
+    [Theory]
+    [InlineData("label.Selectable = isOn;", true)]
+    [InlineData("label.Selectable=true;", true)]
+    [InlineData("new Gtk.Label { Selectable = true }", true)]
+    [InlineData("label.SetSelectable(isOn);", true)]
+    [InlineData("label.SelectRegion (0, 1);", true)]
+    [InlineData("var view = new Gtk.TextView();", true)]
+    [InlineData("Gtk.TextView.New()", true)]
+    [InlineData("label.Selectable = false;", false)]
+    [InlineData("label.SetSelectable(false);", false)]
+    [InlineData("if (label.Selectable == isOn)", false)]
+    [InlineData("Selectable = new SelectablePlace(Selection);", false)]
+    public void The_guard_sees_each_way_to_ask(string source, bool isAsking) => OwnSelection.IsMatch(source).ShouldBe(isAsking);
+
+    /// <summary>
+    /// AC-21: a value that Show shows stands on the page of an imported connection, and no page of Settings has a selection. One that gets one needs a test that such a value
+    /// is in no part of it.
+    /// </summary>
+    [Fact]
+    public void No_page_of_Settings_has_a_selection()
+    {
+        string settings = Path.Combine(Path.GetDirectoryName(Here())!, "..", "..", "..", "src", "Saffron.UI", "Settings");
+        string[] sources = [.. Directory.EnumerateFiles(settings, "*.*", SearchOption.AllDirectories).Select(File.ReadAllText)];
+
+        sources.ShouldContain(static source => source.Contains("ConnectionSentences.ShowIt", StringComparison.Ordinal));
+        sources.ShouldAllBe(static source => !source.Contains("SelectableLabel", StringComparison.Ordinal) && !source.Contains("TextSurface", StringComparison.Ordinal)
+            && !source.Contains("SelectablePlace", StringComparison.Ordinal));
     }
 
     /// <summary>AC-8a and AC-25: a record prints all it has, so one that has text says its own name instead.</summary>
