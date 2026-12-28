@@ -224,6 +224,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     private readonly Commands.ToolchainSettingsService _toolchains;
     private readonly Commands.Registry.RegistrySettingsService _registries;
     private readonly RunSettingsService _runSettings;
+    private readonly Projects.ProjectSettingsService _projectSettings;
     private readonly Saffron.Core.Shells.UserShells _shells;
     private readonly WindowSizesService _windowSizes;
 
@@ -358,6 +359,8 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             Logger = loggers.CreateLogger<Connections.ConnectionSettingsService>(),
         });
         _changes = new Changes.ChangesService(catalog, _git, options.Paths, time, options.Changes, loggers.CreateLogger<Changes.ChangesService>());
+        _projectSettings = new Projects.ProjectSettingsService(
+            store, _projects, _threads.ReadCommandsFileAsync, new Saffron.Core.Commits.PushSwitches(store, time, Saffron.Core.Commits.PushSwitches.MyCheckoutPrefix));
         _workspace = new WorkspaceService(store, catalog, _settings, _threads, _projects, _connectionsPage.Answers.RemoveProjectAsync, _git, _notices, _lifecycle, time, loggers.CreateLogger<WorkspaceService>());
     }
 
@@ -395,6 +398,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
 
     /// <summary>How many threads work at once, and the notifications switch (feature 0037, AC-8).</summary>
     public IRunSettings RunSettings => _runSettings;
+
+    /// <summary>A project's commands and where its new threads run, for Settings, Projects (feature 0047, round D).</summary>
+    public IProjectSettings ProjectSettings => _projectSettings;
 
     /// <summary>The sizes the user gave the window's parts (feature 0044, AC-2).</summary>
     public Contracts.Windowing.IWindowSizes WindowSizes => _windowSizes;

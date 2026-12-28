@@ -204,7 +204,7 @@ internal sealed partial class ProjectService(
         }
 
         DateTimeOffset now = time.GetUtcNow();
-        await store.WriteAsync(new WriteCommand([new DeleteProject(project.Id), new SetDraft("project:" + project.Id, string.Empty, now)], Flush: true), cancellationToken).ConfigureAwait(false);
+        await store.WriteAsync(new WriteCommand([new DeleteProject(project.Id), new SetDraft("project:" + project.Id, string.Empty, now), new SetSetting(Commits.PushSwitches.MyCheckoutPrefix + project.Id, ValueJson: null, now)], Flush: true), cancellationToken).ConfigureAwait(false);
         lock (catalog.Gate)
         {
             _projects.Remove(project);
@@ -278,6 +278,16 @@ internal sealed partial class ProjectService(
         return await ReadCommandsAsync(project.Id, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// The user asked for it in Settings (feature 0047, round D): the project's files are looked at whatever their fingerprint, and only what Saffron detected is
+    /// replaced. False when that failed; what was stored is then as it was.
+    /// </summary>
+    public async Task<bool> DetectAgainAsync(ProjectRecord project, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        return await DetectAndStoreAsync(project, cancellationToken, namesInLog: false).ConfigureAwait(false);
+    }
+
     /// <summary>Completes when every detection that adding a project began has ended (feature 0034): the engine stops after them.</summary>
     public Task EndDetectionsAsync()
     {
@@ -328,7 +338,9 @@ internal sealed partial class ProjectService(
     /// A line that breaks <c>commands.yml</c>'s rules is dropped. A detection that fails stores nothing and is logged by its
     /// event id and the failure's type only (AC-12): never a line, a path or a file's content.
     /// </summary>
-    private async Task DetectAndStoreAsync(ProjectRecord project, CancellationToken cancellationToken)
+    /// <param name="namesInLog">False when Settings asked: no name is logged then (D-S9).</param>
+    /// <returns>Whether what was found is stored.</returns>
+    private async Task<bool> DetectAndStoreAsync(ProjectRecord project, CancellationToken cancellationToken, bool namesInLog = true)
     {
         ProjectCommandDetection detection;
         try
@@ -338,7 +350,7 @@ internal sealed partial class ProjectService(
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
             DetectionFailed(logger, "detect", failure.GetType().Name);
-            return;
+            return false;
         }
 
         List<ProjectCommandLine> usable = [];
@@ -358,12 +370,13 @@ internal sealed partial class ProjectService(
         catch (StoreWriteException failure)
         {
             DetectionFailed(logger, "store", failure.GetType().Name);
-            return;
+            return false;
         }
 
         string toolchain = ToolchainForLog(detection.Toolchain);
-        string names = string.Join(',', usable.Select(command => command.Name));
+        string names = namesInLog ? string.Join(',', usable.Select(command => command.Name)) : "found again";
         Detected(logger, usable.Count == 0 ? "none" : "detected", toolchain, names, detection.Commands.Count - usable.Count);
+        return true;
     }
 
     /// <summary>The toolchain as the log names it: a short plain word, or "other" for anything else a detector gave.</summary>
