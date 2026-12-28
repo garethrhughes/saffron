@@ -45,4 +45,28 @@ public sealed class PermissionEventProjectionTests
 
         row.Fields.Select(field => field.Name + "=" + field.Value).ShouldBe(["kind=rounds_exhausted", "outcome=accept", "by=user", "note_chars=0"]);
     }
+
+    [Fact]
+    public void A_decision_of_the_checkers_never_shows_its_reason()
+    {
+        // Feature 0046, AC-13.
+        string payload = JsonSerializer.Serialize(
+            new DecisionPayload("c1", null, "deny", "checker", null, null, 0, null) { Command = true, Checker = new CheckedPayload(Allowed: false, Canary), CommandKey = Canary }, EventJson.Default.DecisionPayload);
+
+        EventLogRow row = EventProjection.ToRow(new StoredEvent("t1", 8, "step", EventKinds.Decision, At, payload, RefSeq: 6));
+
+        row.Fields.ShouldContain(field => field.Name == "by" && field.Value == "checker");
+        row.Fields.ShouldNotContain(field => field.Value.Contains(Canary, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_turn_of_the_checkers_switch_shows_the_model_and_whether_it_was_tested()
+    {
+        Fields(new CheckerSwitchedPayload(On: true, "large", Untested: true)).ShouldBe(["on=true", "model=large", "untested=true"]);
+        Fields(new CheckerSwitchedPayload(On: false)).ShouldBe(["on=false"]);
+
+        static IEnumerable<string> Fields(CheckerSwitchedPayload switched) =>
+            EventProjection.ToRow(new StoredEvent("t1", 8, null, EventKinds.CheckerSwitched, At, JsonSerializer.Serialize(switched, EventJson.Default.CheckerSwitchedPayload)))
+                .Fields.Select(field => field.Name + "=" + field.Value);
+    }
 }

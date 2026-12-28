@@ -23,7 +23,7 @@ namespace Saffron.Core.Threads;
 /// </summary>
 internal sealed partial class ThreadEngine
 {
-    private const string Allow = "allow";
+    internal const string Allow = "allow";
     private const string Deny = "deny";
     private const string ScopeOnce = "once";
     private const string ScopeAlways = "always";
@@ -122,7 +122,7 @@ internal sealed partial class ThreadEngine
                 entry, EventKinds.Decision,
                 Decision(
                     pending.CallId, pending.RequestSeq, allowed ? Allow : Deny, PermissionBy.User, added?.Id ?? (given is ThreadAllowance named ? PermissionRules.Allowance(named) : allowedTool is not null ? PermissionRules.ConnectionAllowance : accepted is not null ? PermissionRules.ConnectionAllowed : null),
-                    allowed ? scope : null, kept, asksNetwork ? network : null),
+                    allowed ? scope : null, kept, asksNetwork ? network : null, isCommand: pending is { Command: not null, Connection: null }, pending.CommandKey),
                 stepExecutionId: null, refSeq: pending.CallSeq);
             ops.Add(new AppendEvent(decided));
             if (added is not null)
@@ -149,6 +149,12 @@ internal sealed partial class ThreadEngine
                 // Feature 0039, AC-18: the card told the user that the earlier call may have taken effect, and they went on.
                 told = [.. entry.CutOffConnectionCalls.Where(cut => cut.Value == repeated.Key).Select(cut => cut.Key)];
                 ops.AddRange(told.Select(seq => new ForgetConnectionCall(entry.Id, seq)));
+            }
+
+            if (!allowed || (asksNetwork && !network))
+            {
+                // The checker's answer to another request, on its way now, was given without this no.
+                entry.UserDenials++;
             }
 
             decision = allowed ? new PermissionAllowed { Network = network } : new PermissionDenied(PermissionMessages.UserDenied(kept));
@@ -455,32 +461,8 @@ internal sealed partial class ThreadEngine
         // A large input goes to a blob before the event that names it is queued (feature 0002, section 4.3).
         BlobWrite? blob = known ? null : WriteBlob(entry, request.InputJson);
 
-        // Feature 0034, AC-6: only a listed project command can earn a thread rule; feature 0026, round 3 (infosec R2-1): one
-        // from the project's file only while the last commit lists it too.
-        // Review round 2, Minor 5: of the listed commands whose line an agent's call runs, the first that can be offered the
-        // thread rule, or else the first.
-        IReadOnlyList<Projects.ProjectCommand> candidates = runStep is null
-            ? ListedCommandsOf(entry, request, folders)
-            : ListedByName(entry, runStep.Source.ProjectCommand) is Projects.ProjectCommand byName ? [byName] : [];
-        Projects.ProjectCommand? named = candidates.Count > 0 ? candidates[0] : null;
-        LastCommit? lastCommit = null;
-        bool committed = false;
-        foreach (Projects.ProjectCommand candidate in candidates)
-        {
-            LastCommit? candidateCommit = candidate.Source == Projects.ProjectCommandSource.Repository && request.Command is string line
-                ? await LastCommitOfAsync(entry, candidate.Name, line, cancellationToken).ConfigureAwait(false)
-                : null;
-            if (OffersThreadRule(candidate, candidateCommit))
-            {
-                (named, lastCommit, committed) = (candidate, candidateCommit, true);
-                break;
-            }
-
-            if (ReferenceEquals(candidate, named))
-            {
-                lastCommit = candidateCommit;
-            }
-        }
+        Checking? checking = null;
+        string? outcome = null;
         PendingApproval? pending = null;
         PermissionEvaluation evaluation;
         OwedNotification owed = default;
@@ -488,16 +470,42 @@ internal sealed partial class ThreadEngine
         bool moved = false;
         try
         {
-            ValueTask written;
-            using (entry.Enter())
-            {
-                if (entry.Turn != turn || turn.Token.IsCancellationRequested || entry.Deleted)
+            (Projects.ProjectCommand? named, LastCommit? lastCommit, bool committed) = await ProjectLineOfAsync(entry, request, runStep, folders, cancellationToken).ConfigureAwait(false);
+            checking = await CheckFirstAsync(
+                entry, turn, stepExecutionId, request, runStep, folders,
+                ops =>
                 {
-                    // The turn is over or ending: nothing is decided for it, and nothing runs.
-                    return new PermissionDenied(PermissionMessages.Stopped);
-                }
+                    PermissionEvaluation first = Rules();
+                    if (first.Outcome == PermissionOutcome.Ask)
+                    {
+                        Opened(ops);
+                    }
 
-                List<WriteOp> ops = [];
+                    return first;
+                },
+                cancellationToken).ConfigureAwait(false);
+            if (checking is not null)
+            {
+                // What the last commit lists may have changed while it decided.
+                try
+                {
+                    (named, lastCommit, committed) = await ProjectLineOfAsync(entry, request, runStep, folders, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !turn.Token.IsCancellationRequested)
+                {
+                    // The runtime gave up after the answer: as when it does before it (CheckFirstAsync).
+                    outcome = CheckerOutcomes.GaveUp;
+                    await ExpireCheckAsync(entry, turn, stepExecutionId, request.CallId).ConfigureAwait(false);
+                    throw;
+                }
+            }
+
+            PermissionEvaluation Rules() => PermissionEngine.Evaluate(
+                request, granted, entry.Rules ?? [], commandsUnavailable, AskFolders(entry), workflowRun: runStep is not null, folders, committed ? named!.Name : null,
+                allowances: [.. entry.Allowances], systemProgram: ProgramLookup.Resolves);
+
+            OpenToolCall Opened(List<WriteOp> ops)
+            {
                 // Feature 0034, AC-9: a run step's row says where its project command came from; review round 2, suggestion 8: so does
                 // an agent's call of a listed line that is the project's command, as its card does.
                 ProjectCommandOrigin? origin = runStep is not null
@@ -512,21 +520,42 @@ internal sealed partial class ThreadEngine
                     entry.OpenCalls[request.CallId] = call;
                 }
 
+                return call;
+            }
+
+            ValueTask written;
+            using (entry.Enter())
+            {
+                if (entry.Turn != turn || turn.Token.IsCancellationRequested || entry.Deleted)
+                {
+                    // The turn is over or ending: nothing is decided for it, and nothing runs.
+                    outcome = CheckerOutcomes.Stopped;
+                    return new PermissionDenied(PermissionMessages.Stopped);
+                }
+
+                List<WriteOp> ops = [];
+                OpenToolCall call = Opened(ops);
+
                 // Feature 0026, AC-4 (round 2): an agent's call of a listed line is the project's command, as a run step's is; round 3:
                 // only while the last commit lists it, or it is asked as an ordinary command (a run step's, every time).
                 RunCommandSource? source = runStep?.Source
                     ?? (committed ? new RunCommandSource(Text.HiddenCharacters.Replace(named!.Name), AgentOrigin.Project) { Origin = Projects.ProjectCommandSets.OriginOf(named.Source) } : null);
-                evaluation = PermissionEngine.Evaluate(
-                    request, granted, entry.Rules ?? [], commandsUnavailable, AskFolders(entry), workflowRun: runStep is not null, folders, committed ? named!.Name : null,
-                    allowances: [.. entry.Allowances], systemProgram: ProgramLookup.Resolves);
-                if (evaluation.Outcome == PermissionOutcome.Ask)
+                evaluation = Rules();
+                outcome = checking is null ? null : Settled(entry, checking, evaluation);
+                if (outcome is CheckerOutcomes.Allowed or CheckerOutcomes.Refused)
                 {
+                    DecideByChecker(entry, request, call, evaluation, checking!, outcome == CheckerOutcomes.Allowed, stepExecutionId, ops);
+                }
+                else if (evaluation.Outcome == PermissionOutcome.Ask)
+                {
+                    entry.CheckerNotes.Remove(request.CallId);
                     StoredEvent asked = NewEvent(
                         entry, EventKinds.Request,
                         JsonSerializer.Serialize(
                             new RequestPayload(request.CallId, request.Tool, ApprovalReason, evaluation.Rule, Snake(evaluation.Offer!.Kind.ToString()), evaluation.Offer.Words)
                             {
                                 Allowance = evaluation.Offer.Allowance is ThreadAllowance offered ? PermissionRules.AllowanceName(offered) : null,
+                                Checker = outcome,
                             },
                             EventJson.Default.RequestPayload),
                         stepExecutionId, refSeq: call.Seq);
@@ -536,16 +565,23 @@ internal sealed partial class ThreadEngine
                         CardSentence(evaluation, listedLine: runStep is null && committed, lastCommit),
                         evaluation.Offer!.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, source, evaluation.Offer.Allowance, StartFolderOf(folders))
                     {
+                        Checker = CardNoteOf(outcome, checking),
+
                         // Drawn letter for letter, what looks like a code in it is the command's own.
                         InputMayHoldCodes = input != (request.Command ?? request.Target),
                         ReachesAbstractSockets = evaluation.Rule == PermissionRules.Network && !commands.NetworkRunsScopeAbstractSockets,
                     };
-                    pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), request.Effect);
+                    pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), request.Effect, folders is null ? null : KeyOf(request, folders));
                     (row, owed, moved) = AskUser(entry, pending, asked, ops);
                 }
                 else
                 {
                     bool allowed = evaluation.Outcome == PermissionOutcome.Allow;
+                    if (entry.CheckerNotes.Remove(request.CallId))
+                    {
+                        RepostOpenRow(entry, request.CallId);
+                    }
+
                     ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, Decision(request.CallId, null, allowed ? Allow : Deny, evaluation.By!, evaluation.Rule, null, null), stepExecutionId, refSeq: call.Seq)));
                     if (!allowed)
                     {
@@ -591,10 +627,35 @@ internal sealed partial class ThreadEngine
             await TakeBackRequestAsync(entry, turn, pending, owed, moved).ConfigureAwait(false);
             throw;
         }
+        catch when (outcome is CheckerOutcomes.Allowed or CheckerOutcomes.Refused)
+        {
+            // AC-12: an answer that isn't stored lets nothing run, and its row doesn't say that it did.
+            TakeBackAnswer(entry, turn, request.CallId);
+            throw;
+        }
+        finally
+        {
+            if (checking is not null)
+            {
+                // The next request is looked at once this one's decision, or its request to the user, is in the database.
+                checking.Leave();
+                LogCheck(entry, checking, outcome ?? CheckerOutcomes.Failed);
+            }
+        }
 
         if (pending is not null && !pending.Saved.TrySetResult(true))
         {
             await WriteClosedAsync(entry, pending, stepExecutionId).ConfigureAwait(false);
+        }
+
+        if (outcome is CheckerOutcomes.Allowed)
+        {
+            return new PermissionAllowed { NamedHosts = checking!.Hosts.Count > 0 ? checking.Hosts : null };
+        }
+
+        if (outcome is CheckerOutcomes.Refused)
+        {
+            return new PermissionDenied(PermissionMessages.CheckerRefused(checking!.Reason!));
         }
 
         if (pending is null)
@@ -613,6 +674,41 @@ internal sealed partial class ThreadEngine
 
         await NotifyAsync(entry, owed).ConfigureAwait(false);
         return await WaitForAnswerAsync(entry, turn, pending, stepExecutionId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The project's command that a request runs, and whether it is offered the thread's rule: what the card, the row and the rules go by.</summary>
+    private readonly record struct ProjectLine(Projects.ProjectCommand? Named, LastCommit? Commit, bool Committed);
+
+    private async Task<ProjectLine> ProjectLineOfAsync(ThreadEntry entry, PermissionRequest request, RunStepAsk? runStep, CommandFolders? folders, CancellationToken cancellationToken)
+    {
+        // Feature 0034, AC-6: only a listed project command can earn a thread rule; feature 0026, round 3 (infosec R2-1): one
+        // from the project's file only while the last commit lists it too.
+        // Review round 2, Minor 5: of the listed commands whose line an agent's call runs, the first that can be offered the
+        // thread rule, or else the first.
+        IReadOnlyList<Projects.ProjectCommand> candidates = runStep is null
+            ? ListedCommandsOf(entry, request, folders)
+            : ListedByName(entry, runStep.Source.ProjectCommand) is Projects.ProjectCommand byName ? [byName] : [];
+        Projects.ProjectCommand? named = candidates.Count > 0 ? candidates[0] : null;
+        LastCommit? lastCommit = null;
+        bool committed = false;
+        foreach (Projects.ProjectCommand candidate in candidates)
+        {
+            LastCommit? candidateCommit = candidate.Source == Projects.ProjectCommandSource.Repository && request.Command is string line
+                ? await LastCommitOfAsync(entry, candidate.Name, line, cancellationToken).ConfigureAwait(false)
+                : null;
+            if (OffersThreadRule(candidate, candidateCommit))
+            {
+                (named, lastCommit, committed) = (candidate, candidateCommit, true);
+                break;
+            }
+
+            if (ReferenceEquals(candidate, named))
+            {
+                lastCommit = candidateCommit;
+            }
+        }
+
+        return new ProjectLine(named, lastCommit, committed);
     }
 
     /// <summary>
@@ -642,6 +738,13 @@ internal sealed partial class ThreadEngine
         return (row, owed, Moved: row is not null);
     }
 
+    /// <summary>The command's row reads denied, and says that Saffron couldn't save its request. Under the thread's lock.</summary>
+    private static void SayNotSaved(ThreadEntry entry, string callId, long callSeq)
+    {
+        entry.SaffronSays[callId] = new RowWords(PermissionMessages.RequestNotSaved, Commands.RefusalLines.RequestNotSaved);
+        PostWaitingRow(entry, callSeq, ToolCallStatus.Denied, PermissionMessages.RequestNotSaved, why: Commands.RefusalLines.RequestNotSaved);
+    }
+
     /// <summary>
     /// Issue #55: a request the store refused waits for nobody. The caller's exception ends the agent's call, so nothing runs; here
     /// its card goes, its row reads denied, and the thread works on unless another request still waits. No decision is written for it, as
@@ -659,8 +762,7 @@ internal sealed partial class ThreadEngine
             // Once its turn is over the thread's state and rows are the end's, or the next turn's: a gate can be asking by now.
             if (entry.Turn == turn)
             {
-                entry.SaffronSays[refused.CallId] = new RowWords(PermissionMessages.RequestNotSaved, Commands.RefusalLines.RequestNotSaved);
-                PostWaitingRow(entry, refused.CallSeq, ToolCallStatus.Denied, PermissionMessages.RequestNotSaved, why: Commands.RefusalLines.RequestNotSaved);
+                SayNotSaved(entry, refused.CallId, refused.CallSeq);
                 List<WriteOp> ops = [];
                 row = BackToWorkingIfNoneWait(entry, ops);
                 PostCard(entry);
@@ -872,7 +974,7 @@ internal sealed partial class ThreadEngine
     /// What a workflow's <c>run</c> step's card names (feature 0016, section 6): the workflow, cleaned of hidden characters
     /// (infosec L-2, final review), and where the command came from (L-1).
     /// </summary>
-    private sealed record RunStepAsk(string Workflow, RunCommandSource Source);
+    private sealed record RunStepAsk(string Workflow, RunCommandSource Source, WorkflowOwner Owner);
 
     /// <summary>No timeout (AC-5): only the user, the runtime giving up, or the turn stopping ends the wait.</summary>
     private async Task<PermissionDecision> WaitForAnswerAsync(ThreadEntry entry, ActiveTurn turn, PendingApproval pending, string stepExecutionId, CancellationToken cancellationToken)
@@ -1044,9 +1146,11 @@ internal sealed partial class ThreadEngine
         }
     }
 
+    /// <param name="commandKey">With <paramref name="isCommand"/>, what the command is known by again.</param>
+    /// <param name="isCommand">For the user's own answer to a command's card (feature 0046, AC-15).</param>
     /// <param name="network">For the user's answer to a network card (feature 0024, AC-6): whether they granted it; null otherwise.</param>
-    private static string Decision(string callId, long? requestSeq, string outcome, string by, string? rule, string? scope, string? note, bool? network = null) =>
-        JsonSerializer.Serialize(new DecisionPayload(callId, requestSeq, outcome, by, rule, scope, note?.Length ?? 0, note, Network: network), EventJson.Default.DecisionPayload);
+    private static string Decision(string callId, long? requestSeq, string outcome, string by, string? rule, string? scope, string? note, bool? network = null, bool isCommand = false, string? commandKey = null) =>
+        JsonSerializer.Serialize(new DecisionPayload(callId, requestSeq, outcome, by, rule, scope, note?.Length ?? 0, note, Network: network) { Command = isCommand ? true : null, CommandKey = isCommand ? commandKey : null }, EventJson.Default.DecisionPayload);
 
     /// <summary>The turn's run on the hub (section 2.4); a hub that refuses throws, and the adapter fails the turn closed.</summary>
     private BridgeRun OpenBridge(RunId run, IBridgeHandler handler, IReadOnlyList<OfferedTool>? tools = null) => hub.Open(run, handler, tools);

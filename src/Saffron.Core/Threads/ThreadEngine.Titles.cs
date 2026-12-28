@@ -116,7 +116,7 @@ internal sealed partial class ThreadEngine
                 Timeouts = new TurnTimeouts(TitlePatience, TitlePatience),
             };
             called = true;
-            TitleReply? reply = await provider.TitleAsync(request, new TitleHost(this, entry), linked.Token).ConfigureAwait(false);
+            TitleReply? reply = await provider.TitleAsync(request, new SmallCallHost(this, entry), linked.Token).ConfigureAwait(false);
             // A provider with no such operation made nothing to remove.
             called = reply is not null;
             (outcome, code) = await OutcomeAsync(entry, task, reply, stopped, patience.Token).ConfigureAwait(false);
@@ -229,15 +229,15 @@ internal sealed partial class ThreadEngine
         return TitleOutcomes.Named;
     }
 
-    /// <summary>The title call's host: the credential as a turn reads it, its process recorded against the thread, no bridge and every tool refused.</summary>
-    private sealed class TitleHost(ThreadEngine engine, ThreadEntry entry) : ITurnHost
+    /// <summary>The host of a title call and of the checker's: the credential as a turn reads it, its process recorded against the thread, no bridge and every tool refused.</summary>
+    private sealed class SmallCallHost(ThreadEngine engine, ThreadEntry entry) : ITurnHost
     {
         public ValueTask<Secrets.SecretReadResult> ReadCredentialAsync(CredentialKind kind, CancellationToken cancellationToken) => engine.ReadCredentialAsync(kind, cancellationToken);
 
         public ValueTask<PermissionDecision> RequestPermissionAsync(PermissionRequest request, CancellationToken cancellationToken) =>
-            ValueTask.FromResult<PermissionDecision>(new PermissionDenied("No tool is given to the title call."));
+            ValueTask.FromResult<PermissionDecision>(new PermissionDenied("No tool is given to this call."));
 
-        public BridgeRun OpenBridge(RunId run, IBridgeHandler handler) => throw new InvalidOperationException("The title call has no bridge.");
+        public BridgeRun OpenBridge(RunId run, IBridgeHandler handler) => throw new InvalidOperationException("This call has no bridge.");
 
         public ValueTask NoteProcessAsync(ProcessMark mark, CancellationToken cancellationToken) => engine.NoteProcessAsync(entry, mark);
 

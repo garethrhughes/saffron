@@ -49,6 +49,10 @@ public static class RegistryAddresses
         };
     }
 
+    /// <summary>Whether any of <paramref name="addresses"/> is on one of <paramref name="networks"/>, an IPv4 address in an IPv6 one judged as itself.</summary>
+    public static bool AnyOn(IReadOnlyList<IPNetwork> networks, IReadOnlyList<IPAddress> addresses) =>
+        addresses.Select(address => address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).Any(address => networks.Any(network => network.Contains(address)));
+
     private static bool IsReachableV4(ReadOnlySpan<byte> bytes)
     {
         uint value = (uint)(bytes[0] << 24 | bytes[1] << 16 | bytes[2] << 8 | bytes[3]);

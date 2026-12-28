@@ -14,7 +14,7 @@ internal enum StopReason { None, Pause, Delete, StorageFailed, Quit }
 /// A call that waits for the user (feature 0003, section 6.1): the request event, the call's row, what the card
 /// shows, what Always allow would store, and the answer the bridge handler waits for.
 /// </summary>
-internal sealed class PendingApproval(long requestSeq, long callSeq, string callId, ApprovalCard card, Permissions.CommandOffer offer, string? command, long askedAt, Providers.ToolEffect effect)
+internal sealed class PendingApproval(long requestSeq, long callSeq, string callId, ApprovalCard card, Permissions.CommandOffer offer, string? command, long askedAt, Providers.ToolEffect effect, string? commandKey = null)
 {
     public long RequestSeq { get; } = requestSeq;
 
@@ -31,6 +31,9 @@ internal sealed class PendingApproval(long requestSeq, long callSeq, string call
     public Permissions.CommandOffer Offer { get; } = offer;
 
     public string? Command { get; } = command;
+
+    /// <summary>For a command, what the checker knows it by again (<see cref="CheckerHistory.KeyOf"/>); null for any other.</summary>
+    public string? CommandKey { get; } = commandKey;
 
     /// <summary>The clock's timestamp when the user was asked.</summary>
     public long AskedAt { get; } = askedAt;
@@ -268,6 +271,27 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// Set once, as the thread is made; read under <see cref="Gate"/> by deletion and quit, which stop it and wait for it.
     /// </summary>
     public TitleCall? Naming { get; set; }
+
+    /// <summary>What the user turned the checker on with (feature 0046, AC-1); null while it is off, as in every new thread. A new record each time it is turned on.</summary>
+    public ThreadCheckerRecord? Checker { get; set; }
+
+    /// <summary>One change of <see cref="Checker"/> at a time. Never disposed: no wait handle is ever asked of it.</summary>
+    public SemaphoreSlim CheckerSwitching { get; } = new(1, 1);
+
+    /// <summary>The exact model a reply named where another was expected, for the user to confirm; with the alias it was asked by.</summary>
+    public (string Alias, string Model)? CheckerReported { get; set; }
+
+    /// <summary>The check under way, or the last one.</summary>
+    public CheckCall? Check { get; set; }
+
+    /// <summary>When it completes, the thread's one place for a check is free (AC-12b). Never faults.</summary>
+    public Task LastChecking { get; set; } = Task.CompletedTask;
+
+    /// <summary>How often the user said no to a command since the thread was loaded: a check under way when it goes up is of no use any more.</summary>
+    public int UserDenials { get; set; }
+
+    /// <summary>What each open call's row says of the checker, by call id: its answer, or null while it decides.</summary>
+    public Dictionary<string, CheckedPayload?> CheckerNotes { get; } = new(StringComparer.Ordinal);
 
     public DateTimeOffset CreatedAt { get; } = createdAt;
 

@@ -343,6 +343,9 @@ public sealed record ToolCallItem(
     /// </summary>
     public CommandRun? Run { get; init; }
 
+    /// <summary>Feature 0046, AC-13 and AC-17: for a command, what the checker is doing or did with it; null when it wasn't asked or left it to the user.</summary>
+    public CheckerNote? Checker { get; init; }
+
     /// <summary>
     /// Feature 0047, round D: what Saffron itself says under the row, in place of <see cref="Tail"/>: why it didn't run the call, or that it couldn't read how a command
     /// ended (<see cref="CommandState.Unknown"/>). Null for any other row: words from a command's output are never here (D-S23).
@@ -351,6 +354,53 @@ public sealed record ToolCallItem(
 
     /// <summary>Feature 0047, DQ-276: for a search with a filter, its two parts as they are drawn; null for any other call.</summary>
     public SearchShown? Search { get; init; }
+}
+
+/// <summary>What the model that answers approvals for the user did with a command (feature 0046; ADR 0086).</summary>
+/// <param name="Reason">Its words, not Saffron's: one line of plain text, hidden characters as codes. Null while it decides.</param>
+/// <param name="Hosts">For an allowed command that asked for the network, the only hosts it could reach beside the user's registries, on one line; null for any other.</param>
+public sealed record CheckerNote(CheckerDecision Decision, string? Reason = null, string? Hosts = null)
+{
+    /// <summary>Its decision alone: a log must never hold the reason.</summary>
+    public override string ToString() => $"{nameof(CheckerNote)} {Decision}";
+}
+
+public enum CheckerDecision { Deciding, Allowed, Refused }
+
+/// <summary>Why a card came to the user in a thread where the checker answers (feature 0046, AC-10 and AC-14 to AC-16).</summary>
+public enum CheckerCardReason
+{
+    /// <summary>No answer in time, one Saffron couldn't read, or a provider that failed, declined or can't be used.</summary>
+    CouldNotAnswer,
+
+    /// <summary>It said that the user should decide.</summary>
+    LeftToYou,
+
+    /// <summary>It refused a workflow's own step, which has no agent to tell.</summary>
+    RefusedStep,
+
+    /// <summary>It refused so much since the user last answered that the next request is theirs.</summary>
+    RefusedOften,
+
+    /// <summary>It refused this command, or another one for the network, since the user last answered.</summary>
+    RefusedBefore,
+
+    /// <summary>It answered so many since the user last did that they are asked for one.</summary>
+    AnsweredMany,
+
+    /// <summary>The model isn't the one the user turned the switch on with, or none can be used: they have to confirm it.</summary>
+    ConfirmModel,
+}
+
+/// <summary>What a card says of the checker (feature 0046).</summary>
+/// <param name="Reason">Its words, as <see cref="CheckerNote.Reason"/>; null when it gave none.</param>
+/// <param name="Refused">The newest of what it refused since the user last let a command through or sent a message, oldest first.</param>
+public sealed record CheckerCardNote(CheckerCardReason Why, string? Reason, IReadOnlyList<CheckerRefusal> Refused);
+
+/// <param name="Command">As a card draws one.</param>
+public sealed record CheckerRefusal(string Command, string Reason)
+{
+    public override string ToString() => nameof(CheckerRefusal);
 }
 
 /// <summary>A search's target as its row draws it; <see cref="ToolCallItem.Target"/> has the filter as it was sent. On one line, cleaned, as that is.</summary>
@@ -472,6 +522,9 @@ public sealed record ApprovalCard(
 {
     /// <summary>Feature 0039, AC-7: the call is one of a connection's tool, and <see cref="Input"/> exactly what would be sent; null for any other.</summary>
     public ConnectionAsk? Connection { get; init; }
+
+    /// <summary>Feature 0046: why the checker didn't decide this; null where it isn't asked, and for what is never its to answer.</summary>
+    public CheckerCardNote? Checker { get; init; }
 
     /// <summary>What looks like a code in <see cref="Input"/> may be Saffron's, for a hidden character; false when it is the call's text letter for letter (feature 0048, AC-14).</summary>
     public bool InputMayHoldCodes { get; init; } = true;

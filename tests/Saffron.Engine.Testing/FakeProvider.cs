@@ -126,6 +126,23 @@ public sealed class FakeTurn
         return this;
     }
 
+    /// <summary>Runs a command as the adapter does: the call on the stream, the host's answer, and it as the call's result.</summary>
+    public FakeTurn Run(PermissionRequest request, List<CommandReply> replies)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        Emit(new ToolCallStarted(request.CallId, request.Tool, request.Effect, request.Target, request.InputJson, request.Verdict));
+        Host(async (host, cancellationToken) =>
+        {
+            CommandReply reply = await host.RunCommandAsync(request, timeout: null, cancellationToken).ConfigureAwait(false);
+            lock (replies)
+            {
+                replies.Add(reply);
+            }
+        });
+        _steps.Add(new FromReply(request.CallId, replies, _steps.OfType<FromReply>().Count()));
+        return this;
+    }
+
     /// <summary>The result of a check, from the reply it was given.</summary>
     internal sealed record FromReply(string CallId, List<CommandReply> Replies, int Index)
     {
@@ -484,6 +501,49 @@ public sealed class FakeProvider : IProvider
         return titles(request, host, cancellationToken);
     }
 
+    private readonly List<CheckRequest> _checkRequests = [];
+
+    /// <summary>What it says of its check call (feature 0046); null, the default, for a provider that can't answer approvals.</summary>
+    public CheckerSupport? Checker { get; set; }
+
+    /// <summary>What a check does, as <see cref="Titles"/> for a title call; null has no such operation.</summary>
+    public Func<CheckRequest, ITurnHost, CancellationToken, Task<CheckReply?>>? Checks { get; set; }
+
+    /// <summary>Every check made while <see cref="Checks"/> was set, in order.</summary>
+    public IReadOnlyList<CheckRequest> CheckRequests
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _checkRequests];
+            }
+        }
+    }
+
+    public Task<CheckReply?> CheckAsync(CheckRequest request, ITurnHost host, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (Checks is not { } checks)
+        {
+            return Task.FromResult<CheckReply?>(null);
+        }
+
+        lock (_gate)
+        {
+            _checkRequests.Add(request);
+        }
+
+        // As the adapter does, it makes the folders it is named and writes there what its runtime would.
+        Directory.CreateDirectory(request.WorkingDirectory);
+        Directory.CreateDirectory(request.ProviderStateDirectory);
+        File.AppendAllText(Path.Combine(request.ProviderStateDirectory, TranscriptFileName), request.Message + "\n");
+        return checks(request, host, cancellationToken);
+    }
+
+    /// <summary>The models it lists.</summary>
+    public IReadOnlyList<ModelInfo> Models { get; set; } = [new ModelInfo("fake-large", IsDefault: false), new ModelInfo("fake-default", IsDefault: true)];
+
     /// <summary>When set, <see cref="ModelsAsync"/> throws it: the CLI missing, not yet checked, or a script refused.</summary>
     public Exception? ModelsFailure { get; set; }
 
@@ -509,7 +569,7 @@ public sealed class FakeProvider : IProvider
 
         return ModelsFailure is Exception failure
             ? throw failure
-            : [new ModelInfo("fake-large", IsDefault: false), new ModelInfo("fake-default", IsDefault: true)];
+            : Models;
     }
 
     /// <summary>A pin as a resolution would make it; <paramref name="inode"/> tells two pins apart.</summary>

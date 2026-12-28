@@ -56,6 +56,15 @@ public sealed record SandboxPolicy(
     public IReadOnlyList<string> Registries { get; init; } = [];
 
     /// <summary>
+    /// Feature 0046, AC-6a: the hosts a network command names, when the checker let it run: its own proxy reaches them too, for this run alone. Never stored, logged or added to
+    /// the user's list.
+    /// </summary>
+    public IReadOnlyList<string> NamedHosts { get; init; } = [];
+
+    /// <summary>Whether the run gets a proxy where it can.</summary>
+    internal bool WantsProxy => !Network && (Registries.Count > 0 || NamedHosts.Count > 0);
+
+    /// <summary>
     /// Feature 0025, AC-2 and AC-6: this run's proxy socket on the host, in Saffron's own run folder, which the sandbox binds
     /// read-only at <see cref="Registry.RegistrySandbox.SocketInSandbox"/> and reaches through its forwarder. Set only by the
     /// command runner, with the proxy variables (<see cref="Registry.RegistrySandbox.WithProxy"/>); null for none.

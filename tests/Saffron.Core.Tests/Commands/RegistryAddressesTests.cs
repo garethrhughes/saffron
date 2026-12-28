@@ -97,4 +97,12 @@ public sealed class RegistryAddressesTests
     {
         RegistryAddresses.IsReachable(IPAddress.Parse("fe80::1%2")).ShouldBeFalse();
     }
+
+    [Theory]
+    [InlineData("198.51.99.7", true)]
+    [InlineData("::ffff:198.51.99.7", true)]
+    [InlineData("198.51.100.7", false)]
+    [InlineData("::ffff:198.51.100.7", false)]
+    public void An_IPv4_address_in_an_IPv6_one_is_on_the_network_it_is_on_itself(string address, bool on) =>
+        RegistryAddresses.AnyOn([IPNetwork.Parse("198.51.99.0/24")], [IPAddress.Parse(address)]).ShouldBe(on);
 }

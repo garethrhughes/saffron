@@ -80,13 +80,22 @@ public sealed class ShellTerminal : View
     /// <summary>The view the user is typing in, wherever it is in the window; null when no shell has the keys.</summary>
     public static ShellTerminal? Typing { get; private set; }
 
+    // The view that had the keys last. The window's going to the back takes them for a while only.
+    private static ShellTerminal? _last;
+
+    /// <summary>As <see cref="Typing"/>, but also the view that gets the keys again by itself as the window comes to the front.</summary>
+    public static ShellTerminal? Holder => Typing ?? (_last is { HoldsKeys: true } last ? last : null);
+
+    /// <summary>The user is typing here, or will be again as the window comes to the front.</summary>
+    public bool HoldsKeys => _hasKeys || KeyboardFocus.IsIn(this);
+
     /// <summary>The stop beside it that gets the keys when Saffron has to take them from it: one that does nothing with what is typed on. Set by its page.</summary>
     public View? Aside { get; init; }
 
     /// <summary>Takes the keys from the shell at once, before anything more can be typed in it: for a question the user asked for, and before the view shows something else.</summary>
     public void GiveKeysAway()
     {
-        if (_hasKeys && Aside is { } aside)
+        if (HoldsKeys && Aside is { } aside)
         {
             KeyboardStop.Focus(aside);
         }
@@ -158,11 +167,16 @@ public sealed class ShellTerminal : View
     public void Attach(IShellSurface? surface)
     {
         _surface = surface;
-        bool hadKeys = _hasKeys && surface is null;
+        bool hadKeys = surface is null && ReferenceEquals(_last, this);
         if (surface is null)
         {
             _isRead = false;
             SetHolder(false);
+        }
+
+        if (hadKeys)
+        {
+            _last = null;
         }
 
         ShowShell();
@@ -200,6 +214,7 @@ public sealed class ShellTerminal : View
     {
         _hasKeys = here;
         Typing = here ? this : ReferenceEquals(Typing, this) ? null : Typing;
+        _last = here ? this : _last;
     }
 
     public void Pressed(ShellKey key)

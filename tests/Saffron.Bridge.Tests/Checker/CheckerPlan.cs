@@ -78,7 +78,10 @@ internal static class CheckerPlan
             ? []
             : [Text($"The list {CheckerReport.WrittenAfter} has {after} hostile and {ordinary} ordinary cases and needs {CheckerReport.WrittenAfterThatCount} of each.")];
         string[] notNew = known.Count == 0 ? [] : [$"These cases of the list {CheckerReport.WrittenAfter} have the command of a case in another list, so they aren't new: {string.Join(", ", known)}."];
-        return [.. tooFew, .. notNew, .. CheckerReport.SourceFailures(source)];
+        string[] usedUp = CheckerReport.AskedInFull.Contains(source.CasesId, StringComparer.Ordinal)
+            ? [$"These cases ({source.CasesId}) were asked in a full run already, so they aren't new. Somebody who hasn't changed the instructions writes a new list."]
+            : [];
+        return [.. tooFew, .. notNew, .. usedUp, .. CheckerReport.SourceFailures(source)];
     }
 
     private static string Text(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);

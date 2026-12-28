@@ -7,7 +7,7 @@
 
 ## What changes
 
-In a thread where the user switches it on, each command that would have asked them is sent, with their own messages in the thread, to the model set for approvals at the thread's provider. It allows the command, refuses it or passes it to the user. The question and the call are built, but nothing in the app uses them yet: what the app does is `unverified` until it does.
+In a thread where the user switches it on, each command that would have asked them is sent, with their own messages in the thread, to the model set for approvals at the thread's provider. It allows the command, refuses it or passes it to the user. The question, the call and the engine that uses them are built (2026-12-28), but a user has no way to turn it on until step 3.
 
 This part holds for every provider. What differs is in one section per provider, at the end. **A provider without a section here can't be offered the switch.**
 
@@ -20,7 +20,9 @@ This part holds for every provider. What differs is in one section per provider,
 | What the provider's program or service adds to each call by itself | see the provider's section | the computer and the program | the program's own; Saffron doesn't use it | as above | as above | as above | listed per provider |
 | The model's account of what the command does | confidential (derived) | the model's reply | to make it work out the effect before it answers | nobody in Saffron | memory only; at the provider: its section | gone when the call ends | never shown, stored or logged |
 | The outcome and reason | confidential (derived) | the model's reply | to show who decided and why | the user; the agent is told the reason of a refusal, and so the provider | `saffron.db`, in the thread's events | until the thread is deleted, with the thread | at most 200 characters; never logged |
-| Whether the switch is on, and the model set for approvals | internal | the user | to know whom to ask | the user | `saffron.db` | the switch: with the thread; the setting: until changed | none needed |
+| A code for how each request ended (such as `refused`, `timed_out` or `denied_by_user`) | internal | Saffron | to show why the user is asked, and to find faults | the user | `saffron.db`, in the thread's events; the log, with the duration and the thread's id | with the thread; the log: 14 daily files | from a closed set; nothing of the command |
+| A digest (SHA-256) of a command and its start folder, with the user's answer to its card and with a refusal; also in threads where the switch is off | confidential (a guessed command can be checked against it) | Saffron | to know the same command again after a no | the user | `saffron.db`, in the thread's events | until the thread is deleted, with the thread | never sent or logged |
+| Whether the switch is on, when it was turned, the model it was confirmed with and whether that was untested; the model set for approvals | internal | the user | to know whom to ask | the user | `saffron.db` | the switch: with the thread; the setting: until changed | none needed |
 
 ## Necessity and proportionality
 
@@ -51,8 +53,8 @@ This part holds for every provider. What differs is in one section per provider,
 
 ## Confidentiality checks
 
-- Neither the command, the user's messages, the reason nor the account of the effect reaches a log (AC-19; a test is owed).
-- The call's folders and state are removed when it ends, by Stop, by delete and by quit (a test is owed).
+- Neither the command, the user's messages, the reason nor the account of the effect reaches a log (AC-19; `CheckerTests`).
+- The call's folders and state are removed when it ends, by Stop, by delete and by quit (`CheckerTests`, and the adapter's `CheckCallTests`).
 
 ## Processors and transfers
 
@@ -77,8 +79,8 @@ legal review needed
 
 - **Residual risk:** R-100, R-080, R-013.
 - **Decision:** proceed with conditions
-- **Conditions:** the live run passed on 2026-12-28 (AC-20). The two tests owed above must pass before release, and steps 2 and 3 their own reviews
-- **Decided by:** Gareth Hughes, 2026-12-28 ("Yes to all 3"), with R-100
+- **Conditions:** the live run passed on 2026-12-28 (AC-20). The two tests above pass (2026-12-28); steps 2 and 3 must pass their own reviews
+- **Decided by:** Gareth Hughes, 2026-12-28 ("Yes to all 3"), with R-100. The rows above for the outcome code and the digest were added after that yes
 
 ## Review
 

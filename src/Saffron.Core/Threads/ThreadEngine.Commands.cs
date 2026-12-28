@@ -25,7 +25,7 @@ internal sealed partial class ThreadEngine
 
     /// <summary>The self-test for a command under <paramref name="policy"/>: with the policy's registries, its own (feature 0025, AC-12).</summary>
     private Task<SandboxCheck> SelfTestFor(SandboxPolicy policy) =>
-        commands.CheckedAsync(() => (SelfTestPolicy() with { Registries = policy.Registries }, SelfTestHidden()), registries: policy.Registries.Count > 0);
+        commands.CheckedAsync(() => (SelfTestPolicy() with { Registries = policy.Registries, NamedHosts = policy.NamedHosts }, SelfTestHidden()), registries: policy.WantsProxy);
 
     /// <summary><paramref name="policy"/> with the registry list read now (review round 1, item 8): the turn's policy was built when it began.</summary>
     private SandboxPolicy? WithCurrentRegistries(SandboxPolicy? policy) =>
@@ -63,7 +63,8 @@ internal sealed partial class ThreadEngine
         // Feature 0024, AC-3 and AC-7: a run the user allowed with the network has a self-test of its own first; one the user
         // ran without it is told so.
         bool network = decision is PermissionAllowed { Network: true };
-        bool ranWithout = !network && request.Flags.HasFlag(PermissionFlags.Network);
+        IReadOnlyList<string> hosts = (decision as PermissionAllowed)?.NamedHosts ?? [];
+        bool ranWithout = !network && hosts.Count == 0 && request.Flags.HasFlag(PermissionFlags.Network);
         if (network)
         {
             SandboxCheck networkCheck = await commands.CheckedAsync(() => (SelfTestPolicy(), SelfTestHidden()), network: true).WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -92,11 +93,12 @@ internal sealed partial class ThreadEngine
         // Issue #2: the runtime's stubs still empty now are kept out of this command's git.
         // Feature 0025, AC-9: a network run has no proxy, so no list.
         // Review round 1, item 8: the list as it is now, so access turned off or a host removed while this waited applies to it.
-        policy = Commands.CommandPolicy.IgnoringRuntimeStubs(policy!, stubs) with { Network = network, Registries = network ? [] : WithCurrentRegistries(policy)!.Registries };
+        policy = Commands.CommandPolicy.IgnoringRuntimeStubs(policy!, stubs) with { Network = network, Registries = network ? [] : WithCurrentRegistries(policy)!.Registries, NamedHosts = hosts };
 
         // Review round 2, item 3: a list turned on while this waited has its own self-test before any run is given a proxy
         // (the runner gives one only once that self-test has passed). It is cached, so it runs once a session.
-        if (policy.Registries.Count > 0)
+        // Feature 0046, AC-6a: so has a run that the checker let reach the hosts its command names, for which nothing is stored or added to the user's list.
+        if (policy.WantsProxy)
         {
             SandboxCheck proven = await SelfTestFor(policy).WaitAsync(cancellationToken).ConfigureAwait(false);
             if (proven.Reason is string refused)

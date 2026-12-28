@@ -160,6 +160,9 @@ internal sealed partial class ThreadEngine(
             // Feature 0031, AC-6: the allowances the user gave it and has not withdrawn.
             entry.Allowances.UnionWith(await store.ReadAllowancesAsync(record.Id, cancellationToken).ConfigureAwait(false));
 
+            // Feature 0046, AC-1: whether the user turned the checker on in it, and with which model.
+            entry.Checker = await store.ReadCheckerAsync(record.Id, cancellationToken).ConfigureAwait(false);
+
             // Feature 0039, AC-8 and AC-18: the connections' tools it allows, and the calls of them that were cut off.
             foreach ((ConnectionToolKey key, string definition) in await store.ReadConnectionAllowancesAsync(record.Id, cancellationToken).ConfigureAwait(false))
             {
@@ -470,6 +473,7 @@ internal sealed partial class ThreadEngine(
 
         // Feature 0029: a title call still out is stopped, and its folders are gone before the store closes.
         await Task.WhenAll(catalog.All().Select(StopNamingAsync)).ConfigureAwait(false);
+        await Task.WhenAll(catalog.All().Select(StopCheckingAsync)).ConfigureAwait(false);
     }
 
     /// <summary>Hands a write to the store. Called under the thread's lock, so writes reach the store in the order their sequence numbers were given, and an observer that takes the lock afterwards and then flushes is behind every one of them. The caller awaits the result after it has let go of the lock.</summary>
@@ -697,6 +701,7 @@ internal sealed partial class ThreadEngine(
     private static void PostOpenRow(ThreadEntry entry, OpenToolCall open, ToolCallItem row)
     {
         bool isNew = open.Shown is null;
+        row = row with { Checker = CheckerNoteOf(entry, open) };
         entry.OpenCalls[open.CallId] = open with { Shown = row };
         Post(entry, isNew ? new ItemsAppended([row]) : new ItemReplaced(row));
     }
@@ -2177,8 +2182,10 @@ internal sealed partial class ThreadEngine(
         ToolCallDecision decision;
         bool network;
         FileCheckResult check;
+        CheckedPayload? answered;
         lock (entry.Gate)
         {
+            entry.CheckerNotes.Remove(result.CallId, out answered);
             entry.FileChecks.Remove(result.CallId, out check);
             entry.DeniedTails.Remove(result.CallId, out denied);
             entry.SaffronSays.Remove(result.CallId, out says);
@@ -2210,6 +2217,7 @@ internal sealed partial class ThreadEngine(
         {
             Name = open.CommandName,
             Check = EventProjection.CheckName(check),
+            Checker = answered,
             Ended = open.Run is null ? null : CommandRuns.NameOf(EndOf(result, ran, cutOff is not null, stopped)),
             Folder = folder,
             Why = says?.Lines is WhyLines why ? why.Second is null ? [why.First] : [why.First, why.Second] : null,
@@ -2229,7 +2237,7 @@ internal sealed partial class ThreadEngine(
             entry.CommandResults.Remove(result.CallId);
             entry.FinishedCalls++;
             open = open with { Run = open.Run is CommandRun run ? CommandRuns.Ended(run, payload) : null };
-            Post(entry, new ItemReplaced(open.Row(EventProjection.StatusOf(outcome), tail, decision, network, registries) with { FileCheck = check, Why = says?.Lines, CanRunAgain = open.Run is not null && CommandRuns.RanIn(payload) is not null }));
+            Post(entry, new ItemReplaced(open.Row(EventProjection.StatusOf(outcome), tail, decision, network, registries) with { FileCheck = check, Why = says?.Lines, Checker = EventProjection.NoteOf(answered, open.Run), CanRunAgain = open.Run is not null && CommandRuns.RanIn(payload) is not null }));
             List<WriteOp> ops = [new AppendEvent(stored)];
             if (made is not null)
             {
@@ -2266,6 +2274,7 @@ internal sealed partial class ThreadEngine(
             ToolCallDecision decision = entry.Decisions.GetValueOrDefault(open.CallId);
             bool network = entry.Networked.Contains(open.CallId);
             ConnectionCall? made = entry.ConnectionCalls.GetValueOrDefault(open.CallId);
+            CheckedPayload? answered = entry.CheckerNotes.GetValueOrDefault(open.CallId);
             KeptCommand? kept = CommandRuns.AtClose(
                 commands.GetValueOrDefault(open.CallId), entry.RunningCommands.GetValueOrDefault(open.CallId), entry.CommandResults.GetValueOrDefault(open.CallId), stopped);
             string? tail = kept?.Tail ?? InterruptedTail(made);
@@ -2281,11 +2290,13 @@ internal sealed partial class ThreadEngine(
                 Name = open.CommandName,
                 Ended = open.Run is null ? null : CommandRuns.NameOf(kept?.State ?? CommandState.NotStarted),
                 Folder = entry.RunningCommands.GetValueOrDefault(open.CallId)?.Folder,
+                Checker = answered,
             };
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.ToolResult, JsonSerializer.Serialize(payload, EventJson.Default.ToolResultPayload), stepExecutionId, kept?.BlobHash, open.Seq)));
             Post(entry, new ItemReplaced((open with { Run = open.Run is CommandRun run ? CommandRuns.Ended(run, payload) : null }).Row(ToolCallStatus.Interrupted, tail, decision, network) with
             {
                 CanRunAgain = open.Run is not null && CommandRuns.RanIn(payload) is not null,
+                Checker = EventProjection.NoteOf(answered, open.Run),
             }));
             long openFor = (long)time.GetElapsedTime(open.OpenedAt).TotalMilliseconds;
             string loggedName = ToolNames.ForLog(open.Tool, provider.KnownToolNames);
@@ -2301,6 +2312,7 @@ internal sealed partial class ThreadEngine(
         entry.Networked.Clear();
         entry.Refused.Clear();
         entry.FileChecks.Clear();
+        entry.CheckerNotes.Clear();
     }
 
     private static string InterruptedResult(StoredEvent call, string? tail, DecisionPayload? allowed)
@@ -2311,6 +2323,7 @@ internal sealed partial class ThreadEngine(
             Decision: kind == ToolKind.Connection && allowed is not null ? ToolDecisions.Of(LetThroughBy(allowed)) : null)
         {
             Ended = kind != ToolKind.Command ? null : CommandRuns.NameOf(allowed is not null ? CommandState.Unknown : CommandState.NotStarted),
+            Checker = allowed?.Checker,
         };
         return JsonSerializer.Serialize(result, EventJson.Default.ToolResultPayload);
     }
@@ -2406,6 +2419,7 @@ internal sealed partial class ThreadEngine(
         ReturnedItem? returnedItem = null;
         EndUndo undo;
         OwedNotification owed;
+        await StopCheckingAsync(entry).ConfigureAwait(false);
         Dictionary<string, KeptCommand> openCommands = KeepOpenCommands(entry);
         using (entry.Enter())
         {
