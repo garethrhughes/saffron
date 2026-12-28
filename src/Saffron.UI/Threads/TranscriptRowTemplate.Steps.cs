@@ -38,7 +38,7 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>
     /// A workflow step's header (Main.dc.html lines 133 to 151; feature 0013, section 6): "STEP 1" 10px 700 tracked 0.08em in
     /// <c>text-secondary</c>, the agent 13px 600 in <c>title-ink</c>, the model in Geist Mono 11 <c>text-secondary</c>, a 1px
-    /// <c>border-color</c> rule, then in 12px: Handed off and Done in <c>ok</c> after the check, Failed in <c>danger</c> after
+    /// <c>border-color</c> rule, then in 12px: Handed off and Done in <c>ok</c> after the check, or the agent's own word in its colour (DQ-484), Failed in <c>danger</c> after
     /// the cross, Working in <c>warn</c> after a 7px dot while the step runs, and nothing for a step with no outcome in a
     /// thread that is not working. Parts 10 apart. The step, agent and model are one stack, so a missing model leaves no gap.
     /// The row is a heading: a screen reader can move from step to step.
@@ -166,7 +166,7 @@ public sealed partial class TranscriptRowTemplate
 
         private void OnRowChanged(object? sender, PropertyChangedEventArgs args)
         {
-            if (args.PropertyName is nameof(StepHeaderRow.Outcome) or nameof(StepHeaderRow.Note) or nameof(StepHeaderRow.LoopEnd) or nameof(StepHeaderRow.IsRunning))
+            if (args.PropertyName is nameof(StepHeaderRow.Outcome) or nameof(StepHeaderRow.Note) or nameof(StepHeaderRow.LoopEnd) or nameof(StepHeaderRow.IsRunning) or nameof(StepHeaderRow.OutcomeColourRole))
             {
                 ShowOutcome();
             }

@@ -35,7 +35,7 @@ internal sealed class ReadBox : Border, IHoldsStops, ISelectionBox
     private double _asked = -1;
     private readonly int _part;
 
-    private readonly double _mostHeight = Metrics.ReadBox.MostHeight;
+    private double _mostHeight = Metrics.ReadBox.MostHeight;
 
     /// <summary>The text alone, at most <paramref name="mostHeight"/> high: no border, heading or Copy, as something over it says whose it is (a blocked agent's words, DQ-236).</summary>
     public ReadBox(string designId, double mostHeight, int part)
@@ -129,6 +129,21 @@ internal sealed class ReadBox : Border, IHoldsStops, ISelectionBox
 
     /// <summary>There is more than the box shows at once.</summary>
     public bool IsScrolling => ContentHeight > _mostHeight;
+
+    /// <summary>The most of its content that it shows at once. Another one leaves it where it was scrolled to, as far as there is still more under it.</summary>
+    public double MostHeight
+    {
+        get => _mostHeight;
+        set
+        {
+            if (value != _mostHeight)
+            {
+                _mostHeight = value;
+                _scroller.Forget();
+                ((IView)_scroller).InvalidateMeasure();
+            }
+        }
+    }
 
     /// <summary>What the user reads and Copy gives: the same string.</summary>
     public string Text => _shown.Text;

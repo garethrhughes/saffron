@@ -170,7 +170,7 @@ public sealed class StagesProjectionTests
         StageRow row = StagesProjection.Build(log.Events, Parse(Published)).Sections.SelectMany(section => section.Rows).Single(row => row.Step == "publish");
 
         (row.Kind, row.Mark, row.RightLabel, row.Note).ShouldBe((StageKind.Skipped, StageMark.Skipped, "skipped, nothing to publish", "Nothing to commit or push."));
-        SkipReasons.PillLine(SkipReasons.NothingToPublish, Parse(Published).AllBlocks().OfType<PublishBlock>().Single()).ShouldBe("Nothing to commit or push.");
+        SkipReasons.PillLine(SkipReasons.NothingToPublish, Parse(Published).AllBlocks().OfType<PublishBlock>().Single()).ShouldBe("Skipped: nothing to commit or push.");
     }
 
     [Fact]
@@ -1102,6 +1102,10 @@ public sealed class StagesProjectionTests
     [InlineData("block", false, true)]
     [InlineData("block", true, false)]
     [InlineData("approved", true, false)]
+    [InlineData("blocked", true, true)]
+    [InlineData("needs_info", true, true)]
+    [InlineData("needs_input", true, true)]
+    [InlineData("needs_you", true, true)]
     public void The_done_rows_headline_warns_when_the_review_ended_against_the_change(string verdict, bool met, bool warns)
     {
         Log log = new();
@@ -1113,6 +1117,36 @@ public sealed class StagesProjectionTests
         StageRow done = StagesProjection.Build(log.Events, Parse(InfosecLoop)).Sections[^1].Rows[^1];
 
         (done.Kind, done.Mark, done.NoteWarns).ShouldBe((StageKind.Done, StageMark.Done, warns));
+    }
+
+    /// <summary>DQ-478 (infosec H-S23): no value is never an approval, and "gave no answer" is said only of a review that completed without one.</summary>
+    [Theory]
+    [InlineData("skipped", null, "skipped")]
+    [InlineData("not begun", null, "didn't run")]
+    [InlineData("completed", "{}", "ran, and gave no answer")]
+    [InlineData("completed", null, "ran, and gave no answer")]
+    [InlineData("completed", """{"verdict":null}""", "no value")]
+    [InlineData("completed", """{"verdict":["approved"]}""", "no value")]
+    [InlineData("failed", null, "no value")]
+    [InlineData("interrupted", null, "no value")]
+    public void A_review_that_gave_no_value_has_the_triangle_and_says_why(string how, string? returned, string said)
+    {
+        Log log = new();
+        if (how == "skipped")
+        {
+            log.Skip("w1", "infosec", [new(0, Round: 1), new(0)]);
+        }
+        else if (how != "not begun")
+        {
+            log.Step("i1", "infosec", [new(0, Round: 1), new(0)], begins: true, round: 1);
+            log.End("i1", "infosec", returned, InfosecTypes, how);
+        }
+
+        log.State("done");
+
+        StageRow done = StagesProjection.Build(log.Events, Parse(InfosecLoop)).Sections[^1].Rows[^1];
+
+        (done.Note, done.NoteWarns).ShouldBe(("Security review: " + said, true));
     }
 
     private const string InfosecLoop = """

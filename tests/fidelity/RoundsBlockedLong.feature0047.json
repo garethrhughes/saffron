@@ -1,6 +1,6 @@
 {
  "frame": "RoundsBlockedLong",
- "note": "Feature 0047, round E (E-3; infosec), on the rounds-blocked-long fixture: a blocked agent that said 80 lines. A REGRESSION GUARD measured from the build: its box is 188 high and scrolls, so Saffron's sentence and the four buttons are in view. Every y is judged from the title's top (anchor).",
+ "note": "Feature 0047, round E (E-3; infosec), on the rounds-blocked-long fixture: a blocked agent that said 80 lines. A REGRESSION GUARD measured from the build: its box is 320 high, as the window is 800 or more (DQ-479), and scrolls; Saffron's sentence and the four buttons are in view. Every y is judged from the title's top (anchor).",
  "elements": [
   {
    "id": "span:question-title",
