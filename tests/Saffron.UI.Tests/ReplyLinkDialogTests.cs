@@ -432,11 +432,15 @@ public sealed class ReplyLinkDialogTests : IDisposable
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(false, false)]
-    public void A_press_that_does_not_count_leaves_the_keyboard_where_it_was(bool isTold, bool ends)
+    public async Task A_press_that_does_not_count_leaves_the_keyboard_where_it_was(bool isTold, bool ends)
     {
         List<VisualElement> focused = [];
-        LaidOut.Attach(_host, focused.Add);
-        _ = Press(Plain);
+        LaidOut.Attach(_host, view =>
+        {
+            focused.Add(view);
+            GiveKeyboard(view);
+        });
+        Task done = Press(Plain);
         focused.Clear();
 
         BeginPress(isPointer: true);
@@ -458,6 +462,9 @@ public sealed class ReplyLinkDialogTests : IDisposable
         _harness.Dialogs.Current.ShouldNotBeNull();
         _harness.Keyboard.Press(Enter).ShouldBeTrue();
         _harness.Dialogs.Current.ShouldBeNull();
+
+        // What the answer does comes later than the answer.
+        await done;
         _harness.Links.Opened.ShouldBeEmpty();
     }
 
@@ -547,7 +554,18 @@ public sealed class ReplyLinkDialogTests : IDisposable
     /// <summary>What the platform says as a press of Open in browser begins.</summary>
     private void BeginPress(bool isPointer) => PressStart.GetBegan(ButtonOf("Open in browser")).ShouldNotBeNull()(isPointer);
 
-    private void RaiseFocused(string text) => ((IView)ButtonOf(text)).IsFocused = true;
+    private void RaiseFocused(string text) => GiveKeyboard(ButtonOf(text));
+
+    // A window has one keyboard: what had it is told that it is gone.
+    private void GiveKeyboard(VisualElement to)
+    {
+        foreach (VisualElement button in _host.Buttons.Where(button => !ReferenceEquals(button, to)))
+        {
+            ((IView)button).IsFocused = false;
+        }
+
+        ((IView)to).IsFocused = true;
+    }
 
     /// <summary>The guard starts again with each dialog.</summary>
     [Fact]

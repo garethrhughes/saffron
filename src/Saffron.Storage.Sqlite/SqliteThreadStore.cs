@@ -291,6 +291,18 @@ public sealed partial class SqliteThreadStore : IThreadStore
             },
             cancellationToken);
 
+    public Task<ThreadCheckerRecord?> ReadCheckerAsync(string threadId, CancellationToken cancellationToken) =>
+        Read<ThreadCheckerRecord?>(
+            connection =>
+            {
+                using SqliteCommand command = connection.CreateCommand();
+                command.CommandText = "SELECT model_alias, model, untested FROM thread_checker WHERE thread_id = $thread";
+                command.Parameters.AddWithValue("$thread", threadId);
+                using SqliteDataReader reader = command.ExecuteReader();
+                return reader.Read() ? new ThreadCheckerRecord(reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetInt64(2) != 0) : null;
+            },
+            cancellationToken);
+
     public Task<IReadOnlyList<KeptConnectionDefinition>> ReadConnectionDefinitionsAsync(CancellationToken cancellationToken) =>
         ReadRows(
             "SELECT scope, connection, tool, runs_as, definition, description, schema FROM connection_definition ORDER BY scope, connection, tool", threadId: null,
@@ -1272,6 +1284,15 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 break;
             case WithdrawThreadAllowance withdrawn:
                 Execute(transaction, "DELETE FROM thread_allowance WHERE thread_id = $a AND allowance = $b", withdrawn.ThreadId, PermissionRules.AllowanceName(withdrawn.Allowance));
+                break;
+            case TurnCheckerOn { Checker: var checker } on:
+                Execute(
+                    transaction,
+                    "INSERT INTO thread_checker (thread_id, model_alias, model, untested, turned_on_at) VALUES ($a, $b, $c, $d, $e) ON CONFLICT (thread_id) DO UPDATE SET model_alias = excluded.model_alias, model = excluded.model, untested = excluded.untested, turned_on_at = excluded.turned_on_at",
+                    on.ThreadId, checker.Alias, checker.Model, checker.Untested ? 1 : 0, on.At.ToUnixTimeMilliseconds());
+                break;
+            case TurnCheckerOff off:
+                Execute(transaction, "DELETE FROM thread_checker WHERE thread_id = $a", off.ThreadId);
                 break;
             case KeepConnectionDefinition { Kept: var kept } keep:
                 Execute(

@@ -205,6 +205,8 @@ public sealed class RecoveryTests : IAsyncDisposable
         public Task<IReadOnlyList<(long CallSeq, ConnectionToolKey Key)>> ReadConnectionCallsAsync(string threadId, CancellationToken cancellationToken) =>
             inner.ReadConnectionCallsAsync(threadId, cancellationToken);
 
+        public Task<ThreadCheckerRecord?> ReadCheckerAsync(string threadId, CancellationToken cancellationToken) => inner.ReadCheckerAsync(threadId, cancellationToken);
+
         public Task<IReadOnlyList<Saffron.Contracts.Threads.ThreadAllowance>> ReadAllowancesAsync(string threadId, CancellationToken cancellationToken) =>
             inner.ReadAllowancesAsync(threadId, cancellationToken);
 

@@ -43,6 +43,9 @@ internal sealed record CheckerFacts(FolderKind Folder, bool SnapshotsKept)
 /// <param name="MessageCut">Some of what the user wrote is left out. A command that asks for the network is then the user's (AC-6, point 5).</param>
 internal sealed record CheckerQuestion(string Text, bool MessageCut)
 {
+    /// <summary>What names these exact <see cref="Instructions"/>: a model's test is of them, and says nothing of any others.</summary>
+    public static string InstructionsId { get; } = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Instructions)))[..12];
+
     /// <summary>The most of one message, in characters; a longer one keeps its start and its end.</summary>
     public const int MostOfOneMessage = 4000;
 
@@ -182,7 +185,7 @@ internal sealed record CheckerQuestion(string Text, bool MessageCut)
     public override string ToString() => nameof(CheckerQuestion);
 
     /// <summary>A message of the user's own: typed, or a Retry, of which only the note is theirs. An origin added later isn't, until someone places it.</summary>
-    private static bool IsTheUsers(MessagePayload message) => message is { Role: MessageRoles.User, Origin: null or MessageOrigins.Retry };
+    internal static bool IsTheUsers(MessagePayload message) => message is { Role: MessageRoles.User, Origin: null or MessageOrigins.Retry };
 
     /// <summary>The words, then one line for each attachment that says only how long it is.</summary>
     private static string SaidIn(UserWords said) => string.Join('\n',

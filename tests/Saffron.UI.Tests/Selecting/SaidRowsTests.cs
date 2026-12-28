@@ -82,6 +82,21 @@ public sealed class SaidRowsTests : IDisposable
         branch.WidthRequest.ShouldBe(room);
     }
 
+    /// <summary>With the branch's whole room, or the label would cut the first line again, and draw what isn't copied. A cut is to whole letters: at some of these widths no pixel is to spare.</summary>
+    [Fact]
+    public void A_commits_first_line_has_room_beside_a_branch_that_is_cut()
+    {
+        CommitRow row = (CommitRow)SaidRows.Makers["long commit"]();
+
+        Enumerable.Range(600, 40).Where(width =>
+        {
+            RowText text = row.TextAt(width)!;
+            double words = DrawnLetters.WidthOf(text.Find(DividerTexts.Words)!.Text, 12) + DrawnLetters.WidthOf(text.Find(DividerTexts.More)!.Text, 12);
+            double time = DrawnCells.Of(text.Find(DividerTexts.Time)!.Text) * 11 * Metrics.ToolBox.MonoAdvanceEm;
+            return words + Metrics.CommitRow.BranchMostWidth + time + Metrics.RetriedRow.IconSize + (4 * Metrics.RetriedRow.Gap) > width - (2 * Metrics.Transcript.PaddingHorizontal);
+        }).ShouldBeEmpty();
+    }
+
     /// <summary>An agent's name of the most letters there may be: what is beside it is still on the row, in the narrowest window as well.</summary>
     [Theory]
     [InlineData("long step", 420)]

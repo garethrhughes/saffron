@@ -477,7 +477,7 @@ public static class StreamLineParser
             TimeSpan.FromMilliseconds(Number(root, "duration_ms") ?? 0), TimeSpan.FromMilliseconds(Number(root, "duration_api_ms") ?? 0));
         string? structured = root.TryGetProperty("structured_output", out JsonElement returned) && returned.ValueKind != JsonValueKind.Null ? returned.GetRawText() : null;
         string models = root.TryGetProperty("modelUsage", out JsonElement used) && used.ValueKind == JsonValueKind.Object
-            ? string.Join(", ", used.EnumerateObject().Select(model => model.Name))
+            ? string.Join(CheckReply.BetweenModels, used.EnumerateObject().Select(model => model.Name))
             : string.Empty;
         return new ResultLine(isError.GetBoolean(), (int?)Number(root, "api_error_status"), Text(root, "result"), counts, structured) { Models = models.Length > 0 ? models : null, WasDeclined = Text(root, "stop_reason") == "refusal" };
     }

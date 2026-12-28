@@ -68,6 +68,9 @@ public static class EventKinds
     /// <summary>The user withdrew a thread allowance (feature 0031, AC-7): its name only.</summary>
     public const string AllowanceWithdrawn = "allowance_withdrawn";
 
+    /// <summary>Feature 0046, AC-1: the user turned the checker on or off (<see cref="CheckerSwitchedPayload"/>).</summary>
+    public const string CheckerSwitched = "checker_switched";
+
     /// <summary>
     /// The user pushed the thread's branch from the panel (feature 0035, AC-11): the remote's name (never its URL), the branch,
     /// its destination, the commit, whether hooks ran and whether the push set the upstream. Written once git reported success.
@@ -254,12 +257,21 @@ public sealed record ToolResultPayload(
     /// </summary>
     public string? Folder { get; init; }
 
+    /// <summary>Feature 0046, AC-13: what the checker answered for the command, for its row; left out for any other call.</summary>
+    public CheckedPayload? Checker { get; init; }
+
     /// <summary>
     /// Feature 0047: the one or two lines Saffron says under the row (<see cref="WhyLines"/>); left out when it says none, and on every result written before it. The
     /// second can hold a path of the user's (confidential). Like <c>Tail</c> it is the user's only: nothing that builds a prompt reads either (D-S24).
     /// </summary>
     public string[]? Why { get; init; }
 }
+
+/// <summary>What the checker answered for a command (feature 0046).</summary>
+/// <param name="Allowed">False when it refused.</param>
+/// <param name="Reason">Its words, cleaned (confidential): never the user's note, never logged.</param>
+/// <param name="Network">True when the command asked for the network. Which hosts is in the command's own text, and isn't stored apart from it.</param>
+public sealed record CheckedPayload(bool Allowed, string Reason, bool? Network = null);
 
 /// <summary>A <c>request</c> (feature 0003, section 5.2): written only when the user is asked; its event's <c>ref_seq</c> is the call's seq.</summary>
 /// <param name="Reason">Why the thread needs the user: <c>approval</c>.</param>
@@ -368,7 +380,15 @@ public sealed record RequestPayload(
 
     /// <summary>Feature 0031, AC-3: the thread allowance the card offers (<c>reading</c>, <c>builds_and_tests</c>); null for none.</summary>
     public string? Allowance { get; init; }
+
+    /// <summary>Feature 0046: where the checker answers, why this is the user's: one of the closed set of codes the log has (<see cref="CheckerOutcomes"/>).</summary>
+    public string? Checker { get; init; }
 }
+
+/// <summary>A <c>checker_switched</c> (feature 0046, AC-1): the user turned the checker on or off for the thread, or confirmed another model.</summary>
+/// <param name="Model">The model as its provider lists it; null when off.</param>
+/// <param name="Untested">True when the user turned it on after the warning that the model hasn't passed Saffron's test.</param>
+public sealed record CheckerSwitchedPayload(bool On, string? Model = null, bool? Untested = null);
 
 /// <summary>An <c>allowance_given</c> or <c>allowance_withdrawn</c> (feature 0031, AC-7): the allowance's name and nothing else.</summary>
 public sealed record AllowancePayload(string Allowance)
@@ -396,7 +416,20 @@ public sealed record AllowancePayload(string Allowance)
 /// Feature 0024, AC-6: for the user's answer to a command that asked for the network, whether they granted it (Allow with
 /// network) or not (Run without network, Deny); left out for any other.
 /// </param>
-public sealed record DecisionPayload(string? CallId, long? RequestSeq, string Outcome, string By, string? Rule, string? Scope, int NoteChars, string? Note, string? Kind = null, bool? Network = null);
+public sealed record DecisionPayload(string? CallId, long? RequestSeq, string Outcome, string By, string? Rule, string? Scope, int NoteChars, string? Note, string? Kind = null, bool? Network = null)
+{
+    /// <summary>Feature 0046: true for the user's own answer to a command's card, from which the checker's counts begin again (AC-15); left out for any other.</summary>
+    public bool? Command { get; init; }
+
+    /// <summary>Feature 0046, AC-12: for a decision <c>by</c> the checker, its answer.</summary>
+    public CheckedPayload? Checker { get; init; }
+
+    /// <summary>
+    /// Feature 0046, AC-15: a digest of the command and the folder it starts in, by which the same one is known again, its text kept elsewhere or not. For a refusal of the checker's and
+    /// for the user's own answer to a command's card; left out for any other.
+    /// </summary>
+    public string? CommandKey { get; init; }
+}
 
 /// <summary>What a workflow's own decision answers, and its answers' words (feature 0016, section 4).</summary>
 public static class WorkflowDecisions
@@ -706,6 +739,7 @@ public sealed record AuthSetting(string Status, long At);
 [JsonSerializable(typeof(ToolResultPayload))]
 [JsonSerializable(typeof(RequestPayload))]
 [JsonSerializable(typeof(AllowancePayload))]
+[JsonSerializable(typeof(CheckerSwitchedPayload))]
 [JsonSerializable(typeof(DecisionPayload))]
 [JsonSerializable(typeof(WorkspacePayload))]
 [JsonSerializable(typeof(SnapshotPayload))]
@@ -713,6 +747,7 @@ public sealed record AuthSetting(string Status, long At);
 [JsonSerializable(typeof(PendingDeletion))]
 [JsonSerializable(typeof(PendingWorkspace))]
 [JsonSerializable(typeof(RuntimeSetting))]
+[JsonSerializable(typeof(CheckerModelSetting))]
 [JsonSerializable(typeof(Git.GitConsent))]
 [JsonSerializable(typeof(string))]
 public sealed partial class EventJson : JsonSerializerContext;

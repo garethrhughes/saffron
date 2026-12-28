@@ -14,7 +14,7 @@ internal sealed partial class ThreadEngine
     {
         lock (entry.Gate)
         {
-            return new PreambleContext([.. entry.ProjectCommands], entry.Workflow?.CheckFailedBefore()) { KeepsRepositories = KeepsRepositories(entry) };
+            return new PreambleContext([.. entry.ProjectCommands], entry.Workflow?.CheckFailedBefore()) { KeepsRepositories = KeepsRepositories(entry), CheckerAnswers = entry.Checker is not null };
         }
     }
 }

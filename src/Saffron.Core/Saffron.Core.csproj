@@ -7,6 +7,8 @@
   <ItemGroup>
     <!-- Review F: the exclude write-back's test hook (LeftoverTidy.BeforeExcludeWrite). -->
     <InternalsVisibleTo Include="Saffron.Core.Tests" />
+    <!-- Feature 0046: the form of the checker's question is a part of the way of calling, which that suite pins to its number. -->
+    <InternalsVisibleTo Include="Saffron.Providers.ClaudeCode.Tests" />
     <!-- The file view's read against real pipes and devices needs the Linux reader (infosec over 4c streams A and D, M-2). -->
     <InternalsVisibleTo Include="Saffron.Platform.Linux.Tests" />
     <!-- Slice 5a review, m1: the commit's window between its first look and the snapshot gate (ThreadEngine.BeforeCommitGate). -->

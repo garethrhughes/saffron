@@ -213,6 +213,13 @@ public sealed class DialogHost : ContentView
             KeyboardFocus.KeepShownInPlatform?.Invoke(false);
             if (IsVisible)
             {
+                // Before it is hidden: GTK gives the keyboard of what is hidden to the window's first stop once it has drawn, also when it was taken away since (infosec L-7).
+                bool wasTheShells = _typing is not null;
+                if (_typing is { } typing)
+                {
+                    GiveBackTheShells(typing);
+                }
+
                 LeaveText();
                 IsVisible = false;
                 _parts.Clear();
@@ -223,7 +230,10 @@ public sealed class DialogHost : ContentView
                 _fileList = null;
                 _text = null;
                 DropAddress();
-                GiveFocusBack();
+                if (!wasTheShells)
+                {
+                    GiveFocusBack();
+                }
             }
             else if (_typing is { } typing)
             {
@@ -234,10 +244,11 @@ public sealed class DialogHost : ContentView
         }
 
         // At once, before another key can come: what the user types from here on isn't for the shell. Where they go now is where they go back to: never into the shell.
-        _typing = request.IsAskedFor ? null : Terminal.ShellTerminal.Typing;
+        // Also with the window at the back: the user comes back to what had the keyboard, and types on there (infosec L-6).
+        _typing = request.IsAskedFor ? null : Terminal.ShellTerminal.Holder;
         if (_typing is null)
         {
-            Terminal.ShellTerminal.Typing?.GiveKeysAway();
+            Terminal.ShellTerminal.Holder?.GiveKeysAway();
             Remember();
             KeepBehindOut(true);
         }
@@ -327,7 +338,7 @@ public sealed class DialogHost : ContentView
         {
             Pressed = (spot, count) =>
             {
-                ComeTo(spot);
+                Come();
                 return drag.Pressed(spot, count);
             },
             Moved = drag.Moved,
@@ -337,16 +348,16 @@ public sealed class DialogHost : ContentView
         Func<PointerSpot, bool> second = SecondPress.GetPressed(_box)!;
         SecondPress.SetPressed(_box, spot =>
         {
-            ComeTo(spot);
+            Come();
             return second(spot);
         });
     }
 
-    // Whoever presses the field, the checkbox or a finding has come for the dialog. The press takes the keys from the shell, which would look like the shell's end.
-    private void ComeTo(PointerSpot spot)
+    // Whoever presses the dialog has come for it, wherever on it: what is pasted next is no command for the shell. The press can take the keys from the shell too, which would
+    // look like the shell's end.
+    private void Come()
     {
-        if (_typing is not null
-            && new VisualElement?[] { _field, _check?.Button }.Concat(_findings.Select(static finding => finding.Button)).Any(stop => stop is not null && _surface.BoundsOf(stop).Contains(spot.X, spot.Y)))
+        if (_typing is not null)
         {
             TakeKeys();
         }
@@ -355,9 +366,9 @@ public sealed class DialogHost : ContentView
     private void Hold(bool on)
     {
         // Whoever selects in it has come to it: Ctrl+C is not for the shell that still had the keys.
-        if (on && _typing is not null)
+        if (on)
         {
-            TakeKeys();
+            Come();
         }
 
         Presenter?.Hold(on);
@@ -395,8 +406,11 @@ public sealed class DialogHost : ContentView
     // from the UI thread at once), as the platform says what has the keyboard only then: a window at the back takes them for a while only.
     private void OnShellKeysChanged() => Dispatcher.DispatchDelayed(TimeSpan.Zero, () =>
     {
-        if (_typing is { HasKeys: false } typing && !KeyboardFocus.IsIn(typing) && Presenter is { Current: { } request } presenter)
+        if (_typing is { HoldsKeys: false } typing && Presenter is { Current: { } request } presenter)
         {
+            // Once: where the keyboard goes from now on is the user's.
+            typing.KeysChanged -= OnShellKeysChanged;
+
             // What is typed on was for the shell: not into a field, where Enter would save it, and no yes for a moment (infosec L-3).
             presenter.Hold(false);
             KeepBehindOut(true);
@@ -416,29 +430,39 @@ public sealed class DialogHost : ContentView
         if (_typing is { } typing)
         {
             LeaveShell(typing);
-            typing.GiveKeysAway();
-            Remember();
+            if (typing.HoldsKeys)
+            {
+                typing.GiveKeysAway();
+                Remember();
+            }
+            else
+            {
+                // It is gone, and what has the keyboard now is the dialog's: then its bar, or what a page gives it to.
+                (_restoreFocus, _focusPlace) = (() => FocusBarOf(typing), null);
+            }
+
             KeepBehindOut(true);
         }
 
         FocusButton();
     }
 
+    // GTK takes a hidden bar for one that can have the keyboard too.
+    private static bool FocusBarOf(Terminal.ShellTerminal typing) => typing.Aside is { } aside && TooltipPresenter.IsShown(aside) && KeyboardStop.Focus(aside);
+
+    private void GiveBackTheShells(Terminal.ShellTerminal typing)
+    {
+        LeaveShell(typing);
+        if (!typing.HoldsKeys && !FocusBarOf(typing))
+        {
+            // The shell is gone with its bar, and the user pressed nothing here: what is typed on was for the shell. Not in the message, where Enter would send it, which can be
+            // a password (infosec L-5), and not to what the platform finds next, which a key would press. Tab goes on from nowhere.
+            KeyboardFocus.LeaveInPlatform?.Invoke();
+        }
+    }
+
     private void GiveFocusBack()
     {
-        if (_typing is { } typing)
-        {
-            LeaveShell(typing);
-            if (!typing.HasKeys && (typing.Aside is not { } aside || !TooltipPresenter.IsShown(aside) || !KeyboardStop.Focus(aside)))
-            {
-                // Its button was pressed, which took them, or the shell is gone. With its bar hidden too, which GTK takes
-                // for one that can have them, they go to the message, and not to what the platform finds next.
-                _ = FocusElsewhere?.Invoke();
-            }
-
-            return;
-        }
-
         (Func<bool>? restore, KeyboardPlace? place) = (_restoreFocus, _focusPlace);
         (_restoreFocus, _focusPlace) = (null, null);
         if (restore is null || (place is not { IsStill: false } && restore()) || place?.Again()?.Focus() == true)
@@ -1142,7 +1166,7 @@ public sealed class DialogHost : ContentView
     // and a platform that doesn't say what has the keyboard tells of each move instead.
     private bool SayWhatHasTheKeyboard()
     {
-        if (Presenter is not { Current: { } request } presenter || _typing is { HasKeys: true })
+        if (Presenter is not { Current: { } request } presenter || _typing is { HoldsKeys: true })
         {
             return true;
         }
@@ -1196,7 +1220,7 @@ public sealed class DialogHost : ContentView
 
     private void FocusButton()
     {
-        if (Presenter is not { Current: not null } presenter || _typing is { HasKeys: true })
+        if (Presenter is not { Current: not null } presenter || _typing is { HoldsKeys: true })
         {
             return;
         }

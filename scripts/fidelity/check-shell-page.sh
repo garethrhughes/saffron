@@ -21,8 +21,8 @@ export SAFFRON_APP="$REPO/src/Saffron.App.Linux/bin/${2:-Debug}/net11.0/Saffron"
 export GTK_IM_MODULE="${GTK_IM_MODULE:-gtk-im-context-simple}"
 STATUS=0
 
-# "last" is a short run of its own: the only shell ends under a dialog.
-for NAME in $(for SIZE in ${SIZES:-1440x900 960x640}; do echo "$SIZE $SIZE.last"; done); do
+# Two short runs of their own: in "last" the only shell ends under a dialog, in "away" a dialog opens while the window is at the back.
+for NAME in $(for SIZE in ${SIZES:-1440x900 960x640}; do echo "$SIZE $SIZE.last $SIZE.away"; done); do
   SIZE="${NAME%%.*}"
   KIND="${NAME#"$SIZE"}"
   AT="$OUT/$NAME"

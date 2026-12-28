@@ -17,6 +17,9 @@ public sealed record PreambleContext(IReadOnlyList<KeyValuePair<string, string>>
 {
     /// <summary>ADR 0081, point 10: a repository one of the thread's commands makes stays the thread's to change; not so in My checkout or a subfolder.</summary>
     public bool KeepsRepositories { get; init; }
+
+    /// <summary>Feature 0046, AC-14a: the user turned the checker on in the thread.</summary>
+    public bool CheckerAnswers { get; init; }
 }
 
 /// <summary>
@@ -77,12 +80,22 @@ public static class SaffronPreamble
         "A git repository left in this folder by an earlier command can't be changed, moved or removed by a later one. Make and remove it in "
         + "the same command, or put it in /tmp for that command. Otherwise, ask the user to remove it.";
 
+    /// <summary>What <see cref="Sandbox"/> and <see cref="SandboxOwnRepositories"/> say of who approves a run with the network.</summary>
+    public const string UserApproves = "the user approves each time.";
+
+    /// <summary>
+    /// In its place where the checker answers (feature 0046, AC-14a; provisional words): it isn't the user each time, and the forms a request can have (<see cref="Permissions.NetworkCommand"/>).
+    /// </summary>
+    public const string CheckerApproves =
+        "each time, a small model that answers for the user decides, or the user does. If the model lets it through, it reaches only the sites the command itself names, so write the whole "
+        + "https address out, in a plain download that begins curl -q or wget --no-config --no-netrc. Anything else goes to the user.";
+
     private const string SandboxLead =
         "Commands run in Saffron's sandbox. Package registries on the user's list (npm, NuGet, PyPI and Rust's crates unless they changed "
         + "it) are usually reachable over HTTPS through a proxy the environment already sets, so a restore or install from them needs "
         + "nothing more. The user can turn this off, and a run can go without it: if one cannot reach a registry, say so rather than "
         + "retrying. Commands have no other network. When one needs it (installing from anywhere else, for example), pass "
-        + "network: true to run, with your reason in description; the user approves each time. Prefer one restore with the network, "
+        + "network: true to run, with your reason in description; " + UserApproves + " Prefer one restore with the network, "
         + "then build and test without it. Only the working folder can be written, ";
 
     private const string SandboxHides = "; the rest of the machine is read-only, and the home folder and the machine's services are hidden.";
@@ -158,7 +171,7 @@ public static class SaffronPreamble
             text.Append(' ').Append(Blocked);
         }
 
-        text.Append(PartBreak).Append(Commands).Append(PartBreak).Append(context?.KeepsRepositories == true ? SandboxOwnRepositories : Sandbox);
+        text.Append(PartBreak).Append(Commands).Append(PartBreak).Append(SandboxFor(context));
         if (context?.KeepsRepositories == false)
         {
             text.Append(PartBreak).Append(LeftRepository);
@@ -180,6 +193,12 @@ public static class SaffronPreamble
         }
 
         return text.ToString();
+    }
+
+    private static string SandboxFor(PreambleContext? context)
+    {
+        string sandbox = context?.KeepsRepositories == true ? SandboxOwnRepositories : Sandbox;
+        return context?.CheckerAnswers == true ? sandbox.Replace(UserApproves, CheckerApproves, StringComparison.Ordinal) : sandbox;
     }
 
     /// <summary>The message a turn is sent: the preamble, the separator, then <paramref name="message"/> as it was.</summary>
