@@ -97,8 +97,14 @@ arrives("1 focus", 0, "a shell opens, and has the keys")
 
 def types_to_nothing():
     """Return, a text and Return go to nothing (infosec L-5): what is typed in the message after them is all there is in it, and nothing was sent."""
+    time.sleep(0.6)  # GTK moves the keyboard only after it has drawn, and says so to nobody (L-7)
+    before = names()
+    check("nothing has the keyboard a while after the dialog closed", focused() is None, focused())
     type_text("secret")
     xinput.key("Return")
+    xinput.key("space")
+    time.sleep(0.6)
+    check("and Return and Space press nothing", names() == before and focused() is None, (focused(), sorted(set(names()) ^ set(before))))
     node = Atspi.Component.get_extents(node_of(MESSAGE), Atspi.CoordType.WINDOW)
     xinput.click(node.x + node.width / 2, node.y + node.height / 2)
     type_text("z")

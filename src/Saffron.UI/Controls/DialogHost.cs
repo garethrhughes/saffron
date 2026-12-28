@@ -212,6 +212,13 @@ public sealed class DialogHost : ContentView
             KeyboardFocus.KeepShownInPlatform?.Invoke(false);
             if (IsVisible)
             {
+                // Before it is hidden: GTK gives the keyboard of what is hidden to the window's first stop once it has drawn, also when it was taken away since (infosec L-7).
+                bool wasTheShells = _typing is not null;
+                if (_typing is { } typing)
+                {
+                    GiveBackTheShells(typing);
+                }
+
                 LeaveText();
                 IsVisible = false;
                 _parts.Clear();
@@ -222,7 +229,10 @@ public sealed class DialogHost : ContentView
                 _fileList = null;
                 _text = null;
                 DropAddress();
-                GiveFocusBack();
+                if (!wasTheShells)
+                {
+                    GiveFocusBack();
+                }
             }
             else if (_typing is { } typing)
             {
@@ -439,21 +449,19 @@ public sealed class DialogHost : ContentView
     // GTK takes a hidden bar for one that can have the keyboard too.
     private static bool FocusBarOf(Terminal.ShellTerminal typing) => typing.Aside is { } aside && TooltipPresenter.IsShown(aside) && KeyboardStop.Focus(aside);
 
+    private void GiveBackTheShells(Terminal.ShellTerminal typing)
+    {
+        LeaveShell(typing);
+        if (!typing.HoldsKeys && !FocusBarOf(typing))
+        {
+            // The shell is gone with its bar, and the user pressed nothing here: what is typed on was for the shell. Not in the message, where Enter would send it, which can be
+            // a password (infosec L-5), and not to what the platform finds next, which a key would press. Tab goes on from nowhere.
+            KeyboardFocus.LeaveInPlatform?.Invoke();
+        }
+    }
+
     private void GiveFocusBack()
     {
-        if (_typing is { } typing)
-        {
-            LeaveShell(typing);
-            if (!typing.HoldsKeys && !FocusBarOf(typing))
-            {
-                // The shell is gone with its bar, and the user pressed nothing here: what is typed on was for the shell. Not in the message, where Enter would send it, which can be
-                // a password (infosec L-5), and not to what the platform finds next, which a key would press. Tab goes on from nowhere.
-                KeyboardFocus.LeaveInPlatform?.Invoke();
-            }
-
-            return;
-        }
-
         (Func<bool>? restore, KeyboardPlace? place) = (_restoreFocus, _focusPlace);
         (_restoreFocus, _focusPlace) = (null, null);
         if (restore is null || (place is not { IsStill: false } && restore()) || place?.Again()?.Focus() == true)

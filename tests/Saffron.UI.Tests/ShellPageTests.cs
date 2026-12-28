@@ -524,9 +524,35 @@ public sealed class ShellPageTests : IDisposable
         _keys.ShouldBe(hasBar ? Pane("LeftPane").Bar : isPressed ? Message : null);
     }
 
-    /// <summary>Nobody presses the padding of a dialog but to come to it: a token pasted next is not for the shell, which would run it at the next Return.</summary>
+    /// <summary>
+    /// Infosec L-7: GTK gives the keyboard to the window's first stop once it has drawn, when what had it was hidden, also if it was taken away after that. So it goes while the dialog is
+    /// still there.
+    /// </summary>
     [Fact]
-    public async Task A_press_anywhere_on_a_dialog_takes_the_keys_from_the_shell()
+    public async Task The_keyboard_is_left_before_the_dialog_that_has_it_is_hidden()
+    {
+        ShellTerminal terminal = await PlacedAsync();
+        DialogHost host = _harness.Ui.Run(() => ((IVisualTreeElement)_page).GetVisualTreeDescendants().OfType<DialogHost>().Single());
+        List<(bool IsVisible, int Buttons)> left = [];
+        KeyboardFocus.LeaveInPlatform = () => left.Add((host.IsVisible, host.Buttons.Count));
+        Ui(() => _ = _harness.Dialogs.ShowAsync(ShellDialogs.StillRunning("sudo") with { IsAskedFor = false }));
+        Turn();
+        _keys = null;
+        Ui(() => terminal.SetKeys(false));
+        Ui(() => Pane("LeftPane").IsVisible = false);
+        Turn();
+
+        Ui(() => _harness.Dialogs.Cancel());
+
+        left.ShouldBe([(true, 1)]);
+        host.IsVisible.ShouldBeFalse();
+    }
+
+    /// <summary>Nobody presses the padding of a dialog but to come to it: a token pasted next is not for the shell, which would run it at the next Return.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_press_anywhere_on_a_dialog_takes_the_keys_from_the_shell(bool isSecond)
     {
         _ = await PlacedAsync();
         DialogHost host = _harness.Ui.Run(() => ((IVisualTreeElement)_page).GetVisualTreeDescendants().OfType<DialogHost>().Single());
@@ -538,7 +564,7 @@ public sealed class ShellPageTests : IDisposable
         dialog.Settle();
         given.Clear();
 
-        dialog.Press(new Point(2, 2));
+        _ = isSecond ? dialog.PressSecond(new Point(2, 2)) : dialog.Press(new Point(2, 2)) == TextPress.Selects;
 
         ShellTerminal.Typing.ShouldBeNull();
         given.ShouldBe([host.Buttons[_harness.Dialogs.FocusIndex]]);
