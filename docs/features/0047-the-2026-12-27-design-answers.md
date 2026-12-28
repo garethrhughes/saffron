@@ -492,6 +492,20 @@ Bring any new pair for them back to infosec.
 - `DialogHost`'s focus order after a failure.
 - The G-9 results are what I expect from reading `src/Saffron.Core/Text/LinkAddress.cs`. None was run. For the trailing-dot host I state only that the two places must agree.
 
+### Round G: privacy screening
+
+G-S18, 2026-12-28, before it was built.
+
+| # | Answer | Why |
+|---|---|---|
+| 1 | No | "Image:" and a link's site are drawn from what Core already parsed. Neither is stored or logged, and "Copied" says nothing of what was copied |
+| 2 | No | The site is shown to the user alone, in the window; a table's copy goes to the user's own clipboard at their keys, as before |
+| 3 | No | Nothing is kept: a site goes with its tooltip |
+| 4 | No | Nothing is looked up or fetched while a link is drawn, hovered or focused, or while its dialog is open. What opening a page sends is as it was ([PIA 0008](../privacy/0008-links-in-replies.md)) |
+| 5 | No | Nothing is derived |
+
+**Result:** No PIA. PIA 0008 still says what opening a link sends; round G changes none of it.
+
 ## Tool rows: one box for each run
 
 A fault in what is built, from the owner's screenshot of 2026-12-27: consecutive calls are drawn with lines and gaps between them.
