@@ -92,6 +92,10 @@ internal sealed class SelectionBench : IDisposable
 
     public static AgentBlockRow Paragraph(long seq, string text, int index = 0) => new(seq, index, new TextBlock(TextBlockKind.Paragraph, [new TextSpan(text)]));
 
+    /// <summary>A block in what <paramref name="within"/> says, outermost first.</summary>
+    public static AgentBlockRow Within(long seq, int index, string text, params TextContainer[] within) =>
+        new(seq, index, new TextBlock(within[^1] == TextContainer.ListItem ? TextBlockKind.ListItem : TextBlockKind.Paragraph, [new TextSpan(text)], Marker: within[^1] == TextContainer.ListItem ? "•" : null) { Within = within });
+
     public static AgentBlockRow Item(long seq, int index, string text, string marker = "•", int depth = 1, bool? done = null) =>
         new(seq, index, new TextBlock(TextBlockKind.ListItem, [new TextSpan(text)], Marker: marker) { Within = [.. Enumerable.Repeat(TextContainer.ListItem, depth)], IsDone = done });
 

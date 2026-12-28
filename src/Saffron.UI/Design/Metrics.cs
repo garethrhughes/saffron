@@ -1190,9 +1190,16 @@ public static class Metrics
         public const double ScrollSpeedPerPixel = 16;
         public const double ScrollSpeedMost = 4800;
 
-        /// <summary>What Saffron says of a copy, over the thread: from its bottom, and its shape.</summary>
+        /// <summary>What Saffron says of a copy (DQ-463), over the end of the place it was made in: the mark is 13 at stroke 2.2, 8 before the words.</summary>
         public static readonly Thickness NoticeMargin = new(16, 0, 16, 12);
-        public static readonly Thickness NoticePadding = new(12, 6);
+
+        /// <summary>In a thread it is 8 above the message box, which is what the box has above it.</summary>
+        public static readonly Thickness NoticeOverMessageMargin = new(16, 0, 16, NoticeOverMessage - Composer.OuterPaddingTop);
+        public static readonly Thickness NoticePadding = new(12, 7);
+        public const double NoticeOverMessage = 8;
+        public const double NoticeGap = 8;
+        public const double NoticeMark = 13;
+        public const double NoticeMarkStroke = 2.2;
         public const double NoticeBorder = 1;
         public const double NoticeRadius = 8;
     }
@@ -1348,10 +1355,17 @@ public static class Metrics
     {
         /// <summary>
         /// What a blocked agent said (LoopsAndStages, DQ-236): its label 5 over the box, a <see cref="ReadBox"/> with no border and no heading of its own. At most eight and
-        /// a half lines are shown at once: it stands over Saffron's sentence and the buttons, and must not push them out of a 960 by 640 window (DQ-479).
+        /// a half lines are shown at once, and as many as in any other such box where the window is <see cref="HighWindow"/> or higher (feature 0047, DQ-479). It stands over Saffron's
+        /// sentence and the buttons, which have to be in view with it: it gives way to them, down to three lines.
         /// </summary>
         public const double SaidGap = 5;
         public const double SaidMostHeight = 188;
+        public const double SaidMostInAHighWindow = ReadBox.MostHeight;
+        public const double SaidLeastHeight = ReadBox.TextBottom + (3 * SaidLine);
+        public const double HighWindow = 800;
+
+        /// <summary>12.5px at line height 1.6.</summary>
+        private const double SaidLine = 20;
 
         /// <summary>A command to accept (CommandCards, DQ-237): under a 1px line, padding 6, its name in 58 and its line 10 after that.</summary>
         public const double CommandRule = 1;

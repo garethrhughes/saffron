@@ -244,8 +244,8 @@
                        TopInset="{x:Static d:Metrics+Transcript.PaddingTop}"
                        TakesPagingKeys="True" FinishesClampedScrolls="True" />
 
-        <!-- Feature 0048, AC-4b: what a copy held, over the thread's end for a few seconds. It takes no press. -->
-        <s:CopyNotice Grid.Row="2" Selection="{Binding Selection}" />
+        <!-- Feature 0048, AC-4b: what a copy held, over the thread's end for a few seconds, and as long as the pointer is on it. -->
+        <s:CopyNotice Grid.Row="2" Margin="{x:Static d:Metrics+TextSelection.NoticeOverMessageMargin}" Selection="{Binding Selection}" />
 
         <Grid Grid.Row="3" x:Name="ComposerRow" Padding="{x:Static d:Metrics+Composer.OuterPadding}" IsVisible="{Binding ShowsThread}">
             <t:ComposerView x:Name="Composer" BindingContext="{Binding Composer}" />

@@ -19,7 +19,13 @@ public sealed class ThreadSelectorTests : IDisposable
 {
     private const double High = 900;
 
-    public void Dispose() => KeyboardStop.Reset();
+    public void Dispose()
+    {
+        KeyboardStop.Reset();
+        KeyboardFocus.IsInPlatform = null;
+        KeyboardFocus.HolderInPlatform = null;
+        KeyboardFocus.MoveFromInPlatform = null;
+    }
 
     private static UserMessageItem Message(long seq, string text) => new(seq, text);
 
@@ -293,6 +299,253 @@ public sealed class ThreadSelectorTests : IDisposable
         thread.Key(KeyModifiers.Shift, KeyboardStop.Up);
         thread.Key(KeyModifiers.Shift, KeyboardStop.Up);
         (await thread.CopyAsync()).ShouldBe("bcd");
+    }
+
+    // ---- One height for all that is selected in a line (feature 0047, DQ-466; the platform draws it) ----
+
+    /// <summary>Which of a row's parts each part of it is told stand in its line.</summary>
+    [Fact]
+    public void Labels_that_stand_beside_each_other_know_their_line()
+    {
+        using ShownThread thread = new(High, Command(1, "npm test"), new CommitItem(2, "a1b2c3d", "Say why", "main", WithoutReview: true, ChangedByHooks: true, DateTimeOffset.UnixEpoch));
+
+        LineOf(0, CallTexts.Status).ShouldBe([CallTexts.Name, CallTexts.Target]);
+        LineOf(0, CallTexts.Target).ShouldBe([CallTexts.Name, CallTexts.Target]);
+        LineOf(1, DividerTexts.Words).Count.ShouldBeGreaterThan(2);
+        LineOf(1, DividerTexts.Words).ShouldBe(LineOf(1, DividerTexts.Time));
+        LineOf(1, DividerTexts.Words).ShouldNotContain(DividerTexts.Note, "it is under them");
+
+        List<int> LineOf(int row, int part)
+        {
+            PartLabel[] texts = [.. ((IDrawsSelection)thread.ViewOf(row)).Texts];
+            return [.. texts.Single(text => text.Part == part).Label.InItsLine.Select(label => texts.Single(text => ReferenceEquals(text.Label, label)).Part)];
+        }
+    }
+
+    // ---- The keyboard on a paragraph (feature 0047, DQ-467; infosec H-S21, H-S22) ----
+
+    /// <summary>The keyboard is on the paragraph that draws a row's part, as on any stop: the row's view and the list have it in them.</summary>
+    private static void FocusOn(ShownThread thread, VisualElement on) => KeyboardFocus.IsInPlatform = view =>
+    {
+        for (Element? at = on; at is not null; at = at.Parent)
+        {
+            if (ReferenceEquals(at, view))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    };
+
+    private static SelectableLabel ParagraphOf(ShownThread thread, int row) => ((IDrawsSelection)thread.ViewOf(row)).Texts.First().Label;
+
+    [Theory]
+    [InlineData(KeyboardStop.Right, "f")]
+    [InlineData(KeyboardStop.Down, "first line\n")]
+    [InlineData(KeyboardStop.End, "first line\nand the second")]
+    [InlineData(KeyboardStop.Left, "")]
+    [InlineData(KeyboardStop.Up, "")]
+    public async Task Shift_with_a_key_begins_a_selection_in_the_paragraph_that_has_the_keyboard(string key, string taken)
+    {
+        using ShownThread thread = new(High, Message(1, "before"), Message(2, "first line\nand the second"), Message(3, "after"));
+        FocusOn(thread, ParagraphOf(thread, 1));
+
+        thread.Key(KeyModifiers.Shift, key).ShouldBeTrue();
+
+        (thread.Selection.Exists, thread.List.IsSelecting).ShouldBe((taken.Length > 0, taken.Length > 0));
+        thread.Do(thread.Harness.Keyboard.ReleaseShift);
+        thread.List.IsSelecting.ShouldBeFalse();
+        if (taken.Length > 0)
+        {
+            (await thread.CopyAsync()).ShouldBe(taken);
+            thread.Primary.Taken.ShouldBe([taken]);
+        }
+    }
+
+    [Fact]
+    public async Task Down_on_a_paragraph_of_one_line_takes_that_line_and_goes_on_from_there()
+    {
+        using ShownThread thread = new(High, Message(1, "one"), Message(2, "two"));
+        FocusOn(thread, ParagraphOf(thread, 0));
+
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Down).ShouldBeTrue();
+        (await thread.CopyAsync()).ShouldBe("one");
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Right).ShouldBeTrue();
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Right).ShouldBeTrue();
+        (await thread.CopyAsync()).ShouldBe("one\n\nt");
+    }
+
+    /// <summary>GTK's label has a few pixels under its last line: what is there is still that line, and no line under it (found by check-text-selection.sh).</summary>
+    [Fact]
+    public async Task What_a_label_has_under_its_last_line_is_no_line()
+    {
+        using ShownThread thread = new(High, Message(1, "one"), Message(2, "two"));
+        SelectableLabel paragraph = ParagraphOf(thread, 0);
+        FocusOn(thread, paragraph);
+        thread.Do(() => ((IView)paragraph).Arrange(paragraph.Frame with { Height = paragraph.Frame.Height + 4 }));
+
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Down).ShouldBeTrue();
+        (await thread.CopyAsync()).ShouldBe("one");
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Down).ShouldBeTrue();
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Right).ShouldBeTrue();
+        (await thread.CopyAsync()).ShouldBe("one\n\nt");
+    }
+
+    /// <summary>Brought back to nothing with Shift still down, it goes on from where it began, not from the paragraph's first letter.</summary>
+    [Fact]
+    public async Task One_that_the_keys_bring_back_to_nothing_goes_on_from_there()
+    {
+        using ShownThread thread = new(High, Message(1, "abcdef"));
+        FocusOn(thread, ParagraphOf(thread, 0));
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Right).ShouldBeTrue();
+        thread.Do(() => thread.Selection.Select(At(thread.Row(0), 3), At(thread.Row(0), 4)));
+
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Left).ShouldBeTrue();
+        thread.Selection.Exists.ShouldBeFalse();
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Left).ShouldBeTrue();
+
+        (await thread.CopyAsync()).ShouldBe("c");
+    }
+
+    /// <summary>H-S21: on a call, a link in a paragraph, a table's words or a box that scrolls, under a dialog or a menu, or on nothing at all, the key does what it did before.</summary>
+    [Theory]
+    [InlineData("a call")]
+    [InlineData("a link")]
+    [InlineData("nothing")]
+    [InlineData("a menu is open")]
+    [InlineData("a dialog is open")]
+    [InlineData("a field")]
+    public void Shift_with_a_key_begins_nothing_anywhere_else(string where)
+    {
+        TextSpan link = new("a link", Link: new TextLink("https://a.test/", "a.test"));
+        using ShownThread thread = new(High, new AgentMessageItem(1, [new TextBlock(TextBlockKind.Paragraph, [new TextSpan("text with "), link])], IsStreaming: false, WasInterrupted: false), Command(2, "ls"));
+        IVisualTreeElement reply = (IVisualTreeElement)thread.ViewOf(0);
+        try
+        {
+            switch (where)
+            {
+                case "a call":
+                    FocusOn(thread, ((IDrawsSelection)thread.ViewOf(1)).Texts.First().Label);
+                    break;
+                case "a link":
+                    FocusOn(thread, reply.GetVisualTreeDescendants().OfType<ContentButton>().First());
+                    break;
+                case "nothing":
+                    KeyboardFocus.IsInPlatform = static _ => false;
+                    break;
+                case "a menu is open":
+                    FocusOn(thread, ParagraphOf(thread, 0));
+                    thread.Do(() => thread.Thread.ToggleMoreMenuCommand.Execute(null));
+                    break;
+                case "a dialog is open":
+                    FocusOn(thread, ParagraphOf(thread, 0));
+                    thread.Do(() => _ = thread.Harness.Dialogs.ShowAsync(new DialogRequest("Delete?", [], [], [new("Cancel", DialogButtonKind.Ghost), new("Delete", DialogButtonKind.Danger)], 0, 0)));
+                    break;
+                default:
+                    FocusOn(thread, ParagraphOf(thread, 0));
+                    KeyboardFocus.IsInTextInPlatform = static () => true;
+                    break;
+            }
+
+            foreach (string key in new[] { KeyboardStop.Right, KeyboardStop.Down, KeyboardStop.End, KeyboardStop.Left, KeyboardStop.Up })
+            {
+                thread.Key(KeyModifiers.Shift, key).ShouldBeFalse(key);
+            }
+
+            (thread.Selection.Exists, thread.List.IsSelecting).ShouldBe((false, false));
+        }
+        finally
+        {
+            KeyboardFocus.IsInTextInPlatform = null;
+        }
+    }
+
+    /// <summary>H-S22: with a card in view, Shift held with a paragraph's selection lets nobody read or answer it, and the wait begins anew after it.</summary>
+    [Theory]
+    [InlineData(KeyboardStop.Right)]
+    [InlineData(KeyboardStop.Down)]
+    [InlineData(KeyboardStop.End)]
+    public void A_selection_that_a_key_begins_reads_and_answers_no_card(string key)
+    {
+        using ShownThread thread = new(High, Message(1, "before"));
+        thread.Apply(new ApprovalChanged(Card(5)));
+        thread.Settle();
+        thread.Harness.Time.Advance(CardPointerGuard.Length);
+        ApprovalCardRow card = (ApprovalCardRow)thread.Row(1);
+        thread.Harness.Ui.Run(card.AcceptsPointerPress).ShouldBeTrue();
+        FocusOn(thread, ParagraphOf(thread, 0));
+
+        thread.Key(KeyModifiers.Shift, key).ShouldBeTrue();
+        thread.Settle();
+        thread.Harness.Time.Advance(TimeSpan.FromSeconds(2));
+        thread.Harness.TakesPress(() => card.AcceptsPointerPress()).ShouldBe((false, false));
+
+        thread.Do(thread.Harness.Keyboard.ReleaseShift);
+        thread.Settle();
+        thread.Harness.Ui.Run(card.AcceptsPointerPress).ShouldBeFalse("the wait begins anew");
+        thread.Harness.Time.Advance(CardPointerGuard.Length);
+        thread.Harness.Ui.Run(card.AcceptsPointerPress).ShouldBeTrue();
+    }
+
+    // ---- Tab after a press (DQ-468) ----
+
+    [Theory]
+    [InlineData(KeyModifiers.None, false)]
+    [InlineData(KeyModifiers.Shift, true)]
+    public void Tab_goes_on_from_the_text_that_was_pressed_once(KeyModifiers modifiers, bool isBack)
+    {
+        List<(VisualElement From, bool IsBack)> moved = [];
+        KeyboardFocus.MoveFromInPlatform = (from, back) => { moved.Add((from, back)); return true; };
+        KeyboardFocus.HolderInPlatform = static () => null;
+        using ShownThread thread = new(High, Message(1, "one"), Command(2, "npm test"), Message(3, "three"));
+        thread.Key(modifiers, KeyNames.Tab).ShouldBeFalse("nothing was pressed");
+        SelectableLabel pressed = ((IDrawsSelection)thread.ViewOf(1)).Texts.Single(text => text.Part == CallTexts.Target).Label;
+
+        thread.Press(thread.PointOf(1, 2, CallTexts.Target));
+        thread.Break();
+        thread.Key(modifiers, KeyNames.Tab).ShouldBeTrue();
+
+        moved.ShouldBe([(pressed, isBack)]);
+        thread.Key(modifiers, KeyNames.Tab).ShouldBeFalse("it goes on from what has the keyboard now");
+    }
+
+    [Theory]
+    [InlineData("something else has the keyboard since")]
+    [InlineData("a press beside the text since")]
+    [InlineData("the row is gone")]
+    [InlineData("a menu is open")]
+    [InlineData("the thread was left")]
+    public void Tab_goes_its_own_way_when_the_press_is_not_where_the_user_is(string why)
+    {
+        object? holder = null;
+        KeyboardFocus.MoveFromInPlatform = static (_, _) => true;
+        KeyboardFocus.HolderInPlatform = () => holder;
+        using ShownThread thread = new(High, Message(1, "one"), Message(2, "two"));
+        thread.Press(thread.PointOf(1, 2));
+        thread.Break();
+        switch (why)
+        {
+            case "something else has the keyboard since":
+                holder = new object();
+                break;
+            case "a press beside the text since":
+                thread.Press(new Point(10, High - 5));
+                thread.Break();
+                break;
+            case "the row is gone":
+                thread.Apply(new ThreadReset(new ThreadSnapshot(new ThreadHeader(thread.Thread.Id, "Thread", new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.Done, ThreadStateReason.None, CanPause: false), [Message(9, "another")], 1, HasOlder: false, new ComposerState(SendBlock.None, []))));
+                thread.Settle();
+                break;
+            case "a menu is open":
+                thread.Do(() => thread.Thread.ToggleMoreMenuCommand.Execute(null));
+                break;
+            default:
+                thread.Leave();
+                break;
+        }
+
+        thread.Key(KeyModifiers.None, KeyNames.Tab).ShouldBeFalse();
     }
 
     [Fact]

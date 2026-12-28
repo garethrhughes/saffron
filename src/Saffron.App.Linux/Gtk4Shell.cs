@@ -359,6 +359,7 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
             && (focused.Handle.DangerousGetHandle() == widget.Handle.DangerousGetHandle() || focused.IsAncestor(widget));
         KeyboardFocus.HolderInPlatform = window.GetFocus;
         KeyboardFocus.LeaveInPlatform = () => window.SetFocus(null);
+        KeyboardFocus.MoveFromInPlatform = (view, isBack) => view.Handler?.PlatformView is Gtk.Widget widget && TabBeginsAtTheFirstStop.MoveFrom(window, widget, isBack);
         KeyboardFocus.KeepOutInPlatform = (view, isOut) => KeyboardIsKeptOut.Set(window, view.Handler?.PlatformView as Gtk.Widget, isOut);
         KeyboardRing ring = new(window);
         KeyboardFocus.IsShownInPlatform = () => ring.IsShown;

@@ -58,6 +58,9 @@ internal static class SelectionSentences
     /// <summary>"42 words selected".</summary>
     public static string Selected(int words) => string.Create(CultureInfo.CurrentCulture, $"{words:N0} {(words == 1 ? "word" : "words")} selected");
 
+    /// <summary>After Ctrl+A, which took all there is of it (DQ-465).</summary>
+    public static string CopiedWholeThread(int lines) => string.Create(CultureInfo.CurrentCulture, $"Copied the whole thread, {lines:N0} {(lines == 1 ? "line" : "lines")}.");
+
     /// <summary>AC-4b: what is on the clipboard is more than could be read.</summary>
     public static string CopiedMoreThanShown(int lines) => string.Create(CultureInfo.CurrentCulture, $"Copied {lines:N0} {(lines == 1 ? "line" : "lines")}, more than the screen shows.");
 }

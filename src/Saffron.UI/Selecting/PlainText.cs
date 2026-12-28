@@ -106,7 +106,7 @@ internal static partial class PlainText
     {
         bool isFirst = true;
         bool isIn = false;
-        string rowIndent = isAlone ? string.Empty : row.Indent;
+        string rowIndent = !isAlone ? row.Indent : row.Quote.Length > 0 && selection.IsAllOf(row) ? row.Quote : string.Empty;
         int from = selection.From == TextPlace.Start ? 0 : Math.Max(0, IndexFrom(row, selection.From.Part));
         for (int index = from; index < row.Parts.Count && row.Parts[index].Id <= selection.To.Part && text.Length <= most; index++)
         {

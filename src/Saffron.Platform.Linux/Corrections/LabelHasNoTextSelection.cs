@@ -46,7 +46,7 @@ public sealed class SelectableLabelHandler : LabelHandler
         {
             if (handler is SelectableLabelHandler && label is IPartOfSelection { IsPartOfSelection: true } part && handler.PlatformView is { } native)
             {
-                SelectionEndsWithItsLabel.Show(native, part.SelectedPart);
+                SelectionEndsWithItsLabel.Show(native, part.SelectedPart, part);
             }
         });
         RegisterSelection();

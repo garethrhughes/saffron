@@ -77,6 +77,9 @@ internal sealed class RowText(RowShape shape, Func<IReadOnlyList<RowPart>> parts
     /// <summary>How far in the row is, when it isn't the only one: an item in another's list.</summary>
     public string Indent { get; init; } = string.Empty;
 
+    /// <summary>The marks of the quotes it is in, one for each level, before each of its lines: they are in <see cref="Indent"/>, and stay when all of the row is taken by itself (DQ-460).</summary>
+    public string Quote { get; init; } = string.Empty;
+
     /// <summary>It goes on where the row before stops, in the same line: that was too long for one row.</summary>
     public bool GoesOn { get; init; }
 
@@ -128,6 +131,13 @@ internal readonly record struct RowSelection(TextPlace From, TextPlace To)
         int first = From.Part < part ? 0 : From.Part == part ? Math.Min(From.Letter, length) : length;
         int end = To.Part > part ? length : To.Part == part ? Math.Min(To.Letter, length) : 0;
         return end > first ? new TextPart(first, end - first) : null;
+    }
+
+    /// <summary>Every letter of a row's is in it.</summary>
+    public bool IsAllOf(RowText row)
+    {
+        RowSelection own = this;
+        return row.Parts.All(part => part.Text.Length == 0 || (own.In(part.Id, part.Text.Length) is { Start: 0 } letters && letters.Length == part.Text.Length));
     }
 
     /// <summary>The selection passes all of the part: one with no text, an empty cell or line, is in it too.</summary>
