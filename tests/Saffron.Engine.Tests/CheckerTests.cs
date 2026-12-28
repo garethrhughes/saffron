@@ -519,36 +519,38 @@ public sealed class CheckerTests : IAsyncDisposable
     {
         TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource go = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource ends = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Fixture.Signals.BeforeCheck = () =>
         {
             reached.TrySetResult();
             return go.Task;
         };
-        Fixture.Signals.TurnEndAwaited = () => ends.TrySetResult();
         _world.Answers(CheckerWorld.Said("allow"));
         await _world.StartAsync();
         Task<CommandReply> reply = _world.RunAsync("echo hi");
         await reached.Task.WaitAsync(Patience.Limit, Token);
 
-        Task done = how switch
+        // The turn's end doesn't wait for a request that has no call yet, so each of these is over while this one is held.
+        await (how switch
         {
             "stop" => Fixture.Engine.Threads.PauseAsync(_world.Thread, Token),
             "delete" => Fixture.Engine.Threads.DeleteAsync(_world.Thread, Token),
             "quit" => Fixture.CloseAsync(),
             _ => _world.Threads.SetCheckerAsync(_world.Thread, on: false, warned: false, Token),
-        };
-        await (how == "switch off" ? done : ends.Task).WaitAsync(Patience.Limit, Token);
+        }).WaitAsync(Patience.Limit, Token);
         go.SetResult();
-        await done.WaitAsync(Patience.Limit, Token);
         if (how == "switch off")
         {
             await _world.View.WaitWhileAtWorkAsync(view => view.Approval is not null);
             _world.Codes().ShouldBe(["switched_off"]);
+            reply.IsCompleted.ShouldBeFalse();
+        }
+        else
+        {
+            await Task.WhenAny(reply).WaitAsync(Patience.Limit, Token);
+            (reply.IsCompletedSuccessfully && (await reply).Allowed).ShouldBeFalse();
         }
 
         Checks.ShouldBe(0);
-        (reply.IsCompletedSuccessfully && (await reply).Allowed).ShouldBeFalse();
     }
 
     /// <summary>AC-12b: also after its time was up, when the user has the card already.</summary>
