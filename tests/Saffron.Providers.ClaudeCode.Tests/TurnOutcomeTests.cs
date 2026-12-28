@@ -39,6 +39,35 @@ public sealed class TurnOutcomeTests : IDisposable
         process.WasKilled.ShouldBeFalse();
     }
 
+    /// <summary>
+    /// The program asks again by itself after a reply the provider declined, and what comes then is the turn's. Only the checker's call ends at a refusal (feature 0046):
+    /// its rule must not reach an ordinary turn, whether the stream names the refusal, the result line or both.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task An_ordinary_turn_goes_on_after_a_reply_the_provider_declined(bool inTheStream, bool inTheResult)
+    {
+        string[] recorded = Recorded.Turn("completed");
+        string[] refusal =
+        [
+            recorded.Single(line => line.Contains("\"type\":\"message_start\"", StringComparison.Ordinal)),
+            """{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"refusal","stop_sequence":null,"stop_details":{"type":"refusal","category":"cyber","explanation":"Made up."}},"usage":{"output_tokens":3}},"parent_tool_use_id":null}""",
+            """{"type":"stream_event","event":{"type":"message_stop"}}""",
+            """{"type":"system","subtype":"informational","content":"Continuing once with that noted","level":"notice"}""",
+        ];
+        string result = inTheResult ? recorded[^1].Replace("\"stop_reason\":\"end_turn\"", "\"stop_reason\":\"refusal\"", StringComparison.Ordinal) : recorded[^1];
+        (result != recorded[^1]).ShouldBe(inTheResult);
+        _fixture.Launcher.Enqueue([recorded[0], .. inTheStream ? refusal : [], .. recorded[1..^1], result]);
+
+        List<ProviderEvent> events = await _fixture.RunAsync();
+
+        events.OfType<TurnFailed>().ShouldBeEmpty();
+        events.OfType<MessageCompleted>().Last().Text.ShouldBe(string.Join('\n', Enumerable.Range(1, 40)));
+        events[^1].ShouldBe(new TurnCompleted());
+    }
+
     public static TheoryData<string, string> InitMismatches => new()
     {
         { "mcp_servers", """ "mcp_servers":[{"name":"planted-server","status":"connected"}] """ },
