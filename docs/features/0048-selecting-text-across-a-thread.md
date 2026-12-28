@@ -431,7 +431,7 @@ The eight places where the code would have gone wrong, each with a test that was
 - DQ-491: "Line 214" between two parts of a diff is passed over, and leaves an empty line in the copy. Should the copy show that lines are missing there?
 - DQ-492: Ctrl+C with the keyboard in a dialog's field is the field's, also when text of the dialog is selected. In the thread the message box gives it to the thread's selection. Should a dialog do the same?
 - DQ-493: A panel and a dialog have a menu on a selection only. Should a right-click beside one offer Select all?
-- DQ-494: The notice of a copy from a dialog stands at the window's lower edge, over the scrim. Is that its place?
+- DQ-494: The notice of a copy from a dialog stands at the window's lower edge, over the scrim. Is that its place? In the smallest window (960x640) it lies over the Cancel button of a tall dialog, such as a link's.
 - DQ-495: Ctrl+A in a file takes the path in its title too. Should it take the file alone?
 - DQ-496: The points of a dialog's list are copied with their "•", a reply's with "- ". Should they be the same?
 

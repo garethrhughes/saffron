@@ -12,7 +12,7 @@ namespace Saffron.UI.Threads;
 
 /// <summary>
 /// One block of an agent's reply (feature 0041, AC-9): what its quotes and list items put before it, then the block. While it streams it is
-/// plain text, all of it; closed, it is drawn once from its parsed block. Every look here is provisional (from DQ-360).
+/// plain text, all of it; closed, it is drawn once from its parsed block. The looks are ReplyMarkdown's (DQ-360 to DQ-367).
 /// </summary>
 /// <remarks>
 /// AC-9a: a reply can't pass for Saffron's own words. Nothing here has a border, a card's fill or radius, an icon, or the warn, danger or ok
@@ -31,6 +31,7 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown, IDrawsSelection
     private readonly BoxView? _ground;
     private readonly BoxView? _rule;
     private readonly ReplyTableFrame? _table;
+    private CopiedMark? _copied;
     private LinkStops? _links;
     private readonly List<BoxView> _bars = [];
     private IReadOnlyList<TextContainer> _within = [];
@@ -59,7 +60,7 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown, IDrawsSelection
                 break;
             case TextBlockKind.Rule:
                 _rule = new BoxView { InputTransparent = true };
-                _rule.SetDynamicResource(BoxView.ColorProperty, "Color.BorderColor");
+                _rule.SetDynamicResource(BoxView.ColorProperty, "Color.ReplyLine");
                 AutomationProperties.SetIsInAccessibleTree(_rule, false);
                 Add(_rule);
                 break;
@@ -125,10 +126,12 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown, IDrawsSelection
             }
 
             _links?.Show([], null);
+            ShowCopied();
             return;
         }
 
         _row.PropertyChanged += OnRowChanged;
+        ShowCopied();
         if (_row.Block is { } block)
         {
             ShowClosed(block);
@@ -162,6 +165,9 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown, IDrawsSelection
                 ShowClosed(block);
                 DrawSelection();
                 break;
+            case nameof(AgentBlockRow.IsCopied):
+                ShowCopied();
+                break;
             case nameof(TranscriptRow.Selected):
                 DrawSelection();
                 break;
@@ -174,6 +180,24 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown, IDrawsSelection
                 break;
             default:
                 break;
+        }
+    }
+
+    /// <summary>"Copied" lies over the table (DQ-367): it is made for the first table that is copied, and takes no room.</summary>
+    private void ShowCopied()
+    {
+        if (_row is { IsCopied: true } && _copied is null)
+        {
+            _copied = new CopiedMark();
+            Add(_copied);
+        }
+
+        if (_copied is not null)
+        {
+            _copied.IsVisible = _row is { IsCopied: true };
+
+            // The row is as high as it was, so nothing else has it placed. InvalidateArrange tells the platform nothing.
+            ((IView)this).InvalidateMeasure();
         }
     }
 
@@ -269,7 +293,7 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown, IDrawsSelection
         while (_bars.Count < quotes)
         {
             BoxView bar = new() { InputTransparent = true };
-            bar.SetDynamicResource(BoxView.ColorProperty, "Color.BorderColor");
+            bar.SetDynamicResource(BoxView.ColorProperty, "Color.ReplyLine");
             AutomationProperties.SetIsInAccessibleTree(bar, false);
             _bars.Add(bar);
             Add(bar);
@@ -373,6 +397,11 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown, IDrawsSelection
             if (view._table is { IsVisible: true } table)
             {
                 ((IView)table).Arrange(inner);
+                if (view._copied is { IsVisible: true } copied)
+                {
+                    Size size = ((IView)copied).Measure(inner.Width, double.PositiveInfinity);
+                    ((IView)copied).Arrange(new Rect(inner.Right - Metrics.ReplyTable.CopiedRight - size.Width, inner.Y + Metrics.ReplyTable.CopiedTop, size.Width, size.Height));
+                }
             }
 
             if (view._rule is { IsVisible: true } rule)

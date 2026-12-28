@@ -17,6 +17,10 @@ public static class Tooltip
     public static readonly BindableProperty KeyShortcutsProperty = BindableProperty.CreateAttached(
         "KeyShortcuts", typeof(string), typeof(Tooltip), string.Empty);
 
+    /// <summary>The name is a literal, a link's site: it is drawn in Geist Mono (feature 0047, DQ-369).</summary>
+    public static readonly BindableProperty IsLiteralProperty = BindableProperty.CreateAttached(
+        "IsLiteral", typeof(bool), typeof(Tooltip), false);
+
     private static readonly BindableProperty IsWatchedProperty = BindableProperty.CreateAttached(
         "IsWatched", typeof(bool), typeof(Tooltip), false);
 
@@ -44,6 +48,10 @@ public static class Tooltip
     public static string GetKeyShortcuts(BindableObject element) => (string)element.GetValue(KeyShortcutsProperty);
 
     public static void SetKeyShortcuts(BindableObject element, string value) => element.SetValue(KeyShortcutsProperty, value);
+
+    public static bool GetIsLiteral(BindableObject element) => (bool)element.GetValue(IsLiteralProperty);
+
+    public static void SetIsLiteral(BindableObject element, bool value) => element.SetValue(IsLiteralProperty, value);
 
     // The handlers ask for the presenter when the pointer or focus moves, so it may be set after the control is built.
     private static void Watch(VisualElement element)

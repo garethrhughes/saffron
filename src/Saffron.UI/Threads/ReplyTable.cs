@@ -223,7 +223,7 @@ internal sealed class ReplyTable : Layout, ICellMeasure
     {
         bool isHeader = row == 0;
         int columns = table.Columns.Count;
-        RowViews views = (isHeader ? _freeHeaders : _freeRows).TryPop(out RowViews? free) ? free : new RowViews();
+        RowViews views = (isHeader ? _freeHeaders : _freeRows).TryPop(out RowViews? free) ? free : new RowViews(isHeader);
         if (views.Line.Parent is null)
         {
             Add(views.Line);
@@ -311,9 +311,10 @@ internal sealed class ReplyTable : Layout, ICellMeasure
 
     private sealed class RowViews
     {
-        public RowViews()
+        /// <param name="isHeader">The line under the header is stronger than those between the rows (DQ-366).</param>
+        public RowViews(bool isHeader)
         {
-            Line.SetDynamicResource(BoxView.ColorProperty, "Color.BorderColor");
+            Line.SetDynamicResource(BoxView.ColorProperty, isHeader ? "Color.ReplyLine" : "Color.BorderColor");
             AutomationProperties.SetIsInAccessibleTree(Line, false);
         }
 

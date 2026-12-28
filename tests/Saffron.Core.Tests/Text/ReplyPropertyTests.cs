@@ -187,7 +187,8 @@ public sealed class ReplyPropertyTests
         {
             shown.Append(block.Marker).Append(block.IsDone == true ? "x" : string.Empty);
             string linkText = string.Empty;
-            TextSpan[] spans = [.. AllSpans(block)];
+            // The word before an image is Core's own, not the reply's (feature 0047, G-S1).
+            TextSpan[] spans = [.. AllSpans(block).Where(span => span is not { Text: "Image: ", Style: var style } || !style.HasFlag(SpanStyle.Quiet))];
             for (int index = 0; index < spans.Length; index++)
             {
                 shown.Append(spans[index].Text);

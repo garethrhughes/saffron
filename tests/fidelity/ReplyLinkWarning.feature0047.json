@@ -1,0 +1,37 @@
+{
+ "frame": "ReplyLinkWarning",
+ "note": "Feature 0047, round G, against reference/ReplyMarkdown.geometry.json: the width of the dialog and the size of its buttons. Its height is 324 where the sheet has 322.5: GTK makes each line of text a whole number of pixels, four of them here; the one after a failure also has Link text, which the sheet leaves out. The sheet draws it at another place, so no x or y is compared; the Minimum guards hold the places.",
+ "elements": [
+  {
+   "id": "div:dialog",
+   "reference": "div:Open this link?",
+   "compare": [
+    "w"
+   ]
+  },
+  {
+   "id": "button:dialog Cancel",
+   "reference": "button:Cancel",
+   "compare": [
+    "w",
+    "h"
+   ]
+  },
+  {
+   "id": "button:dialog Copy address",
+   "reference": "button:Copy address",
+   "compare": [
+    "w",
+    "h"
+   ]
+  },
+  {
+   "id": "button:dialog Open in browser",
+   "reference": "button:Open in browser",
+   "compare": [
+    "w",
+    "h"
+   ]
+  }
+ ]
+}

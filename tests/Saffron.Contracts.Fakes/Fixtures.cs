@@ -140,7 +140,7 @@ public static partial class Fixtures
     public static IReadOnlyList<string> Names { get; } =
     [
         WsNew, Main, Providers, Agents, AgentsMarkdown, Skills, AgentsLongFile, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
-        Streaming, ReplyForms, ReplyTables, ReplyNested, ReplyLinks, ReplyLong, ReplySlow, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
+        Streaming, ReplyForms, ReplyTables, ReplyNested, ReplyLinks, ReplySheet, ReplySite, ReplyCopied, ReplyLinkWarning, ReplyLinkFailed, ReplyLinkFull, ReplyLong, ReplySlow, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
         Tools, ToolRows, TextSelection, TextSelectionLong, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
         WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork, WaitingConnection, WaitingConnectionLong, WaitingConnectionNumbered, ConnectionRows, RegistryRow, RunRowSource, CardAfterScroll, MessageBox, MessageBoxNewThread,
         NewThreadProject, NewThreadNotARepo, ThreadInWorktree, ProjectMissing, DeleteWorktreeThread,
@@ -203,6 +203,8 @@ public static partial class Fixtures
             ReplyTables => Replied(time, TablesReply),
             ReplyNested => Replied(time, NestedReply),
             ReplyLinks => Replied(time, LinksReply),
+            ReplyLinkFull => Replied(time, FullLinkReply),
+            ReplySheet or ReplySite or ReplyCopied or ReplyLinkWarning or ReplyLinkFailed => Replied(time, SheetReply),
             ReplyLong => LongMarkdown(time),
             ReplySlow => LongMarkdown(time, SlowReplyTokensPerSecond),
             MigrationFailed => new FakeWorld(time, new EngineStart(EngineStartOutcome.MigrationFailedAndRestored, FakeEngineHost.FixtureLogDirectory)),

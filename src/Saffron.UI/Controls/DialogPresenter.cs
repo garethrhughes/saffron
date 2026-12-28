@@ -126,7 +126,7 @@ public sealed record DialogFacts(IReadOnlyList<(string What, string Allows)> Row
 /// own area when it is long. The rest of what is said about it is the request's: its body, and its warnings.
 /// </summary>
 /// <param name="Address">The string that is copied and opened, as it is.</param>
-/// <param name="Host">In ASCII, with the port when it isn't the usual one.</param>
+/// <param name="Host">The link's site (<c>TextLink.Site</c>): in ASCII, with the port when it isn't the usual one.</param>
 /// <param name="ReadableHost">The host in its own script; null when it is the same.</param>
 /// <param name="Text">The link's words, when they aren't the address; the agent's, so they are labelled.</param>
 /// <param name="Title">The title the agent wrote with it.</param>
@@ -285,6 +285,9 @@ public sealed record DialogRequest(
 
     /// <summary>Under the body, each with a bullet: reasons of which there are several (TerminalMessages, DQ-405).</summary>
     public IReadOnlyList<string> Points { get; init; } = [];
+
+    /// <summary>Why what was asked for wasn't done, right over the buttons with the danger cross (ReplyMarkdown, DQ-371).</summary>
+    public string? Problem { get; init; }
 
     /// <summary>Under the title, small: what <see cref="Text"/> is.</summary>
     public string? Caption { get; init; }

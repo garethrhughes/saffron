@@ -39,7 +39,18 @@ public sealed class ConnectionImportViewTests : IDisposable
         _ui.Post(_page.Show);
         await _ui.Until(() => _page.IsRead);
         await _ui.RunAsync(() => _page.OpenImportCommand.ExecuteAsync(null));
-        await _ui.Until(() => _page.Import is { } open && open.Rows.Count == open.Count);
+        await _ui.Until(() => _page.Import is not null);
+
+        // The servers are drawn a few at a time, each time after a turn of its own: each is waited for, so that a long list on a busy machine is not one long wait.
+        (int drawn, int all) = Drawn();
+        while (drawn < all)
+        {
+            int before = drawn;
+            await _ui.Until(() => _page.Import!.Rows.Count > before);
+            (drawn, all) = Drawn();
+        }
+
+        (int, int) Drawn() => _ui.Run(() => (_page.Import!.Rows.Count, _page.Import.Count));
     }
 
     private static bool IsShown(Element part)

@@ -30,6 +30,9 @@ public static class DerivedRoles
 
         // DQ-189: where the workflow strip's edge fades start, surface-alt with nothing of it showing.
         ("surface-alt-clear", "surface-alt", 0),
+
+        // DQ-361, DQ-364, DQ-366: in a reply, a quote's bar, a rule and the line under a table's header.
+        ("reply-line", "text-secondary", 40),
     ];
 
     /// <summary>

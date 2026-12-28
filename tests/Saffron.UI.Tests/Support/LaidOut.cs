@@ -2,6 +2,7 @@ using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Saffron.Contracts.Windowing;
+using Saffron.UI.Design;
 
 namespace Saffron.UI.Tests.Support;
 
@@ -134,6 +135,7 @@ internal static class LaidOut
         public Size GetDesiredSize(double widthConstraint, double heightConstraint) => VirtualView switch
         {
             ICrossPlatformLayout layout => Requested(layout, (IView)layout, widthConstraint, heightConstraint),
+            Button button when Letters is { } words => words.Of(button.Text ?? string.Empty, double.PositiveInfinity) + new Size(Metrics.TextButton.Padding.HorizontalThickness + (2 * Metrics.TextButton.Border), Metrics.TextButton.Padding.VerticalThickness + (2 * Metrics.TextButton.Border)),
             Label label when Letters is { } letters => letters.Of(TextOf(label), label.LineBreakMode is LineBreakMode.WordWrap or LineBreakMode.CharacterWrap && widthConstraint > 0 ? widthConstraint : double.PositiveInfinity),
             Label { LineBreakMode: LineBreakMode.WordWrap or LineBreakMode.CharacterWrap } label => Wrapped(label, widthConstraint),
             Label label => Lines(label),

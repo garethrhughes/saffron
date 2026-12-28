@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **See where a link goes before you press it.** Pointing at a link in a reply, or reaching it with the keyboard, shows its site. If the browser can't be opened, Copy address is ready to press. An image has "Image:" before it, quotes and rules are easier to see, and a copied table says "Copied".
 - **Your project's commands in Settings.** Settings, Projects shows each project's build, test and other commands and lets you use your own, withdraw an acceptance and choose where new threads start. Settings, Sandbox has the registries and folders. A refused command says why and what to do.
 - **A stopped loop is easier to read.** What a blocked agent said comes first on its card, in a box of its own. A skipped step says why. The agent menu says why a workflow can't be chosen, also one that could never start, such as one with no agent step.
 - **A menu for a thread's text.** Right-click, the Menu key or Shift+F10 on a reply, message or command offers Copy, Copy as Markdown, Copy command, Copy output and Select all. Copy command gives the whole command, also when the row cuts it. Saffron says when a copy is more than you saw.

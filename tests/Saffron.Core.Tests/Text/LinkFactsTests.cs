@@ -25,6 +25,82 @@ public sealed class LinkFactsTests
         (link.Port, !link.IsEncrypted).ShouldBe((port, isHttp));
     }
 
+    /// <summary>
+    /// Feature 0047, G-S5, G-S6 and G-S9: where a link leads, as the tooltip, the dialog and a screen reader say it. The address decides it: not the
+    /// link's text, its title or the host in its own script.
+    /// </summary>
+    [Theory]
+    [InlineData("https://example.com/", "example.com")]
+    [InlineData("https://example.com:443/", "example.com")]
+    [InlineData("http://example.com:80/", "example.com")]
+    [InlineData("https://example.com:8443/", "example.com:8443")]
+    [InlineData("https://EXAMPLE.com:08443/a?b#c", "example.com:8443")]
+    [InlineData("https://EXAMPLE.com:8443/a?b#c", "example.com:8443")]
+    [InlineData("http://[::1]:8080/", "[::1]:8080")]
+    [InlineData("https://[2001:db8::1]/", "[2001:db8::1]")]
+    [InlineData("https://github.com.evil.example/", "github.com.evil.example")]
+    [InlineData("https://g\u0456thub.com/", "xn--gthub-n2e.com")]
+    [InlineData("https://m\u00fcnchen.example:8443/", "xn--mnchen-3ya.example:8443")]
+    [InlineData("https://github.com@evil.example/", null)]
+    [InlineData("https://github.com:x@evil.example/", null)]
+    [InlineData("https://github.com\uff20evil.example/", null)]
+    [InlineData("https://github.com\uff0fevil.example/", null)]
+    [InlineData("https://github.com%2eevil.example/", null)]
+    [InlineData("https://github.com%40evil.example/", null)]
+    [InlineData("https://github.com\\@evil.example/", null)]
+    [InlineData("https://github.com\\evil.example/", null)]
+    [InlineData("https://github.com/\u202eelpmaxe.live", null)]
+    [InlineData("https://git\u200bhub.com/", null)]
+    [InlineData("https://github.com/a\u200d", null)]
+    [InlineData("http://127.1/", null)]
+    [InlineData("http://0x7f000001/", null)]
+    [InlineData("http://2130706433/", null)]
+    [InlineData("http://0177.0.0.1/", null)]
+    [InlineData("https://example.com./", null)]
+    public void A_links_site_is_its_host_and_an_unusual_port(string written, string? site) => (LinkAddress.Read(written)?.Site).ShouldBe(site);
+
+    [Theory]
+    [InlineData("https://github.com@evil.example/")]
+    [InlineData("https://github.com\uff20evil.example/")]
+    [InlineData("https://github.com/\u202eelpmaxe.live")]
+    [InlineData("http://0x7f000001/")]
+    [InlineData("https://example.com./")]
+    public void An_address_that_is_refused_has_no_site_and_shows_itself(string written)
+    {
+        IReadOnlyList<TextSpan> spans = BlockParser.ParseMessage($"[github.com](<{written}>)").Single().Spans;
+
+        spans.ShouldAllBe(span => span.Link == null);
+        string.Concat(spans.Select(span => span.Text)).ShouldBe($"github.com ({written.Replace('\u202e', '\ufffd')})");
+    }
+
+    [Fact]
+    public void A_text_that_names_a_known_site_changes_nothing_of_the_links_own()
+    {
+        TextLink link = BlockParser.ParseMessage("[github.com](https://evil.example:8443/ \"github.com\")").Single().Spans[0].Link.ShouldNotBeNull();
+
+        (link.Site, link.OtherHost).ShouldBe(("evil.example:8443", "github.com"));
+    }
+
+    /// <summary>G-S1: the word and an image's own address are Saffron's: neither makes the text name another site.</summary>
+    [Fact]
+    public void The_word_before_an_image_is_no_part_of_its_link()
+    {
+        TextSpan[] spans = [.. BlockParser.ParseMessage("![Image](https://evil.example/i.png)").Single().Spans];
+
+        spans.Select(span => (span.Text, span.Link is null)).ShouldBe([("Image: ", true), ("Image (https://evil.example/i.png)", false)]);
+        spans[1].Link.ShouldNotBeNull().OtherHost.ShouldBeNull();
+    }
+
+    /// <summary>G-S4.</summary>
+    [Fact]
+    public void An_image_in_a_link_is_part_of_the_outer_link_and_has_its_site()
+    {
+        TextLink[] links = [.. BlockParser.ParseMessage("[see ![b](https://img.example/i.svg)](https://outer.example/)").Single().Spans.Select(span => span.Link.ShouldNotBeNull())];
+
+        links.ShouldAllBe(link => ReferenceEquals(link, links[0]));
+        links[0].Site.ShouldBe("outer.example");
+    }
+
     [Theory]
     [InlineData("localhost")]
     [InlineData("app.localhost")]

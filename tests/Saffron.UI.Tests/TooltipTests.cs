@@ -179,6 +179,61 @@ public sealed class TooltipTests
         }
     }
 
+    /// <summary>What streams above a button moves it a little under a pointer that rests on it: its tooltip waits again, and comes once it is still (review of round G).</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_button_that_moves_under_the_pointer_has_its_tooltip_after_another_wait(bool isShown)
+    {
+        (TooltipPresenter presenter, ContentButton anchor, Harness harness) = Built();
+        using (harness)
+        {
+            TimeSpan wait = TimeSpan.FromMilliseconds(TooltipPresenter.HoverDelayMilliseconds);
+            TimeSpan bit = TimeSpan.FromMilliseconds(1);
+            ((IView)anchor).Arrange(new Rect(0, 0, 40, 20));
+            presenter.PointerOver(anchor, true);
+            harness.Time.Advance(isShown ? wait : wait - bit);
+
+            ((IView)anchor).Arrange(new Rect(0, 1, 40, 20));
+            presenter.Showing.ShouldBeNull();
+            harness.Time.Advance(wait - bit);
+            presenter.Showing.ShouldBeNull();
+            harness.Time.Advance(bit);
+            presenter.Showing.ShouldNotBeNull();
+
+            ((IView)anchor).Arrange(new Rect(0, 2, 40, 20));
+            presenter.PointerOver(anchor, false);
+            harness.Time.Advance(wait);
+            presenter.Showing.ShouldBeNull("it left");
+
+            presenter.PointerOver(anchor, true);
+            presenter.Dismiss();
+            ((IView)anchor).Arrange(new Rect(0, 3, 40, 20));
+            harness.Time.Advance(wait);
+            presenter.Showing.ShouldBeNull("a click ends the hover");
+        }
+    }
+
+    /// <summary>The pointer goes from one button straight to the next, and the first says last that it was left (review of round G).</summary>
+    [Fact]
+    public void A_button_left_late_does_not_end_the_wait_for_the_next()
+    {
+        (TooltipPresenter presenter, ContentButton first, Harness harness) = Built();
+        using (harness)
+        {
+            ContentButton next = new();
+            Tooltip.SetText(next, "Terminal");
+            InGrid(next);
+            presenter.PointerOver(first, true);
+            presenter.PointerOver(next, true);
+            presenter.PointerOver(first, false);
+
+            harness.Time.Advance(TimeSpan.FromMilliseconds(TooltipPresenter.HoverDelayMilliseconds));
+
+            presenter.Showing.ShouldNotBeNull().Text.ShouldBe("Terminal");
+        }
+    }
+
     [Fact]
     public void Hover_shorter_than_600_ms_shows_nothing()
     {

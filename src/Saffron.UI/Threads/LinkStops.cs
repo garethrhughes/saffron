@@ -31,6 +31,9 @@ internal sealed class LinkStops : Layout
     private IReadOnlyList<ReplyLink> _links = [];
     private Action<TextLink, string>? _open;
 
+    // The link the pointer is over; -1 for none.
+    private int _over = -1;
+
     public LinkStops(SelectableLabel label)
     {
         _label = label;
@@ -59,20 +62,27 @@ internal sealed class LinkStops : Layout
                 pressed = null;
                 Press(from, at, openIt);
             };
+            Tooltip.SetIsLiteral(stop, true);
             _stops.Add(stop);
             Add(stop);
         }
 
+        _over = -1;
         for (int index = 0; index < _stops.Count; index++)
         {
             bool isLink = index < links.Count;
+
+            // The site of the link that was there goes before the stop is another's (feature 0047, G-S11).
+            Tooltip.Presenter?.Forget(_stops[index]);
+            Tooltip.SetText(_stops[index], isLink ? links[index].Link.Site : string.Empty);
+            SemanticProperties.SetHint(_stops[index], isLink ? links[index].Link.Site : null);
             SemanticProperties.SetDescription(_stops[index], isLink ? ReplyTableFrame.Cut(links[index].Text) : NoLink);
             _stops[index].IsVisible = isLink;
             KeyboardFocus.SetShows(_stops[index], isLink ? links[index].Link : null);
         }
 
         IsVisible = links.Count > 0;
-        _label.PressableParts = links.Count > 0 ? new Parts(links, open) : null;
+        _label.PressableParts = links.Count > 0 ? new Parts(this, links, open) : null;
         KeyboardFocus.SetShows(_label, links.Count > 0 ? links[0].Link : null);
         ((IView)this).InvalidateMeasure();
     }
@@ -82,16 +92,38 @@ internal sealed class LinkStops : Layout
 
     protected override ILayoutManager CreateLayoutManager() => new Manager(this);
 
+    /// <summary>Shows where the link under the pointer leads, beside that link (feature 0047, G-S10).</summary>
+    private void Over(int part)
+    {
+        if (Tooltip.Presenter is not { } tips || (part == _over && (part < 0 || !tips.HasMoved(_stops[part]))))
+        {
+            return;
+        }
+
+        if (_over >= 0)
+        {
+            tips.PointerOver(_stops[_over], false);
+        }
+
+        _over = part;
+        if (part >= 0)
+        {
+            tips.PointerOver(_stops[part], true, tellsLeaving: false);
+        }
+    }
+
     private static void Press(IReadOnlyList<ReplyLink> links, int part, Action<TextLink, string>? open)
     {
         if (part >= 0 && part < links.Count)
         {
+            // The dialog says it, and lies under it.
+            Tooltip.Presenter?.Dismiss();
             open?.Invoke(links[part].Link, links[part].Text);
         }
     }
 
     /// <summary>The links as the pointer finds them. New for each text, so that a press that began on another one is known for what it is.</summary>
-    private sealed class Parts(IReadOnlyList<ReplyLink> links, Action<TextLink, string>? open) : IPressableParts
+    private sealed class Parts(LinkStops stops, IReadOnlyList<ReplyLink> links, Action<TextLink, string>? open) : IPressableParts
     {
         public int PartAt(int index)
         {
@@ -108,6 +140,15 @@ internal sealed class LinkStops : Layout
         }
 
         public void Press(int part) => LinkStops.Press(links, part, open);
+
+        public void Over(int part)
+        {
+            // What is said of a text that isn't there any more is of none of these links.
+            if (ReferenceEquals(stops._label.PressableParts, this))
+            {
+                stops.Over(part);
+            }
+        }
     }
 
     private sealed class Manager(LinkStops view) : ILayoutManager
