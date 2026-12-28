@@ -79,9 +79,11 @@ legal review needed
 
 - **Residual risk:** R-100, R-080, R-013.
 - **Decision:** proceed with conditions
-- **Conditions:** the live run passed on 2026-12-28 (AC-20). The two tests above pass (2026-12-28); steps 2 and 3 must pass their own reviews
-- **Decided by:** Gareth Hughes, 2026-12-28 ("Yes to all 3"), with R-100. The rows above for the outcome code and the digest were added after that yes
+- **Conditions:** the live run passed on 2026-12-28 (AC-20). The two tests above pass (2026-12-28); steps 2 and 3 have passed their own reviews (infosec APPROVED WITH COMMENTS, 2026-12-28 and 2026-12-29; R-100)
+- **Decided by:** Gareth Hughes, 2026-12-28 ("Yes to all 3"), with R-100. The rows above for the outcome code and the digest were added after that yes. So was the more exact sentence on the user's package registries (2026-12-29), of which they were told
 
 ## Review
 
-**Review by:** when the feature is built, when a provider is added, or 2027-12-28, whichever is sooner.
+**Reviewed:** when the feature was built, 2026-12-29.
+
+**Review by:** when a provider is added, or 2027-12-28, whichever is sooner.

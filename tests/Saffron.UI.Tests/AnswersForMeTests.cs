@@ -231,11 +231,9 @@ public sealed class AnswersForMeTests : IDisposable
 
     private const string Saving = "Saffron is still saving your choice.";
 
-    /// <summary>The user's last press counts, whatever is on its way: a no is never dropped.</summary>
-    [Theory]
-    [InlineData(CheckerSwitchResult.Done)]
-    [InlineData(CheckerSwitchResult.NotSaved)]
-    public async Task Off_pressed_while_a_yes_is_being_saved_is_passed_on_after_it(CheckerSwitchResult saved)
+    /// <summary>The user's last press counts, whatever is on its way: a no is sent at once and takes the yes back, and a yes after it is sent after both.</summary>
+    [Fact]
+    public async Task Off_pressed_while_a_yes_is_being_saved_takes_it_back_at_once()
     {
         TaskCompletionSource save = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource saving = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -247,18 +245,23 @@ public sealed class AnswersForMeTests : IDisposable
         Open(composer);
         composer.AllowanceList.Shown.Where(item => item.IsNote).Select(item => item.Label).ShouldContain(Saving);
 
-        Task no = _harness.Ui.Run(() => ((IAsyncRelayCommand)Row(composer, Ask).Command!).ExecuteAsync(null));
+        await PressAsync(composer, Ask);
+        CheckerChoice choice = new("model-large-1", Warned: false);
+        _harness.World.Threads.CheckerSwitches.ShouldBe([(Id, choice), (Id, null)]);
+        yes.IsCompleted.ShouldBeFalse();
 
-        _harness.World.Threads.CheckerSwitches.ShouldBe([(Id, new CheckerChoice("model-large-1", Warned: false))], "sent beside it, the no could be the first to arrive");
-        _harness.World.Threads.CheckerSwitchAnswer = saved;
+        Open(composer);
+        Task again = _harness.Ui.Run(() => ((IAsyncRelayCommand)Row(composer, Answer).Command!).ExecuteAsync(null));
+        _harness.World.Threads.CheckerSwitches.Count.ShouldBe(2, "sent beside the first yes, it could be the first to arrive");
+        _harness.World.Threads.HoldCheckerSwitch = null;
         await _harness.Ui.RunAsync(async () =>
         {
             save.SetResult();
             await yes;
-            _harness.World.Threads.CheckerSwitchAnswer = CheckerSwitchResult.Done;
-            await no;
+            await again;
         });
-        _harness.World.Threads.CheckerSwitches.ShouldBe([(Id, new CheckerChoice("model-large-1", Warned: false)), (Id, null)]);
+        _harness.World.Threads.CheckerSwitches.ShouldBe([(Id, choice), (Id, null), (Id, choice)]);
+        _harness.World.Threads.CheckerSwitchResults.ShouldBe([CheckerSwitchResult.Done, CheckerSwitchResult.TurnedOff, CheckerSwitchResult.Done]);
         composer.IsAllowanceListOpen.ShouldBeFalse("what became of the yes is of no interest any more");
     }
 

@@ -173,32 +173,80 @@ public sealed class CheckerSwitchTests : IAsyncDisposable
         _world.Codes().ShouldBe(["another_model", "another_model"]);
     }
 
-    /// <summary>Off is the last word, also while the yes before it is being saved.</summary>
+    /// <summary>Off is the last word, also over a yes that is being saved: that one never counts, and no model is asked by it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Off_while_a_yes_is_being_saved_never_turns_it_on(bool byItsTokenAlone)
+    {
+        using CancellationTokenSource press = new();
+        (Task<CheckerSwitchResult> yes, TaskCompletionSource told) = await YesBeingSavedAsync(press.Token);
+
+        if (byItsTokenAlone)
+        {
+            await press.CancelAsync();
+        }
+        else
+        {
+            (await Threads.SetCheckerAsync(_world.Thread, choice: null, Token)).ShouldBe(CheckerSwitchResult.Done, "off doesn't wait for it");
+        }
+
+        Task card = CardThenDenyAsync("echo hi");
+        told.SetResult();
+
+        (await yes).ShouldBe(CheckerSwitchResult.TurnedOff);
+        await card;
+        _world.Threads.CheckerIn(_world.Thread).ShouldBeNull();
+        (await Fixture.Store.ReadCheckerAsync(_world.Thread.Value, Token)).ShouldBeNull();
+        _world.View.Composer!.Checker!.IsOn.ShouldBeFalse();
+        Fixture.Provider.CheckRequests.ShouldBeEmpty();
+    }
+
     [Fact]
-    public async Task Off_while_a_yes_is_being_saved_ends_off()
+    public async Task A_yes_taken_back_before_it_was_told_that_it_is_stored_is_off_after_a_restart()
+    {
+        (_, TaskCompletionSource told) = await YesBeingSavedAsync(Token);
+        (await Fixture.Store.ReadCheckerAsync(_world.Thread.Value, Token)).ShouldNotBeNull("it is stored");
+        _ = Threads.SetCheckerAsync(_world.Thread, choice: null, Token);
+
+        await _world.NextTurnAfterARestartAsync("Go on");
+
+        await SeesAsync(Switch(Passed));
+        (await Fixture.Store.ReadCheckerAsync(_world.Thread.Value, Token)).ShouldBeNull();
+        told.SetResult();
+    }
+
+    /// <summary>The no can be the first to arrive: the yes it took back is then over before it begins.</summary>
+    [Fact]
+    public async Task A_yes_that_comes_after_its_own_no_is_not_stored()
     {
         await _world.StartAsync(on: false);
-        TaskCompletionSource saving = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource save = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _store!.HoldWrite = command =>
+
+        (await Threads.SetCheckerAsync(_world.Thread, Yes, new CancellationToken(canceled: true))).ShouldBe(CheckerSwitchResult.TurnedOff);
+
+        (_world.Threads.CheckerIn(_world.Thread), await Fixture.Store.ReadCheckerAsync(_world.Thread.Value, Token)).ShouldBe((null, null));
+        (await Threads.SetCheckerAsync(_world.Thread, Yes, Token)).ShouldBe(CheckerSwitchResult.Done, "the next yes is another one");
+    }
+
+    private async Task<(Task<CheckerSwitchResult> Yes, TaskCompletionSource Told)> YesBeingSavedAsync(CancellationToken cancellationToken)
+    {
+        await _world.StartAsync(on: false);
+        TaskCompletionSource told = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource given = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _store!.HoldWritten = command =>
         {
             if (!command.Ops.OfType<TurnCheckerOn>().Any())
             {
                 return null;
             }
 
-            saving.TrySetResult();
-            return save.Task;
+            given.SetResult();
+            return told.Task;
         };
-        Task<CheckerSwitchResult> yes = Threads.SetCheckerAsync(_world.Thread, Yes, Token);
-        await saving.Task.WaitAsync(Patience.Limit, Token);
-        Task<CheckerSwitchResult> no = Threads.SetCheckerAsync(_world.Thread, choice: null, Token);
-
-        save.SetResult();
-
-        (await yes, await no).ShouldBe((CheckerSwitchResult.Done, CheckerSwitchResult.Done));
-        _world.Threads.CheckerIn(_world.Thread).ShouldBeNull();
-        (await Fixture.Store.ReadCheckerAsync(_world.Thread.Value, Token)).ShouldBeNull();
+        Task<CheckerSwitchResult> yes = Threads.SetCheckerAsync(_world.Thread, Yes, cancellationToken);
+        await given.Task.WaitAsync(Patience.Limit, Token);
+        await Fixture.Store.FlushAsync(Token);
+        return (yes, told);
     }
 
     /// <summary>The explanation says what a command reaches, so it follows the switch in Settings, Sandbox.</summary>

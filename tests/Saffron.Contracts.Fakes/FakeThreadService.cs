@@ -874,6 +874,11 @@ public sealed class FakeThreadService : IThreadService
     /// <summary>What the switch answers. It changes no state by itself: the test pushes that.</summary>
     public CheckerSwitchResult CheckerSwitchAnswer { get; set; } = CheckerSwitchResult.Done;
 
+    private readonly List<CheckerSwitchResult> _checkerSwitchResults = [];
+
+    /// <summary>What was answered to each, in the order of the answers.</summary>
+    public IReadOnlyList<CheckerSwitchResult> CheckerSwitchResults => Snapshot(_checkerSwitchResults);
+
     /// <summary>What a turn of the switch waits for, as a slow save does; null for none.</summary>
     public Func<CheckerChoice?, Task>? HoldCheckerSwitch { get; set; }
 
@@ -889,7 +894,22 @@ public sealed class FakeThreadService : IThreadService
             await held.ConfigureAwait(false);
         }
 
-        return CheckerSwitchAnswer;
+        if (choice is not null && cancellationToken.IsCancellationRequested)
+        {
+            return Answered(CheckerSwitchResult.TurnedOff);
+        }
+
+        return Answered(CheckerSwitchAnswer);
+
+        CheckerSwitchResult Answered(CheckerSwitchResult result)
+        {
+            lock (_gate)
+            {
+                _checkerSwitchResults.Add(result);
+            }
+
+            return result;
+        }
     }
 
     private readonly List<(ThreadId Thread, ConnectionAllowance Allowance)> _withdrawnTools = [];

@@ -278,7 +278,10 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// <summary>It was turned off in this run and the database didn't take that, so it would be on again after a restart.</summary>
     public bool CheckerOffNotSaved { get; set; }
 
-    /// <summary>One change of <see cref="Checker"/> at a time. Never disposed: no wait handle is ever asked of it.</summary>
+    /// <summary>How often it was turned off since the thread was loaded: a yes on its way when it goes up doesn't count. Under <see cref="Gate"/>.</summary>
+    public int CheckerOffs { get; set; }
+
+    /// <summary>One yes, or one more try to store a no, at a time. Never disposed: no wait handle is ever asked of it.</summary>
     public SemaphoreSlim CheckerSwitching { get; } = new(1, 1);
 
     /// <summary>The exact model a reply named where another was expected, for the user to confirm; null once the switch was off.</summary>

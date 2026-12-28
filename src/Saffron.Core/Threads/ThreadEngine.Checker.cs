@@ -33,23 +33,31 @@ internal sealed partial class ThreadEngine
 
         if (choice is null)
         {
-            await DropCheckAsync(entry).ConfigureAwait(false);
+            return await TurnCheckerOffAsync(entry).ConfigureAwait(false);
         }
 
-        await entry.CheckerSwitching.WaitAsync(choice is null ? CancellationToken.None : cancellationToken).ConfigureAwait(false);
+        int offs;
+        using (entry.Enter())
+        {
+            offs = entry.CheckerOffs;
+        }
+
         try
         {
-            if (choice is null)
+            await entry.CheckerSwitching.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
             {
-                return await TurnCheckerOffAsync(entry).ConfigureAwait(false);
+                await (CheckerModels?.RefreshAsync(cancellationToken) ?? Task.CompletedTask).ConfigureAwait(false);
+                return await TurnCheckerOnAsync(entry, choice, offs, cancellationToken).ConfigureAwait(false);
             }
-
-            await (CheckerModels?.RefreshAsync(cancellationToken) ?? Task.CompletedTask).ConfigureAwait(false);
-            return await TurnCheckerOnAsync(entry, choice).ConfigureAwait(false);
+            finally
+            {
+                entry.CheckerSwitching.Release();
+            }
         }
-        finally
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            entry.CheckerSwitching.Release();
+            return CheckerSwitchResult.TurnedOff;
         }
     }
 
@@ -126,20 +134,27 @@ internal sealed partial class ThreadEngine
         new TurnCheckerOn(entry.Id, checker, time.GetUtcNow()),
     ];
 
-    private async Task<CheckerSwitchResult> TurnCheckerOnAsync(ThreadEntry entry, CheckerChoice choice)
+    /// <param name="offs">How often it had been turned off as this yes came: one more, and the yes was taken back.</param>
+    /// <param name="takenBack">Cancelled by the user's no, which can reach the engine after it, or before this yes.</param>
+    private async Task<CheckerSwitchResult> TurnCheckerOnAsync(ThreadEntry entry, CheckerChoice choice, int offs, CancellationToken takenBack)
     {
         CheckerSwitchResult result;
         ThreadCheckerRecord? checker;
-        ValueTask written;
+        Task written;
         using (entry.Enter())
         {
+            if (takenBack.IsCancellationRequested || entry.CheckerOffs != offs)
+            {
+                return CheckerSwitchResult.TurnedOff;
+            }
+
             (result, checker) = entry.Deleted ? (CheckerSwitchResult.NotOffered, null) : Agreed(entry, choice);
             if (checker is null)
             {
                 return result;
             }
 
-            written = Queue(new WriteCommand(TurnOnOps(entry, checker), Flush: true, entry.Id));
+            written = Queue(new WriteCommand(TurnOnOps(entry, checker), Flush: true, entry.Id)).AsTask();
         }
 
         if (!await IsWrittenAsync(written).ConfigureAwait(false))
@@ -147,42 +162,84 @@ internal sealed partial class ThreadEngine
             return CheckerSwitchResult.NotSaved;
         }
 
+        Task off;
         using (entry.Enter())
         {
-            entry.Checker = checker;
-            entry.CheckerOffNotSaved = false;
-            Post(entry, new ComposerChanged(Composer(entry)));
+            if (entry.CheckerOffs != offs)
+            {
+                // The no has its own write behind this one's.
+                return CheckerSwitchResult.TurnedOff;
+            }
+
+            if (!takenBack.IsCancellationRequested)
+            {
+                entry.Checker = checker;
+                entry.CheckerOffNotSaved = false;
+                Post(entry, new ComposerChanged(Composer(entry)));
+                return CheckerSwitchResult.Done;
+            }
+
+            off = QueueCheckerOff(entry);
         }
 
-        return CheckerSwitchResult.Done;
+        // It is stored, and the no hasn't come yet, or never will as Saffron closes.
+        await SayWhetherOffAsync(entry, off).ConfigureAwait(false);
+        return CheckerSwitchResult.TurnedOff;
     }
 
+    /// <summary>Off in memory at once, the call under way told to stop, whose request then finds the switch gone, and a yes still on its way of no use. It waits for none: its write is behind theirs.</summary>
     private async Task<CheckerSwitchResult> TurnCheckerOffAsync(ThreadEntry entry)
     {
-        // Again: it may have been on its way on.
-        await DropCheckAsync(entry).ConfigureAwait(false);
-        for (int attempt = 0; attempt < 2; attempt++)
+        Task cancelling;
+        Task written;
+        using (entry.Enter())
         {
-            ValueTask written;
+            entry.CheckerOffs++;
+            entry.Checker = null;
+            entry.CheckerReported = null;
+            Post(entry, new ComposerChanged(Composer(entry)));
+            cancelling = entry.Check is { Ended: false } call ? call.Stop.CancelAsync() : Task.CompletedTask;
+            written = entry.Deleted ? Task.CompletedTask : QueueCheckerOff(entry);
+        }
+
+        await cancelling.ConfigureAwait(false);
+        if (await IsWrittenAsync(written).ConfigureAwait(false))
+        {
+            SayOffNotSaved(entry, notSaved: false);
+            return CheckerSwitchResult.Done;
+        }
+
+        // Once more, and not over a later yes.
+        await entry.CheckerSwitching.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
             using (entry.Enter())
             {
-                if (entry.Deleted)
+                if (entry.Deleted || entry.Checker is not null)
                 {
                     return CheckerSwitchResult.Done;
                 }
 
-                written = Queue(new WriteCommand([new AppendEvent(Switched(entry, new CheckerSwitchedPayload(On: false))), new TurnCheckerOff(entry.Id)], Flush: true, entry.Id));
+                written = QueueCheckerOff(entry);
             }
 
-            if (await IsWrittenAsync(written).ConfigureAwait(false))
-            {
-                SayOffNotSaved(entry, notSaved: false);
-                return CheckerSwitchResult.Done;
-            }
+            return await SayWhetherOffAsync(entry, written).ConfigureAwait(false);
         }
+        finally
+        {
+            entry.CheckerSwitching.Release();
+        }
+    }
 
-        SayOffNotSaved(entry, notSaved: true);
-        return CheckerSwitchResult.NotSaved;
+    /// <summary>Under the thread's lock.</summary>
+    private Task QueueCheckerOff(ThreadEntry entry) =>
+        Queue(new WriteCommand([new AppendEvent(Switched(entry, new CheckerSwitchedPayload(On: false))), new TurnCheckerOff(entry.Id)], Flush: true, entry.Id)).AsTask();
+
+    private async Task<CheckerSwitchResult> SayWhetherOffAsync(ThreadEntry entry, Task written)
+    {
+        bool saved = await IsWrittenAsync(written).ConfigureAwait(false);
+        SayOffNotSaved(entry, !saved);
+        return saved ? CheckerSwitchResult.Done : CheckerSwitchResult.NotSaved;
     }
 
     private void SayOffNotSaved(ThreadEntry entry, bool notSaved)
@@ -197,7 +254,7 @@ internal sealed partial class ThreadEngine
     private StoredEvent Switched(ThreadEntry entry, CheckerSwitchedPayload payload) =>
         NewEvent(entry, EventKinds.CheckerSwitched, JsonSerializer.Serialize(payload, EventJson.Default.CheckerSwitchedPayload), stepExecutionId: null);
 
-    private async Task<bool> IsWrittenAsync(ValueTask written)
+    private async Task<bool> IsWrittenAsync(Task written)
     {
         try
         {
@@ -209,21 +266,6 @@ internal sealed partial class ThreadEngine
             StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
             return false;
         }
-    }
-
-    /// <summary>Off in memory at once, and the call under way told to stop; its request then finds the switch gone.</summary>
-    private async Task DropCheckAsync(ThreadEntry entry)
-    {
-        Task cancelling;
-        using (entry.Enter())
-        {
-            entry.Checker = null;
-            entry.CheckerReported = null;
-            Post(entry, new ComposerChanged(Composer(entry)));
-            cancelling = entry.Check is { Ended: false } call ? call.Stop.CancelAsync() : Task.CompletedTask;
-        }
-
-        await cancelling.ConfigureAwait(false);
     }
 
     /// <summary>Stops the thread's check, if it has one, and waits until its process and its folders are gone (AC-12b).</summary>
@@ -399,7 +441,7 @@ internal sealed partial class ThreadEngine
             }
         }
 
-        await IsWrittenAsync(written).ConfigureAwait(false);
+        await IsWrittenAsync(written.AsTask()).ConfigureAwait(false);
     }
 
     /// <summary>Whose the request is, and the checker's answer when it is asked. Leaves <paramref name="checking"/> with an outcome.</summary>

@@ -11,14 +11,14 @@ namespace Saffron.UI.Threads;
 /// </summary>
 /// <param name="set">Turns it on with a choice, or off with null.</param>
 /// <param name="ask">Shows a dialog and answers with the button chosen.</param>
-public sealed class CheckerSwitchViewModel(Func<CheckerChoice?, Task<CheckerSwitchResult>> set, Func<DialogRequest, Task<int>> ask)
+public sealed class CheckerSwitchViewModel(Func<CheckerChoice?, CancellationToken, Task<CheckerSwitchResult>> set, Func<DialogRequest, Task<int>> ask)
 {
     private string? _problem;
 
-    // The yes that is on its way, from the press to the engine's answer; an off takes its place.
-    private object? _yes;
+    // Takes back the yes that is on its way, from the press to the engine's answer; null without one.
+    private Func<Task>? _takeBack;
     private int _saving;
-    private Task _lastSave = Task.CompletedTask;
+    private Task _saves = Task.CompletedTask;
 
     /// <summary>What the list shows of a save has changed; its owner draws it again if it is open.</summary>
     public event Action? SavingEnded;
@@ -93,37 +93,40 @@ public sealed class CheckerSwitchViewModel(Func<CheckerChoice?, Task<CheckerSwit
         yield return PopoverItem.Note(AnswerSentences.Explanation(state.Provider, state.Registries));
     }
 
-    /// <summary>Never held back: a yes on its way is answered with this no after it.</summary>
+    /// <summary>Never held back: it goes to the engine at once, and a yes on its way is taken back.</summary>
     private async Task TurnOffAsync(CheckerSwitch shown, Action close)
     {
         close();
-        if (!shown.IsOn && !shown.OffNotSaved && _yes is null)
+        if (!shown.IsOn && !shown.OffNotSaved && _takeBack is null)
         {
             return;
         }
 
-        _yes = null;
+        Task cancelling = _takeBack?.Invoke() ?? Task.CompletedTask;
+        _takeBack = null;
 
         // The engine's state says that it couldn't be saved, for as long as that is so.
-        Show(await SaveAsync(null).ConfigureAwait(true) == CheckerSwitchResult.NotSaved, null);
+        Show(await SaveAsync(null, CancellationToken.None).ConfigureAwait(true) == CheckerSwitchResult.NotSaved, null);
+        await cancelling.ConfigureAwait(true);
     }
 
     private async Task TurnOnAsync(CheckerSwitch shown, Action close)
     {
         close();
-        if (_yes is not null || shown is { IsOn: true, NeedsYes: false } || shown.Now is not { Standing: not CheckerStanding.Failed } model)
+        if (_takeBack is not null || shown is { IsOn: true, NeedsYes: false } || shown.Now is not { Standing: not CheckerStanding.Failed } model)
         {
             return;
         }
 
-        object mine = _yes = new object();
+        using CancellationTokenSource mine = new();
+        _takeBack = mine.CancelAsync;
         CheckerSwitchResult result;
         try
         {
             bool warned = false;
             if (model.Standing == CheckerStanding.Untested)
             {
-                if (await ask(AnswerSentences.Warning(model)).ConfigureAwait(true) != AnswerSentences.UseButton || _yes != mine)
+                if (await ask(AnswerSentences.Warning(model)).ConfigureAwait(true) != AnswerSentences.UseButton || mine.IsCancellationRequested)
                 {
                     return;
                 }
@@ -131,15 +134,16 @@ public sealed class CheckerSwitchViewModel(Func<CheckerChoice?, Task<CheckerSwit
                 warned = true;
             }
 
-            result = await SaveAsync(new CheckerChoice(model.Name, warned)).ConfigureAwait(true);
-            if (_yes != mine)
+            result = await SaveAsync(new CheckerChoice(model.Name, warned), mine.Token).ConfigureAwait(true);
+            if (mine.IsCancellationRequested)
             {
                 return;
             }
         }
         finally
         {
-            _yes = _yes == mine ? null : _yes;
+            // Taken back, there can be another by now.
+            _takeBack = mine.IsCancellationRequested ? _takeBack : null;
         }
 
         Show(result != CheckerSwitchResult.Done, result switch
@@ -150,17 +154,21 @@ public sealed class CheckerSwitchViewModel(Func<CheckerChoice?, Task<CheckerSwit
         });
     }
 
-    /// <summary>One after the other, in the order they were pressed: sent side by side, a no could reach the engine before the yes it takes back.</summary>
-    private async Task<CheckerSwitchResult> SaveAsync(CheckerChoice? choice)
+    /// <summary>A yes goes after everything before it: sent beside an earlier one's no, it could reach the engine first. A no waits for nothing.</summary>
+    private async Task<CheckerSwitchResult> SaveAsync(CheckerChoice? choice, CancellationToken takenBack)
     {
-        Task before = _lastSave;
+        Task before = _saves;
         TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _lastSave = ended.Task;
+        _saves = Task.WhenAll(before, ended.Task);
         _saving++;
         try
         {
-            await before.ConfigureAwait(true);
-            return await set(choice).ConfigureAwait(true);
+            if (choice is not null)
+            {
+                await before.ConfigureAwait(true);
+            }
+
+            return takenBack.IsCancellationRequested ? CheckerSwitchResult.TurnedOff : await set(choice, takenBack).ConfigureAwait(true);
         }
         finally
         {

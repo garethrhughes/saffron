@@ -27,6 +27,9 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
     /// </summary>
     public Func<WriteCommand, Task?>? HoldWrite { get; set; }
 
+    /// <summary>As <see cref="HoldWrite"/>, once the store has the command: it is stored, and the engine isn't told yet.</summary>
+    public Func<WriteCommand, Task?>? HoldWritten { get; set; }
+
     /// <summary>
     /// When set, given the kinds a newest-first read of events asked for, once the store has read them: what was read reaches the engine
     /// when the task it returns ends, whatever was written meanwhile; null lets it through.
@@ -78,6 +81,11 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
             return HeldAsync(held, command, cancellationToken);
         }
 
+        if (HoldWritten?.Invoke(command) is Task untold)
+        {
+            return UntoldAsync(inner.WriteAsync(command, cancellationToken), untold);
+        }
+
         if (command.Flush && BeforeFlushBlocking is Task blocking)
         {
             BeforeFlushBlocking = null;
@@ -88,6 +96,12 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
         }
 
         return inner.WriteAsync(command, cancellationToken);
+    }
+
+    private static async ValueTask UntoldAsync(ValueTask written, Task untold)
+    {
+        await written.ConfigureAwait(false);
+        await untold.ConfigureAwait(false);
     }
 
     private async ValueTask HeldAsync(Task blocking, WriteCommand command, CancellationToken cancellationToken)

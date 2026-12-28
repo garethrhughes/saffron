@@ -69,7 +69,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         Composer = new ComposerViewModel(ComposerForm.NewThread, services.Providers, StartAsync, services.OpenProviders)
         {
             IsKeyRepeat = () => services.Keyboard.IsRepeat,
-            Answers = new CheckerSwitchViewModel(ChooseAnswersAsync, services.Dialogs.ShowAsync),
+            Answers = new CheckerSwitchViewModel((choice, _) => ChooseAnswersAsync(choice), services.Dialogs.ShowAsync),
             MayOpenPermissionList = () => CanChangePlacement,
             RegisterEscape = escape => services.Keyboard.Register(Escape, escape),
         };

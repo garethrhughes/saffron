@@ -232,8 +232,9 @@ public interface IThreadService
 
     /// <summary>
     /// Feature 0046, AC-1: the user turned on, said yes to another model for, or with null turned off a model's answering of commands' approvals in the thread. Off counts at
-    /// once, and an answer on its way is dropped (AC-3); on counts once it is stored. Only their own press may call it.
+    /// once, and an answer on its way is dropped (AC-3), and so is a yes on its way; on counts once it is stored. Only their own press may call it.
     /// </summary>
+    /// <param name="cancellationToken">For a yes: the user took it back. It then never counts, whether their no came before it or after.</param>
     Task<CheckerSwitchResult> SetCheckerAsync(ThreadId thread, CheckerChoice? choice, CancellationToken cancellationToken);
 
     /// <summary>

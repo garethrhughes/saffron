@@ -217,7 +217,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             StartNowCommand = new AsyncRelayCommand(StartNowAsync),
             StartNowGuard = new CardPointerGuard(services.Time, services.Keyboard),
             ResumeQueueCommand = new AsyncRelayCommand(() => Task.Run(() => services.Threads.ResumeQueueAsync(CancellationToken.None))),
-            Answers = new CheckerSwitchViewModel(choice => Task.Run(() => services.Threads.SetCheckerAsync(id, choice, CancellationToken.None)), services.Dialogs.ShowAsync),
+            Answers = new CheckerSwitchViewModel((choice, takenBack) => Task.Run(() => services.Threads.SetCheckerAsync(id, choice, takenBack), CancellationToken.None), services.Dialogs.ShowAsync),
             RegisterEscape = escape => services.Keyboard.Register(EscapeChord, escape),
         };
 

@@ -20,6 +20,9 @@ public enum CheckerSwitchResult
 
     /// <summary>The database refused it. Turned off, it is off until Saffron closes; turned on, it isn't on.</summary>
     NotSaved,
+
+    /// <summary>A yes that the user took back before it counted: it never did.</summary>
+    TurnedOff,
 }
 
 /// <summary>The user's yes to a model that answers approvals for them.</summary>
