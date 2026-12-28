@@ -153,6 +153,7 @@ a sandboxed shell for the user.
 - **After 20 s** the card comes at once; the stopped program is still waited for before the thread's next check.
 - **The setting** is stored as `approvals.model.<provider>` with the model's name in the provider's list. One that can't be read, or is no longer listed, is no model, not the default. A default is used only if that exact model passed.
 - **The user's no** is known again by a digest of the command and its start folder, stored with their answer, as a long command's text is kept elsewhere. Answers from before this feature have none: a command denied then can reach the checker once the switch is on.
+- **Reading the thread for each request**, measured 2026-12-28 on made-up threads, each call with about 2,000 characters of input and a result: 18 ms with 1,000 calls, 170 ms with 10,000, 840 ms with 50,000 (medians), beside about 2.4 s for the answer. Left as it is.
 - **An answer is dropped** when the rule it was asked under is no longer the one that asks.
 - **Another provider's model for a thread** can't be chosen: a thread's requests go to its own provider. So the question about another company never comes up yet.
 

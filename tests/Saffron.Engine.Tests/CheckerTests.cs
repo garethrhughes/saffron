@@ -509,6 +509,127 @@ public sealed class CheckerTests : IAsyncDisposable
         }
     }
 
+    /// <summary>Between the last look at the request and the call: nothing is sent any more.</summary>
+    [Theory]
+    [InlineData("stop")]
+    [InlineData("delete")]
+    [InlineData("quit")]
+    [InlineData("switch off")]
+    public async Task Nothing_is_sent_once_the_turn_is_ending_or_the_switch_is_off(string how)
+    {
+        TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource go = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource ends = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Fixture.Signals.BeforeCheck = () =>
+        {
+            reached.TrySetResult();
+            return go.Task;
+        };
+        Fixture.Signals.TurnEndAwaited = () => ends.TrySetResult();
+        _world.Answers(CheckerWorld.Said("allow"));
+        await _world.StartAsync();
+        Task<CommandReply> reply = _world.RunAsync("echo hi");
+        await reached.Task.WaitAsync(Patience.Limit, Token);
+
+        Task done = how switch
+        {
+            "stop" => Fixture.Engine.Threads.PauseAsync(_world.Thread, Token),
+            "delete" => Fixture.Engine.Threads.DeleteAsync(_world.Thread, Token),
+            "quit" => Fixture.CloseAsync(),
+            _ => _world.Threads.SetCheckerAsync(_world.Thread, on: false, warned: false, Token),
+        };
+        await (how == "switch off" ? done : ends.Task).WaitAsync(Patience.Limit, Token);
+        go.SetResult();
+        await done.WaitAsync(Patience.Limit, Token);
+        if (how == "switch off")
+        {
+            await _world.View.WaitWhileAtWorkAsync(view => view.Approval is not null);
+            _world.Codes().ShouldBe(["switched_off"]);
+        }
+
+        Checks.ShouldBe(0);
+        (reply.IsCompletedSuccessfully && (await reply).Allowed).ShouldBeFalse();
+    }
+
+    /// <summary>AC-12b: also after its time was up, when the user has the card already.</summary>
+    [Fact]
+    public async Task The_next_request_isnt_sent_while_the_last_ones_process_is_still_going()
+    {
+        ShiftableTimeProvider time = new();
+        await _world.DisposeAsync();
+        _world = new CheckerWorld(time);
+        TaskCompletionSource asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource gone = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<bool> goneByThen = [];
+        Fixture.Provider.Checks = async (_, _, _) =>
+        {
+            goneByThen.Add(gone.Task.IsCompleted);
+            asked.TrySetResult();
+            await gone.Task;
+            return CheckerWorld.Said("allow");
+        };
+        await _world.StartAsync();
+        Task<CommandReply> first = _world.RunAsync("echo a");
+        await asked.Task.WaitAsync(Patience.Limit, Token);
+        time.Advance(ThreadEngine.CheckerPatience);
+        await _world.View.WaitWhileAtWorkAsync(view => view.Approval is not null);
+        await _world.AnswerAsync(_world.View.Approval!, ApprovalAnswer.AllowOnce);
+        await first;
+
+        TaskCompletionSource waits = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource goesOn = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Fixture.Signals.CheckQueued = () => waits.TrySetResult();
+        Fixture.Signals.BeforeCheck = () =>
+        {
+            goesOn.TrySetResult();
+            return Task.CompletedTask;
+        };
+        Task<CommandReply> second = _world.RunAsync("echo b");
+        await Task.WhenAny(waits.Task, goesOn.Task).WaitAsync(Patience.Limit, Token);
+        (waits.Task.IsCompleted, goesOn.Task.IsCompleted, Checks).ShouldBe((true, false, 1));
+        gone.SetResult();
+
+        (await second).Allowed.ShouldBeTrue();
+        goneByThen.ShouldBe([false, true]);
+    }
+
+    /// <summary>The runtime gives up after the answer, in the second look at what the last commit lists.</summary>
+    [Fact]
+    public async Task An_agent_that_stops_waiting_just_after_the_answer_leaves_no_row_that_says_it_is_deciding()
+    {
+        const string File = "check: make check\n";
+        TaskCompletionSource<CheckReply?> held = Held();
+        Task asked = HoldCheck(held);
+        Fixture.Git.CommittedFiles[".saffron/commands.yml"] = File;
+        await _world.StartAsync(project: async () =>
+        {
+            string project = await _world.ProjectAsync(File);
+            await Fixture.AcceptCommandsFileAsync(project, File);
+            return project;
+        });
+        using CancellationTokenSource runtime = new();
+        Task<CommandReply> reply = _world.RunAsync("make check", runtime: runtime);
+        await asked.WaitAsync(Patience.Limit, Token);
+        int reads = 0;
+        Fixture.Git.BeforeCommittedRead = () =>
+        {
+            if (++reads == 2)
+            {
+                runtime.Cancel();
+                throw new OperationCanceledException(runtime.Token);
+            }
+
+            return true;
+        };
+
+        held.SetResult(CheckerWorld.Said("allow"));
+
+        await Should.ThrowAsync<OperationCanceledException>(() => reply);
+        Decisions().ShouldBe([PermissionBy.Expired]);
+        await _world.View.WaitForAsync(view => view.ToolCalls.Any(row => row is { Status: ToolCallStatus.Denied, Checker: null }));
+        _world.Log().ShouldContain("gave_up");
+    }
+
     [Fact]
     public async Task Killed_in_the_middle_it_leaves_an_ordinary_interrupted_call()
     {
@@ -589,6 +710,24 @@ public sealed class CheckerTests : IAsyncDisposable
         await reply;
         (await _world.RunAsync("rm e")).Allowed.ShouldBeFalse();
         Checks.ShouldBe(4);
+    }
+
+    /// <summary>The review's sequence.</summary>
+    [Fact]
+    public async Task A_command_the_user_just_denied_comes_back_to_them_and_not_to_the_checker()
+    {
+        _world.Answers(CheckerWorld.Said("ask_user"));
+        await _world.StartAsync();
+        (Task<CommandReply> denied, ApprovalCard card) = await _world.CardAsync("rm a");
+        await _world.AnswerAsync(card, ApprovalAnswer.Deny);
+        (await denied).Allowed.ShouldBeFalse();
+        _world.Answers(CheckerWorld.Said("allow"));
+
+        (Task<CommandReply> again, _) = await _world.CardAsync("rm a");
+
+        (Checks, again.IsCompleted).ShouldBe((1, false));
+        Decisions().ShouldBe([PermissionBy.User]);
+        (Fixture.CommandSandbox.Started.Count - Fixture.CommandSandbox.SelfTests).ShouldBe(0);
     }
 
     [Fact]

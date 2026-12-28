@@ -150,6 +150,15 @@ public sealed class EngineSignals
     public Func<Task>? BeforeSlotClaim { get; set; }
 
     /// <summary>
+    /// The checker (feature 0046) is about to be asked of a request that is its to answer: the engine waits for the task first. Only a test sets it, to stop, delete, quit or
+    /// turn the switch off in that window.
+    /// </summary>
+    public Func<Task>? BeforeCheck { get; set; }
+
+    /// <summary>A request for the checker (feature 0046, AC-12b) found the thread's one before it not over, its process among it, and waits. Called only when the await really suspends.</summary>
+    public Action? CheckQueued { get; set; }
+
+    /// <summary>
     /// A command's wait for the user ended (a stop, or the runtime gave up) after its answer was taken, and waits for that answer to be
     /// written. Called as it starts to wait.
     /// </summary>

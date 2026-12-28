@@ -290,6 +290,11 @@ internal sealed partial class ThreadEngine
         try
         {
             await written.ConfigureAwait(false);
+            if (!checking.Before.IsCompleted)
+            {
+                Signals.CheckQueued?.Invoke();
+            }
+
             await checking.Before.WaitAsync(either.Token).ConfigureAwait(false);
             await AskCheckerAsync(entry, turn, request, runStep, folders!, asked, checking, either.Token).ConfigureAwait(false);
             return checking;
@@ -524,6 +529,11 @@ internal sealed partial class ThreadEngine
     /// <summary>The call, and what its reply comes to. An answer counts only from the exact model the user's yes was for (ADR 0086, point 11).</summary>
     private async Task CallCheckerAsync(ThreadEntry entry, ActiveTurn turn, CheckerQuestion question, CheckerModel model, Checking checking, bool isStep, CancellationToken cancellationToken)
     {
+        if (Signals.BeforeCheck is { } before)
+        {
+            await before().ConfigureAwait(false);
+        }
+
         if (StartCheck(entry, turn, question, model.Alias, checking) is not CheckCall call)
         {
             checking.Outcome = CheckerOutcomes.Stopped;

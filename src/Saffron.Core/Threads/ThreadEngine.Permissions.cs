@@ -487,7 +487,17 @@ internal sealed partial class ThreadEngine
             if (checking is not null)
             {
                 // What the last commit lists may have changed while it decided.
-                (named, lastCommit, committed) = await ProjectLineOfAsync(entry, request, runStep, folders, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    (named, lastCommit, committed) = await ProjectLineOfAsync(entry, request, runStep, folders, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !turn.Token.IsCancellationRequested)
+                {
+                    // The runtime gave up after the answer: as when it does before it (CheckFirstAsync).
+                    outcome = CheckerOutcomes.GaveUp;
+                    await ExpireCheckAsync(entry, turn, stepExecutionId, request.CallId).ConfigureAwait(false);
+                    throw;
+                }
             }
 
             PermissionEvaluation Rules() => PermissionEngine.Evaluate(
