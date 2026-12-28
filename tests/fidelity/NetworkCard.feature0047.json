@@ -1,0 +1,27 @@
+{
+  "frame": "CommandCards.dc.html",
+  "note": "Feature 0047, D-5 (DQ-232), on the waiting-network fixture: the card's three buttons, in width and height only, as the frame is an answer sheet and not the transcript's column.",
+  "elements": [
+    {
+      "id": "button:Run without network",
+      "compare": [
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:Allow with network",
+      "compare": [
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:Deny",
+      "compare": [
+        "w",
+        "h"
+      ]
+    }
+  ]
+}

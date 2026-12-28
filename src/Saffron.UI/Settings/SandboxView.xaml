@@ -28,7 +28,7 @@
         <BoxView Grid.Row="1" HeightRequest="{x:Static d:Metrics+Providers.CardBorder}" Color="{DynamicResource Color.BorderColor}" />
 
         <ScrollView Grid.Row="2">
-            <VerticalStackLayout x:Name="Sections" Padding="{x:Static d:Metrics+Providers.ContentPadding}" HorizontalOptions="Start"
+            <VerticalStackLayout x:Name="Sections" Padding="{x:Static d:Metrics+Providers.ContentPadding}"
                                  Spacing="{x:Static d:Metrics+SandboxPage.SectionGap}">
                 <Grid IsVisible="{Binding HasRegistries}">
                     <VerticalStackLayout BindingContext="{Binding Registries}" x:DataType="s:RegistryAccessViewModel" Spacing="{x:Static d:Metrics+SandboxPage.LabelGap}"
@@ -84,7 +84,7 @@
                                                 <Label Text="{Binding Entry}" Opacity="{Binding Strength}" Style="{StaticResource Text.Mono12Wrap}"
                                                        TextColor="{DynamicResource Color.TitleInk}" LineBreakMode="CharacterWrap" VerticalOptions="Center" />
                                                 <Button Grid.Column="1" Text="Remove" d:DesignId.Id="{Binding RemoveName, StringFormat='button:{0}'}" Command="{Binding RemoveCommand}"
-                                                        VerticalOptions="Center" Style="{StaticResource Control.SmallTextButton}"
+                                                        VerticalOptions="Center" HeightRequest="{x:Static d:Metrics+SandboxPage.ButtonHeight}" Style="{StaticResource Control.SmallTextButton}"
                                                         c:ControlClasses.Class="{x:Static c:ControlClasses.TextTinyGhost}" SemanticProperties.Description="{Binding RemoveName}" />
                                             </Grid>
                                         </VerticalStackLayout>
@@ -103,7 +103,7 @@
                                                    SemanticProperties.Description="A registry to add" />
                                         </Grid>
                                         <Button Grid.Column="1" d:DesignId.Id="button:Add registry" Text="Add" Command="{Binding AddCommand}" VerticalOptions="Center"
-                                                Style="{StaticResource Control.SmallTextButton}" c:ControlClasses.Class="{x:Static c:ControlClasses.TextTinyRaised}"
+                                                HeightRequest="{x:Static d:Metrics+SandboxPage.ButtonHeight}" Style="{StaticResource Control.SmallTextButton}" c:ControlClasses.Class="{x:Static c:ControlClasses.TextTinyRaised}"
                                                 SemanticProperties.Description="Add registry" />
                                     </Grid>
                                     <Label Text="{Binding Problem}" IsVisible="{Binding HasProblem}" Style="{StaticResource Text.CaptionWrap}"
@@ -140,7 +140,7 @@
                                                            TextColor="{DynamicResource Color.Danger}" />
                                                 </VerticalStackLayout>
                                                 <Button Grid.Column="1" Text="Remove" d:DesignId.Id="{Binding RemoveName, StringFormat='button:{0}'}" Command="{Binding RemoveCommand}"
-                                                        VerticalOptions="Center" Style="{StaticResource Control.SmallTextButton}"
+                                                        VerticalOptions="Center" HeightRequest="{x:Static d:Metrics+SandboxPage.ButtonHeight}" Style="{StaticResource Control.SmallTextButton}"
                                                         c:ControlClasses.Class="{x:Static c:ControlClasses.TextTinyGhost}" SemanticProperties.Description="{Binding RemoveName}" />
                                             </Grid>
                                         </VerticalStackLayout>
@@ -159,7 +159,7 @@
                                                    SemanticProperties.Description="A folder to add" />
                                         </Grid>
                                         <Button Grid.Column="1" d:DesignId.Id="button:Add folder" Text="Add" Command="{Binding AddCommand}" VerticalOptions="Center"
-                                                Style="{StaticResource Control.SmallTextButton}" c:ControlClasses.Class="{x:Static c:ControlClasses.TextTinyRaised}"
+                                                HeightRequest="{x:Static d:Metrics+SandboxPage.ButtonHeight}" Style="{StaticResource Control.SmallTextButton}" c:ControlClasses.Class="{x:Static c:ControlClasses.TextTinyRaised}"
                                                 SemanticProperties.Description="Add folder" />
                                     </Grid>
                                     <Label Text="{Binding Problem}" IsVisible="{Binding HasProblem}" Style="{StaticResource Text.CaptionWrap}"

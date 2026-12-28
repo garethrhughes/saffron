@@ -4,7 +4,7 @@
   "elements": [
     {
       "id": "header:top-bar",
-      "reference": "header:Saffron Search threads, agents and commands\u2318KCtr"
+      "reference": "header:Saffron Search threads, agents and commands⌘KCtr"
     },
     {
       "id": "button:Toggle side panel"
@@ -61,7 +61,7 @@
     },
     {
       "id": "section:Projects",
-      "reference": "section:Projectsold-site~/code/old-site \u00b7 1 threadMissin",
+      "reference": "section:Projectsold-site~/code/old-site · 1 threadMissin",
       "compare": [
         "x",
         "y",
@@ -80,7 +80,7 @@
     },
     {
       "id": "button:Remove old-site from Saffron",
-      "reference": "button:Remove\u2026"
+      "reference": "button:Remove…"
     },
     {
       "id": "button:Close saffron"
@@ -91,7 +91,7 @@
     },
     {
       "id": "button:Remove saffron from Saffron",
-      "reference": "button:Remove\u2026#2"
+      "reference": "button:Remove…#2"
     },
     {
       "id": "button:Change the review rule of saffron",
@@ -112,7 +112,8 @@
         "x",
         "w",
         "h"
-      ]
+      ],
+      "textSized": true
     },
     {
       "id": "button:Clear your own build command",
@@ -191,11 +192,11 @@
     },
     {
       "id": "button:Remove squirrel-notes from Saffron",
-      "reference": "button:Remove\u2026#3",
+      "reference": "button:Remove…#3",
       "anchor": "button:Open squirrel-notes"
     },
     {
-      "id": "button:Open folder\u2026",
+      "id": "button:Open folder…",
       "anchor": "button:Open squirrel-notes"
     }
   ]

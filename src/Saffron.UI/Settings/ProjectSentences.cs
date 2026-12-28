@@ -39,6 +39,8 @@ public static class ProjectSentences
     public const string Withdraw = "Withdraw acceptance";
 
     public const string CouldNotSave = "Couldn't save the change.";
+    /// <summary>In capitals here: the Linux backend draws no text transform.</summary>
+    public const string MissingBadge = "MISSING";
     public const string CouldNotRemove = "Couldn't remove this project.";
     public const string CouldNotRead = "Couldn't read this project's settings.";
 

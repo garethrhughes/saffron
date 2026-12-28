@@ -1,10 +1,10 @@
 {
   "frame": "SettingsSandbox.dc.html",
-  "note": "Feature 0047, round D. Infosec's sentences are longer than the frame's, so the second section is judged from its heading.",
+  "note": "Feature 0047, round D. Infosec's sentences are longer than the frame's: under the switch it takes two lines, so the registries are judged from the field to add one, and the second section from its heading.",
   "elements": [
     {
       "id": "header:top-bar",
-      "reference": "header:Saffron Search threads, agents and commands\u2318KCtr"
+      "reference": "header:Saffron Search threads, agents and commands⌘KCtr"
     },
     {
       "id": "button:Toggle side panel"
@@ -72,34 +72,50 @@
       "id": "h2:Package registries"
     },
     {
-      "id": "button:Let commands reach package registries"
+      "id": "button:Let commands reach package registries",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
     },
     {
       "id": "button:Remove registry.npmjs.org",
-      "reference": "button:Remove"
+      "reference": "button:Remove",
+      "anchor": "input:A registry to add"
     },
     {
       "id": "button:Remove api.nuget.org",
-      "reference": "button:Remove#2"
+      "reference": "button:Remove#2",
+      "anchor": "input:A registry to add"
     },
     {
       "id": "button:Remove pypi.org",
-      "reference": "button:Remove#3"
+      "reference": "button:Remove#3",
+      "anchor": "input:A registry to add"
     },
     {
       "id": "button:Remove *.pythonhosted.org",
-      "reference": "button:Remove#4"
+      "reference": "button:Remove#4",
+      "anchor": "input:A registry to add"
     },
     {
       "id": "button:Remove proxy.golang.org",
-      "reference": "button:Remove#5"
+      "reference": "button:Remove#5",
+      "anchor": "input:A registry to add"
     },
     {
-      "id": "input:A registry to add"
+      "id": "input:A registry to add",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
     },
     {
       "id": "button:Add registry",
-      "reference": "button:Add"
+      "reference": "button:Add",
+      "anchor": "input:A registry to add"
     },
     {
       "id": "section:Folders commands can read",

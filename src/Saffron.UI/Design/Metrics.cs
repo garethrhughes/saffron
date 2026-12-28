@@ -208,6 +208,9 @@ public static class Metrics
         public const double Rule = 1;
         public const double FieldHeight = 30;
 
+        /// <summary>A 12 px line of 17.5 in padding 4 and the border.</summary>
+        public const double ButtonHeight = 27.5;
+
         /// <summary>A registry's name while the switch is off (DELTA-2026-12-27).</summary>
         public const double OffStrength = 0.5;
 
@@ -238,6 +241,9 @@ public static class Metrics
         public const double PlaceChevronStroke = 3;
         public const double ButtonBorder = 1;
         public const double ButtonRadius = 8;
+
+        /// <summary>The place of a project whose folder is missing can't be chosen.</summary>
+        public const double CannotOpacity = 0.5;
 
         /// <summary>A 12 px line of 17.4 in padding 4 and the border.</summary>
         public const double PlaceHeight = 27.5;

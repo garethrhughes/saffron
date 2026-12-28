@@ -10,7 +10,7 @@
 | A, connections | [DELTA-2026-12-27-connections-answers](../design/DELTA-2026-12-27-connections-answers.md) | DQ-289 to DQ-342, DQ-345 to DQ-353, DQ-372 to DQ-390 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of 0bdf1dd2: see "As built" below |
 | B, committing, pushing and pull requests | [DELTA-2026-12-27-commit-answers](../design/DELTA-2026-12-27-commit-answers.md) | DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to DQ-280, DQ-285, DQ-288 | Built 2026-12-27; code review BLOCK (three Majors) and infosec REQUIRES CHANGES (words), both of c4c4ba53, fixed; both again of f9d986f6, 2026-12-28: PASS WITH COMMENTS, APPROVED WITH COMMENTS, infosec's three points fixed: see "Round B: as built" below |
 | C, the terminal | [DELTA-2026-12-27-terminal-answers](../design/DELTA-2026-12-27-terminal-answers.md) | DQ-391 to DQ-411 and the unnumbered items of 0044 and 0045 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, both of 66cef7d1, their points fixed: see "As built" below |
-| D, commands, the sandbox and the network | [DELTA-2026-12-27-commands-answers](../design/DELTA-2026-12-27-commands-answers.md) | DQ-226 to DQ-234, DQ-237 to DQ-239, DQ-241, DQ-242, DQ-270, DQ-272 to DQ-276, DQ-282, DQ-286 | Queued: starts when feature 0048 is merged |
+| D, commands, the sandbox and the network | [DELTA-2026-12-27-commands-answers](../design/DELTA-2026-12-27-commands-answers.md) | DQ-226 to DQ-234, DQ-237 to DQ-239, DQ-241, DQ-242, DQ-270, DQ-272 to DQ-276, DQ-282, DQ-286 | Built 2026-12-28; code review BLOCK (one Blocker, five Majors) and infosec REQUIRES CHANGES (documents), both of 1d30af1d, fixed; both look again: see "Round D: as built" below |
 | E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Built 2026-12-28; code review PASS WITH COMMENTS, infosec APPROVED (499b2b46) |
 | F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of c892495e: see "As built" below |
 | G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Queued: starts when feature 0048 is merged |
@@ -81,13 +81,12 @@
 
 ### Round B: as built
 
-Built 2026-12-27, its reviews' points fixed 2026-12-28. Every item of the delta is built but the Review rule row in Settings › Projects, which has no page to stand in.
-**Until round D builds that row, the rule can be reached only in a thread that has something to commit.**
+Built 2026-12-27, its reviews' points fixed 2026-12-28. Every item of the delta is built; the Review rule row in Settings › Projects came with its page, in round D.
 
 - [x] The files in their places (B-1).
 - [x] Amendment 8: Commit without hooks, Push without hooks (B-3; delta 2).
 - [x] A refusal in three parts, with Read them again; the worktree refusals: new thread, delete, merged and kept (delta 1, 12).
-- [x] The review rule in rows, Add it / Don't add (delta 3, 4). **Not built:** its row in Settings › Projects.
+- [x] The review rule in rows, Add it / Don't add (delta 3, 4). Its row in Settings › Projects came with round D.
 - [x] The waiting strip, the warnings' strip, the publish stop's strip, the progress in the footer (delta 5, 6, 10).
 - [x] The switches, the pull request's fields, the saved token's line, the token dialog, "This branch" (delta 7, 8, 9, 11).
 - [x] The workflow strip at 46 and WsDone's geometry (delta 13).
@@ -383,7 +382,31 @@ Made before its code, 2026-12-28 (D-S30).
 - **A reviewer the repository suggests isn't offered on this page.** DQ-201 puts Add it there; D-S2 says that Settings has no Accept. The Commit panel still offers it.
 - **New threads in** sets where the new-thread form starts; both places stay offered there. The setting is Saffron's own, for each project. A form already open on the project follows it.
 - **Remove… asks once**, with DQ-52's words, and Cancel has the focus.
-- **Infosec's open points.** (1) A command already running keeps its registry access after the switch goes off: `RegistryProxy` keeps the list it was made with. The page says so (infosec, C-1). (2) ADRs 0038, 0059 and 0072 weren't read in full here either. (3) "Output cut at 4 MiB." isn't in the code: the row's foot is "The rest of the output wasn't kept.", for the record's cap of 4 MiB or 100,000 lines. (4) see the geometry at 960x640.
+- **Infosec's open points.** (1) A command already running keeps its registry access after the switch goes off: `RegistryProxy` keeps the list it was made with. The page says so (infosec, C-1). (2) ADRs 0038, 0059 and 0072 weren't read in full here either. (3) "Output cut at 4 MiB." isn't in the code: the row's foot is "The rest of the output wasn't kept.", for the record's cap of 4 MiB or 100,000 lines. (4) At 960x640 the network card's four points and its buttons show together (the render of `NetworkApprovalMinimum`).
+
+**Geometry** (2026-12-28, three themes): every compared box of SettingsProjectCommands and SettingsSandbox is within 1 px, but the text-sized Change button at 1.5 px in x (3 px are allowed). The rows under a sentence that infosec made longer are judged from an anchor, or by x, width and height. Both pages and the network card have a regression guard at 960x640; `NetworkCard` and `CommandsCard` compare the cards' buttons with CommandCards.
+
+**Lesson:** a page's column is held to 760 by the space at its right, never by a width asked for: the GTK backend measures at the width there is, and a sentence that wraps only at the smaller one lies over what is under it. The first render of both pages showed it.
+
+**For the designer** (numbers to come):
+
+1. Withdraw acceptance has no drawing. Built: a last row under the commands, "You accepted commands from this project's file or an agent. Withdraw takes back both, and the next thread asks again. Threads that have begun keep theirs."
+2. Infosec's sentences are longer than the frames': the switch's and the Commands heading's now take two lines. Shorter ones that say the same?
+3. `check` shows its real source, and "Joined from the stages Saffron detected. Your own commands above aren't in it." while the user has a line of their own, in place of "Joined from the ones above".
+4. "Use my own" starts with an empty field for a repository's or an agent's line. Should it say why?
+5. Does the repository's reviewer suggestion (DQ-201) belong in the project's card, when Settings accepts nothing?
+6. What does "New threads in" offer for a folder that is no repository, where New worktree isn't possible? Built: both places.
+7. The words of the Remove… dialog, and of an empty list ("No projects yet. Open a folder to add one.").
+8. Where does the error of a project's change stand? Built: under its row, in danger.
+9. Sandbox: where do the defaults, detected and empty sentences stand? Built: in the switch's row, and as the folders' first row.
+10. The refusals with no drawn pair show Saffron's whole sentence, wrapped. Pairs for them?
+11. "Saffron couldn't tell what this command does with git, so it didn't run it." is over 74 characters and wraps in the row. A shorter one?
+12. Does the row of an unknown result get the same two Geist lines as a refusal?
+13. A row that git's guard refused opens to the text the agent read. Is that right?
+14. The accept card has two source headings when it holds the file's and an agent's commands. Is that wanted?
+15. The finder's row: what does it say when commands were found and the required check wasn't? Built: "Found N" counts the named commands without the joined check.
+16. A search row that is too long is cut at its end. Or in its middle?
+17. The network card keeps its start folder and last-commit note, which the frame leaves out. Where should they stand?
 
 ## Round E: loops, stages and workflows
 

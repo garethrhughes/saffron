@@ -270,11 +270,33 @@ public sealed partial class Gtk4Shell
     // SettingsProjectCommands: a project open, the user's own lint command half typed, as presses would. On the UI thread throughout.
     private static async Task OpenProjectAsync(Saffron.UI.Settings.ProjectsSettingsViewModel projects)
     {
+        // The page is made before the Workspace has read its projects, and a project's commands are drawn after its answer came.
         await projects.RefreshAsync();
-        await projects.Projects.Single(project => project.Id == Fixtures.OpenedProject).ToggleCommand.ExecuteAsync(null);
-        Saffron.UI.Settings.ProjectCommandItem lint = projects.Opened!.Commands.Single(command => command.Name == "lint");
+        Saffron.UI.Settings.ProjectSettingsItem opened = await WhenThereAsync(projects.Projects, project => project.Id == Fixtures.OpenedProject);
+        await opened.ToggleCommand.ExecuteAsync(null);
+        Saffron.UI.Settings.ProjectCommandItem lint = await WhenThereAsync(projects.Opened!.Commands, command => command.Name == "lint");
         lint.EditCommand.Execute(null);
         lint.Text = "dotnet format --verify-no-changes";
+    }
+
+    private static async Task<T> WhenThereAsync<T>(System.Collections.ObjectModel.ObservableCollection<T> items, Func<T, bool> isIt)
+        where T : class
+    {
+        TaskCompletionSource<T> there = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Look()
+        {
+            if (items.FirstOrDefault(isIt) is { } item)
+            {
+                there.TrySetResult(item);
+            }
+        }
+
+        void OnChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs change) => Look();
+        items.CollectionChanged += OnChanged;
+        Look();
+        T found = await there.Task;
+        items.CollectionChanged -= OnChanged;
+        return found;
     }
 
     private static void WhenConnectionsRead(Saffron.UI.Settings.ConnectionsViewModel connections, Action action)

@@ -47,7 +47,7 @@
 #     WsDoneWarningsMinimum on the changes-ws-done-warnings fixture and CommitRowLong and CommitRowLongMinimum on the
 #     commit-row-long fixture, against tests/fidelity/<Frame>.reference.json, guards from the review of slice 5a stream B
 #     (Majors 3 and 4): the warnings over the footer, and a commit row with its longest content; NetworkApproval and
-#     NetworkApprovalMinimum on the waiting-network fixture, tests/fidelity/<Frame>.feature0024.json against
+#     NetworkApprovalMinimum on the waiting-network fixture, tests/fidelity/<Frame>.feature0047.json against
 #     tests/fidelity/<Frame>.reference.json, guards from feature 0024's review (m4): the network card (Saffron's lead,
 #     the agent's words, the three choices) and a row with the network label, DQ-231 and DQ-232;
 #     ConnectionApproval and ConnectionApprovalMinimum on the waiting-connection fixture, tests/fidelity/<Frame>.feature0039.json
@@ -59,9 +59,9 @@
 #     SettingsProjectCommands and SettingsSandbox, tests/fidelity/<Frame>.feature0047.json against the designer's frames, each with its Minimum
 #     against tests/fidelity/<Frame>.reference.json (feature 0047, round D); RunRowSource and RunRowSourceMinimum on the run-row-source fixture, tests/fidelity/<Frame>.feature0034.json
 #     against tests/fidelity/<Frame>.reference.json, guards from feature 0034 (stream B): a run row's source line above its
-#     Reached line, DQ-238; CommandsCard on the commands-card fixture, tests/fidelity/CommandsCard.feature0034.json
-#     against reference/ThreadCards.geometry.json: the acceptance card's buttons' height and its diamond, as the sign-off
-#     card's (DQ-237); RoundsUnchanged on the rounds-unchanged fixture and RoundsBlocked and RoundsBlockedMinimum on the
+#     Reached line, DQ-238; CommandsCard on the commands-card fixture and NetworkCard on the waiting-network fixture,
+#     tests/fidelity/<Frame>.feature0047.json against reference/CommandCards.geometry.json: the accept card's and the network
+#     card's buttons, width and height only, as the frame is an answer sheet (DQ-237, DQ-232); RoundsUnchanged on the rounds-unchanged fixture and RoundsBlocked and RoundsBlockedMinimum on the
 #     rounds-blocked fixture, tests/fidelity/<Frame>.feature0028.json against tests/fidelity/<Frame>.reference.json, guards
 #     from feature 0028's review (round 2, item 9): the unchanged and blocked rounds cards and what a blocked agent said
 #     (DQ-235, DQ-236);
@@ -163,7 +163,7 @@ fixture_of() {
     WsDoneRule|WsDoneRuleMinimum) echo "changes-ws-done-rule" ;;
     WsDoneHooks|WsDoneHooksMinimum) echo "changes-ws-done-hooks" ;;
     CommitRowLong|CommitRowLongMinimum) echo "commit-row-long" ;;
-    NetworkApproval|NetworkApprovalMinimum) echo "waiting-network" ;;
+    NetworkApproval|NetworkApprovalMinimum|NetworkCard) echo "waiting-network" ;;
     ConnectionApproval|ConnectionApprovalMinimum) echo "waiting-connection" ;;
     ConnectionRows|ConnectionRowsMinimum) echo "connection-rows" ;;
     RegistryRow|RegistryRowMinimum) echo "registry-row" ;;
@@ -239,11 +239,11 @@ expectations_of() {
     WsDoneWarningsPush|WsDoneWarningsPushMinimum|WsDoneWarningsStop|WsDoneWarningsStopMinimum|WsDoneWarningsStopFull|WsDoneWarningsStopFullMinimum) echo "$REPO/tests/fidelity/$1.feature0035.json" ;;
     WsDonePullRequest|WsDonePullRequestMinimum|WsDonePullRequestOpen|WsDonePullRequestOpenMinimum|WsDonePullRequestToken|WsDonePullRequestTokenMinimum|WsDonePullRequestFullMinimum) echo "$REPO/tests/fidelity/$1.feature0036.json" ;;
     WsDoneRule|WsDoneRuleMinimum|WsDoneHooks|WsDoneHooksMinimum) echo "$REPO/tests/fidelity/$1.feature0047.json" ;;
-    NetworkApproval|NetworkApprovalMinimum) echo "$REPO/tests/fidelity/$1.feature0024.json" ;;
+    NetworkApproval|NetworkApprovalMinimum|NetworkCard|CommandsCard) echo "$REPO/tests/fidelity/$1.feature0047.json" ;;
     ConnectionApproval|ConnectionApprovalMinimum) echo "$REPO/tests/fidelity/$1.feature0039.json" ;;
     RegistryRow|RegistryRowMinimum) echo "$REPO/tests/fidelity/$1.feature0025.json" ;;
     SettingsProjectCommands|SettingsProjectCommandsMinimum|SettingsSandbox|SettingsSandboxMinimum) echo "$REPO/tests/fidelity/$1.feature0047.json" ;;
-    RunRowSource|RunRowSourceMinimum|CommandsCard) echo "$REPO/tests/fidelity/$1.feature0034.json" ;;
+    RunRowSource|RunRowSourceMinimum) echo "$REPO/tests/fidelity/$1.feature0034.json" ;;
     RoundsUnchanged|RoundsBlocked|RoundsBlockedMinimum) echo "$REPO/tests/fidelity/$1.feature0028.json" ;;
     CardAfterScroll|CardAfterScrollMinimum) echo "$REPO/tests/fidelity/$1.feature0027.json" ;;
     AgentMenu|AgentMenuMinimum) echo "$REPO/tests/fidelity/$1.feature0030.json" ;;
@@ -271,7 +271,7 @@ reference_of() {
     NetworkApproval|NetworkApprovalMinimum|ConnectionApproval|ConnectionApprovalMinimum|ConnectionRows|ConnectionRowsMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     RegistryRow|RegistryRowMinimum|SettingsProjectCommandsMinimum|SettingsSandboxMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     RunRowSource|RunRowSourceMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
-    CommandsCard) echo "$REPO/docs/design/reference/ThreadCards.geometry.json" ;;
+    CommandsCard|NetworkCard) echo "$REPO/docs/design/reference/CommandCards.geometry.json" ;;
     RoundsUnchanged|RoundsBlocked|RoundsBlockedMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     CardAfterScroll|CardAfterScrollMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     AgentMenu|AgentMenuMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
@@ -339,7 +339,7 @@ judge_of() {
   return 0
 }
 
-for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows WorkflowMenu WorkflowRefused ThreadMoreMenu WsRounds GateCard WorkflowStrip StagesStrip StagesOpen WorkflowStripMinimum StagesOpenMinimum StagesHeadline StagesHeadlineMinimum StagesGiven StagesGivenMinimum StagesGivenLong StagesGivenLongMinimum FileView FileViewRefused FileViewMinimum WsDone WsDoneMinimum HeldDraft HeldDraftMinimum WsDoneWarnings WsDoneWarningsMinimum WsDoneWarningsPush WsDoneWarningsPushMinimum WsDoneWarningsStop WsDoneWarningsStopMinimum WsDoneWarningsStopFull WsDoneWarningsStopFullMinimum WsDonePullRequest WsDonePullRequestMinimum WsDonePullRequestOpen WsDonePullRequestOpenMinimum WsDonePullRequestToken WsDonePullRequestTokenMinimum WsDonePullRequestFullMinimum WsDoneRule WsDoneRuleMinimum WsDoneHooks WsDoneHooksMinimum CommitRowLong CommitRowLongMinimum NetworkApproval NetworkApprovalMinimum ConnectionApproval ConnectionApprovalMinimum ConnectionRows ConnectionRowsMinimum RegistryRow RegistryRowMinimum RunRowSource RunRowSourceMinimum CommandsCard RoundsUnchanged RoundsBlocked RoundsBlockedMinimum RoundsBlockedLong RoundsBlockedLongMinimum NeverStarts NeverStartsMinimum CardAfterScroll CardAfterScrollMinimum AgentMenu AgentMenuMinimum WsAll WsAllMinimum AllThreadsEmpty ThreadQueued AllThreadsPaused AllThreadsPausedMinimum ThreadPaused ThreadPausedMinimum SettingsGeneral SettingsProjectCommands SettingsProjectCommandsMinimum SettingsSandbox SettingsSandboxMinimum ConnectionsServers ConnectionsServersMinimum ConnectionsLeft ConnectionsLeftMinimum ConnectionsEmpty ConnectionsEmptyMinimum ConnectionsValue ConnectionsValueMinimum ConnectionsFailed ConnectionsFailedMinimum ConnectionsFolder ConnectionsFolderMinimum ConnectionsFileProblem ConnectionsFileProblemMinimum ConnectionsRemoving ConnectionsRemovingMinimum ConnectionsAdding ConnectionsAddingMinimum ConnectionsQuestion ConnectionsQuestionMinimum ConnectionsQuestionUnclear ConnectionsQuestionUnclearMinimum ConnectionsQuestionChanged ConnectionsQuestionChangedMinimum ConnectionsProject ConnectionsProjectMinimum ConnectionsLine ConnectionsLineMinimum ConnectionsSetting ConnectionsSettingMinimum ConnectionsMissing ConnectionsMissingMinimum ConnectionsPlain ConnectionsPlainMinimum ConnectionsWeb ConnectionsWebMinimum ConnectionsAddingWeb ConnectionsAddingWebMinimum ConnectionsQuestionWeb ConnectionsQuestionWebMinimum ConnectionsImport ConnectionsImportMinimum ConnectionsSignInNeeded ConnectionsSignInNeededMinimum ConnectionsSignInWaiting ConnectionsSignInWaitingMinimum ConnectionsSignInSignedIn ConnectionsSignInSignedInMinimum ConnectionsSignInAgain ConnectionsSignInAgainMinimum ConnectionsSignInEnded ConnectionsSignInEndedMinimum ConnectionsSignInDialog ConnectionsSignInDialogMinimum ConnectionsSignInDialogAll ConnectionsSignInDialogAllMinimum ConnectionsSignInDialogLongest ConnectionsSignInDialogLongestMinimum ConnectionsSignInClientId ConnectionsSignInClientIdMinimum WsTerminal WsTerminalMinimum TerminalEmpty TerminalEmptyMinimum TerminalWaiting TerminalWaitingMinimum WsTerminalShell WsTerminalShellMinimum ShellAlone ShellAloneMinimum ShellRunAgain ShellRunAgainMinimum}; do
+for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows WorkflowMenu WorkflowRefused ThreadMoreMenu WsRounds GateCard WorkflowStrip StagesStrip StagesOpen WorkflowStripMinimum StagesOpenMinimum StagesHeadline StagesHeadlineMinimum StagesGiven StagesGivenMinimum StagesGivenLong StagesGivenLongMinimum FileView FileViewRefused FileViewMinimum WsDone WsDoneMinimum HeldDraft HeldDraftMinimum WsDoneWarnings WsDoneWarningsMinimum WsDoneWarningsPush WsDoneWarningsPushMinimum WsDoneWarningsStop WsDoneWarningsStopMinimum WsDoneWarningsStopFull WsDoneWarningsStopFullMinimum WsDonePullRequest WsDonePullRequestMinimum WsDonePullRequestOpen WsDonePullRequestOpenMinimum WsDonePullRequestToken WsDonePullRequestTokenMinimum WsDonePullRequestFullMinimum WsDoneRule WsDoneRuleMinimum WsDoneHooks WsDoneHooksMinimum CommitRowLong CommitRowLongMinimum NetworkApproval NetworkApprovalMinimum NetworkCard ConnectionApproval ConnectionApprovalMinimum ConnectionRows ConnectionRowsMinimum RegistryRow RegistryRowMinimum RunRowSource RunRowSourceMinimum CommandsCard RoundsUnchanged RoundsBlocked RoundsBlockedMinimum RoundsBlockedLong RoundsBlockedLongMinimum NeverStarts NeverStartsMinimum CardAfterScroll CardAfterScrollMinimum AgentMenu AgentMenuMinimum WsAll WsAllMinimum AllThreadsEmpty ThreadQueued AllThreadsPaused AllThreadsPausedMinimum ThreadPaused ThreadPausedMinimum SettingsGeneral SettingsProjectCommands SettingsProjectCommandsMinimum SettingsSandbox SettingsSandboxMinimum ConnectionsServers ConnectionsServersMinimum ConnectionsLeft ConnectionsLeftMinimum ConnectionsEmpty ConnectionsEmptyMinimum ConnectionsValue ConnectionsValueMinimum ConnectionsFailed ConnectionsFailedMinimum ConnectionsFolder ConnectionsFolderMinimum ConnectionsFileProblem ConnectionsFileProblemMinimum ConnectionsRemoving ConnectionsRemovingMinimum ConnectionsAdding ConnectionsAddingMinimum ConnectionsQuestion ConnectionsQuestionMinimum ConnectionsQuestionUnclear ConnectionsQuestionUnclearMinimum ConnectionsQuestionChanged ConnectionsQuestionChangedMinimum ConnectionsProject ConnectionsProjectMinimum ConnectionsLine ConnectionsLineMinimum ConnectionsSetting ConnectionsSettingMinimum ConnectionsMissing ConnectionsMissingMinimum ConnectionsPlain ConnectionsPlainMinimum ConnectionsWeb ConnectionsWebMinimum ConnectionsAddingWeb ConnectionsAddingWebMinimum ConnectionsQuestionWeb ConnectionsQuestionWebMinimum ConnectionsImport ConnectionsImportMinimum ConnectionsSignInNeeded ConnectionsSignInNeededMinimum ConnectionsSignInWaiting ConnectionsSignInWaitingMinimum ConnectionsSignInSignedIn ConnectionsSignInSignedInMinimum ConnectionsSignInAgain ConnectionsSignInAgainMinimum ConnectionsSignInEnded ConnectionsSignInEndedMinimum ConnectionsSignInDialog ConnectionsSignInDialogMinimum ConnectionsSignInDialogAll ConnectionsSignInDialogAllMinimum ConnectionsSignInDialogLongest ConnectionsSignInDialogLongestMinimum ConnectionsSignInClientId ConnectionsSignInClientIdMinimum WsTerminal WsTerminalMinimum TerminalEmpty TerminalEmptyMinimum TerminalWaiting TerminalWaitingMinimum WsTerminalShell WsTerminalShellMinimum ShellAlone ShellAloneMinimum ShellRunAgain ShellRunAgainMinimum}; do
   FIXTURE="$(fixture_of "$FRAME")"
   EXPECTATIONS="$(expectations_of "$FRAME")"
   REFERENCE="$(reference_of "$FRAME")"
