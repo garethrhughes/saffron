@@ -4,9 +4,10 @@ using System.Text;
 namespace Saffron.Platform.Linux.Windowing;
 
 /// <summary>
-/// Backend gap: a string on GDK's clipboard goes to an X11 program through a character filter. As the last of that is let go of it is closed on the main thread, which then waits
-/// for the program's next question, that only the main thread could answer: with more than one request of X's holds, some 256 KB, the app hung for ever as soon as any program
-/// read it (GTK 4.22.4). The bytes themselves go by no filter. Nothing here is logged.
+/// Backend gap: GDK gives another program a string through a character filter. As the last of that is let go of it is closed on the main thread, which then waits for the other
+/// program to go on, and only the main thread could tell it to: with a large text the app hung for ever as soon as any program read it (GTK 4.22.4; over X11 from some 256 KB,
+/// more than one request of X's holds, and over Wayland seen at 4,000,000 characters). The bytes themselves go by no filter as they are asked for as UTF-8; for STRING, TEXT and
+/// COMPOUND_TEXT, X's older kinds, GTK converts them by another way, which ends. Nothing here is logged.
 /// </summary>
 internal static partial class ClipboardWriting
 {
@@ -15,17 +16,29 @@ internal static partial class ClipboardWriting
     /// <summary>Puts a text of any size on a clipboard or a primary selection. Called on GTK's main thread.</summary>
     public static void Write(this Gdk.Clipboard clipboard, string text)
     {
-        GLib.Bytes bytes = GLib.Bytes.New(Encoding.UTF8.GetBytes(text));
+        // GirCore makes no bytes of nothing, and nothing is no large text.
+        if (text.Length == 0)
+        {
+            clipboard.SetText(text);
+            return;
+        }
+
+        using GLib.Bytes bytes = GLib.Bytes.New(Encoding.UTF8.GetBytes(text));
+        using GObject.Value value = new(text);
 
         // The bytes come first: GDK takes the first that has what is asked for. The string is for the app's own fields.
-        Gdk.ContentProvider[] all = [.. Kinds.Select(kind => Gdk.ContentProvider.NewForBytes(kind, bytes)), Gdk.ContentProvider.NewForValue(new GObject.Value(text))];
+        Gdk.ContentProvider[] all = [.. Kinds.Select(kind => Gdk.ContentProvider.NewForBytes(kind, bytes)), Gdk.ContentProvider.NewForValue(value)];
 
-        // The union takes a reference of each over; the one that .NET holds stays its own.
+        // The union takes a reference of each over; those that .NET holds are its own, and are let go of here: a large text isn't kept until they are collected.
         nint[] handles = [.. all.Select(static one => ObjectRef(one.Handle.DangerousGetHandle()))];
         nint union = ContentProviderNewUnion(handles, (nuint)handles.Length);
         _ = ClipboardSetContent(clipboard.Handle.DangerousGetHandle(), union);
         ObjectUnref(union);
-        GC.KeepAlive(all);
+        foreach (Gdk.ContentProvider one in all)
+        {
+            one.Dispose();
+        }
+
         GC.KeepAlive(clipboard);
     }
 

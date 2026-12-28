@@ -100,7 +100,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
-- **A large copy no longer freezes Saffron.** On X11, copying more than about 256 KB of text, such as a long thread, a file or a shell's output, froze the whole app as soon as another program read the clipboard. Text of any size that Saffron copies can now be pasted.
+- **A large copy no longer freezes Saffron.** When Saffron copied a very long text, from about 256 KB on X11 and more on Wayland, such as a long reply or a shell's output, the whole app froze once another program read it. What you select in a text field, such as the message box, can still do so.
 - **Hidden characters in your own messages and in failed calls are drawn.** A character that can't be seen, or that turns text around, shows as a mark in a message you sent, and as its code in the last lines of a failed or denied call. What was sent isn't changed.
 - **Run again uses your fish shell after less or vim.** Once you had typed into a program, an empty Return at fish 4's prompt didn't count, and Run again opened a new shell until another command had run. Now that Return is enough, as in bash.
 - **A file's lines are all shown.** In the window that shows a file, the text nearest the top and bottom edges was painted over while there was more to scroll, and in the smallest window Page Down could pass lines you never saw.
