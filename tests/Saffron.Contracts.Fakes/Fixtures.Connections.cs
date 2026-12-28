@@ -158,7 +158,12 @@ public static partial class Fixtures
                     ],
                     Agents = [ConnectionAgentRef.Assistant, HomeAgent("developer")],
                 },
-                new ConnectionRow(ConnectionRef.User("semgrep"), "semgrep", ["mcp"], ConnectionRunState.Failed) { CanEditCommand = true, Problem = "It ended before it said what tools it has." }),
+                new ConnectionRow(ConnectionRef.User("semgrep"), "semgrep", ["mcp"], ConnectionRunState.Failed)
+                {
+                    CanEditCommand = true,
+                    Problem = "Its program wasn't found, or can't be run.",
+                    ShortProblem = "its program wasn't found, or can't be run",
+                }),
             FakeConnectionSettings.ProjectGroup(new ProjectConnectionsFile(ProjectFileState.Waiting) { Question = FetchesOrchard }, FetchesOrchard.Digest, "p1", "website")),
         FakeConnectionSettings.ProjectGroup(
             new ProjectConnectionsFile(ProjectFileState.Accepted) { HasAcceptance = true }, "d9", "p2", "workshop",

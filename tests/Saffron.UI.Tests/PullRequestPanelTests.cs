@@ -111,6 +111,27 @@ public sealed class PullRequestPanelTests : IDisposable
         _harness.World.Commits.Pushes.Select(push => (push.WithoutHooks, Opens: push.PullRequest is not null)).ShouldBe([(false, true), (true, false)]);
     }
 
+    /// <summary>Feature 0047, H-S10: the refusal names the push button as it is, with the switch on and off.</summary>
+    [Fact]
+    public async Task A_push_with_nothing_to_leave_out_names_its_button_as_the_switch_makes_it()
+    {
+        await ShowAsync(NothingToCommit(OnGitHub with { On = true }, somethingToPush: true));
+        _harness.World.Commits.NextPushRefusal = new PushRefused(PushRefusal.HooksChanged) { OffersWithoutHooks = true };
+        await _harness.Ui.RunAsync(() => _panel.PushCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.WithoutHooksText.Length > 0 && _panel.CanGoWithoutHooks);
+        _harness.Time.Advance(Saffron.UI.Threads.CardPointerGuard.Length);
+        _harness.World.Commits.NextPushRefusal = new PushRefused(PushRefusal.HooksNotChanged);
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.Refusal is { IsWarning: true } && !_panel.IsPushing);
+        _harness.Ui.Run(() => (_panel.PushButtonText, _panel.Refusal!.DoText)).ShouldBe(("Push and open PR", "Press Push and open PR again. Any git hooks will run."));
+
+        await _harness.Ui.RunAsync(() => _panel.TogglePullRequestCommand.ExecuteAsync(null));
+        _harness.Ui.Run(() => (_panel.PushButtonText, _panel.Refusal!.DoText)).ShouldBe(("Push", "Press Push again. Any git hooks will run."));
+
+        await _harness.Ui.RunAsync(() => _panel.TogglePullRequestCommand.ExecuteAsync(null));
+        _harness.Ui.Run(() => (_panel.PushButtonText, _panel.Refusal!.DoText)).ShouldBe(("Push and open PR", "Press Push and open PR again. Any git hooks will run."));
+    }
+
     /// <summary>Infosec over feature 0037's stream C, L-3: the pull request's text is drafted from the diff too, so it is held as the message is.</summary>
     [Theory]
     [InlineData(true)]
