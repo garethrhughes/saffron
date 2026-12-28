@@ -67,6 +67,20 @@ public sealed class TerminalInputTests
         keys.IsOurs(36, isRepeat: true).ShouldBeFalse();
     }
 
+    /// <summary>Feature 0047, H-S14: the release of the Escape that closed the menu is no key of the shell's, so nothing makes text of it.</summary>
+    [Fact]
+    public void The_release_of_a_key_pressed_elsewhere_is_not_the_shells()
+    {
+        TerminalTyping typing = new();
+        typing.Enter();
+
+        typing.IsOurs(9, isRepeat: true).ShouldBeFalse();
+        typing.Released(9).ShouldBeFalse();
+        typing.IsOurs(9, isRepeat: false).ShouldBeTrue();
+        typing.Released(9).ShouldBeTrue();
+        typing.IsOurs(9, isRepeat: true).ShouldBeFalse("it was let go of");
+    }
+
     /// <summary>V-13: Ctrl and the key left of 1, by what it types in each layout. X's keycode for it is 49.</summary>
     [Theory]
     [InlineData("us", 0x60, '`', 49, true)]

@@ -24,7 +24,7 @@ public sealed partial class ShellTabItem : ObservableObject
     public PlacedReturn Placed { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(AccessibleName), nameof(State))]
+    [NotifyPropertyChangedFor(nameof(AccessibleName), nameof(State), nameof(SaysCut))]
     public partial ShellTab Tab { get; set; }
 
     /// <summary>"Shell 1".</summary>
@@ -39,17 +39,16 @@ public sealed partial class ShellTabItem : ObservableObject
     {
         { Tab.End: not null } => [$"{Tab.Folder} · {State}", Tab.Folder],
         { IsLost: true } => [Tab.Folder],
-        { Tab: { AgentWorking: true } or { ScrollbackCut: true } } => [$"{State} · {Tab.Folder} · {ShellSentences.TypeHere}", $"{State} · {Tab.Folder}", Tab.Folder],
+        { Tab.AgentWorking: true } => [$"{State} · {Tab.Folder} · {ShellSentences.TypeHere}", $"{State} · {Tab.Folder}", Tab.Folder],
         _ => [$"{Tab.Folder} · {ShellSentences.TypeHere}", Tab.Folder],
     };
 
-    /// <summary>For a screen reader: how it ended, what an agent does in its folder, what was let go of, or where the user types.</summary>
+    /// <summary>For a screen reader: how it ended, what an agent does in its folder, or where the user types.</summary>
     public string State => Tab switch
     {
         { End: { } end } => ShellSentences.Ended(end, _zone),
         _ when IsLost => ShellSentences.Lost,
         { AgentWorking: true } => ShellSentences.AgentWorking,
-        { ScrollbackCut: true } => ShellSentences.ScrollbackCut,
         _ => ShellSentences.TypeHere,
     };
 
@@ -57,6 +56,17 @@ public sealed partial class ShellTabItem : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AccessibleName), nameof(State))]
     public partial bool IsLost { get; internal set; }
+
+    /// <summary>The user has read that its oldest lines were let go.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SaysCut))]
+    public partial bool IsCutDismissed { get; internal set; }
+
+    /// <summary>A notice over its text says that its oldest lines were let go, from when the first went until it is dismissed (DQ-452).</summary>
+    public bool SaysCut => Tab.ScrollbackCut && !IsCutDismissed;
+
+    /// <summary>A screen reader has been told of that.</summary>
+    internal bool IsCutSaid { get; set; }
 
     [ObservableProperty]
     public partial bool IsSelected { get; set; }

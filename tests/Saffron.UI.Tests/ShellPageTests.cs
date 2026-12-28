@@ -7,6 +7,7 @@ using Saffron.Contracts.Shells;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Infrastructure;
 using Saffron.UI.Terminal;
 using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
@@ -1244,16 +1245,17 @@ public sealed class ShellPageTests : IDisposable
         Tabs.Left.ShouldBe(tab);
     }
 
-    /// <summary>AC-10a, AC-13: Escape in a shell's menu puts the keys on its bar. The shell gets them from a choice in it.</summary>
+    /// <summary>AC-10a, AC-13, H-S13: a press beside a shell's menu puts the keys on its bar. The shell gets them from a choice in it.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task A_menu_that_closes_without_a_choice_gives_the_shell_no_keys(bool chooses)
     {
-        ManualDispatch.Begin();
-        ShellTabItem tab = await OpenAsync();
-        await TurnsUntil(() => Terminals().Single().Session?.Frame is not null);
-        Ui(() => Terminals().Single().MenuPressed());
+        ShellTerminal terminal = await PlacedAsync();
+        ShellTabItem tab = Tabs.Tabs[0];
+        Typing.ShouldBe(tab.Id);
+        Ui(terminal.MenuPressed);
+        Turn();
         Tabs.IsMenuOpen.ShouldBeTrue();
         Ui(() => Give("the menu's first row"));
 
@@ -1263,7 +1265,7 @@ public sealed class ShellPageTests : IDisposable
         }
         else
         {
-            Ui(() => _harness.Keyboard.Press(Escape).ShouldBeTrue());
+            Ui(() => Tabs.CloseMenuCommand.Execute(null));
         }
 
         Turn();
@@ -1273,6 +1275,156 @@ public sealed class ShellPageTests : IDisposable
         {
             _keys.ShouldBe(Pane("LeftPane").Bar);
         }
+    }
+
+    // ---- Escape in the menu (0047, round H; DQ-458, infosec H-S11 to H-S15) ----
+
+    private static void OpenMenu(ShellTerminal terminal, bool byMouse)
+    {
+        if (byMouse)
+        {
+            terminal.PressedAt(20, 20, ShellMouseButton.Right, 1, ShellModifiers.None);
+        }
+        else
+        {
+            terminal.MenuPressed();
+        }
+    }
+
+    /// <summary>H-S11, H-S12: the user typed in the shell, so Escape gives them its prompt back; the Escape itself, and all of it that is held on, reaches no shell.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Escape_in_the_menu_gives_the_keys_back_to_the_shell_that_had_them(bool byMouse)
+    {
+        ShellTerminal terminal = await PlacedAsync();
+        Ui(() => OpenMenu(terminal, byMouse));
+        Turn();
+        Tabs.IsMenuOpen.ShouldBeTrue();
+        Ui(() => Give("the menu's first row"));
+
+        Ui(() => _harness.Keyboard.Press(Escape).ShouldBeTrue());
+        Turn();
+
+        (Tabs.IsMenuOpen, Typing).ShouldBe((false, terminal.Shell));
+        _harness.Keyboard.IsRepeat = true;
+        Ui(() => _harness.Keyboard.Press(Escape).ShouldBeTrue());
+        Turn();
+        Typing.ShouldBe(terminal.Shell);
+        Shells.Acts.OfType<FakeUserShells.KeySent>().ShouldBeEmpty();
+
+        _harness.Keyboard.IsRepeat = false;
+        Ui(() => _harness.Keyboard.Press(Escape).ShouldBeFalse("a new press is the shell's"));
+    }
+
+    /// <summary>H-S11: a right press in a shell the user wasn't typing in doesn't make it theirs to type in once the menu is gone.</summary>
+    [Theory]
+    [InlineData("the message")]
+    [InlineData("the bar")]
+    [InlineData("nothing")]
+    public async Task Escape_gives_the_keys_back_to_what_had_them_when_the_shell_had_not(string had)
+    {
+        ShellTerminal terminal = await PlacedAsync();
+        View bar = Pane("LeftPane").Bar;
+        object? place = had switch { "the message" => Message, "the bar" => bar, _ => null };
+        Ui(() => Give(place));
+
+        Ui(() => OpenMenu(terminal, byMouse: true));
+        Turn();
+        Typing.ShouldBeNull("the press for the menu isn't one to type");
+        Ui(() => Give("the menu's first row"));
+        Ui(() => _harness.Keyboard.Press(Escape).ShouldBeTrue());
+        Turn();
+
+        _keys.ShouldBe(place ?? bar);
+    }
+
+    /// <summary>H-S12: what the shell was isn't there to type in any more, so its keys wait on the bar.</summary>
+    [Theory]
+    [InlineData("it ended")]
+    [InlineData("it can't be shown")]
+    [InlineData("a dialog is open")]
+    public async Task Escape_gives_no_keys_to_a_shell_that_is_no_longer_to_type_in(string what)
+    {
+        ShellTerminal terminal = await PlacedAsync();
+        ShellTabItem tab = Tabs.Tabs[0];
+        Ui(() => OpenMenu(terminal, byMouse: false));
+        Turn();
+        Ui(() => Give("the menu's first row"));
+        switch (what)
+        {
+            case "it ended":
+                Shells.End(tab.Id, ShellEndKind.Exited, 0);
+                await _harness.Ui.Until(() => !tab.Tab.IsRunning);
+                break;
+            case "it can't be shown":
+                Shells.FailFrames(tab.Id);
+                Ui(terminal.Drawn);
+                await TurnsUntil(() => tab.IsLost);
+                break;
+            default:
+                Ui(() => _ = _harness.Dialogs.ShowAsync(new DialogRequest("Delete?", [], [], [new("Cancel", DialogButtonKind.Ghost), new("Delete", DialogButtonKind.Danger)], 0, 0)));
+                break;
+        }
+
+        Tabs.IsMenuOpen.ShouldBeTrue();
+        // The dialog has Escape first; the menu's own is asked for here as if it hadn't.
+        Ui(() =>
+        {
+            if (what == "a dialog is open")
+            {
+                Tabs.EscapeMenu();
+            }
+            else
+            {
+                _harness.Keyboard.Press(Escape).ShouldBeTrue();
+            }
+        });
+        Turn();
+
+        (Tabs.IsMenuOpen, Typing).ShouldBe((false, null));
+    }
+
+    /// <summary>H-S11, H-S12, in Split: the keys go back to the shell that had them, not to the one that was pressed.</summary>
+    [Fact]
+    public async Task Escape_gives_the_keys_back_to_the_shell_that_had_them_in_split()
+    {
+        ManualDispatch.Begin();
+        await OpenAsync();
+        ShellTabItem second = await OpenAsync();
+        Ui(() =>
+        {
+            Tabs.Split();
+            Tabs.Activate(DrawerPane.Right);
+            Tabs.Look(Tabs.Tabs.Single(tab => tab != second));
+        });
+        await TurnsUntil(() => Terminals().Count == 2 && Terminals().All(one => one.Session?.Frame is not null));
+        ShellTerminal typed = Terminals().Single(one => one.Shell == second.Id);
+        ShellTerminal pressed = Terminals().Single(one => one != typed);
+        Ui(() => Give(typed));
+
+        Ui(() => OpenMenu(pressed, byMouse: true));
+        Turn();
+        Ui(() => Give("the menu's first row"));
+        Ui(() => _harness.Keyboard.Press(Escape).ShouldBeTrue());
+        Turn();
+
+        Typing.ShouldBe(second.Id);
+    }
+
+    /// <summary>H-S15: an Escape held since before the menu came is no press on it: it neither closes it nor moves the keys.</summary>
+    [Fact]
+    public async Task An_escape_held_since_before_the_menu_does_nothing()
+    {
+        ShellTerminal terminal = await PlacedAsync();
+        Ui(() => OpenMenu(terminal, byMouse: false));
+        Turn();
+        Ui(() => Give("the menu's first row"));
+
+        _harness.Keyboard.IsRepeat = true;
+        Ui(() => _harness.Keyboard.Press(Escape).ShouldBeTrue());
+
+        (Tabs.IsMenuOpen, _keys).ShouldBe((true, "the menu's first row"));
     }
 
     /// <summary>AC-10a: a dialog Saffron opened by itself doesn't ask the platform for the keyboard while the user types in a shell; it does once they come for it.</summary>
@@ -1620,7 +1772,8 @@ public sealed class ShellPageTests : IDisposable
         (Tabs.IsMenuOpen, menu.Opacity).ShouldBe((!isClosedFirst, isClosedFirst ? 0d : 1d));
         if (isClosedFirst)
         {
-            _keys.ShouldBe(Pane("LeftPane").Bar);
+            // Escape gave them back; the menu that is no longer there takes them from nobody.
+            _keys.ShouldBe(terminal);
             return;
         }
 
@@ -1813,6 +1966,51 @@ public sealed class ShellPageTests : IDisposable
         Turn();
         (Said(_drawer).Length, Typing).ShouldBe((0, null));
         _keys.ShouldBe(Pane("LeftPane").Bar);
+    }
+
+    /// <summary>DQ-452: that the oldest lines went is said once for each shell, in a notice; the heading has the folder and the state alone, and once dismissed it is so for good.</summary>
+    [Fact]
+    public async Task That_a_shells_oldest_lines_went_is_said_once_until_it_is_dismissed()
+    {
+        List<string> announced = [];
+        Action<string> before = ScreenReader.Announce;
+        ScreenReader.Announce = announced.Add;
+        try
+        {
+            ShellTabItem tab = await OpenAsync();
+            string where = Where();
+            Shells.Change(tab.Id, held => held with { ScrollbackCut = true });
+            await _harness.Ui.Until(() => tab.SaysCut);
+            Turn();
+
+            Look(Said(Pane("LeftPane")).ShouldHaveSingleItem()).ShouldBe((ShellSentences.ScrollbackCut, "info", 1));
+            Where().ShouldBe(where);
+            Ui(_thread.Terminal.Close);
+            Ui(_thread.Terminal.Open);
+            Turn();
+            Said(Pane("LeftPane")).Length.ShouldBe(1);
+            announced.Count(said => said == ShellSentences.ScrollbackCut).ShouldBe(1);
+
+            Ui(() => ((ContentButton)ById(Said(Pane("LeftPane"))[0], "button:Close this notice")).Activate());
+            Turn();
+            Said(_drawer).ShouldBeEmpty();
+            Shells.Change(tab.Id, held => held with { AgentWorking = true });
+            await _harness.Ui.Until(() => tab.Tab.AgentWorking);
+            Ui(_thread.Terminal.Close);
+            Ui(_thread.Terminal.Open);
+            Turn();
+            Said(_drawer).ShouldBeEmpty();
+
+            ShellTabItem second = await OpenAsync();
+            Shells.Change(second.Id, held => held with { ScrollbackCut = true });
+            await _harness.Ui.Until(() => second.SaysCut);
+            Turn();
+            Said(Pane("LeftPane")).Length.ShouldBe(1);
+        }
+        finally
+        {
+            ScreenReader.Announce = before;
+        }
     }
 
     [Fact]

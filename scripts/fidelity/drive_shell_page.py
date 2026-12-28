@@ -207,10 +207,18 @@ for chord, words in ((("m", ("Control", "Shift")), "Ctrl+Shift+M"), (("Menu", ()
     comes("Select all", f"{words} opens the menu")
     check("with all of its items", all(any(name.startswith(item) for name in names()) for item in ("Copy", "Paste", "Send selection to thread")), names()[-30:])
     xinput.capture(os.path.join(OUT, "menu.png"))
-    xinput.key("Escape")
+    # Held for longer than a key waits to repeat: a repeat that came as a press of its own would reach the shell (feature 0047, H-S14).
+    xinput.hold("Escape", True)
     goes("Select all", "Escape closes it")
-    goes_nowhere(since, 1, "and the shell got none of these keys, nor what is typed after them")
-    press_shell(1)
+    arrives("1 focus", since, "and the shell, which had the keys, has them again")
+    time.sleep(1.5)
+    xinput.hold("Escape", False)
+    type_text("q")
+    arrives("1 key q", since, "what is typed after it is the shell's")
+    check("which got nothing of the Escape: not its press, its repeats or its release", keys_since(since) == ["1 key q"], acts()[since:])
+    since = len(acts())
+    xinput.key("Escape")
+    arrives("1 key Escape", since, "and a new Escape is the shell's")
 
 # In a drawer this low the menu fits under a press at the top alone; lower down it ends at the drawer's foot, as near the press as it can be.
 shell_box = Atspi.Component.get_extents(shell_view(1), Atspi.CoordType.WINDOW)
@@ -218,6 +226,7 @@ window_foot = max(Atspi.Component.get_extents(node, Atspi.CoordType.WINDOW).heig
 opened = {}
 for part in (0.05, 0.5, 0.9):
     x, y = shell_box.x + 200, shell_box.y + round(shell_box.height * part)
+    since = len(acts())
     xinput.click(x, y, 3)
     comes("Select all", "the right button opens the shell's menu")
     check("its first entry that can be chosen has the keyboard", wait_for(lambda: (focused() or "").startswith(("Copy", "Paste")), 6.0), focused())
@@ -226,7 +235,7 @@ for part in (0.05, 0.5, 0.9):
     opened[part] = (left - x, top - y, top, foot + height)
     xinput.key("Escape")
     goes("Select all", "Escape closes it")
-    press_shell(1)
+    arrives("1 focus", since, "and the shell has the keys again")
 check("the shell's menu opens beside the press, however high that is", len({at[0] for at in opened.values()}) == 1, opened)
 check("a press near the foot has it end there, always at one place", opened[0.5][2] == opened[0.9][2] and opened[0.9][3] <= window_foot, opened)
 check("and a press near the top has it no lower than that", opened[0.05][2] <= opened[0.9][2] and opened[0.05][1] > 0, opened)

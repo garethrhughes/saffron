@@ -40,6 +40,9 @@ internal sealed class TerminalTyping
     /// <inheritdoc cref="HeldKeys.IsOurs"/>
     public bool IsOurs(uint keycode, bool isRepeat) => _held.IsOurs(keycode, isRepeat);
 
+    /// <inheritdoc cref="HeldKeys.Released"/>
+    public bool Released(uint keycode) => _held.Released(keycode);
+
     public void Compose(string? preEdit) => PreEdit = _isForgetting ? string.Empty : preEdit ?? string.Empty;
 
     /// <summary>The input method made text. Gives what is to be typed now: null for what comes of the key being filtered, and for what comes after the keys have left.</summary>

@@ -489,7 +489,8 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
 
     private void OnKeyReleased(Gtk.EventControllerKey sender, Gtk.EventControllerKey.KeyReleasedSignalArgs args)
     {
-        if (sender.GetCurrentEvent() is { } released)
+        // An input method hears nothing of a key that was pressed elsewhere: what it made of the Escape that closed the menu would be typed here (feature 0047, H-S14).
+        if ((_typing.Released(args.Keycode) || TerminalKeyMap.IsModifier(args.Keyval)) && sender.GetCurrentEvent() is { } released)
         {
             _method?.FilterKeypress(released);
         }

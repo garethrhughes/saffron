@@ -40,6 +40,9 @@ public sealed class ShellPlaces
 
     /// <summary>The Changes panel has said that the user's own changes show there too (AC-21).</summary>
     internal bool ChangesNoted { get; set; }
+
+    /// <summary>The shells whose notice of lines that were let go the user has dismissed: it comes once for each (DQ-452).</summary>
+    internal HashSet<ShellId> CutsDismissed { get; } = [];
 }
 
 /// <summary>
@@ -49,6 +52,7 @@ public sealed class ShellPlaces
 public sealed partial class ShellsViewModel : ObservableObject, IDisposable
 {
     private static readonly ShellSize UsualSize = new(80, 24);
+    private static readonly KeyChord Escape = new(KeyModifiers.None, KeyNames.Escape);
 
     private readonly ThreadServices _services;
     private readonly IUserShells? _shells;
@@ -72,6 +76,9 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     // One question or start at a time: a second press while the first is under way is no second shell.
     private bool _isAsking;
     private IDisposable? _menuEscape;
+
+    // The Escape that closed the menu, while it is held.
+    private IDisposable? _heldEscape;
     private bool _isSeen;
     private bool _hasCommands;
 
@@ -181,8 +188,8 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial bool IsMenuOpen { get; private set; }
 
-    /// <summary>The menu goes without a choice, by Escape or a press beside it: what had the keyboard in it is about to go.</summary>
-    public event Action? MenuCloses;
+    /// <summary>The menu goes without a choice: what had the keyboard in it is about to go. Told whether by Escape, which gives the keys back to where they were (DQ-458).</summary>
+    public event Action<bool>? MenuCloses;
 
     /// <summary>The last thing asked of the engine, for tests to await.</summary>
     internal Task Asked { get; private set; } = Task.CompletedTask;
@@ -190,6 +197,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         HideMenu();
+        _heldEscape?.Dispose();
         _tabs?.Dispose();
     }
 
@@ -213,9 +221,14 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
             Item(TerminalSentences.SendSelection, send) with { StartsGroup = true },
         ];
         IsMenuOpen = true;
-        _menuEscape ??= _services.Keyboard.Register(new KeyChord(KeyModifiers.None, KeyNames.Escape), () =>
+        _menuEscape ??= _services.Keyboard.Register(Escape, () =>
         {
-            CloseMenu();
+            // One held since before the menu came neither closes it nor moves the keys (H-S15).
+            if (!IsKeyHeld)
+            {
+                EscapeMenu();
+            }
+
             return true;
         });
 
@@ -232,13 +245,39 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    public void CloseMenu()
+    public void CloseMenu() => CloseMenu(byEscape: false);
+
+    /// <summary>Escape in the menu (DQ-458).</summary>
+    internal void EscapeMenu()
+    {
+        CloseMenu(byEscape: true);
+        KeepHeldEscape();
+    }
+
+    private void CloseMenu(bool byEscape)
     {
         if (IsMenuOpen)
         {
-            MenuCloses?.Invoke();
+            MenuCloses?.Invoke(byEscape);
             HideMenu();
         }
+    }
+
+    // Held on, it is nobody's: on the bar it would leave the shell, and in the message or on a card do what Escape does there. In a shell the platform holds it back.
+    private void KeepHeldEscape()
+    {
+        _heldEscape?.Dispose();
+        _heldEscape = _services.Keyboard.RegisterFirst(Escape, () =>
+        {
+            if (IsKeyHeld)
+            {
+                return true;
+            }
+
+            _heldEscape?.Dispose();
+            _heldEscape = null;
+            return false;
+        });
     }
 
     private void HideMenu()
@@ -532,6 +571,13 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public void DismissNotice() => Say(string.Empty);
 
+    /// <summary>The × of the notice that a shell's oldest lines were let go.</summary>
+    internal void DismissCut(ShellTabItem tab)
+    {
+        _places.CutsDismissed.Add(tab.Id);
+        tab.IsCutDismissed = true;
+    }
+
     /// <summary>A paste a program would run (AC-14): the text is shown and the shell named. <paramref name="yes"/> runs on the UI thread, once, for the user's yes alone; it is told whether the shell may have the keys.</summary>
     public void AskPaste(ShellId shell, ShellPasteAsks asks, bool droppedTyping, Action<bool> yes)
     {
@@ -785,6 +831,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
             if (!tabs.Shells.Any(tab => tab.Id == Tabs[index].Id))
             {
                 Leave(Tabs[index], index);
+                _places.CutsDismissed.Remove(Tabs[index].Id);
                 Tabs.RemoveAt(index);
                 moved = true;
             }
@@ -798,7 +845,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
             }
             else
             {
-                Tabs.Add(new ShellTabItem(tab, _services.Time.LocalTimeZone, Select, Close, new PlacedReturn(_services.Time, _services.Keyboard)));
+                Tabs.Add(new ShellTabItem(tab, _services.Time.LocalTimeZone, Select, Close, new PlacedReturn(_services.Time, _services.Keyboard)) { IsCutDismissed = _places.CutsDismissed.Contains(tab.Id) });
                 moved = true;
             }
         }

@@ -3,6 +3,7 @@ using System.ComponentModel;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Saffron.Contracts.Input;
+using Saffron.Contracts.Shells;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Infrastructure;
@@ -27,6 +28,11 @@ public sealed partial class TerminalDrawer : ContentView
     private bool _waitingByKey;
     private bool _hadShellSelection;
     private ShellPane? _menuPane;
+
+    // Where the keys were as the menu opened: in a shell, or what else had them, and how to give them back there (H-S11).
+    private (ShellTerminal Terminal, ShellId Shell)? _menuShell;
+    private Func<bool>? _menuRestore;
+    private KeyboardPlace? _menuKeys;
 
     public TerminalDrawer()
     {
@@ -106,7 +112,7 @@ public sealed partial class TerminalDrawer : ContentView
         || ShellWithKeys is not null || KeyboardFocus.IsIn(this);
 
     /// <summary>The shell the user is typing in here; null when it is none.</summary>
-    public ShellTabItem? ShellWithKeys => LeftPane.HasKeys ? LeftPane.Tab : RightPane.HasKeys ? RightPane.Tab : null;
+    public ShellTabItem? ShellWithKeys => PaneWithKeys?.Tab;
 
     public bool FocusText() => CommandPane.IsVisible && TextStop.IsVisible && KeyboardStop.Focus(TextStop);
 
@@ -360,7 +366,15 @@ public sealed partial class TerminalDrawer : ContentView
             return;
         }
 
+        // Before anything moves them. Opened again from itself, the menu has them.
+        if (!shells.IsMenuOpen)
+        {
+            _menuShell = PaneWithKeys is { Terminal: { Shell: { } typed } keys } ? (keys, typed) : null;
+            (_menuRestore, _menuKeys) = _menuShell is null ? (DialogHost.CaptureFocus?.Invoke(), KeyboardPlace.Around(this)) : (null, null);
+        }
+
         _menuPane = pane;
+        shells.Activate(ReferenceEquals(pane, LeftPane) ? DrawerPane.Left : DrawerPane.Right);
         shells.OpenMenu(
             terminal.HasSelection ? () => Do(terminal.Copy) : null,
             pane.Tab is { Tab.IsRunning: true, IsLost: false } ? () => Do(terminal.Paste) : null,
@@ -407,8 +421,37 @@ public sealed partial class TerminalDrawer : ContentView
         }
     }
 
-    // The keys wait on the bar: the menu going gives the shell nothing.
-    private void LeaveMenu() => _menuPane?.FocusBar();
+    // Escape, the user's own key, gives the keys back to where they were (DQ-458): to a shell only if it had them, and is the same one, running, in view and under no dialog
+    // (H-S12). Otherwise they wait on the bar, where nothing typed does anything, and so they do after a press beside the menu (H-S13).
+    private void LeaveMenu(bool byEscape)
+    {
+        ((ShellTerminal Terminal, ShellId Shell)? shell, Func<bool>? restore, KeyboardPlace? place) = (_menuShell, _menuRestore, _menuKeys);
+        (_menuShell, _menuRestore, _menuKeys) = (null, null, null);
+        if (byEscape && _terminal?.Shells.MayHaveKeys == true)
+        {
+            if (shell is { } typed)
+            {
+                if (PaneOf(typed.Terminal, typed.Shell) is { } pane && pane.TakeKeys())
+                {
+                    return;
+                }
+            }
+            else if (restore is not null && place is not { IsStill: false } && restore())
+            {
+                return;
+            }
+        }
+
+        if (_menuPane is not { Tab: not null } over || !over.FocusBar())
+        {
+            FocusAside();
+        }
+    }
+
+    private ShellPane? PaneWithKeys => LeftPane.HasKeys ? LeftPane : RightPane.HasKeys ? RightPane : null;
+
+    private ShellPane? PaneOf(ShellTerminal terminal, ShellId shell) => !IsVisible ? null
+        : new[] { LeftPane, RightPane }.FirstOrDefault(pane => pane is { IsVisible: true, Tab: { Tab.IsRunning: true, IsLost: false } } && ReferenceEquals(pane.Terminal, terminal) && terminal.Shell == shell);
 
     private void OnTerminalChanged(object? sender, PropertyChangedEventArgs args)
     {
