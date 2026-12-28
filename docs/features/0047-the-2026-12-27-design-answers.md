@@ -715,6 +715,46 @@ Made before its code, 2026-12-29.
 
 **Result:** an addition to PIA [0006](../privacy/0006-thread-titles-in-notifications.md), not yet confirmed by the owner. The part is built last in the round, and doesn't ship before the answer.
 
+### Round H: as built, the first half (connections, tool rows, many threads, committing)
+
+2026-12-29. DQ-438 is a commit by itself, the last one, and waits for the owner's answer on the addition to PIA 0006.
+
+| What | Where | Held by |
+|---|---|---|
+| A project's name in its own letters in a heading (DQ-412) | `ConnectionRow.HeadingProject`, styles `Text.HeadingName` and `Text.HeadingMark` | `ConnectionsViewTests`, `TextStylesTests` |
+| The reason in a row (DQ-413, DQ-425; H-S19) | `ConnectionCodes.Reason(code)`, which Core sends as `ConnectionRow.ShortProblem` | `ConnectionSettingsServiceTests`, `ConnectionsPageTests`, `ConnectionsViewTests` |
+| "Input" and Copy on the plain card (DQ-421) | `ApprovalCardView`; the heading is a part of the card's text, so it can be selected | `ApprovalCardViewTests`, `CardSelectionTests` |
+| Who allowed a call leads (DQ-424; H-S20) | the call's outcome word, only from a recorded decision | `ConnectionCallViewTests` |
+| "•" for every point (DQ-429) | `PointList` | `ConnectionsViewTests` |
+| 14 above and under a box (DQ-431) | `Metrics.ToolBox.GapUnder` | `ToolRowTests` |
+| A pattern is cut at its end (DQ-432) | `FolderToolPolicy` says how long a search's pattern is, with or without a filter | `FolderPolicyTests`, `ToolRowTests` |
+| A call's lines go while it is open (DQ-462) | `ToolCallRow.TailLines` | `CommandOutputRowTests`, `ConnectionCallViewTests` |
+| The square in the side panel, "Stopped by you" in the header (DQ-433) | `StoppedByUser` on the thread's row and header, from the one place that All threads reads | `AllThreadsRows` (gate, rounds, publish, a failed thread's Stop; now and after a restart), `PublishInThreadTests` |
+| The empty Done list's words (DQ-434) | `AllThreadsSentences` | `AllThreadsViewModelTests` |
+| "Not drafted yet." under the pull request's fields (DQ-437) | `CommitViewModel.PullRequestHint` | `PullRequestPanelTests` |
+| Why there is no way without hooks (DQ-440; H-S7) | `CommitRefusals` | `CommitRefusalsTests`; `CommitTests` and `PushTests` of Saffron.Git, with the hook in the user's and in the repository's settings |
+| Nothing left to leave out (DQ-441; H-S8 to H-S10) | `HooksAnswerChanged` beside the refusal there was, from the engine to the panel | `CommitTests` and `PublishTests` of the engine, `CommitPanelTests`, `PushPanelTests` |
+| "2 earlier commits" (DQ-445) | `CommitState.EarlierCommits` | `CommitPanelTests` |
+
+- **What `Row.Problem` can hold, infosec's open point.** Only a sentence of Saffron's own: `ConnectionCodes.Sentence(code)`, or for a sign-in `SignInCodes.Sentence`. A code that neither knows gives "It didn't
+  work.". It never has a server's text, a path, an address or a value. It is empty for a server that starts, runs or isn't running, also when its code says that the file changed or wasn't accepted.
+- **A row's reason is left out** where it only repeats the state: a value or a key that is missing, and a sign-in. A project's file that changed says so in the row's accessible name.
+- **The sentence about hooks follows its button.** It is made again when the button's name changes, so it never names one that isn't there.
+- **"always allowed · done" replaces "allowed · done"** in a connection's call, as in a command's row.
+- **A pattern in a thread from before this change** is cut as it was: its record doesn't say how long the pattern is.
+- **An open call keeps what its opened part doesn't have:** "may have taken effect", and the two lines of a refusal.
+- **DQ-435 and DQ-436** are as built; nothing was changed.
+- **The square in the side panel is named "Stopped by you"** to a screen reader; on All threads it stays "Stopped", as the frame has it, with the words beside it.
+- **Frames.** Older ones that the answers change, none drawn again: `ConnectionsServers` (the headings in capitals, rows without a reason), `ConnectionsUse` ("allowed · done", the plain card without its heading) and
+  `ManyThreads` (the empty Done list). The guards of `tests/fidelity` that moved with them: `ConnectionApproval`, `ConnectionRows` and `WsTerminalMinimum` (2 px, DQ-431), `ConnectionRows` (22 more, the plain card's heading),
+  `ConnectionsSignInDialogLongest` (8 more, the longest name there can be, over 13 lines) and `AllThreadsEmpty` (a longer sentence). `RunView` and `WsTerminal` are still in `docs/design/queued/round-h/`: they belong to the other half.
+
+For the designer (no numbers yet):
+
+- With nothing to commit there is no message box, so "Not drafted yet." under the pull request's fields has no "Draft a message" beside it to start both. What should start the pull request's text there?
+- A refused call keeps its two lines (why, and what to do) while its row is open, as the opened part doesn't have the second. Should they go too, and the opened part say both?
+- A connection's row has "always allowed · done" where the sheet of the round before had "allowed · done". Is the longer word right when nothing went wrong?
+
 ## Tool rows: one box for each run
 
 A fault in what is built, from the owner's screenshot of 2026-12-27: consecutive calls are drawn with lines and gaps between them.
