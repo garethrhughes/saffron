@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **A notification when a workflow can't go on.** If Saffron itself stops a thread because its next step can't start, it now sends "Needs you", as for any thread that waits for you. A thread you paused or stopped still sends none.
 - **Saffron says why, where it matters.** A connection that can't be used gives its reason in the list. A commit refused for git hooks says why and what to do. A thread you stopped has its mark in the side panel too. A plain tool request has Copy, and an open command shows its end once.
 - **See where a link goes before you press it.** Pointing at a link in a reply, or reaching it with the keyboard, shows its site. If the browser can't be opened, Copy address is ready to press. An image has "Image:" before it, quotes and rules are easier to see, and a copied table says "Copied".
 - **Your project's commands in Settings.** Settings, Projects shows each project's build, test and other commands and lets you use your own, withdraw an acceptance and choose where new threads start. Settings, Sandbox has the registries and folders. A refused command says why and what to do.

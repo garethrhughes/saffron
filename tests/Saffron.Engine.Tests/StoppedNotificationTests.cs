@@ -178,15 +178,28 @@ public sealed class StoppedNotificationTests : IAsyncDisposable
     [Fact]
     public async Task Closing_saffron_between_two_steps_sends_none()
     {
+        // The first step ends, whole, as the app closes: it hands off, and the second doesn't begin.
         await _fixture.StartAsync();
-        TurnGate working = new();
-        _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(working));
+        TaskCompletionSource working = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(new MessageStarted()).Emit(new MessageCompleted("Done.")).Emit(new OutputReturned(Built))
+            .Host(async (_, stopping) =>
+            {
+                working.TrySetResult();
+                TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                await using (stopping.Register(() => stopped.TrySetResult()))
+                {
+                    await stopped.Task;
+                }
+            })
+            .EmitEvenIfStopped(new TurnCompleted()));
         ThreadId thread = await StartFlowAsync();
-        await working.Reached.WaitAsync(Patience.Limit, Token);
+        await working.Task.WaitAsync(Patience.Limit, Token);
 
         await _fixture.CloseAsync();
 
-        Stored(thread).ShouldStartWith("stopped:");
+        _fixture.Column("SELECT count(*) FROM event WHERE kind = 'handoff'").ShouldBe(["1"]);
+        _fixture.Column("SELECT count(*) FROM event WHERE kind = 'step_started'").ShouldBe(["1"]);
+        Stored(thread).ShouldBe("stopped:paused");
         Notifier.Sent.ShouldBeEmpty();
     }
 

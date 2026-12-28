@@ -11,7 +11,8 @@ A desktop notification now names the thread with its short title, and says wheth
 said only that an agent was waiting, with nothing from the thread.
 
 **Addition, 2026-12-29 ([feature 0047](../features/0047-the-2026-12-27-design-answers.md), round H, DQ-438):** the same notification, "Needs you" with the short title, is also sent when Saffron itself stops a thread
-because its next step can't start. None is sent for a thread that the user paused or stopped. The data, its readers and how long it stays are unchanged. Not built yet.
+because its next step can't start. None is sent for a thread that the user paused or stopped. The data, its readers and how long it stays are unchanged.
+Built 2026-12-29, as a commit by itself: `ThreadEngine.OweNotification`, held by `StoppedNotificationTests`. The owner hasn't answered on this addition yet, and it doesn't ship before that.
 
 ## Data
 
