@@ -28,7 +28,7 @@ public static class CommitRefusals
             CommitRefusal.ProgramInTree => ProgramInTree("Nothing was committed", refused.Setting, refused.Cause),
             CommitRefusal.ProgramLeftOut => ProgramNotFound("Nothing was committed", refused.GitReason),
             CommitRefusal.ConfigurationInTree => SettingsInTree("Nothing was committed", CommitThere),
-            CommitRefusal.HooksChanged => HooksChanged("Nothing was committed", refused.OffersWithoutHooks, "commit", CommitLeavesOut, CommitThere),
+            CommitRefusal.HooksChanged => HooksChanged("Nothing was committed", refused.OffersWithoutHooks, CantCommit, CommitLeavesOut, CommitThere),
             CommitRefusal.HooksNotChanged => NoChangedHook("Nothing was committed yet", button),
             CommitRefusal.HooksAnswerChanged => AnswerChanged("Nothing was committed yet", button),
             _ => new(CommitSentences.ShortRefusal(refused)),
@@ -46,7 +46,7 @@ public static class CommitRefusals
             PushRefusal.ProgramLeftOut => ProgramNotFound("Nothing was pushed", gitReason: null),
             PushRefusal.Unavailable when refused.Unavailable == PushUnavailable.ConfigurationInTree => SettingsInTree("Nothing was pushed", PushThere),
             PushRefusal.ConfigurationInTree => SettingsInTree("Nothing was pushed", PushThere),
-            PushRefusal.HooksChanged => HooksChanged("Nothing was pushed", refused.OffersWithoutHooks, "push", PushLeavesOut, PushThere),
+            PushRefusal.HooksChanged => HooksChanged("Nothing was pushed", refused.OffersWithoutHooks, CantPush, PushLeavesOut, PushThere),
             PushRefusal.HooksNotChanged => NoChangedHook("Nothing was pushed yet", button),
             PushRefusal.HooksAnswerChanged => AnswerChanged("Nothing was pushed yet", button),
             PushRefusal.LfsAddressChanged when refused.LfsHost is string host => new(
@@ -104,9 +104,9 @@ public static class CommitRefusals
         "The file is in this project's folder, or is named in a way Saffron can't follow, such as ~name/. If it is outside, write its path in full. If the project is your home folder, open a folder inside it that has its own repository. If ~/.gitconfig is a link into the project, make it a real file outside.";
 
     // All of it in view (infosec): what the button leaves out is said before it is pressed, or why there is none (DQ-440, H-S7), and that a terminal runs the changed hooks.
-    private static RefusalText HooksChanged(string nothing, bool offersWithoutHooks, string verb, string leavesOut, string there) => new(
+    private static RefusalText HooksChanged(string nothing, bool offersWithoutHooks, string cant, string leavesOut, string there) => new(
         $"{nothing}: the repository's hooks changed since this thread started.",
-        $"Saffron won't run them. {(offersWithoutHooks ? leavesOut + " Or look" : $"Git's settings have a hook too, which Saffron can't leave out, so you can't {verb} without hooks here. Look")} at what changed, then start a new thread or {there}, where they run.");
+        $"Saffron won't run them. {(offersWithoutHooks ? leavesOut + " Or look" : $"Git's settings have a hook too, which Saffron can't leave out, so {cant} without hooks here. Look")} at what changed, then start a new thread or {there}, where they run.");
 
     // DQ-441 in infosec's words (H-S8): the press without hooks found nothing to leave out. Nothing is tried again; the next press is an ordinary one.
     private static RefusalText NoChangedHook(string nothing, string button) =>
@@ -114,6 +114,10 @@ public static class CommitRefusals
 
     private static RefusalText AnswerChanged(string nothing, string button) =>
         new($"{nothing}: this project's answer about git hooks changed.", $"Press {button} again. It goes by the answer as it is now.", isWarning: true);
+
+    private const string CantCommit = "you can't commit";
+
+    private const string CantPush = "you can't push";
 
     private const string CommitLeavesOut = CommitWithoutHooks + " leaves out every hook, your own checks too, and doesn't push.";
 
