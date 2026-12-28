@@ -39,7 +39,7 @@ _d = _x.XOpenDisplay(None)
 if not _d:
     raise SystemExit("cannot open X display")
 
-KEYSYMS = {"Menu": 0xFF67, "F10": 0xFFC7, "Return": 0xFF0D, "Shift": 0xFFE1, "Control": 0xFFE3, "Tab": 0xFF09, "Escape": 0xFF1B, "Right": 0xFF53, "Left": 0xFF51, "Up": 0xFF52, "Down": 0xFF54, "End": 0xFF57, "BackSpace": 0xFF08, "Prior": 0xFF55, "Next": 0xFF56, "Home": 0xFF50, "Delete": 0xFFFF, "space": 0x20}
+KEYSYMS = {"grave": 0x60, "Menu": 0xFF67, "F10": 0xFFC7, "Return": 0xFF0D, "Shift": 0xFFE1, "Control": 0xFFE3, "Tab": 0xFF09, "Escape": 0xFF1B, "Right": 0xFF53, "Left": 0xFF51, "Up": 0xFF52, "Down": 0xFF54, "End": 0xFF57, "BackSpace": 0xFF08, "Prior": 0xFF55, "Next": 0xFF56, "Home": 0xFF50, "Delete": 0xFFFF, "space": 0x20}
 
 
 def _sync():

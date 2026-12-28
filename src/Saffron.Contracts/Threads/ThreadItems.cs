@@ -289,8 +289,34 @@ public sealed record StepHeaderItem(
     /// </summary>
     public LoopEndReason? LoopEnd { get; init; }
 
+    /// <summary>Feature 0047, DQ-484: the word the step's agent ended it with, drawn in place of "Handed off" and "Done"; null when it gave none that the workflow reads.</summary>
+    public StepWord? Word { get; init; }
+
     /// <summary>Feature 0047, DQ-239: for Saffron's own first step that looks for the project's commands; null for any other.</summary>
     public CommandSearch? Search { get; init; }
+}
+
+/// <summary>What an agent's own word on its step's header means to Saffron, which is its colour (feature 0047, DQ-484).</summary>
+public enum StepWordMeaning
+{
+    /// <summary>Nothing that Saffron knows, or nothing yet: never drawn as an approval.</summary>
+    Plain,
+
+    /// <summary>What the step returned met the condition of its loop.</summary>
+    Met,
+
+    /// <summary>It is against the change.</summary>
+    Danger,
+
+    /// <summary>The agent said that it is blocked.</summary>
+    Blocked,
+}
+
+/// <param name="Text">The agent's own value, in words: no hidden character, no underscore, a capital first.</param>
+public sealed record StepWord(string Text, StepWordMeaning Meaning)
+{
+    /// <summary>Never the word: it is the agent's.</summary>
+    public override string ToString() => nameof(StepWord);
 }
 
 /// <summary>Saffron's own step "Find this project's commands", which has no number and no agent of the user's.</summary>
@@ -460,6 +486,12 @@ public sealed record WhyLines(string First, string? Second = null)
 {
     /// <summary>Its name alone: a log or an exception must never hold a path.</summary>
     public override string ToString() => nameof(WhyLines);
+}
+
+/// <summary>What Saffron puts before a server's own words in a call's tail; Saffron's own words are without it (features 0039 and 0047, DQ-297 to DQ-302).</summary>
+public static class ConnectionTails
+{
+    public const string ServerSays = "The server says: ";
 }
 
 /// <summary>Where a call of a connection's tool was broken off (feature 0039, AC-18; feature 0047, item 7).</summary>

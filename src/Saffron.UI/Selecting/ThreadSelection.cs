@@ -19,6 +19,9 @@ internal readonly record struct SelectionEnd(TextRow Row, TextPlace Place)
 /// <param name="Notice">What the user has to know of it, in fixed words; empty for nothing.</param>
 internal sealed record ThreadCopy(string Text, string Notice = "")
 {
+    /// <summary>Some of what was asked for isn't in it: an output that was cut.</summary>
+    public bool IsPart { get; init; }
+
     public override string ToString() => nameof(ThreadCopy);
 }
 
@@ -64,6 +67,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     // Lines that left it, with the live window of an output.
     private int _textChanges;
     private ITimer? _noticeEnds;
+    private bool _isPointedAt;
 
     // The table that says it was copied.
     private AgentBlockRow? _copiedTable;
@@ -90,6 +94,9 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     public partial string Notice { get; private set; } = string.Empty;
 
     public bool HasNotice => Notice.Length > 0;
+
+    /// <summary>The notice is of a copy that isn't there, or isn't all: it has the triangle, and any other the info mark (DQ-464).</summary>
+    public bool NoticeWarns { get; private set; }
 
     /// <summary>Something is selected.</summary>
     public bool Exists => _selected.Count > 0;
@@ -221,9 +228,14 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     /// <param name="markdown">Writes it as Markdown; null for plain text.</param>
     internal Task CopyAsync(bool isMoreThanShown, IReplyMarkdown? markdown = null) => !Exists ? Task.CompletedTask : CopyAsync(async () =>
     {
+        // As it is now: what comes meanwhile isn't in it.
+        bool isWholeThread = IsWholeThread;
         (Outcome outcome, PlainSelection? made) = await MakeAsync(markdown).ConfigureAwait(false);
-        return Copy(outcome, made, isMoreThanShown);
+        return Copy(outcome, made, isMoreThanShown, isWholeThread);
     });
+
+    // Ctrl+A, and neither has an end been moved since nor has a row come after it. In a panel, a file or a dialog it isn't the thread that was taken.
+    private bool IsWholeThread => LoadAll is not null && _isAll && _moving is { } end && end.Place == TextPlace.End && IndexOf(end.Row) == NextWithText(_rows.Count - 1, -1);
 
     /// <summary>Copies rows, all of each, whatever is selected (AC-4f): a reply, a message.</summary>
     internal Task CopyRowsAsync(IReadOnlyList<TextRow> rows, bool isMoreThanShown, IReplyMarkdown? markdown = null)
@@ -314,7 +326,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         {
             if (copy.Notice.Length > 0)
             {
-                Say(copy.Notice);
+                Say(copy.Notice, warns: true);
             }
 
             return false;
@@ -322,7 +334,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
 
         if (copy.Text.Length > MostCharacters)
         {
-            Say(SelectionSentences.TooLarge);
+            Say(SelectionSentences.TooLarge, warns: true);
             return false;
         }
 
@@ -333,14 +345,14 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         catch (Exception failure)
         {
             Failed?.Invoke(failure.GetType().Name);
-            Say(SelectionSentences.NotCopied);
+            Say(SelectionSentences.NotCopied, warns: true);
             return false;
         }
 
         Announced?.Invoke(SelectionSentences.Copied);
         if (copy.Notice.Length > 0)
         {
-            Say(copy.Notice);
+            Say(copy.Notice, copy.IsPart);
         }
         else
         {
@@ -350,10 +362,10 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         return true;
     }
 
-    private static ThreadCopy Copy(Outcome outcome, PlainSelection? made, bool isMoreThanShown) => outcome switch
+    private static ThreadCopy Copy(Outcome outcome, PlainSelection? made, bool isMoreThanShown, bool isWholeThread = false) => outcome switch
     {
         Outcome.Made when made is not null => new ThreadCopy(made.Text, SelectionSentences.Join(
-            isMoreThanShown && made.Text.Length > 0 ? SelectionSentences.CopiedMoreThanShown(made.Lines) : string.Empty, made.HoldsCodes ? SelectionSentences.TextHoldsCodes : string.Empty)),
+            isMoreThanShown && made.Text.Length > 0 ? isWholeThread ? SelectionSentences.CopiedWholeThread(made.Lines) : SelectionSentences.CopiedMoreThanShown(made.Lines) : string.Empty, made.HoldsCodes ? SelectionSentences.TextHoldsCodes : string.Empty)),
         Outcome.TooLarge => new ThreadCopy(string.Empty, SelectionSentences.TooLarge),
         _ => new ThreadCopy(string.Empty, SelectionSentences.NotCopied),
     };
@@ -750,7 +762,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
 
                     if (outcome != Outcome.Failed)
                     {
-                        Say(outcome == Outcome.TooLarge ? SelectionSentences.TooLargeToCopy : SelectionSentences.NotAllLoaded);
+                        Say(outcome == Outcome.TooLarge ? SelectionSentences.TooLargeToCopy : SelectionSentences.NotAllLoaded, warns: true);
                     }
 
                     return;
@@ -879,11 +891,39 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         return rows;
     }
 
-    private void Say(string notice)
+    private void Say(string notice, bool warns)
     {
+        NoticeWarns = warns;
         Notice = notice;
         Announced?.Invoke(notice);
+        EndNoticeLater();
+    }
+
+    /// <summary>The pointer is on the notice, which stays as long as it is, or has left it (DQ-463).</summary>
+    internal void PointAtNotice(bool isOn)
+    {
+        _isPointedAt = isOn;
+        EndNoticeLater();
+    }
+
+    private void EndNoticeLater()
+    {
         _noticeEnds?.Dispose();
-        _noticeEnds = _time.CreateTimer(_ => _ui.Post(() => Notice = string.Empty), null, NoticeStays, Timeout.InfiniteTimeSpan);
+        _noticeEnds = null;
+        if (_isPointedAt || !HasNotice)
+        {
+            return;
+        }
+
+        ITimer? ends = null;
+        ends = _time.CreateTimer(_ => _ui.Post(() =>
+        {
+            // One that was already on its way when the pointer came, or another notice did, ends nothing.
+            if (ReferenceEquals(_noticeEnds, ends))
+            {
+                Notice = string.Empty;
+            }
+        }), null, NoticeStays, Timeout.InfiniteTimeSpan);
+        _noticeEnds = ends;
     }
 }

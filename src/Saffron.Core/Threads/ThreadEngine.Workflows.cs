@@ -1074,15 +1074,19 @@ internal sealed partial class ThreadEngine
             : string.Create(CultureInfo.InvariantCulture, $"{frame.I}{(frame.Round is int round ? $"r{round}" : string.Empty)}{frame.Branch}")));
     }
 
-    /// <summary>Draws the running step's outcome on its header row (section 6). Under the thread's lock.</summary>
-    private static void MarkHeader(ThreadEntry entry, StepOutcome outcome)
+    /// <summary>Draws the running step's outcome on its header row (section 6), with its agent's own word (feature 0047, DQ-484). Under the thread's lock.</summary>
+    private static void MarkHeader(ThreadEntry entry, StepOutcome outcome, StepWord? word = null)
     {
-        if (entry.Workflow is { Header: StepHeaderItem header } workflow && header.Outcome != outcome)
+        if (entry.Workflow is { Header: StepHeaderItem header } workflow && (header.Outcome != outcome || header.Word != word))
         {
-            workflow.Header = header with { Outcome = outcome };
+            workflow.Header = header with { Outcome = outcome, Word = word };
             Post(entry, new ItemReplaced(workflow.Header));
         }
     }
+
+    /// <summary>The word the running step's agent ends it with, from what it returned; null for a step of Saffron's own. Under the thread's lock.</summary>
+    private static StepWord? WordOf(ThreadEntry entry, JsonElement? returned) =>
+        entry.Workflow is { Current: AgentBlock { Own: false } step } workflow ? StepWords.Of(workflow.Definition, step.StepId, returned, ReturnedTypes(entry)) : null;
 
     /// <summary>
     /// A step header with its outcome, read from the events after it up to the next step's header (section 6): the step's
@@ -1097,7 +1101,9 @@ internal sealed partial class ThreadEngine
             return null;
         }
 
+        WorkflowDefinition? definition = header.Search is null && catalog.Find(new ThreadId(threadId)) is ThreadEntry entry ? DefinitionOf(entry) : null;
         string? last = null;
+        StepWord? word = null;
         bool handedOff = false;
         bool another = false;
         LoopEndReason? loopEnd = null;
@@ -1133,7 +1139,7 @@ internal sealed partial class ThreadEngine
 
                     if (payload?.Step == header.Step)
                     {
-                        (last, handedOff, loopEnd) = (null, false, null);
+                        (last, handedOff, loopEnd, word) = (null, false, null, null);
                     }
                 }
                 else if (stored.Kind == EventKinds.Handoff)
@@ -1143,6 +1149,7 @@ internal sealed partial class ThreadEngine
                 else if (ReadPayload(stored.PayloadJson, EventJson.Default.StepFinishedPayload) is { } finished && finished.Step == header.Step)
                 {
                     (last, handedOff, found) = (finished.Outcome, false, finished.Found);
+                    word = last == StepOutcomes.Completed && definition is not null ? StepWords.Of(definition, header.Step, finished.Output, finished.Types) : null;
                 }
             }
 
@@ -1157,6 +1164,7 @@ internal sealed partial class ThreadEngine
         return header with
         {
             LoopEnd = loopEnd,
+            Word = word,
             Search = header.Search is null ? null : new CommandSearch(found),
             Outcome = last switch
             {
@@ -1362,10 +1370,11 @@ internal sealed partial class ThreadEngine
     private void WriteHandOff(ThreadEntry entry, ThreadWorkflow workflow, Walk walk, JsonElement returned, string stepExecutionId, List<WriteOp> ops, out StepHeaderItem? handedOff)
     {
         WorkflowBlock from = workflow.Current!;
+        StepWord? word = WordOf(entry, returned);
         workflow.Apply(walk, returned);
 
         // Feature 0016: only an agent step has a header to hand off; a run or report step leaves the last one as it is.
-        handedOff = from is AgentBlock && workflow.Header is StepHeaderItem header ? header with { Outcome = StepOutcome.HandedOff } : null;
+        handedOff = from is AgentBlock && workflow.Header is StepHeaderItem header ? header with { Outcome = StepOutcome.HandedOff, Word = word } : null;
 
         // Feature 0028, AC-6: a loop that ended and goes on (on_exhausted: continue) says why on the latest header.
         if (walk.Ended is LoopEndReason ended && (handedOff ?? workflow.Header) is StepHeaderItem marked && marked.LoopEnd != ended)

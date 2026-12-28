@@ -295,7 +295,7 @@ public sealed class CommitPanelTests : IDisposable
     [Theory]
     [InlineData(CommitRefusal.TreeChanged, null, "The files changed since you looked. Check them, then commit again.")]
     [InlineData(CommitRefusal.AnotherThreadWorking, null, "Another thread is working in this folder. Commit when it has finished.")]
-    [InlineData(CommitRefusal.HooksChanged, null, "Nothing was committed: the repository's hooks changed since this thread started. Saffron won't run them. Look at what changed, then start a new thread or commit from a terminal, where they run.")]
+    [InlineData(CommitRefusal.HooksChanged, null, "Nothing was committed: the repository's hooks changed since this thread started. Saffron won't run them. Git's settings have a hook too, which Saffron can't leave out, so you can't commit without hooks here. Look at what changed, then start a new thread or commit from a terminal, where they run.")]
     [InlineData(CommitRefusal.ProgramLeftOut, "cannot run gpg: No such file or directory", "Nothing was committed: git couldn't find a program it runs. Install it outside the project, or give the full path of one that is outside in your git settings.")]
     [InlineData(CommitRefusal.ConfigurationInTree, null, "Nothing was committed: an agent could change your git settings. Move the settings file, or the file it includes, out of this project, or commit from a terminal. If it is outside already, or this project is your home folder, open Why.")]
     [InlineData(CommitRefusal.NoIdentity, null, "Git has no name or email for you. Set user.name and user.email, then commit again.")]
@@ -396,6 +396,121 @@ public sealed class CommitPanelTests : IDisposable
 
         _harness.World.Commits.Requests.Select(asked => (asked.WithoutReview, asked.Request.WithoutHooks)).ShouldBe([(true, false), (true, true)]);
         _harness.Dialogs.Current.ShouldBeNull();
+    }
+
+    /// <summary>H-S9 and H-S10: nothing is tried again by itself, the press without hooks is over, and the next one is an ordinary press of the button that is named.</summary>
+    [Theory]
+    [InlineData(CommitRefusal.HooksNotChanged, "Any git hooks will run.")]
+    [InlineData(CommitRefusal.HooksAnswerChanged, "It goes by the answer as it is now.")]
+    public async Task A_commit_with_nothing_to_leave_out_is_not_tried_again_and_the_next_press_is_an_ordinary_one(CommitRefusal reason, string next)
+    {
+        await ShowAsync(State(met: true));
+        await RefuseForHooksAsync();
+        _harness.Time.Advance(CardPointerGuard.Length);
+        _harness.World.Commits.NextRefusal = new CommitRefused(reason);
+
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.Refusal is { IsWarning: true } && !_panel.IsBusy);
+
+        _harness.Ui.Run(() => (_panel.Refusal!.DoText, _panel.WithoutHooksText)).ShouldBe(($"Press Commit again. {next}", string.Empty));
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+        _harness.World.Commits.Requests.Count.ShouldBe(2);
+        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null));
+        _harness.World.Commits.Requests.Select(asked => asked.Request.WithoutHooks).ShouldBe([false, true, false]);
+    }
+
+    /// <summary>H-S10: the name is the button's, also when the button gets another.</summary>
+    [Fact]
+    public async Task The_sentence_names_the_button_as_it_is_now()
+    {
+        PushFacts push = PushFacts.None with { Unavailable = PushUnavailable.None, Remote = "origin", DestinationBranch = "b", Commit = "c1" };
+        await ShowAsync(State(met: true) with { PushOn = true, Push = push });
+        await RefuseForHooksAsync();
+        _harness.Time.Advance(CardPointerGuard.Length);
+        _harness.World.Commits.NextRefusal = new CommitRefused(CommitRefusal.HooksNotChanged);
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.Refusal is { IsWarning: true } && !_panel.IsBusy);
+        _harness.Ui.Run(() => (_panel.CommitButtonText, _panel.Refusal!.DoText)).ShouldBe(("Commit and push", "Press Commit and push again. Any git hooks will run."));
+
+        await _harness.Ui.RunAsync(() => _panel.TogglePushCommand.ExecuteAsync(null));
+
+        _harness.Ui.Run(() => (_panel.CommitButtonText, _panel.Refusal!.DoText)).ShouldBe(("Commit", "Press Commit again. Any git hooks will run."));
+    }
+
+    /// <summary>H-S10: it was the commit without review that was refused, and that is the button to press.</summary>
+    [Fact]
+    public async Task A_commit_without_review_with_nothing_to_leave_out_names_that_button()
+    {
+        await ShowAsync(State(met: false, new ReviewerCheck("reviewer", ReviewRuleView.DefaultCondition, ReviewerStatus.NotReviewed, null)));
+        _harness.World.Commits.NextRefusal = new CommitRefused(CommitRefusal.HooksChanged) { OffersWithoutHooks = true };
+        Task commit = _harness.Ui.RunAsync(() => _panel.CommitWithoutReviewCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+        _harness.Ui.Post(() => _harness.Dialogs.Choose(1));
+        await commit;
+        await _harness.Ui.Until(() => _panel.WithoutHooksText.Length > 0 && !_panel.IsBusy);
+        _harness.Time.Advance(CardPointerGuard.Length);
+        _harness.World.Commits.NextRefusal = new CommitRefused(CommitRefusal.HooksNotChanged);
+
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.Refusal is { IsWarning: true });
+
+        _harness.Ui.Run(() => _panel.Refusal!.DoText).ShouldBe("Press Commit without review again. Any git hooks will run.");
+    }
+
+    /// <summary>H-S10: once the rule is met there is no Commit without review, so the refusal that names it goes; another read leaves it.</summary>
+    [Fact]
+    public async Task A_refusal_that_names_commit_without_review_goes_with_that_button()
+    {
+        await RefuseWithoutReviewAsync(CommitRefusal.HooksNotChanged);
+        await _harness.Ui.RunAsync(_panel.RefreshAsync);
+        _harness.Ui.Run(() => (_panel.ShowsCommitWithoutReview, _panel.Refusal?.DoText)).ShouldBe((true, "Press Commit without review again. Any git hooks will run."));
+
+        _harness.World.Commits.Set(State(met: true));
+        await _harness.Ui.RunAsync(_panel.RefreshAsync);
+
+        _harness.Ui.Run(() => (_panel.ShowsCommitWithoutReview, _panel.RefusalLine)).ShouldBe((false, string.Empty));
+    }
+
+    /// <summary>And when the rule was met while the commit was under way, the sentence names no button at all.</summary>
+    [Fact]
+    public async Task A_commit_without_review_refused_once_its_button_has_gone_names_none()
+    {
+        await RefuseWithoutReviewAsync(CommitRefusal.HooksAnswerChanged, met: true);
+
+        _harness.Ui.Run(() => (_panel.ShowsCommitWithoutReview, _panel.RefusalLine)).ShouldBe((false, "Nothing was committed yet: this project's answer about git hooks changed."));
+    }
+
+    private async Task RefuseWithoutReviewAsync(CommitRefusal reason, bool met = false)
+    {
+        await ShowAsync(State(met: false, new ReviewerCheck("reviewer", ReviewRuleView.DefaultCondition, ReviewerStatus.NotReviewed, null)));
+        _harness.World.Commits.NextRefusal = new CommitRefused(CommitRefusal.HooksChanged) { OffersWithoutHooks = true };
+        Task commit = _harness.Ui.RunAsync(() => _panel.CommitWithoutReviewCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+        _harness.Ui.Post(() => _harness.Dialogs.Choose(1));
+        await commit;
+        await _harness.Ui.Until(() => _panel.WithoutHooksText.Length > 0 && !_panel.IsBusy);
+        if (met)
+        {
+            _harness.World.Commits.Set(State(met: true));
+            await _harness.Ui.RunAsync(_panel.RefreshAsync);
+        }
+
+        _harness.Time.Advance(CardPointerGuard.Length);
+        _harness.World.Commits.NextRefusal = new CommitRefused(reason);
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.Refusal is { IsWarning: true } && !_panel.IsBusy);
+    }
+
+    /// <summary>DQ-445: the last commit has its line, the others are counted over it.</summary>
+    [Theory]
+    [InlineData(0, "")]
+    [InlineData(1, "1 earlier commit")]
+    [InlineData(2, "2 earlier commits")]
+    public async Task Earlier_commits_are_counted_over_the_last_one(int earlier, string line)
+    {
+        await ShowAsync(State(met: true) with { LastCommit = new CommitMade("a1b2c3d4", "a1b2c3d", "feat/x", "First line", WithoutReview: false, [], DateTimeOffset.UnixEpoch), EarlierCommits = earlier });
+
+        _harness.Ui.Run(() => (_panel.EarlierCommitsText, _panel.CommittedRuns.Count > 0)).ShouldBe((line, true));
     }
 
     /// <summary>The changes the panel shows by then are others: the engine is asked for the ones that were refused, and says so when the folder holds no such tree now.</summary>

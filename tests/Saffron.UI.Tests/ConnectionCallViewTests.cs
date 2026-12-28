@@ -70,7 +70,9 @@ public sealed class ConnectionCallViewTests : IDisposable
     [Fact]
     public void The_card_says_who_wants_to_use_what_and_shows_the_input_as_text()
     {
-        View view = Bound(Card());
+        List<string> copied = [];
+        ApprovalCardRow card = new(Card().Card, (_, _) => Task.CompletedTask, new TestKeyboard()) { CopyText = copied.Add };
+        View view = Bound(card);
 
         Part<Label>(view, TranscriptRowTemplate.CardTitleId).Text.ShouldBe("The assistant wants to use mail");
         Label tool = Part<Label>(view, TranscriptRowTemplate.CardToolId);
@@ -80,6 +82,13 @@ public sealed class ConnectionCallViewTests : IDisposable
         (input.Text, input.LineBreakMode, box.IsVisible).ShouldBe((Input, LineBreakMode.CharacterWrap, true));
         SemanticProperties.GetDescription(box).ShouldBe($"Input, {Input.Length} characters");
         Tree(view).OfType<ReadBox>().ShouldAllBe(each => !each.IsVisible);
+
+        // DQ-421: with its heading and Copy, as every other box has.
+        View over = Part<View>(view, TranscriptRowTemplate.CardPlainInputHeadingId);
+        over.IsVisible.ShouldBeTrue();
+        Tree(over).OfType<Label>().First().Text.ShouldBe("Input");
+        Tree(over).OfType<ContentButton>().Single().Activate();
+        copied.ShouldBe([Input]);
         Label why = Part<Label>(view, TranscriptRowTemplate.CardWhyId);
         (why.Text, why.IsVisible).ShouldBe(("This tool is set to Ask me.", true));
         Tree(view).OfType<Border>().ShouldContain(border => SemanticProperties.GetDescription(border) == "The assistant wants to use mail: send");
@@ -234,7 +243,7 @@ public sealed class ConnectionCallViewTests : IDisposable
         ReadBox box = Part<ReadBox>(view, TranscriptRowTemplate.CardInputId);
         (box.IsVisible, box.Text, TextOf(box).Text, box.IsScrolling, box.Pane.Height).ShouldBe((true, longest, longest, true, 320.0));
         SemanticProperties.GetDescription(box).ShouldBe("Input, 65,536 characters");
-        Part<Border>(view, TranscriptRowTemplate.CardPlainInputId).IsVisible.ShouldBeFalse();
+        ((View)Part<Border>(view, TranscriptRowTemplate.CardPlainInputId).Parent).IsVisible.ShouldBeFalse();
         Part<MarkedLine>(view, TranscriptRowTemplate.CardInputLengthId).Text.ShouldBe("The input is 65,536 characters on 1 line. Read all of it before you allow it.");
     }
 
@@ -442,7 +451,7 @@ public sealed class ConnectionCallViewTests : IDisposable
             Part<Label>(view, id).IsVisible.ShouldBeFalse();
         }
 
-        Part<Border>(view, TranscriptRowTemplate.CardPlainInputId).IsVisible.ShouldBeFalse();
+        ((View)Part<Border>(view, TranscriptRowTemplate.CardPlainInputId).Parent).IsVisible.ShouldBeFalse();
     }
 
     // --- the row
@@ -468,12 +477,16 @@ public sealed class ConnectionCallViewTests : IDisposable
 
     /// <summary>DQ-298, DQ-299, DQ-307: the outcomes as the frame has them, the tool's name in ok, and what may have taken effect in warn.</summary>
     [Theory]
-    [InlineData(ToolCallStatus.Succeeded, ToolCallDecision.AlwaysAllowed, ConnectionCallEnd.None, "allowed \u00b7 done", "Color.TextSecondary", "Color.TextSecondary")]
+    [InlineData(ToolCallStatus.Succeeded, ToolCallDecision.AlwaysAllowed, ConnectionCallEnd.None, "always allowed \u00b7 done", "Color.TextSecondary", "Color.TextSecondary")]
     [InlineData(ToolCallStatus.Succeeded, ToolCallDecision.AllowedOnce, ConnectionCallEnd.None, "allowed once \u00b7 done", "Color.TextSecondary", "Color.TextSecondary")]
-    [InlineData(ToolCallStatus.Failed, ToolCallDecision.AllowedOnce, ConnectionCallEnd.None, "failed", "Color.Danger", "Color.TextSecondary")]
-    [InlineData(ToolCallStatus.Failed, ToolCallDecision.AlwaysAllowed, ConnectionCallEnd.CutOff, "cut off", "Color.Warn", "Color.Warn")]
-    [InlineData(ToolCallStatus.Interrupted, ToolCallDecision.AlwaysAllowed, ConnectionCallEnd.CutOff, "cut off", "Color.Warn", "Color.Warn")]
-    [InlineData(ToolCallStatus.Interrupted, ToolCallDecision.AlwaysAllowed, ConnectionCallEnd.NotDelivered, "not delivered", "Color.Warn", "Color.TextSecondary")]
+    [InlineData(ToolCallStatus.Failed, ToolCallDecision.AllowedOnce, ConnectionCallEnd.None, "allowed once \u00b7 failed", "Color.Danger", "Color.TextSecondary")]
+    [InlineData(ToolCallStatus.Failed, ToolCallDecision.AlwaysAllowed, ConnectionCallEnd.CutOff, "always allowed \u00b7 cut off", "Color.Warn", "Color.Warn")]
+    [InlineData(ToolCallStatus.Interrupted, ToolCallDecision.AlwaysAllowed, ConnectionCallEnd.CutOff, "always allowed \u00b7 cut off", "Color.Warn", "Color.Warn")]
+    [InlineData(ToolCallStatus.Interrupted, ToolCallDecision.AllowedByThreadAllowance, ConnectionCallEnd.NotDelivered, "allowed for this thread \u00b7 not delivered", "Color.Warn", "Color.TextSecondary")]
+    [InlineData(ToolCallStatus.Interrupted, ToolCallDecision.None, ConnectionCallEnd.CutOff, "cut off", "Color.Warn", "Color.Warn")]
+    [InlineData(ToolCallStatus.Refused, ToolCallDecision.AllowedOnce, ConnectionCallEnd.None, "refused", "Color.Warn", "Color.TextSecondary")]
+    [InlineData(ToolCallStatus.Denied, ToolCallDecision.AlwaysAllowed, ConnectionCallEnd.None, "denied", "Color.Warn", "Color.TextSecondary")]
+    [InlineData(ToolCallStatus.WaitingForYou, ToolCallDecision.AllowedOnce, ConnectionCallEnd.None, "waiting for you", "Color.Warn", "Color.TextSecondary")]
     [InlineData(ToolCallStatus.Interrupted, ToolCallDecision.None, ConnectionCallEnd.None, "interrupted", "Color.TextSecondary", "Color.TextSecondary")]
     [InlineData(ToolCallStatus.Denied, ToolCallDecision.DeniedByYou, ConnectionCallEnd.None, "denied by you", "Color.Warn", "Color.TextSecondary")]
     public void The_outcome_says_how_far_the_call_got(ToolCallStatus status, ToolCallDecision decision, ConnectionCallEnd end, string word, string colour, string tail)
@@ -487,6 +500,39 @@ public sealed class ConnectionCallViewTests : IDisposable
         ToolCallRow running = Row(ToolCallStatus.Running);
         running.Update(item);
         running.StatusText.ShouldBe(word);
+    }
+
+    /// <summary>DQ-462, H-S20: what the server said is in its box once the row is open; that a call may have taken effect is Saffron's to say, and stays whatever the server wrote.</summary>
+    [Theory]
+    [InlineData(ToolCallStatus.Failed, ConnectionCallEnd.None, "The server says: first\nboom.", 0)]
+    [InlineData(ToolCallStatus.Failed, ConnectionCallEnd.None, "The server says: boom.", 1)]
+    [InlineData(ToolCallStatus.Failed, ConnectionCallEnd.None, "It didn't work.\nboom.", 2)]
+    [InlineData(ToolCallStatus.Failed, ConnectionCallEnd.CutOff, "It stopped. It may have taken effect, boom.", 1)]
+    [InlineData(ToolCallStatus.Interrupted, ConnectionCallEnd.CutOff, "Cut off. It may have taken effect, boom.", 1)]
+    [InlineData(ToolCallStatus.Refused, ConnectionCallEnd.None, "boom", 1)]
+    public void An_open_call_gives_what_the_server_said_once(ToolCallStatus status, ConnectionCallEnd end, string tail, int left)
+    {
+        LinesOnceOpen(["first", "boom."], status, end, tail).ShouldBe(left);
+    }
+
+    /// <summary>Infosec, L-3 of round H: a line of Saffron's own never goes because the server's answer ends as it does.</summary>
+    [Theory]
+    [InlineData(".", "It didn't work.", 1)]
+    [InlineData(".", "The server says: It didn't work.", 1)]
+    [InlineData("It didn't work.", "It didn't work.", 1)]
+    [InlineData(".", "The server says: .", 0)]
+    public void Only_the_very_line_that_saffron_made_of_the_answer_goes(string answer, string tail, int left) =>
+        LinesOnceOpen([answer], ToolCallStatus.Failed, ConnectionCallEnd.None, tail).ShouldBe(left);
+
+    private static int LinesOnceOpen(string[] answer, ToolCallStatus status, ConnectionCallEnd end, string tail)
+    {
+        ToolOutput kept = new(answer, Truncated: false) { Input = [Input] };
+        ToolCallRow row = new(new ToolCallItem(1, "mail__send", ToolKind.Connection, "mail \u00b7 send", status, tail) { CallEnd = end }, GroupPosition.Only, (_, show) => show(ToolCallRow.Kept(kept)));
+        row.TailLines.Count.ShouldBe(tail.Split('\n').Length);
+
+        row.ToggleCommand.Execute(null);
+
+        return row.TailLines.Count;
     }
 
     /// <summary>Opened, the row has the input and the result as the card has its texts (DQ-307), and is as high as they are.</summary>

@@ -66,6 +66,28 @@ public static partial class Fixtures
         new ComposerChanged(new ComposerState(SendBlock.AwaitingApproval, ReplyChips)),
     ];
 
+    /// <summary>What has more lines than one, for the keys that go by the line (feature 0047, DQ-467): with breaks of its own, broken by its label, of unequal height, to the left, and empty.</summary>
+    public static IReadOnlyList<ThreadDelta> TextSelectionParagraphs =>
+    [
+        new ItemsAppended(
+        [
+            new AgentMessageItem(TextSelectionItems + 300,
+            [
+                Text([], T("The first of three lines is the longest of them\nthe next is short\nand the third is between the two")),
+                Heading(2, "A heading with so much to say that it has to go on in a second line of its own, however wide the window with the thread in it happens to be here"),
+                Text([], T("A paragraph that its label breaks by itself has no break in its text at all, so where one line ends the next begins, and the place between them is drawn on the next. It goes on for long enough to have three lines or more in any window that the thread is ever shown in.")),
+                CodeBlock([], "ts", "const first = 1;\nlet x;\n\nconst another = first + 2;"),
+                Text([], T("With "), Code("some code"), T(" in it a line is of another height than one without, and this one has "), Code("npm run build -- --watch"), T(" near its end and more words behind that, so that "), Code("both kinds"), T(" are above and under each other.")),
+                Text([], T(string.Empty)),
+                Text([], T("שלום עולם זאת פסקה שלמה מימין לשמאל והיא ארוכה מספיק כדי להישבר לשתי שורות או יותר בכל חלון שבו השיחה מוצגת כך שאפשר לבדוק את המקשים למעלה ולמטה גם כאן ולא רק בטקסט שנכתב משמאל לימין ועוד כמה מילים לסיום")),
+                Table([ColumnAlignment.Left, ColumnAlignment.Left], ["Upper left", "Upper right"], [[T("cell one"), T("cell two")], [T("cell three"), T("cell four")]]),
+                Text([], T("Here the paragraphs end.")),
+            ], IsStreaming: false, WasInterrupted: false),
+            new UserMessageItem(TextSelectionItems + 301, "A message of the user's\nwith a second line\nand a third."),
+            new AgentMessageItem(TextSelectionItems + 302, [Text([], T("Under the message."))], IsStreaming: false, WasInterrupted: false),
+        ]),
+    ];
+
     private static ThreadHeader TextSelectionHeader { get; } =
         new(ScriptedThread, TextSelectionTitle, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.Working, ThreadStateReason.None, CanPause: true);
 

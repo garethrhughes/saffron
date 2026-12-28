@@ -203,6 +203,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>"Drafted from the commit message…", or "Drafting…" (DQ-250).</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsPullRequestProblem))]
     public partial string PullRequestHint { get; private set; } = string.Empty;
 
     /// <summary>Why the editor's text cannot be sent as it is: an empty or long title, a long body (AC-5); empty when it can.</summary>
@@ -210,7 +211,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(ShowsPullRequestProblem), nameof(CanSendPullRequest), nameof(CanCommit))]
     public partial string PullRequestProblem { get; private set; } = string.Empty;
 
-    public bool ShowsPullRequestProblem => PullRequestProblem.Length > 0;
+    /// <summary>Not beside "Not drafted yet.", which says why there is no title (DQ-437).</summary>
+    public bool ShowsPullRequestProblem => PullRequestProblem.Length > 0 && PullRequestHint != CommitSentences.DraftWaits;
 
     /// <summary>"Open as a draft", as the project last left it (AC-6).</summary>
     [ObservableProperty]
@@ -528,8 +530,44 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     private Refused? _refusedForHooks;
 
+    /// <summary>The refusal shown when there was nothing to leave out (H-S10): it names the button to press again, as that is called now, and goes with it.</summary>
+    /// <param name="Button">The button's name, or null once there is no such button.</param>
+    /// <param name="Said">The refusal with that name in it; for null, without what to press.</param>
+    private sealed record PressAgain(Func<string?> Button, Func<string?, RefusalText> Said);
+
+    private PressAgain? _pressAgain;
+
+    private void RefuseAgain(PressAgain again)
+    {
+        string? button = again.Button();
+        Refusal = again.Said(button);
+        _pressAgain = button is null ? null : again;
+    }
+
+    /// <summary>The button has another name now, or, once a read says so, it is gone: a sentence that names it would send the user looking for it.</summary>
+    private void FollowPressAgain(bool isRead = false)
+    {
+        if (_pressAgain is not { } again)
+        {
+            return;
+        }
+
+        if (again.Button() is not { } button)
+        {
+            if (isRead)
+            {
+                Refusal = null;
+            }
+        }
+        else if (again.Said(button).Line != RefusalLine)
+        {
+            RefuseAgain(again);
+        }
+    }
+
     partial void OnRefusalChanged(RefusalText? value)
     {
+        _pressAgain = null;
         OfferWithoutHooks(null);
         FollowRefusedHooks();
     }
@@ -675,6 +713,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         if (e.PropertyName is nameof(ShowsPushOffer) or nameof(ShowsOpenOffer) or nameof(ShowsCommitButton) or nameof(PushButtonText) or nameof(CommitButtonText))
         {
             WatchPrimary();
+            FollowPressAgain();
         }
 
         if (e.PropertyName is nameof(HasChanges) or nameof(RuleMet) or nameof(IsPushing) or nameof(CanOfferPush) or nameof(CanOfferOpen) or nameof(ShowsTokenLine))
@@ -741,6 +780,13 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(ShowsBranchList))]
     public partial IReadOnlyList<DialogRun> CommittedRuns { get; private set; } = [];
 
+    /// <summary>"2 earlier commits" over the last one (DQ-445); empty: it is the thread's first.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsEarlierCommits))]
+    public partial string EarlierCommitsText { get; private set; } = string.Empty;
+
+    public bool ShowsEarlierCommits => EarlierCommitsText.Length > 0;
+
     /// <summary>"Pushed to origin as …" in that list, once the remote has the branch as it is; empty: it hasn't.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsBranchList))]
@@ -757,6 +803,10 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     {
         CommitMade? made = _committed ?? _state?.LastCommit;
         CommittedRuns = made is null ? [] : CommitSentences.CommittedRuns(made);
+
+        // The commit just made isn't in the state yet: the one the state has as the last is an earlier one by now.
+        bool isNewer = _committed is { } just && _state?.LastCommit is { } last && last.Commit != just.Commit;
+        EarlierCommitsText = made is null ? string.Empty : CommitSentences.EarlierCommits((_state?.EarlierCommits ?? 0) + (isNewer ? 1 : 0));
         PushedRuns = PushedLine.Length > 0 && _pushed is { } push ? CommitSentences.PushedRuns(push.Remote, push.DestinationBranch, push.WithoutHooks)
             : made is not null && _state is { Unavailable: CommitUnavailable.None, Push: { Unavailable: PushUnavailable.None, SomethingToPush: false, Remote: { } remote, DestinationBranch: { } branch } }
                 ? CommitSentences.PushedRuns(remote, branch, _state.PushedWithoutHooks) : [];
@@ -1162,6 +1212,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HasReport));
         OnPropertyChanged(nameof(IsOffered));
         OnPropertyChanged(nameof(CanGoWithoutHooks));
+        FollowPressAgain(isRead: true);
         FollowRefusedHooks();
         if (offered != IsOffered)
         {
@@ -1743,7 +1794,16 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
                 break;
             case PushRefused refused:
-                Refusal = CommitRefusals.Of(refused);
+                if (refused.Reason is PushRefusal.HooksNotChanged or PushRefusal.HooksAnswerChanged)
+                {
+                    // Of a commit just made, whether there is something to push is not read yet.
+                    RefuseAgain(new PressAgain(() => CanOfferPush || _awaitsRead ? PushButtonText : null, button => CommitRefusals.Of(refused, button)));
+                }
+                else
+                {
+                    Refusal = CommitRefusals.Of(refused, PushButtonText);
+                }
+
                 _hooksRefusal = refused.Reason == PushRefusal.HooksChanged ? Refusal : null;
                 FollowRefusedHooks();
                 if (refused is { Reason: PushRefusal.HooksChanged, OffersWithoutHooks: true })
@@ -1790,7 +1850,16 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
                 break;
             case CommitRefused refused:
-                Refusal = CommitRefusals.Of(refused);
+                string? Button() => !HasChanges || (withoutReview && RuleMet) ? null : withoutReview ? CommitSentences.CommitWithoutReview : CommitButtonText;
+                if (refused.Reason is CommitRefusal.HooksNotChanged or CommitRefusal.HooksAnswerChanged)
+                {
+                    RefuseAgain(new PressAgain(Button, button => CommitRefusals.Of(refused, button)));
+                }
+                else
+                {
+                    Refusal = CommitRefusals.Of(refused, Button());
+                }
+
                 _hooksRefusal = refused.Reason == CommitRefusal.HooksChanged ? Refusal : null;
                 FollowRefusedHooks();
                 if (refused is { Reason: CommitRefusal.HooksChanged, OffersWithoutHooks: true })
@@ -1930,6 +1999,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         if (!_settingPullRequestText)
         {
             _pullRequestTyped = true;
+            PullRequestHint = PullRequestHint == CommitSentences.DraftWaits ? string.Empty : PullRequestHint;
         }
 
         PullRequestProblem = WantsPullRequest ? ProblemOfEditor() : string.Empty;
@@ -1942,8 +2012,15 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// </summary>
     private void StartPullRequestDraftIfWanted()
     {
-        if (!_shown || _draftsHeld || _disposed || !WantsPullRequest || _pullRequestTyped || PullRequests is not { } pullRequests)
+        if (!_shown || _disposed || !WantsPullRequest || _pullRequestTyped || PullRequests is not { } pullRequests)
         {
+            return;
+        }
+
+        if (_draftsHeld)
+        {
+            // DQ-437: no link here; the one under the message starts both, as any act in the window does.
+            PullRequestHint = _pullRequestDraftAsked ? PullRequestHint : CommitSentences.DraftWaits;
             return;
         }
 

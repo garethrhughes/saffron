@@ -123,7 +123,7 @@ internal sealed record OpenToolCall(string CallId, long Seq, string Tool, ToolKi
     /// <summary>With <see cref="Origin"/>, the project command's name, as it is shown.</summary>
     public string? CommandName { get; init; }
 
-    /// <summary>For a search with a filter, how its target is drawn.</summary>
+    /// <summary>For a search, how its target is drawn.</summary>
     public SearchShown? Search { get; init; }
 
     /// <summary>The call's row with <paramref name="status"/>.</summary>
@@ -330,8 +330,7 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     }
 
     /// <summary>
-    /// The thread is Stopped by the user's own Stop, not paused and not stopped by Saffron (feature 0047, DQ-261). Only All threads reads
-    /// it. Not stored: read from the thread's events at load (<see cref="ThreadEngine"/>), and gone once the thread leaves Stopped.
+    /// The thread is Stopped by the user's own Stop, not paused and not stopped by Saffron (feature 0047, DQ-261, DQ-433). Not stored: read from the thread's events at load (<see cref="ThreadEngine"/>), and gone once the thread leaves Stopped.
     /// </summary>
     public bool StoppedByUser { get; set; }
 
@@ -619,7 +618,7 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// <summary>Every event, as it is numbered, for Stages and an opened row's observers (feature 0018, section 1 and AC-6).</summary>
     public Broadcaster<Storage.StoredEvent> StageEvents { get; } = new();
 
-    public ThreadRow Row => new(new ThreadId(Id), ShownTitle, State, Reason);
+    public ThreadRow Row => new(new ThreadId(Id), ShownTitle, State, Reason) { StoppedByUser = StoppedByUser };
 
     /// <summary>The title as every row and header draws it: one an older build stored can hold a hidden character.</summary>
     public string ShownTitle => ThreadTitles.Shown(Title);

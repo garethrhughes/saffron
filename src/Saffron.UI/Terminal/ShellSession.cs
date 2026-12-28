@@ -466,7 +466,12 @@ public sealed class ShellSession : IDisposable
     /// <param name="presses">1, 2 or 3 and so on, for presses that follow each other at one place.</param>
     public void PressAt(double x, double y, ShellMouseButton button, int presses, ShellModifiers modifiers)
     {
-        _surface.TakeFocus();
+        // The menu notes where the keys are before it moves them: Escape in it gives them back there (DQ-458).
+        if (!OpensMenu(button, modifiers))
+        {
+            _surface.TakeFocus();
+        }
+
         if (Frame is not { } frame)
         {
             return;
@@ -515,6 +520,9 @@ public sealed class ShellSession : IDisposable
                 break;
         }
     }
+
+    private bool OpensMenu(ShellMouseButton button, ShellModifiers modifiers) => button == ShellMouseButton.Right && Frame is { } frame
+        && (_isFailed || frame.Mouse == ShellMouseReports.None || modifiers.HasFlag(ShellModifiers.Shift));
 
     public void MoveTo(double x, double y, ShellModifiers modifiers)
     {

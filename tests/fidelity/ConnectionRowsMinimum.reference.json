@@ -267,7 +267,7 @@
    "tag": "span",
    "label": "card-needs-you",
    "x": 343.5,
-   "y": 271.15,
+   "y": 249.15,
    "w": 10,
    "h": 10
   },
@@ -275,7 +275,7 @@
    "tag": "span",
    "label": "card-title",
    "x": 364,
-   "y": 266,
+   "y": 244,
    "w": 557,
    "h": 20
   },
@@ -283,15 +283,23 @@
    "tag": "span",
    "label": "card-tool",
    "x": 377,
-   "y": 296.3,
+   "y": 274.3,
    "w": 544,
    "h": 19
   },
   {
    "tag": "div",
+   "label": "card-plain-input-heading",
+   "x": 343,
+   "y": 303.3,
+   "w": 578,
+   "h": 17
+  },
+  {
+   "tag": "div",
    "label": "card-plain-input",
    "x": 343,
-   "y": 325.3,
+   "y": 325.7,
    "w": 578,
    "h": 58
   },
@@ -299,7 +307,7 @@
    "tag": "p",
    "label": "card-why",
    "x": 343,
-   "y": 393.3,
+   "y": 393.7,
    "w": 578,
    "h": 18
   },
@@ -307,7 +315,7 @@
    "tag": "p",
    "label": "card-thread-gives",
    "x": 343,
-   "y": 421.3,
+   "y": 421.7,
    "w": 578,
    "h": 36
   },
@@ -315,7 +323,7 @@
    "tag": "button",
    "label": "Allow once",
    "x": 343,
-   "y": 467.3,
+   "y": 467.7,
    "w": 93,
    "h": 32
   },
@@ -323,7 +331,7 @@
    "tag": "button",
    "label": "Allow this tool in this thread",
    "x": 444,
-   "y": 467.3,
+   "y": 467.7,
    "w": 197,
    "h": 32
   },
@@ -331,7 +339,7 @@
    "tag": "button",
    "label": "Deny",
    "x": 649,
-   "y": 467.3,
+   "y": 467.7,
    "w": 58,
    "h": 32
   },

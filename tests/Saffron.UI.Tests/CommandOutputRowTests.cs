@@ -124,18 +124,41 @@ public sealed class CommandOutputRowTests : IDisposable
     }
 
     [Fact]
-    public async Task An_opened_row_is_as_high_as_its_line_and_tail_and_the_output_under_them()
+    public async Task An_opened_row_is_as_high_as_its_line_and_the_output_under_it()
     {
         _harness.World.Threads.ToolOutputs[1] = new ToolOutput(["a", "b", "c"], Truncated: false);
         ThreadViewModel thread = Create();
         thread.Apply(Reset(Command(1, ToolCallStatus.Succeeded, "c")));
         ToolCallRow row = Only(thread);
+        double tail = row.TailHeight;
         double closed = row.Height;
 
         _harness.Ui.Run(() => { row.ToggleCommand.Execute(null); return 0; });
         await _harness.Ui.Until(() => row.OutputRows.Count == 3);
 
-        row.Height.ShouldBe(closed + OutputBlock(3));
+        // DQ-462: its last line is given once.
+        (row.TailLines.Count, row.Height).ShouldBe((0, closed - tail + OutputBlock(3)));
+    }
+
+    /// <summary>DQ-462: the lines under a call go while it is open, and only where what is open has them.</summary>
+    [Theory]
+    [InlineData("a\nb", false, "a\nb", 0)]
+    [InlineData("a\n  b  \n\n", false, "a\nb", 0)]
+    [InlineData("a\nb", true, "y\nz", 2)]
+    [InlineData("a\nb", false, "It was stopped.", 1)]
+    [InlineData(null, false, "a", 1)]
+    public void An_open_command_gives_its_last_lines_once(string? kept, bool cut, string tail, int left)
+    {
+        ToolOutput? output = kept is null ? null : new ToolOutput(kept.Split('\n'), cut);
+        ToolCallRow row = new(Command(1, ToolCallStatus.Failed, tail), GroupPosition.Only, (_, show) => show(ToolCallRow.Kept(output)));
+        int before = row.TailLines.Count;
+
+        row.ToggleCommand.Execute(null);
+        row.TailLines.Count.ShouldBe(left);
+        (row.HasTail, row.TailHeight > 0).ShouldBe((left > 0, left > 0));
+
+        row.ToggleCommand.Execute(null);
+        row.TailLines.Count.ShouldBe(before);
     }
 
     [Fact]
@@ -163,7 +186,7 @@ public sealed class CommandOutputRowTests : IDisposable
 
         row.ShowLive(string.Join('\n', Enumerable.Range(1, 500)), "499\n500");
 
-        row.Height.ShouldBe(closed + Metrics.ToolBox.OutputMarginTop + Metrics.ToolBox.OutputMarginBottom + Metrics.ToolBox.Gap + Metrics.ToolBox.OutputMaxHeight + (2 * Metrics.ToolBox.TailLineHeight) + Metrics.ToolBox.Gap + Metrics.ToolBox.TailMarginTop + Metrics.ToolBox.TailMarginBottom);
+        row.Height.ShouldBe(closed + Metrics.ToolBox.OutputMarginTop + Metrics.ToolBox.OutputMarginBottom + Metrics.ToolBox.Gap + Metrics.ToolBox.OutputMaxHeight);
     }
 
     [Fact]

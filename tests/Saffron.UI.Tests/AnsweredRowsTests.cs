@@ -39,6 +39,18 @@ public sealed class AnsweredRowsTests
         row.AccessibleName.ShouldBe("Bash npm install, done, Allowed for you: You asked for it., Sites it could reach: example.test, other.test");
     }
 
+    /// <summary>DQ-462 takes the output's own lines from an open row, which has them under it; who answered, why and the sites are nowhere else.</summary>
+    [Fact]
+    public void An_open_row_keeps_what_is_said_of_the_answer()
+    {
+        CheckerNote note = new(CheckerDecision.Allowed, "added 3 packages", "example.test");
+        ToolCallRow row = new(Item(ToolCallStatus.Succeeded, note, "added 3 packages"), GroupPosition.Only, (_, show) => show(ToolCallRow.Kept(new ToolOutput(["added 3 packages"], Truncated: false))));
+
+        row.ToggleCommand.Execute(null);
+
+        (row.TailText, row.AnswerLine, row.AnswerSites, row.StatusText).ShouldBe((string.Empty, "Allowed for you: added 3 packages", "Sites it could reach: example.test", "done"));
+    }
+
     [Fact]
     public void The_sites_are_besides_the_registries_when_the_run_had_them()
     {

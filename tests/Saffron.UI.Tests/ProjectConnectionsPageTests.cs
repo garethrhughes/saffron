@@ -224,7 +224,8 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         ConnectionsState state = With(Waiting(id: "p2", name: "Website"), Row(Mine));
         await ShowAsync(FakeConnectionSettings.WithProject(state, Waiting(id: "p1", name: "archive")));
 
-        _ui.Run(() => _page.Groups.Select(group => (group.Heading, group.HeadingName)).ToArray()).ShouldBe([("YOURS", "Yours"), ("PROJECT · ARCHIVE", "Project · archive"), ("PROJECT · WEBSITE", "Project · Website")]);
+        _ui.Run(() => _page.Groups.Select(group => (group.Word, group.HeadingProject, group.HeadingName)).ToArray())
+            .ShouldBe([("YOURS", null, "Yours"), ("PROJECT", "archive", "Project · archive"), ("PROJECT", "Website", "Project · Website")], "a name keeps its own letters (DQ-412)");
         _ui.Run(() => (_page.Detail!.Name, _page.ShowsFile)).ShouldBe(("mine", false), "the user's own is open first");
     }
 
@@ -240,7 +241,7 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         await ShowAsync(With(FakeConnectionSettings.ProjectGroup(file), Row(Mine)));
 
         ConnectionFileRow row = _ui.Run(() => _page.Groups[1].FileRows.Single());
-        (row.Name, row.State, row.Mark, row.Reason).ShouldBe(("Connections file", words, mark, reason));
+        (row.Name, row.State, row.Mark, row.More).ShouldBe(("Connections file", words, mark, reason));
         row.AccessibleName.ShouldBe($"Connections file of the project website, {words}" + (reason.Length > 0 ? $". {reason}" : string.Empty));
         _ui.Run(() => _page.Groups[0].FileRows.Count).ShouldBe(0);
     }

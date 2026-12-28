@@ -4,7 +4,7 @@ Saffron is a desktop app for running coding agents and multi-step workflows agai
 
 ## Answered on 2026-12-28
 
-DQ-412 to DQ-485, which building the answers brought up, are answered in `DELTA-2026-12-28-build-questions.md`. New answer sheet: `BuildAnswers`. Corrected: `ManyThreads`, `StagesDetails`, `TerminalDrawer`, `TerminalMessages`, `TextSelection` and `ToolRows`; `WsTerminal` and `RunView` wait in `queued/round-h/`.
+DQ-412 to DQ-485, which building the answers brought up, are answered in `DELTA-2026-12-28-build-questions.md`. New answer sheet: `BuildAnswers`. Corrected: `ManyThreads`, `StagesDetails`, `TerminalDrawer`, `TerminalMessages`, `TextSelection`, `ToolRows`, `WsTerminal` and `RunView`.
 
 ## Selecting and copying text, 2026-12-27
 

@@ -54,7 +54,7 @@ public sealed record ShellTab(ShellId Id, int Number, string Folder, ShellEnd? E
     /// <summary>The user chose their home folder when Saffron asked (AC-2a), so it isn't in the thread's folder.</summary>
     public bool InHomeFolder { get; init; }
 
-    /// <summary>Its oldest lines were let go to keep all shells within <see cref="ShellLimits.ScrollbackBytes"/>; the tab says so. Not set by the ordinary limit of 10,000 lines.</summary>
+    /// <summary>Its oldest lines were let go to keep all shells within <see cref="ShellLimits.ScrollbackBytes"/>; a notice over it says so, once. Not set by the ordinary limit of 10,000 lines.</summary>
     public bool ScrollbackCut { get; init; }
 
     /// <summary>An agent's command, of any thread, runs in the folder this shell was started in, or in one inside or around it (AC-21).</summary>

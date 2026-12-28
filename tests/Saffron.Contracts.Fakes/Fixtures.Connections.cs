@@ -158,7 +158,12 @@ public static partial class Fixtures
                     ],
                     Agents = [ConnectionAgentRef.Assistant, HomeAgent("developer")],
                 },
-                new ConnectionRow(ConnectionRef.User("semgrep"), "semgrep", ["mcp"], ConnectionRunState.Failed) { CanEditCommand = true, Problem = "It ended before it said what tools it has." }),
+                new ConnectionRow(ConnectionRef.User("semgrep"), "semgrep", ["mcp"], ConnectionRunState.Failed)
+                {
+                    CanEditCommand = true,
+                    Problem = "Its program wasn't found, or can't be run.",
+                    ShortProblem = "its program wasn't found, or can't be run",
+                }),
             FakeConnectionSettings.ProjectGroup(new ProjectConnectionsFile(ProjectFileState.Waiting) { Question = FetchesOrchard }, FetchesOrchard.Digest, "p1", "website")),
         FakeConnectionSettings.ProjectGroup(
             new ProjectConnectionsFile(ProjectFileState.Accepted) { HasAcceptance = true }, "d9", "p2", "workshop",
@@ -191,6 +196,7 @@ public static partial class Fixtures
             {
                 State = ConnectionRunState.Failed,
                 Problem = "It ended before it said what tools it has.",
+                ShortProblem = "it stopped",
                 Tools = [],
                 ToolsListed = false,
             }),
@@ -198,6 +204,7 @@ public static partial class Fixtures
             {
                 State = ConnectionRunState.Failed,
                 Problem = "Its program wasn't found, or can't be run.",
+                ShortProblem = "its program wasn't found, or can't be run",
                 MissingProgram = new ConnectionMissingProgram(IsNameOnly: true, "/home/me/.asdf/shims/npx"),
                 Tools = [],
                 ToolsListed = false,
@@ -211,6 +218,7 @@ public static partial class Fixtures
             {
                 Arguments = ["--root", "/home/me/code/orchard"],
                 State = ConnectionRunState.NeedsAnswer,
+                ShortProblem = "it is given a project folder you haven't allowed",
                 FoldersToAllow = [new ConnectionFolder("/home/me/code/orchard", "/home/me/code/orchard")],
             }),
             ConnectionsFileProblem => Broken(FakeConnectionSettings.State(NotesServer)),

@@ -701,14 +701,15 @@ public static class FolderToolPolicy
 
     /// <summary>
     /// Where <paramref name="target"/> has a Grep's filter, and how much of its end <see cref="Narrowed"/> put there (feature 0047, DQ-276). That comes from the two inputs,
-    /// never from how the filter reads: an agent can write the same. Null for any other call, and for a filter too long to be shown whole.
+    /// never from how the filter reads: an agent can write the same. At the target's end for a pattern without a filter, and with one too long to be shown whole: a pattern is
+    /// cut at its end, a path at its start (DQ-432). Null for any other call.
     /// </summary>
     /// <param name="given">The call's input as the agent gave it.</param>
     /// <param name="narrowed">What <see cref="Narrowed"/> made of it.</param>
     public static SearchFilter? FilterIn(string name, string given, string narrowed, string target)
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (name != "Grep")
+        if (name is not ("Grep" or "Glob"))
         {
             return null;
         }
@@ -716,8 +717,14 @@ public static class FolderToolPolicy
         try
         {
             using JsonDocument input = Parse(narrowed);
-            string filter = FilterShown(input.RootElement);
-            return filter.Length == 0 || !target.EndsWith(filter, StringComparison.Ordinal) ? null
+            JsonElement root = input.RootElement;
+            if (Text(root, "file_path") is not null || Text(root, "pattern") is null)
+            {
+                return null;
+            }
+
+            string filter = name == "Grep" ? FilterShown(root) : string.Empty;
+            return filter.Length == 0 || !target.EndsWith(filter, StringComparison.Ordinal) ? new SearchFilter(target.Length, 0)
                 : new SearchFilter(target.Length - filter.Length, given != narrowed && filter.EndsWith(LeaveOutGitFolders, StringComparison.Ordinal) ? LeaveOutGitFolders.Length : 0);
         }
         catch (Exception failure) when (failure is JsonException or ArgumentException or InvalidOperationException)

@@ -11,6 +11,9 @@ public interface IPartOfSelection
 
     /// <summary>The letters that are selected; null for none.</summary>
     TextPart? SelectedPart { get; }
+
+    /// <summary>The labels that stand in one line with it, in any order, itself among them or not: what is selected in a line is as high as the highest of them (feature 0047, DQ-466).</summary>
+    IReadOnlyList<IPartOfSelection> InItsLine => [];
 }
 
 /// <summary>

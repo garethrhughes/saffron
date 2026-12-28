@@ -109,6 +109,9 @@
    "id": "span:card-tool"
   },
   {
+   "id": "div:card-plain-input-heading"
+  },
+  {
    "id": "div:card-plain-input"
   },
   {

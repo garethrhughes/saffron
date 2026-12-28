@@ -149,7 +149,8 @@ public sealed class WorkflowBlocksRunTests : IAsyncDisposable
     [Fact]
     public async Task A_loop_runs_its_steps_until_its_condition_is_true_and_each_start_and_header_carries_its_round()
     {
-        // AC-3, section 4.
+        // AC-3, section 4. Feature 0047, DQ-484 (infosec H-S26): the reviewer's own word, the same after a restart; the developer has none that the workflow reads.
+        StepWord?[] words = [null, new StepWord("Changes requested", StepWordMeaning.Danger), null, new StepWord("Approved", StepWordMeaning.Met)];
         Workflow(ReviewLoop);
         await _fixture.StartAsync();
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
@@ -162,6 +163,7 @@ public sealed class WorkflowBlocksRunTests : IAsyncDisposable
         {
             view.Items.OfType<StepHeaderItem>().Select(header => (header.Number, header.Step, header.Round, header.Outcome)).ShouldBe(
                 [(1, "developer", 1, StepOutcome.HandedOff), (2, "reviewer", 1, StepOutcome.HandedOff), (1, "developer", 2, StepOutcome.HandedOff), (2, "reviewer", 2, StepOutcome.Done)]);
+            view.Items.OfType<StepHeaderItem>().Select(header => header.Word).ShouldBe(words);
         }
 
         _fixture.Column("SELECT json_extract(payload_json, '$.step') || ':' || json_extract(payload_json, '$.round') FROM event WHERE kind = 'step_started' ORDER BY seq")
@@ -176,6 +178,7 @@ public sealed class WorkflowBlocksRunTests : IAsyncDisposable
         await using ThreadView again = _fixture.Observe(thread);
         await again.WaitForAsync(rested => rested.Header is not null);
         again.Items.OfType<StepHeaderItem>().Select(header => header.Round).ShouldBe([1, 1, 2, 2]);
+        again.Items.OfType<StepHeaderItem>().Select(header => header.Word).ShouldBe(words);
     }
 
     [Fact]

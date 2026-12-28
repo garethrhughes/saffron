@@ -19,7 +19,7 @@
       "tag": "span",
       "label": "card-answer",
       "x": 343,
-      "y": 389.3,
+      "y": 387.3,
       "w": 1058,
       "h": 18
     },
@@ -27,7 +27,7 @@
       "tag": "span",
       "label": "card-reason",
       "x": 343,
-      "y": 328.3,
+      "y": 326.3,
       "w": 1058,
       "h": 23
     },
@@ -35,7 +35,7 @@
       "tag": "span",
       "label": "card-answer-reason",
       "x": 343,
-      "y": 411.3,
+      "y": 409.3,
       "w": 1058,
       "h": 18
     },
@@ -43,7 +43,7 @@
       "tag": "div",
       "label": "card-refusals",
       "x": 343,
-      "y": 455.3,
+      "y": 453.3,
       "w": 1058,
       "h": 76
     },
@@ -51,7 +51,7 @@
       "tag": "button",
       "label": "Allow once",
       "x": 343,
-      "y": 541.3,
+      "y": 539.3,
       "w": 93,
       "h": 32
     },
@@ -59,7 +59,7 @@
       "tag": "button",
       "label": "Always allow this exact command",
       "x": 444,
-      "y": 541.3,
+      "y": 539.3,
       "w": 231,
       "h": 32
     },
@@ -67,7 +67,7 @@
       "tag": "button",
       "label": "Deny",
       "x": 683,
-      "y": 541.3,
+      "y": 539.3,
       "w": 58,
       "h": 32
     }

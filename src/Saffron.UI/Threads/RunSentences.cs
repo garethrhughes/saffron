@@ -106,6 +106,9 @@ public static class RunSentences
     /// <summary>Feature 0037, AC-13. DQ-264: the header's word while a thread waits in the queue.</summary>
     public const string Queued = "Queued";
 
+    /// <summary>DQ-433: a thread the user stopped, in its header, and its mark's name in the side panel.</summary>
+    public const string StoppedByYou = "Stopped by you";
+
     /// <summary>Feature 0036, AC-12 (DQ-257): the composer's line once the merge watch removed the thread's worktree.</summary>
     public const string WorktreeRemoved = "This thread's worktree was removed after the merge. Start a new thread to go on.";
 
@@ -418,12 +421,7 @@ public static class RunSentences
     public static string ToolStatus(ToolCallStatus status, ToolCallDecision decision) => decision switch
     {
         ToolCallDecision.DeniedByYou when status == ToolCallStatus.Denied => "denied by you",
-        ToolCallDecision.AllowedOnce => "allowed once · " + ToolStatus(status),
-        ToolCallDecision.AlwaysAllowed => "always allowed · " + ToolStatus(status),
-
-        // A project's command allowed for the thread (feature 0023, AC-11; DQ-230), or one a thread allowance covered (feature 0031, AC-4).
-        ToolCallDecision.AllowedForThread or ToolCallDecision.AllowedByThreadAllowance => "allowed for this thread · " + ToolStatus(status),
-        _ => ToolStatus(status),
+        _ => LedBy(decision) + ToolStatus(status),
     };
 
     /// <summary>DQ-270 (CommandRows): the word of a command that ran and whose end couldn't be read: neither a failure nor a pass. Who decided leads it as any other's.</summary>
@@ -449,20 +447,30 @@ public static class RunSentences
     };
 
     /// <summary>
-    /// DQ-298, DQ-299, DQ-307 (feature 0047, item 7): the word of a call of a connection's tool. Who decided is said of one that is done; one that was sent and broken off
-    /// says where.
+    /// DQ-298, DQ-299, DQ-307 (feature 0047, item 7): the word of a call of a connection's tool; one that was sent and broken off says where. Who let it through leads, as on a
+    /// command's row (DQ-424, H-S20), only of one that was let through.
     /// </summary>
     public static string ConnectionCallStatus(ToolCallStatus status, ToolCallDecision decision, ConnectionCallEnd end) => (status, decision, end) switch
     {
-        (_, _, ConnectionCallEnd.CutOff) => "cut off",
-        (_, _, ConnectionCallEnd.NotDelivered) => "not delivered",
-        (ToolCallStatus.Succeeded, ToolCallDecision.AlwaysAllowed, _) => "allowed · done",
-        (ToolCallStatus.Failed or ToolCallStatus.Interrupted, _, _) => ToolStatus(status),
+        (_, _, ConnectionCallEnd.CutOff) => LedBy(decision) + "cut off",
+        (_, _, ConnectionCallEnd.NotDelivered) => LedBy(decision) + "not delivered",
+        (ToolCallStatus.Denied, not ToolCallDecision.DeniedByYou, _) or (ToolCallStatus.Refused or ToolCallStatus.WaitingForYou, _, _) => ToolStatus(status),
         _ => ToolStatus(status, decision),
     };
 
+    /// <summary>Who let a call through, before how it went; empty when that isn't recorded, or nobody did.</summary>
+    private static string LedBy(ToolCallDecision decision) => decision switch
+    {
+        ToolCallDecision.AllowedOnce => "allowed once · ",
+        ToolCallDecision.AlwaysAllowed => "always allowed · ",
+
+        // A project's command allowed for the thread (feature 0023, AC-11; DQ-230), or one a thread allowance covered (feature 0031, AC-4).
+        ToolCallDecision.AllowedForThread or ToolCallDecision.AllowedByThreadAllowance => "allowed for this thread · ",
+        _ => string.Empty,
+    };
+
     /// <summary>
-    /// Feature 0047, infosec L-1: who let a connection's call through, over its input and result; the row's word leaves it out where the call didn't end well. Empty when it
+    /// Feature 0047, infosec L-1: who let a connection's call through, over its input and result, in a sentence. Empty when it
     /// isn't known, or it wasn't let through.
     /// </summary>
     public static string ConnectionCallAllowedBy(ToolCallDecision decision) => decision switch

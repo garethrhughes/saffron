@@ -45,7 +45,7 @@ public sealed class PointList : WholePixelColumn
         Spacing = IsNumbered ? 0 : IsLoud ? Metrics.Connections.RiskPointGap : Metrics.Connections.PointGap;
         foreach ((int index, string point) in Points.Index())
         {
-            Label mark = Line(IsNumbered ? string.Create(CultureInfo.CurrentCulture, $"{index + 1}.") : IsLoud ? "•" : "·");
+            Label mark = Line(IsNumbered ? string.Create(CultureInfo.CurrentCulture, $"{index + 1}.") : "•");
             if (IsLoud)
             {
                 // Its text begins where the heading's does, which has a mark of its own before it.

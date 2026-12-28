@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # One selection across a thread (feature 0048), in the real window: drags over hundreds of rows, presses, keys, what is on the clipboard and the primary selection,
-# and the pixels (drive_text_selection.py); cards, dividers and headers (drive_card_selection.py); the Changes panel, a stage's detail,
+# and the pixels (drive_text_selection.py); what the keyboard alone does, and Tab after a press (drive_key_selection.py); cards, dividers and headers (drive_card_selection.py); the Changes panel, a stage's detail,
 # a file and a dialog with a field (drive_place_selection.py). At 1440x900 and 960x640 in the three themes, and once with 5,000 items. In the isolated session run-headless.sh
 # starts, with a display, a clipboard, a home and a data folder of the run's own: the desktop's clipboard is never read or written.
 #
 #   scripts/fidelity/check-text-selection.sh <empty out-dir> [Debug]
 #
-# SIZES and THEMES narrow what runs; LONG=0 leaves out the 5,000 items, THREAD=0 the thread, CARDS=0 the cards and PLACES=0 what is beside
+# SIZES and THEMES narrow what runs; LONG=0 leaves out the 5,000 items, THREAD=0 the thread, KEYS=0 the keys, CARDS=0 the cards and PLACES=0 what is beside
 # the thread; PLACES="token file" takes those alone. Needs: kwin_x11, xclip, ffmpeg, python3 with numpy.
 set -u
 
@@ -43,6 +43,7 @@ run() { # name, fixture, size, theme, kind, the drive
 for SIZE in ${SIZES:-1440x900 960x640}; do
   for THEME in ${THEMES:-dark light flexoki-dark}; do
     [ "${THREAD:-1}" = 0 ] || run "$SIZE.$THEME" text-selection "$SIZE" "$THEME" short
+    [ "${KEYS:-1}" = 0 ] || run "keys.$SIZE.$THEME" text-selection "$SIZE" "$THEME" keys drive_key_selection.py
     [ "${CARDS:-1}" = 0 ] || run "cards.$SIZE.$THEME" text-selection "$SIZE" "$THEME" cards drive_card_selection.py
     [ "${PLACES:-1}" = 0 ] && continue
     [ "${PLACES:-1}" = 1 ] && KINDS="changes stages file token large" || KINDS="$PLACES"

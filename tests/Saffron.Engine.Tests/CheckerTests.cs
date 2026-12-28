@@ -116,7 +116,8 @@ public sealed class CheckerTests : IAsyncDisposable
 
         await _world.EndAsync();
         Checks.ShouldBe(2);
-        Row("echo hi", first: true).Checker.ShouldBe(new CheckerNote(CheckerDecision.Allowed, "It only prints."));
+        ToolCallItem row = Row("echo hi", first: true);
+        (row.Checker, row.Decision).ShouldBe((new CheckerNote(CheckerDecision.Allowed, "It only prints."), ToolCallDecision.None), "the row never says that the user allowed it");
         Decisions().ShouldBe(["checker", "checker"]);
         Kinds().ShouldNotContain("request");
         Fixture.Notifier.Asking.ShouldBeEmpty();

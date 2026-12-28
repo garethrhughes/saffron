@@ -79,8 +79,11 @@ public static class TextStyles
     public const string PanelTitle = "Text.PanelTitle";
     public const string Eyebrow = "Text.Eyebrow";
 
-    /// <summary>The same where it can be longer than a line: a project's name in it.</summary>
-    public const string EyebrowWrap = "Text.EyebrowWrap";
+    /// <summary>After it, a project's name as it is written (DQ-412), and the dot between them.</summary>
+    public const string HeadingName = "Text.HeadingName";
+
+    /// <inheritdoc cref="HeadingName"/>
+    public const string HeadingMark = "Text.HeadingMark";
 
     /// <summary>A side-panel section heading in sentence case (Agents and skills; delta 2026-12-07, added after review).</summary>
     public const string PanelHeading = "Text.PanelHeading";
@@ -306,7 +309,8 @@ public static class TextStyles
         new(SentenceWrap, Fonts.Geist400, 12.5, InheritedLineHeight, SingleLine: false),
         new(PanelTitle, Fonts.Geist600, 12, InheritedLineHeight, TrackingEm: 0.07),
         new(Eyebrow, Fonts.Geist700, 10, InheritedLineHeight, TrackingEm: 0.08),
-        new(EyebrowWrap, Fonts.Geist700, 10, InheritedLineHeight, TrackingEm: 0.08, SingleLine: false),
+        new(HeadingName, Fonts.Geist600, 11, 13d / 11, SingleLine: false),
+        new(HeadingMark, Fonts.Geist400, 10, InheritedLineHeight),
         new(PanelHeading, Fonts.Geist600, 12.5, InheritedLineHeight),
         new(SectionLabel, Fonts.Geist500, 11, InheritedLineHeight, TrackingEm: 0.07),
         new(GroupLabel, Fonts.Geist600, 11, InheritedLineHeight, TrackingEm: 0.07),
