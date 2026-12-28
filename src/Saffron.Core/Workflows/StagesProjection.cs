@@ -103,7 +103,7 @@ public sealed class StagesFold
 {
     /// <summary>
     /// The right label of a step of a branch not taken: never that a condition was false, as an <c>else</c> is passed over because it was true (infosec of round E of
-    /// feature 0047). RunView and StagesDetails write "skipped, condition false" (DQ-480).
+    /// feature 0047), and RunView and StagesDetails say the same (DQ-480).
     /// </summary>
     public const string BranchNotTakenLabel = "skipped, branch not taken";
 
