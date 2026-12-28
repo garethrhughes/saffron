@@ -613,6 +613,21 @@ G-S18, 2026-12-28, before it was built.
 - **The dialog is 1.75 px higher than the sheet's** (324.25 for 322.5). GTK makes a line of text a whole number of pixels; the two lines of the sentence, the site and the warning add up. Each is within 1 px. The guards `ReplyLink*`,
   `ReplySite*`, `ReplyCopied*` and `ReplySheet*` hold what was measured; the sheet's own boxes are used for widths and sizes.
 - **Kept, though the frame leaves it out:** an image's address (ADR 0084, point 4), and in the dialog the lines about encryption and the local network and "Reads as".
+- **Seen with a real pointer** on a private display (no script is kept for it): the site under each link, nothing at once on the next link, nothing beside one, gone after a scroll and back on the next move, gone at a press, and
+  Return right after the press cancels the dialog. No address was opened.
+
+For the designer:
+
+- **DQ-514.** The site in Open this link? is drawn at 600 in the first dialog and at 400 in the second. Built is 600 in both. Which is meant?
+- **DQ-515.** The sheet leaves out an image's address in brackets; ADR 0084 (point 4) keeps it on the screen, so it is built, in `text-secondary`. Is that right as drawn, or should it have a quieter place?
+- **DQ-516.** An image inside a link has no "Image:", as the outer link is what is pressed. Should its words say that it was an image?
+- **DQ-517.** A site stands under its link's first line. Where a link wraps over two lines, it then lies over the second. Should it stand under the last line instead?
+- **DQ-518.** "Copied" stands at the right end of the row, inside the focus ring. A narrow table ends far to the left of it. Should it stand at the table's own right edge, where it can cover a header's word?
+- **DQ-519.** Without an edge, the address box can hardly be told from the dialog in flexoki, and little in light: `term-bg` is close to `panel-bg` there. Keep it so, or give it back its edge?
+- **DQ-520.** The lines that the sheet doesn't draw stay: "Reads as", the local network and "This connection isn't encrypted." Built are a row like Site, a plain line and a warning. Is that right?
+- **DQ-521.** After a failure the sheet has no Link text. Built keeps it, as it is one of the things to know. Is it left out on purpose?
+- **DQ-522.** The other site's name in the warning is Geist Mono as built; the sheet has it in Geist. Which?
+- **DQ-523.** The sheet's message box draws `@session.ts` in `link`. The build's message box colours no words. Is that asked for, or only there to show the selection's ink?
 
 ## Round H: what building the answers brought up
 
