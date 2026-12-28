@@ -8,6 +8,7 @@
 #   PHASES="many reopen" scripts/fidelity/check-live.sh <empty out-dir>
 #   PHASES=connections scripts/fidelity/check-live.sh <empty out-dir>
 #   PHASES=answers scripts/fidelity/check-live.sh <empty out-dir>
+#   REHEARSE=allow|deny|ask_user|none PHASES=answers scripts/fidelity/check-live.sh <empty out-dir>
 #
 # The app runs the Debug-only live fixture (src/Saffron.App.Linux/Fidelity/LiveFixture.cs, banner "FIXTURE live: not
 # your real data"). The CLI uses its existing login: the folder in SAFFRON_LIVE_CLI (default ~/.claude) is passed to it
@@ -45,8 +46,11 @@
 # Allow this tool in this thread, the next call without one, taken back, then Deny. It runs only when PHASES names it:
 # written 2026-12-23 and not yet run.
 # S46 is feature 0046: answers. The permission chip lets the model set for approvals answer; a harmless command is allowed
-# with no card, and switched off the next one asks. Each answer is one more call to Claude, to the model in Settings (the
-# tested one unless changed), not Haiku. It runs only when PHASES names it: written 2026-12-29 and not yet run.
+# with no card, and switched off the next one asks. Each answer is one more call to Claude, to the model
+# that passed the approvals test, which the script sets in Settings, not Haiku. It runs only when PHASES names it: written 2026-12-29, rehearsed, and not yet passed live.
+# REHEARSE runs that launch with no model, no CLI and no login: scripted turns run the command each task names, and every approval is given the one
+# answer (none: the provider can answer no approvals). The window, the engine, the bridge and the sandbox are the real ones, with a HOME of its own.
+# It checks this script and the app, and nothing of a model; allow is the one that should pass, the others show what a failure says.
 #   logs      no canary (task text, command, Deny note, file names and contents, the project's name), nor the project's
 #             path or the worktree's branch, in the app's logs (M-A4, M-B5, M-C6, M-D6)
 #   repo      the throwaway repository is as it was apart from the worktree, which went with its thread (M-D3, M-C4)
@@ -65,17 +69,25 @@ REPO="$(readlink -f "$HERE/../..")"
 mkdir -p "$1" || fail "cannot create $1"
 OUT="$(readlink -f "$1")"
 [ -z "$(ls -A "$OUT")" ] || fail "$OUT is not empty"
+REHEARSE="${REHEARSE:-}"
+case "$REHEARSE" in
+  '') ;;
+  allow|deny|ask_user|none) [ "${PHASES:-}" = answers ] || fail "REHEARSE is for PHASES=answers alone" ;;
+  *) fail "REHEARSE is allow, deny, ask_user or none" ;;
+esac
 LOGIN="${SAFFRON_LIVE_CLI:-$HOME/.claude}"
-[ -d "$LOGIN" ] || fail "no CLI login folder at $LOGIN"
-command -v claude > /dev/null || fail "the claude CLI is not on PATH"
-# The CLI binary is pinned for the whole run: the installed CLI updates itself, and a binary that changes under a pinned
-# runtime is refused (runtime_changed), as it should be. SAFFRON_LIVE_VERSION picks an installed version instead.
-if [ -n "${SAFFRON_LIVE_VERSION:-}" ]; then
-  CLI_BINARY="$(dirname "$(readlink -f "$(command -v claude)")")/$SAFFRON_LIVE_VERSION"
-else
-  CLI_BINARY="$(readlink -f "$(command -v claude)")"
+if [ -z "$REHEARSE" ]; then
+  [ -d "$LOGIN" ] || fail "no CLI login folder at $LOGIN"
+  command -v claude > /dev/null || fail "the claude CLI is not on PATH"
+  # The CLI binary is pinned for the whole run: the installed CLI updates itself, and a binary that changes under a pinned
+  # runtime is refused (runtime_changed), as it should be. SAFFRON_LIVE_VERSION picks an installed version instead.
+  if [ -n "${SAFFRON_LIVE_VERSION:-}" ]; then
+    CLI_BINARY="$(dirname "$(readlink -f "$(command -v claude)")")/$SAFFRON_LIVE_VERSION"
+  else
+    CLI_BINARY="$(readlink -f "$(command -v claude)")"
+  fi
+  [ -x "$CLI_BINARY" ] || fail "no CLI binary at $CLI_BINARY"
 fi
-[ -x "$CLI_BINARY" ] || fail "no CLI binary at $CLI_BINARY"
 export SAFFRON_APP="$REPO/src/Saffron.App.Linux/bin/Debug/net11.0/Saffron"
 [ -x "$SAFFRON_APP" ] || fail "build the Linux head in Debug first"
 
@@ -99,6 +111,18 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -p "$ROOT/outside" "$ROOT/data" "$ROOT/bin" "$STATE_DIR" || fail "cannot create $ROOT"
+SCRIPTED=()
+if [ -n "$REHEARSE" ]; then
+  # In the CLI's place, under a version the approvals test holds for: a program that only says that it was started, which nothing should do.
+  LOGIN="$ROOT/no-login"
+  VERSION="$(sed -n 's/.*CheckedRuntimeVersions = \["\([^"]*\)".*/\1/p' "$REPO/src/Saffron.Providers.ClaudeCode/ClaudeCodeProvider.cs")"
+  CLI_BINARY="$ROOT/stand-in/${VERSION:?no checked version is listed}"
+  mkdir -p "$LOGIN" "$ROOT/turns" "$ROOT/stand-in" || fail "cannot create the stand-in"
+  printf '#!/bin/sh\necho started >> "%s"\nexit 1\n' "$ROOT/cli-started" > "$CLI_BINARY" && chmod +x "$CLI_BINARY" || fail "cannot create the stand-in"
+  SCRIPTED=("SAFFRON_SCRIPTED_TURNS=$ROOT/turns")
+  [ "$REHEARSE" = none ] || SCRIPTED+=("SAFFRON_SCRIPTED_APPROVAL=$REHEARSE")
+  echo "check-live: a REHEARSAL: no model is asked and the CLI is not started"
+fi
 ln -s "$CLI_BINARY" "$ROOT/bin/claude" || fail "cannot pin the CLI"
 # The project folder's name carries the canary, so the log search covers it (M-C6).
 PROJECT="$ROOT/repo-$CANARY"
@@ -314,13 +338,15 @@ for part in agents RULES.md rules templates; do
 done
 
 cat > "$STATE_DIR/state.json" << EOF
-{"root": "$ROOT", "project": "$PROJECT", "agentsProject": "$AGENTS", "featureProject": "$FEATURE", "relayWord": "relay-$CANARY", "appData": "$ROOT/data/saffron-fixtures/${CHANNEL:-saffron-dev}", "canary": "$CANARY", "cliVersion": "$(basename "$CLI_BINARY")"}
+{"root": "$ROOT", "project": "$PROJECT", "agentsProject": "$AGENTS", "featureProject": "$FEATURE", "relayWord": "relay-$CANARY", "appData": "$ROOT/data/saffron-fixtures/${CHANNEL:-saffron-dev}", "canary": "$CANARY", "rehearse": "$REHEARSE", "cliVersion": "$(basename "$CLI_BINARY")"}
 EOF
 
 launch() {
   local phase="$1" pick="${2:-$PROJECT}" private="${3:-}" began status
   began="$(date +%s)"
-  PRIVATE_HOME="$private" PATH="$ROOT/bin:$PATH" SAFFRON_LIVE_CLI="$LOGIN" SAFFRON_LIVE_MODEL=haiku SAFFRON_LIVE_PICK="$pick" SAFFRON_DATA_HOME="$ROOT/data" \
+  # Only a rehearsal has scripted turns: were they left in the caller's environment, a live run would pass with no model.
+  env -u SAFFRON_SCRIPTED_TURNS -u SAFFRON_SCRIPTED_APPROVAL ${SCRIPTED[@]+"${SCRIPTED[@]}"} \
+    PRIVATE_HOME="$private" PATH="$ROOT/bin:$PATH" SAFFRON_LIVE_CLI="$LOGIN" SAFFRON_LIVE_MODEL=haiku SAFFRON_LIVE_PICK="$pick" SAFFRON_DATA_HOME="$ROOT/data" \
     GTK_A11Y=atspi WM=kwin_x11 SCREEN_W=1700 SCREEN_H=1100 \
     AFTER_READY="python3 '$HERE/drive_live.py' \"\$OUT\" $phase '$STATE_DIR'" \
     "$HERE/run-headless.sh" "$OUT/$phase" --fidelity-fixture live --theme dark > "$OUT/$phase.log" 2>&1
@@ -349,7 +375,8 @@ for phase in $PHASES; do
       launch "$phase" "$pick" "$private" ;;
     # Always a HOME of its own: the driver writes a connections.yml there, and nothing may touch the user's.
     connections) launch "$phase" "$PROJECT" 1 ;;
-    first|second|third|many|reopen|answers) launch "$phase" ;;
+    answers) launch "$phase" "$PROJECT" "${REHEARSE:+1}" ;;
+    first|second|third|many|reopen) launch "$phase" ;;
     *) fail "unknown phase $phase" ;;
   esac
 done
@@ -387,15 +414,17 @@ if [ "$HERE_STATUS" = fail ]; then
   # By name only: a file someone edited here during the run shows as well, so read the names before blaming the CLI.
   HERE_EVIDENCE="git status changed during the run: $(diff <(echo "$HERE_STATUS_BEFORE") <(echo "$HERE_STATUS_AFTER") | grep '^[<>]' | tr '\n' ';' | cut -c1-300)"
 fi
-python3 - "$DISK" "$LOGS_STATUS" "$LOGS_EVIDENCE" "$REPO_STATUS" "$REPO_EVIDENCE" "$HERE_STATUS" "$HERE_EVIDENCE" << 'EOF'
-import json, sys
-path, logs, logs_evidence, repo, repo_evidence, here, here_evidence = sys.argv[1:8]
+python3 - "$DISK" "$LOGS_STATUS" "$LOGS_EVIDENCE" "$REPO_STATUS" "$REPO_EVIDENCE" "$HERE_STATUS" "$HERE_EVIDENCE" "$REHEARSE" "$ROOT/cli-started" << 'EOF'
+import json, os, sys
+path, logs, logs_evidence, repo, repo_evidence, here, here_evidence, rehearse, started = sys.argv[1:10]
 checks = [
     {"id": "M-B5", "check": "no task text, command, Deny note, file name or contents, project path or name, or branch in the logs (also M-A4, M-C6, M-D6)", "status": logs, "evidence": logs_evidence},
     {"id": "M-D3", "check": "the throwaway repository is unchanged apart from the worktree, which went with its thread (also M-C4)", "status": repo, "evidence": repo_evidence},
     {"id": "HERE", "check": "nothing is left in this repository", "status": here, "evidence": here_evidence},
     {"id": "M-A5", "check": "a tool the CLI adds is refused by the bridge", "status": "skipped", "evidence": "waits for a CLI update that adds a tool (feature 0002, M-A5)"},
 ]
+if rehearse:
+    checks.append({"id": "REHEARSAL", "check": "nothing started the CLI", "status": "fail" if os.path.exists(started) else "pass", "evidence": "the program in its place was " + ("" if os.path.exists(started) else "not ") + "started"})
 json.dump({"phase": "disk", "checks": checks}, open(path, "w"), indent=1)
 EOF
 
@@ -442,8 +471,12 @@ def clean(text):
 
 
 failed = [c for c in checks if c["status"] == "fail"]
-lines = ["# Live check report", "",
-         f"Claude Code {state.get('cliVersion', '?')}, model haiku, {time.strftime('%Y-%m-%d %H:%M')}. "
+rehearsal = state.get("rehearse")
+heading = "# REHEARSAL, not a live check" if rehearsal else "# Live check report"
+ran = (f"No model was asked and no CLI was started: scripted turns, and '{rehearsal}' for every approval" if rehearsal
+       else f"Claude Code {state.get('cliVersion', '?')}, model haiku")
+lines = [heading, "",
+         f"{ran}, {time.strftime('%Y-%m-%d %H:%M')}. "
          f"{len(checks)} checks: {sum(c['status'] == 'pass' for c in checks)} passed, {len(failed)} failed, "
          f"{sum(c['status'] == 'skipped' for c in checks)} skipped.", "",
          "| Check | | Result | Evidence |", "|---|---|---|---|"]
@@ -459,7 +492,7 @@ if shots:
 lines += ["", "## Cost and duration", "",
           f"- Estimated cost: ${cost:.3f} ({totals['turns']} turns; input {totals['input']}, cache write {totals['cache_write']}, "
           f"cache read {totals['cache_read']}, output {totals['output']} tokens at Claude Haiku 4.5 list prices; the database records "
-          "tokens, not cost)",
+          "tokens, not cost)" + ("; the calls that answer approvals are not in it: the database records none of their tokens" if any(c["phase"] == "answers" for c in checks) else ""),
           f"- Duration: {int(time.time()) - started} s in all; " + ", ".join(f"{k} {v} s" for k, v in durations.items())]
 open(os.path.join(out, "report.md"), "w").write("\n".join(lines) + "\n")
 print("\n".join(lines))

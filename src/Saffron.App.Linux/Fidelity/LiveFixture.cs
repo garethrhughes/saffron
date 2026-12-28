@@ -56,7 +56,7 @@ public sealed class ExistingLoginLauncher(IProcessLauncher inner, string loginFo
     }
 }
 
-/// <summary>The adapter as it is, but for which of its models is the default for a new thread.</summary>
+/// <summary>The adapter as it is, but for which of its models is the default for a new thread. ProviderWrapperTests holds that no member is left out.</summary>
 public sealed class DefaultModelProvider(IProvider inner, string modelAlias) : IProvider
 {
     public ProviderId Id => inner.Id;
@@ -82,6 +82,8 @@ public sealed class DefaultModelProvider(IProvider inner, string modelAlias) : I
     public string? RuntimeProjectFiles => inner.RuntimeProjectFiles;
 
     public string? SmallModelAlias => inner.SmallModelAlias;
+
+    public CheckerSupport? Checker => inner.Checker;
 
     public async Task<IReadOnlyList<ModelInfo>> ModelsAsync(CancellationToken cancellationToken)
     {

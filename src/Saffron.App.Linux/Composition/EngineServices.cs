@@ -100,8 +100,8 @@ public static class EngineServices
                 launcher = new ExistingLoginLauncher(launcher, live.LoginFolder);
             }
 
-            // The terminal-engine fixture only (Fidelity/ScriptedTurns.cs, scripts/fidelity/check-terminal-engine.sh): a scripted provider in place of
-            // the adapter, which then can start nothing.
+            // The terminal-engine fixture (Fidelity/ScriptedTurns.cs, scripts/fidelity/check-terminal-engine.sh) and a rehearsal of the live one: a scripted
+            // provider in place of the adapter, which then can start nothing.
             ScriptedTurns? scripted = provider.GetService<ScriptedTurns>();
             if (scripted is not null)
             {
@@ -136,14 +136,15 @@ public static class EngineServices
                 launcher, provider.GetRequiredService<IFileIdentityReader>(), TimeProvider.System, loggers.CreateLogger<ClaudeCodeProvider>());
             IProvider engineProvider = adapter;
 #if SAFFRON_FIDELITY_HOOKS
-            if (live?.ModelAlias is { } model)
-            {
-                engineProvider = new DefaultModelProvider(adapter, model);
-            }
-
             if (scripted is not null)
             {
                 engineProvider = new BridgeScriptProvider(adapter, scripted, provider.GetRequiredService<BridgeOptions>(), processes, loggers.CreateLogger<BridgeScriptProvider>());
+            }
+
+            // Last, so a rehearsal goes through the live fixture's wrapper as a live run does.
+            if (live?.ModelAlias is { } model)
+            {
+                engineProvider = new DefaultModelProvider(engineProvider, model);
             }
 #endif
             SqliteThreadStore store = new(new SqliteStoreOptions { DatabaseFile = paths.DatabaseFile }, TimeProvider.System, loggers.CreateLogger<SqliteThreadStore>());

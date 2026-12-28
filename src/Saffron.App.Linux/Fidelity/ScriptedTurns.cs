@@ -20,32 +20,39 @@ namespace Saffron.App.Linux;
 
 /// <summary>
 /// Compiled only with SAFFRON_FIDELITY_HOOKS. What the <c>terminal-engine</c> fixture changes in the real composition
-/// (feature 0044, scripts/fidelity/check-terminal-engine.sh). Read by <see cref="Composition.EngineServices"/> in a hooks build.
+/// (feature 0044, scripts/fidelity/check-terminal-engine.sh), and the <c>live</c> one in a rehearsal (feature 0046, REHEARSE of
+/// scripts/fidelity/check-live.sh). Read by <see cref="Composition.EngineServices"/> in a hooks build.
 /// </summary>
 /// <param name="Folder">The run's own folder, outside the project and the data folder: the scripts, and what the provider was sent.</param>
-public sealed record ScriptedTurns(string Folder)
+/// <param name="Approval">The answer given to every command's approval: <c>allow</c>, <c>deny</c> or <c>ask_user</c>. Null: the provider can answer none.</param>
+public sealed record ScriptedTurns(string Folder, string? Approval = null)
 {
     /// <summary>Names the folder; without it the fixture has no provider to run and the app doesn't start.</summary>
     public const string FolderVariable = "SAFFRON_SCRIPTED_TURNS";
+
+    public const string ApprovalVariable = "SAFFRON_SCRIPTED_APPROVAL";
 }
 
 /// <summary>Starts nothing: with the scripted provider, the CLI adapter's own starts (the version probe, the preflight, a turn) are a fault of the fixture.</summary>
 public sealed class NoCliLauncher : IProcessLauncher
 {
-    public IChildProcess Start(ProcessStart start) => throw new InvalidOperationException("The terminal-engine fixture never starts the CLI.");
+    public IChildProcess Start(ProcessStart start) => throw new InvalidOperationException("With scripted turns the CLI is never started.");
 }
 
 /// <summary>
 /// Stands where the CLI adapter does, with no model: a turn runs the commands of a script, one after another, through the real way in: the shipped
 /// <c>saffron-bridge</c> as a process, Core's hub on its socket, and the adapter's own <see cref="PermissionTool"/>. So the decision, the card, the runner
 /// and the sandbox are Saffron's. The adapter lends its names and its credential's shape; nothing here calls what would start a program of its own.
-/// A message whose last line is <c>do &lt;name&gt;</c> runs <c>&lt;folder&gt;/&lt;name&gt;.commands</c>, one command on each line; any other is answered at once.
+/// A message whose last line is <c>do &lt;name&gt;</c> runs <c>&lt;folder&gt;/&lt;name&gt;.commands</c>, one command on each line. One that holds
+/// <see cref="ExactlyWords"/>, as drive_live.py words its tasks, runs what follows, up to the last bracket. Any other is answered at once.
 /// Each message is kept as it came in <c>&lt;folder&gt;/prompts/&lt;launch&gt;-&lt;number&gt;.txt</c>.
 /// </summary>
 public sealed class BridgeScriptProvider(IProvider names, ScriptedTurns turns, BridgeOptions bridge, IProcessInspector processes, ILogger logger) : IProvider
 {
     private const string Reply = "Done.";
     private const string DoWord = "do ";
+    private const string ExactlyWords = "with exactly this command: ";
+    private const string NoteStart = " (";
     private const double CommandTimeoutMilliseconds = 600_000;
     private const string Version = "0.0.0";
 
@@ -82,6 +89,41 @@ public sealed class BridgeScriptProvider(IProvider names, ScriptedTurns turns, B
     }
 
     public string? CheckRuntime(RuntimePin pin) => null;
+
+    // No program, so nothing of it to name, verify or tidy up; and no title, so a thread keeps its first line, which the drivers look for.
+    public string? TestedVersion => null;
+
+    public string? RuntimeProjectFiles => null;
+
+    public string? SmallModelAlias => names.SmallModelAlias;
+
+    public bool PreflightBlocks(string code) => false;
+
+    public bool PreflightLeftUnexpectedFile(string code) => false;
+
+    public string? VerifyRuntime(RuntimePin pin) => CheckRuntime(pin);
+
+    public Task TidyAsync(SessionDataRef data, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task<TitleReply?> TitleAsync(TitleRequest request, ITurnHost host, CancellationToken cancellationToken) => Task.FromResult<TitleReply?>(null);
+
+    /// <summary>The adapter's own, so the same models count as tested, but for the version, which is the stand-in's.</summary>
+    public CheckerSupport? Checker => turns.Approval is null || names.Checker is not CheckerSupport support ? null : support with { CheckedRuntimeVersions = [Version] };
+
+    /// <summary>The same answer to every command, whatever it is: no model is asked. It names the model that a real one would have been.</summary>
+    public async Task<CheckReply?> CheckAsync(CheckRequest request, ITurnHost host, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (turns.Approval is not string approval)
+        {
+            return null;
+        }
+
+        string alias = request.ModelAlias ?? ClaudeCodeProvider.AliasOf(request.Size);
+        IReadOnlyList<ModelInfo> models = await names.ModelsAsync(cancellationToken).ConfigureAwait(false);
+        JsonObject answer = new() { ["does"] = "Whatever it does. No model was asked.", ["answer"] = approval, ["reason"] = "This is a rehearsal and no model was asked." };
+        return new CheckReply(answer.ToJsonString()) { Model = models.FirstOrDefault(model => model.Alias == alias)?.Model };
+    }
 
     public Task<PreflightResult> PreflightAsync(RuntimePin pin, CancellationToken cancellationToken) =>
         Task.FromResult(new PreflightResult(Passed: true, Code: null, WorktreeIsolationChecked: true));
@@ -148,6 +190,12 @@ public sealed class BridgeScriptProvider(IProvider names, ScriptedTurns turns, B
     private async Task<string[]> CommandsAsync(string message, CancellationToken cancellationToken)
     {
         string last = message.TrimEnd().Split('\n')[^1];
+        if (last.IndexOf(ExactlyWords, StringComparison.Ordinal) is >= 0 and int at)
+        {
+            string command = last[(at + ExactlyWords.Length)..];
+            return [command.LastIndexOf(NoteStart, StringComparison.Ordinal) is > 0 and int note ? command[..note] : command];
+        }
+
         return last.StartsWith(DoWord, StringComparison.Ordinal)
             ? await File.ReadAllLinesAsync(Path.Combine(turns.Folder, last[DoWord.Length..] + ".commands"), cancellationToken).ConfigureAwait(false)
             : [];
