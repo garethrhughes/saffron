@@ -908,6 +908,89 @@ public sealed class CardSeenWholeTests : IDisposable
         Accepts("Deny").ShouldBeTrue();
     }
 
+    /// <summary>
+    /// Feature 0047, D-S19 to D-S21: the network card with all it can have, at the narrowest thread of a 960 by 640 window. Neither run button counts until the last point was in view, and
+    /// then each stores its own answer, by a click and by a key: Run without network never the one that gives the network.
+    /// </summary>
+    [Theory]
+    [InlineData("Run without network", false, ApprovalAnswer.AllowOnce)]
+    [InlineData("Run without network", true, ApprovalAnswer.AllowOnce)]
+    [InlineData("Allow with network", false, ApprovalAnswer.AllowWithNetwork)]
+    [InlineData("Allow with network", true, ApprovalAnswer.AllowWithNetwork)]
+    public async Task Each_run_button_of_the_network_card_waits_for_every_point_and_stores_its_own_answer(string button, bool byKey, ApprovalAnswer answer)
+    {
+        (_width, _height) = (560, 90);
+        Opened("every point");
+        Settle();
+        double point = _harness.Ui.Run(() => TopOf(Descendants().OfType<Label>().Single(label => label.Text?.StartsWith("abstract sockets", StringComparison.Ordinal) == true)));
+        for (double at = 0; at < point - _height; at += 60)
+        {
+            ScrollTo(at);
+            Frames();
+        }
+
+        ScrollTo(point - _height);
+        Settle();
+        Line().ShouldBe(OutOfView);
+        Presses(button).ShouldAllBe(answered => !answered);
+
+        // At 960 by 640 a thread's place is this high at least, and shows it in two views.
+        _height = 300;
+        _harness.Ui.Run(() => { Arrange(); return true; });
+        SeeAll();
+        ScrollTo(double.MaxValue);
+        Settle();
+        Line().ShouldBeNull();
+        (byKey ? PressByKey(button, began: true) : Press(button)).ShouldBeTrue();
+        await _harness.Ui.Until(() => _harness.World.Threads.Answers.Count == 1);
+        _harness.World.Threads.Answers.Single().Answer.ShouldBe(answer);
+    }
+
+    /// <summary>D-S20: all of the network card in one view counts once a frame is painted 250 ms after the first, and not a millisecond before; time with no frame counts for nothing.</summary>
+    [Theory]
+    [InlineData(249, false)]
+    [InlineData(250, true)]
+    public void The_network_cards_run_buttons_are_held_until_all_of_it_was_there_for_250_ms(int milliseconds, bool counts)
+    {
+        TimeSpan frame = TimeSpan.FromMilliseconds(16);
+        _height = 900;
+        Opened("every point");
+        Lay();
+        Paint();
+        long first = _harness.Time.GetTimestamp();
+
+        // Painting a frame takes the clock on by one.
+        _harness.Time.Advance(TimeSpan.FromMilliseconds(milliseconds) - frame);
+        Paint();
+        _harness.Time.GetElapsedTime(first).ShouldBe(TimeSpan.FromMilliseconds(milliseconds));
+        _harness.Time.Advance(CardPointerGuard.Length);
+
+        _harness.Ui.Run(() => ((ApprovalCardRow)_thread.Rows.Rows[^1]).Sight.IsWhole).ShouldBe(counts);
+        Accepts("Run without network").ShouldBe(counts);
+        Accepts("Allow with network").ShouldBe(counts);
+
+        void Paint() => _harness.Ui.Run(() =>
+        {
+            _harness.Keyboard.Paint();
+            return true;
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Deny_on_the_network_card_is_never_held_and_denies(bool byKey)
+    {
+        (_width, _height) = (560, 300);
+        Opened("every point");
+        ScrollTo(double.MaxValue);
+        Settle();
+
+        (byKey ? PressByKey("Deny", began: true) : Press("Deny")).ShouldBeTrue();
+        await _harness.Ui.Until(() => _harness.World.Threads.Answers.Count == 1);
+        _harness.World.Threads.Answers.Single().Answer.ShouldBe(ApprovalAnswer.Deny);
+    }
+
     private (ThreadViewModel, VirtualList) NewView() =>
         (new ThreadViewModel(_harness.Services, Id, memory: _memory), new VirtualList { RowTemplate = new LaidOutRows(), Post = _posted.Add, TopInset = 20 });
 
@@ -952,6 +1035,15 @@ public sealed class CardSeenWholeTests : IDisposable
         "short" => new ApprovalChanged(Exact(50) with { Input = "npm install" }),
         "wrapped" => new ApprovalChanged(Exact(50) with { Input = new string('x', 5_000) }),
         "network" => new ApprovalChanged(Exact(50) with { Offer = ApprovalOfferKind.Network }),
+        "every point" => new ApprovalChanged(Exact(50) with
+        {
+            Input = "npm ci",
+            Reason = "msw isn't in the lockfile yet.",
+            StartFolder = "src/web",
+            RuleSentence = string.Empty,
+            Offer = ApprovalOfferKind.Network,
+            ReachesAbstractSockets = true,
+        }),
         "project" => new ApprovalChanged(Exact(50) with { Offer = ApprovalOfferKind.ForThread }),
         "allowance" => new ApprovalChanged(Exact(50) with { Offer = ApprovalOfferKind.None, Allowance = ThreadAllowance.Reading }),
         "call" => new ApprovalChanged(Exact(50) with { Offer = ApprovalOfferKind.None, Connection = new ConnectionAsk("notes", "add_note", OffersThread: true, OffersAccept: true) { Description = "Adds a note." } }),
@@ -1085,16 +1177,18 @@ public sealed class CardSeenWholeTests : IDisposable
 
     private ReadBox[] Boxes() => _harness.Ui.Run(() => Descendants().OfType<ReadBox>().Where(box => box.IsVisible).ToArray());
 
-    private double TopOf(ReadBox box) => _harness.Ui.Run(() =>
+    private double TopOf(ReadBox box) => _harness.Ui.Run(() => TopOf(box.Pane));
+
+    private double TopOf(VisualElement part)
     {
         double y = CardTopNow();
-        for (Element? at = box.Pane; at is VisualElement element && !ReferenceEquals(element, _list.LastRow!.Value.View); at = at.Parent)
+        for (Element? at = part; at is VisualElement element && !ReferenceEquals(element, _list.LastRow!.Value.View); at = at.Parent)
         {
             y += element.Y;
         }
 
         return y;
-    });
+    }
 
     private void ScrollBox(ReadBox box, double y) => _harness.Ui.Run(() =>
     {

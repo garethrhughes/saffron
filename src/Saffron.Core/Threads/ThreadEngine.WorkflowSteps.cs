@@ -124,7 +124,7 @@ internal sealed partial class ThreadEngine
         string callId = "run-" + Guid.CreateVersion7(time.GetUtcNow()).ToString("N");
         if (unavailable is not null)
         {
-            KeepSandboxTail(entry, callId, check.ForUserOnly);
+            SayInRow(entry, callId, RowWords.Of(unavailable, check.Detail));
         }
 
         PermissionRequest request = new(
@@ -165,7 +165,7 @@ internal sealed partial class ThreadEngine
         if (result.SandboxFailure is string reason)
         {
             notices.SandboxRefused(reason);
-            KeepSandboxTail(entry, callId, result.ForUserOnly);
+            SayInRow(entry, callId, RowWords.Of(reason, result.Detail));
             await CloseToolCallAsync(entry, stepExecutionId, new ToolResult(callId, ToolOutcome.Failed, SandboxMessages.For(reason), OmittedBlocks: 0)).ConfigureAwait(false);
             RunStepEnded(logger, "not_started", exitCode: -1, outputChars: 0);
             return new Failed(RunErrorKind.RunFailed, Retryable: true, RetryAfter: null, reason);
@@ -177,7 +177,11 @@ internal sealed partial class ThreadEngine
             entry.CommandResults[callId] = result;
         }
 
-        KeepSandboxTail(entry, callId, result.StatusUnknown ? CommandRunner.StatusUnknownNote : null);
+        if (result.StatusUnknown)
+        {
+            SayInRow(entry, callId, EndUnknown);
+        }
+
         await CloseToolCallAsync(entry, stepExecutionId, new ToolResult(callId, result.IsError ? ToolOutcome.Failed : ToolOutcome.Succeeded, result.ForModel, OmittedBlocks: 0, result.ExitCode))
             .ConfigureAwait(false);
         // Feature 0028, round 2: a cut tail's first line may be a part of one, and its failures are not all known.

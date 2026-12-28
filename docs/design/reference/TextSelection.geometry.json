@@ -92,7 +92,7 @@
    "label": "CopyCtrl CCopy as MarkdownSelect allCtrl A",
    "x": 757,
    "y": 650.5,
-   "w": 236,
+   "w": 240,
    "h": 117.5
   },
   {
@@ -100,7 +100,7 @@
    "label": "CopyCtrl C",
    "x": 764,
    "y": 657.5,
-   "w": 222,
+   "w": 226,
    "h": 31
   },
   {
@@ -108,7 +108,7 @@
    "label": "Copy as Markdown",
    "x": 764,
    "y": 688,
-   "w": 222,
+   "w": 226,
    "h": 31
   },
   {
@@ -116,39 +116,39 @@
    "label": "Select allCtrl A",
    "x": 764,
    "y": 730,
-   "w": 222,
+   "w": 226,
    "h": 31
   },
   {
    "tag": "div",
    "label": "Copy commandCopy outputSelect allCtrl A",
-   "x": 1013,
+   "x": 1017,
    "y": 650.5,
-   "w": 236,
+   "w": 240,
    "h": 117.5
   },
   {
    "tag": "div",
    "label": "Copy command",
-   "x": 1020,
+   "x": 1024,
    "y": 657.5,
-   "w": 222,
+   "w": 226,
    "h": 31
   },
   {
    "tag": "div",
    "label": "Copy output",
-   "x": 1020,
+   "x": 1024,
    "y": 688,
-   "w": 222,
+   "w": 226,
    "h": 31
   },
   {
    "tag": "div",
    "label": "Select allCtrl A",
-   "x": 1020,
+   "x": 1024,
    "y": 730,
-   "w": 222,
+   "w": 226,
    "h": 31
   },
   {
@@ -156,7 +156,7 @@
    "label": "Copy replyCopy reply as MarkdownSelect allCtrl A",
    "x": 757,
    "y": 810,
-   "w": 236,
+   "w": 240,
    "h": 117.5
   },
   {
@@ -164,7 +164,7 @@
    "label": "Copy reply",
    "x": 764,
    "y": 817,
-   "w": 222,
+   "w": 226,
    "h": 31
   },
   {
@@ -172,7 +172,7 @@
    "label": "Copy reply as Markdown",
    "x": 764,
    "y": 847.5,
-   "w": 222,
+   "w": 226,
    "h": 31
   },
   {
@@ -180,7 +180,7 @@
    "label": "Select allCtrl A",
    "x": 764,
    "y": 889.5,
-   "w": 222,
+   "w": 226,
    "h": 31
   },
   {

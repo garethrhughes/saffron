@@ -56,8 +56,8 @@ when it becomes a point (DQ-405).
 
 - **DQ-396. As built**, the roles as in the frame. `term-danger` is 85% `danger` over `title-ink`; it is now in `tokens.css`. Blue and
   cyan are the same in flexoki, which is that theme's own choice.
-- **DQ-401. Change.** A bright colour is 80% of its plain role over `title-ink`. The lowest is 5.0 to 1 on `term-bg` (red in
-  flexoki). Bright white is `title-ink`. Bright black is `text-secondary`, as built, in a shell only.
+- **DQ-401. Change.** A bright colour is 80% of its plain role over `title-ink`. The lowest is 5.8 to 1 on `term-bg`, as measured in
+  the build. Bright white is `title-ink`. Bright black is `text-secondary`, as built, in a shell only.
 - In a command's tab the brights change too, but bright black stays plain text. The quiet ink there is Saffron's own, for the
   command's line, the end line and "The rest of the output wasn't kept.", so a printed line can't look like one of them.
 - **One ink for selected lines. As built**, `title-ink`. Red on the selection has 2.8 to 1 in dark. `WsTerminal` is corrected.

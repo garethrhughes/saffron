@@ -548,6 +548,15 @@
       "x": 0,
       "y": 0,
       "expand": "fill"
+    },
+    "BuildAnswers.dc.html": {
+      "h": 1870,
+      "page": "answers13",
+      "title": "What building the answers brought up",
+      "w": 1440,
+      "x": 0,
+      "y": 0,
+      "expand": "fill"
     }
   },
   "createdOnFiles": {
@@ -626,7 +635,9 @@
     "toolrows-heading",
     "tr-0",
     "textselect-heading",
-    "ts-0"
+    "ts-0",
+    "answers13-heading",
+    "a13-0"
   ],
   "notes": {
     "a-0": {
@@ -1177,6 +1188,23 @@
       "w": 440,
       "x": 1560,
       "y": 0
+    },
+    "answers13-heading": {
+      "kind": "title1",
+      "maxW": 1440,
+      "page": "answers13",
+      "text": "What building the answers brought up: DQ-412 to DQ-485",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "a13-0": {
+      "fill": "blue",
+      "page": "answers13",
+      "text": "Build note: Every answer is in docs/design/DELTA-2026-12-28-build-questions.md by question number. An answer sheet, for those that need a picture. Corrected with it: ManyThreads, StagesDetails, TerminalDrawer, TerminalMessages, TextSelection, ToolRows, WsTerminal and RunView.",
+      "w": 440,
+      "x": 1560,
+      "y": 0
     }
   },
   "order": [
@@ -1243,7 +1271,8 @@
     "ManyThreads.dc.html",
     "ReplyMarkdown.dc.html",
     "ToolRows.dc.html",
-    "TextSelection.dc.html"
+    "TextSelection.dc.html",
+    "BuildAnswers.dc.html"
   ],
   "pages": [
     {
@@ -1317,6 +1346,10 @@
     {
       "id": "textselect",
       "name": "Selecting text"
+    },
+    {
+      "id": "answers13",
+      "name": "Answers 2026-12-28"
     }
   ],
   "title": "Saffron: agent workbench"

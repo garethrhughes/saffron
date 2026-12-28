@@ -34,6 +34,18 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>The design id of a command row's network label (feature 0024, AC-6; DQ-231).</summary>
     public const string ToolNetworkId = "span:tool-network";
 
+    /// <summary>The design id of the pill it is in.</summary>
+    public const string ToolNetworkPillId = "div:tool-network-pill";
+
+    /// <summary>The design ids of what Saffron says of a command it didn't run (CommandRows, DQ-228): what is in the way, and what to do.</summary>
+    public const string ToolWhyId = "div:tool-why";
+    public const string ToolWhatToDoId = "div:tool-what-to-do";
+
+    /// <summary>The design ids of the opened output's box, its foot (DQ-226), and all of what Saffron said in its place.</summary>
+    public const string ToolOutputId = "div:tool-output";
+    public const string ToolOutputFootId = "div:tool-output-foot";
+    public const string ToolReasonId = "div:tool-reason";
+
     /// <summary>Feature 0025, AC-10 (DQ-233): each "Reached" and "Refused" line under a command row.</summary>
     public const string ToolReachedId = "span:tool-reached";
 
@@ -99,8 +111,9 @@ public sealed partial class TranscriptRowTemplate
         private readonly SelectableLabel _name;
         private readonly SelectableLabel _target;
 
-        // Feature 0024, AC-6 (DQ-231, PLACEHOLDER look): beside the command, in the status word's Geist Mono and secondary ink.
+        // Feature 0024, AC-6 (CommandRows, DQ-231): a pill in Geist, so that it can't be read as part of the command.
         private readonly SelectableLabel _network;
+        private readonly Border _networkPill;
         private readonly Grid _targetCell = new()
         {
             ColumnSpacing = 0,
@@ -112,8 +125,13 @@ public sealed partial class TranscriptRowTemplate
         private readonly SelectableLabel _tail;
         private readonly SelectableLabel _tail2;
 
-        // Feature 0025, AC-10 (DQ-233, PLACEHOLDER look): the registry lines, in the tail's style, after the tail; feature 0034,
-        // AC-9 (DQ-238, PLACEHOLDER look): the project command's source first, in the same style.
+        // CommandRows, DQ-228: what Saffron says of a command it didn't run, in Geist, in the tail's place.
+        private readonly SelectableLabel _whyFirst;
+        private readonly SelectableLabel _whySecond;
+        private readonly VerticalStackLayout _whyBlock;
+
+        // Feature 0025, AC-10 (DQ-233): the registry lines, in the tail's style, after the tail; feature 0034,
+        // AC-9 (DQ-238): the project command's source first, in the same style.
         private readonly SelectableLabel _source;
         private readonly SelectableLabel _reached;
         private readonly SelectableLabel _refused;
@@ -124,6 +142,10 @@ public sealed partial class TranscriptRowTemplate
             RowDefinitions = [new RowDefinition(0), new RowDefinition(Metrics.ToolBox.TailLineHeight), new RowDefinition(Metrics.ToolBox.TailLineHeight)],
             IsVisible = false,
         };
+        private readonly Grid _outputParts;
+        private readonly Border _foot;
+        private readonly SelectableLabel _footWords;
+        private readonly SelectableLabel _reason;
         private VerticalStackLayout? _boxes;
         private SelectableLabel? _allowedBy;
         private ReadBox? _input;
@@ -135,7 +157,11 @@ public sealed partial class TranscriptRowTemplate
             _inThread = inThread;
             _name = ToolText("Color.Ok", LineBreakMode.TailTruncation, inThread);
             _target = ToolText("Color.TextPrimary", LineBreakMode.HeadTruncation, inThread);
-            _network = ToolText("Color.TextSecondary", LineBreakMode.NoWrap, inThread, TextStyles.ToolStatus);
+            _network = ToolText("Color.TextSecondary", LineBreakMode.NoWrap, inThread, TextStyles.Pill);
+            _whyFirst = ToolText("Color.TextPrimary", LineBreakMode.WordWrap, inThread, TextStyles.SaidWrap);
+            _whySecond = ToolText("Color.TextSecondary", LineBreakMode.WordWrap, inThread, TextStyles.SaidWrap);
+            _reason = ToolText("Color.TextPrimary", LineBreakMode.WordWrap, inThread, TextStyles.StepWrap);
+            _footWords = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, inThread, TextStyles.WordLabel);
             _status = ToolText("Color.TextSecondary", LineBreakMode.NoWrap, inThread, TextStyles.ToolStatus);
             _tail = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, inThread, TextStyles.ToolTail);
             _tail2 = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, inThread, TextStyles.ToolTail);
@@ -180,18 +206,34 @@ public sealed partial class TranscriptRowTemplate
             };
             _lines.Add(_name, 0, 0);
             _network.Text = RunSentences.NetworkLabel;
-            _network.Margin = new Thickness(Metrics.ToolBox.ColumnGap, 0, 0, 0);
-            _network.IsVisible = false;
-            _network.TranslationY = Metrics.ToolBox.StatusDrop;
+            _network.HorizontalTextAlignment = TextAlignment.Center;
             DesignId.SetId(_network, ToolNetworkId);
             AutomationProperties.SetIsInAccessibleTree(_network, false);
+            _networkPill = new Border
+            {
+                StrokeThickness = 0,
+                StrokeShape = new RoundRectangle { CornerRadius = Metrics.FullyRounded },
+                Padding = new Thickness(0, Metrics.ToolBox.PillPaddingVertical),
+                Margin = new Thickness(Metrics.ToolBox.ColumnGap, 0, 0, 0),
+                WidthRequest = Metrics.ToolBox.PillWidth,
+                VerticalOptions = LayoutOptions.Center,
+                IsVisible = false,
+                Content = _network,
+            };
+            _networkPill.SetDynamicResource(BackgroundColorProperty, "Color.SurfaceRaised");
+            DesignId.SetId(_networkPill, ToolNetworkPillId);
             _targetCell.Add(_target, 0, 0);
-            _targetCell.Add(_network, 1, 0);
+            _targetCell.Add(_networkPill, 1, 0);
             _lines.Add(_targetCell, 1, 0);
             _outcome = new HorizontalStackLayout { Spacing = Metrics.ToolBox.StatusMarkGap, TranslationY = Metrics.ToolBox.StatusDrop, Children = { _workingDot, _waitingDiamond, _status } };
             _lines.Add(_outcome, 2, 0);
             _lines.Add(_tailBlock, 0, 1);
             Grid.SetColumnSpan(_tailBlock, 3);
+            DesignId.SetId(_whyFirst, ToolWhyId);
+            DesignId.SetId(_whySecond, ToolWhatToDoId);
+            _whyBlock = new VerticalStackLayout { Margin = new Thickness(Metrics.ToolBox.TailIndent, Metrics.ToolBox.Gap, 0, 0), IsVisible = false, Children = { _whyFirst, _whySecond } };
+            _lines.Add(_whyBlock, 0, 1);
+            Grid.SetColumnSpan(_whyBlock, 3);
             DesignId.SetId(_reached, ToolReachedId);
             DesignId.SetId(_refused, ToolRefusedId);
             DesignId.SetId(_source, ToolSourceId);
@@ -209,16 +251,31 @@ public sealed partial class TranscriptRowTemplate
 
             // AC-4: the opened output is one text region in the accessible tree, named for its command.
             AutomationProperties.SetIsInAccessibleTree(_output, true);
+            _output.Margin = new Thickness(Metrics.ToolBox.OutputPaddingHorizontal, Metrics.ToolBox.OutputPaddingVertical);
+            _reason.Margin = _output.Margin;
+            DesignId.SetId(_reason, ToolReasonId);
+            _footWords.Text = RunSentences.OutputCut;
+            _footWords.HeightRequest = Metrics.ToolBox.OutputFootLine;
+            BoxView footRule = new() { HeightRequest = Metrics.ToolBox.OutputBorder, VerticalOptions = LayoutOptions.Start, InputTransparent = true };
+            footRule.SetDynamicResource(BoxView.ColorProperty, "Color.BorderColor");
+            _foot = new Border { StrokeThickness = 0, IsVisible = false, Content = new Grid { Children = { footRule, _footWords } } };
+            _footWords.Margin = new Thickness(Metrics.ToolBox.OutputPaddingHorizontal, Metrics.ToolBox.OutputBorder + Metrics.ToolBox.OutputFootPadding, Metrics.ToolBox.OutputPaddingHorizontal, Metrics.ToolBox.OutputFootPadding);
+            DesignId.SetId(_foot, ToolOutputFootId);
+            _outputParts = new Grid { RowSpacing = 0, RowDefinitions = [new RowDefinition(GridLength.Star), new RowDefinition(0)] };
+            _outputParts.Add(_output, 0, 0);
+            _outputParts.Add(_reason, 0, 0);
+            _outputParts.Add(_foot, 0, 1);
             _outputBox = new Border
             {
                 StrokeThickness = Metrics.ToolBox.OutputBorder,
                 StrokeShape = new RoundRectangle { CornerRadius = Metrics.ToolBox.OutputRadius },
-                Padding = Metrics.ToolBox.OutputPadding,
-                Margin = new Thickness(Metrics.ToolBox.TailIndent, Metrics.ToolBox.Gap, 0, 0),
+                Margin = new Thickness(Metrics.ToolBox.TailIndent, Metrics.ToolBox.Gap + Metrics.ToolBox.OutputMarginTop, 0, Metrics.ToolBox.OutputMarginBottom),
                 IsVisible = false,
-                Content = _output,
+                Content = _outputParts,
             };
+            DesignId.SetId(_outputBox, ToolOutputId);
             _outputBox.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
+            _outputBox.SetDynamicResource(BackgroundColorProperty, "Color.Surface");
             _body = new Grid
             {
                 RowSpacing = 0,
@@ -285,7 +342,7 @@ public sealed partial class TranscriptRowTemplate
             _name.SetDynamicResource(Label.TextColorProperty, _row.NameColourRole);
 
             // DQ-30: a path keeps its file name when even its shortest cut is too long; a command is cut at its end.
-            _target.LineBreakMode = _row.Kind == Contracts.Threads.ToolKind.File ? LineBreakMode.HeadTruncation : LineBreakMode.TailTruncation;
+            _target.LineBreakMode = CallTexts.IsPath(_row) ? LineBreakMode.HeadTruncation : LineBreakMode.TailTruncation;
             ToolTipProperties.SetText(_target, _row.Target);
             ShowTexts();
             ShowStatus(_row);
@@ -301,12 +358,17 @@ public sealed partial class TranscriptRowTemplate
             .. new (int Part, SelectableLabel? Label)[]
             {
                 (CallTexts.Name, _name), (CallTexts.Target, _target), (CallTexts.Network, _network), (CallTexts.Status, _status), (CallTexts.Tail, _tail), (CallTexts.Tail + 1, _tail2),
-                (CallTexts.Source, _source), (CallTexts.Registries, _reached), (CallTexts.Registries + 1, _refused), (CallTexts.AllowedBy, _row.IsMeasured ? _allowedBy : null),
-            }.Where(text => text.Label is { IsVisible: true }).Select(text => PartLabel.Of(text.Part, text.Label!)),
-            .. !_row.IsMeasured ? Lines : _input is null || _result is null ? [] : _input.Texts.Concat(_result.Texts),
+                (CallTexts.Tail, _row.Why is null ? null : _whyFirst), (CallTexts.Tail + 1, _row.Why is null ? null : _whySecond),
+                (CallTexts.Source, _source), (CallTexts.Registries, _reached), (CallTexts.Registries + 1, _refused), (CallTexts.AllowedBy, _row.HasBoxes ? _allowedBy : null), (CallTexts.Reason, _row.OpenReason is null ? null : _reason),
+            }.Where(text => text.Label is { IsVisible: true } && IsShown(text.Label)).Select(text => PartLabel.Of(text.Part, text.Label!)),
+            .. !_row.HasBoxes ? Lines : _input is null || _result is null ? [] : _input.Texts.Concat(_result.Texts),
+            .. _row.HasFoot ? [PartLabel.Of(CallTexts.Foot, _footWords)] : Array.Empty<PartLabel>(),
         ];
 
-        public IEnumerable<ISelectionBox> Boxes => _row is { IsMeasured: true } && _input is not null && _result is not null ? [_input, _result] : _output.IsVisible ? [this] : [];
+        // The network's word is in its pill, which is what is shown or not.
+        private bool IsShown(SelectableLabel label) => !ReferenceEquals(label, _network) || _networkPill.IsVisible;
+
+        public IEnumerable<ISelectionBox> Boxes => _row is { HasBoxes: true } && _input is not null && _result is not null ? [_input, _result] : _output.IsVisible ? [this] : [];
 
         View ISelectionBox.Pane => _output;
 
@@ -369,17 +431,22 @@ public sealed partial class TranscriptRowTemplate
                 return;
             }
 
-            _target.Text = CallTexts.TargetOf(row, Width);
+            ShowInTwoInks(_target, CallTexts.TargetOf(row, Width), row.SearchedAt, null, "Color.TextSecondary");
+            (_whyFirst.Text, _whySecond.Text) = (row.WhyFirst, row.WhySecond);
             Show(_source, row.SourceLine, CallTexts.UnderOf);
             IReadOnlyList<string> tail = row.TailLines;
             Show(_tail, tail.Count > 0 ? tail[0] : string.Empty, CallTexts.TailOf);
             Show(_tail2, tail.Count > 1 ? tail[1] : string.Empty, CallTexts.TailOf);
             IReadOnlyList<string> registries = row.RegistryLines;
-            Show(_reached, registries.Count > 0 ? registries[0] : string.Empty, CallTexts.UnderOf);
-            Show(_refused, registries.Count > 1 ? registries[1] : string.Empty, CallTexts.UnderOf);
+            ShowHosts(_reached, registries.Count > 0 ? registries[0] : string.Empty);
+            ShowHosts(_refused, registries.Count > 1 ? registries[1] : string.Empty);
             this.Draw(row.Selected);
 
             void Show(Label label, string line, Func<string, double, string> cut) => label.Text = Width > 0 ? cut(line, Width) : line;
+
+            // DQ-233: "Refused:" in warn, its names not; the first line is that one when nothing was reached.
+            void ShowHosts(Label label, string line) => ShowInTwoInks(
+                label, Width > 0 ? CallTexts.UnderOf(line, Width) : line, line.StartsWith(RunSentences.RegistriesRefused, StringComparison.Ordinal) ? RunSentences.RegistriesRefused.TrimEnd().Length : 0, "Color.Warn", null);
         }
 
         private void OnRowChanged(object? sender, PropertyChangedEventArgs args)
@@ -391,7 +458,7 @@ public sealed partial class TranscriptRowTemplate
 
             switch (args.PropertyName)
             {
-                case nameof(ToolCallRow.Status) or nameof(ToolCallRow.Tail) or nameof(ToolCallRow.Decision) or nameof(ToolCallRow.TailLines) or nameof(ToolCallRow.Network)
+                case nameof(ToolCallRow.Status) or nameof(ToolCallRow.Tail) or nameof(ToolCallRow.Why) or nameof(ToolCallRow.Decision) or nameof(ToolCallRow.TailLines) or nameof(ToolCallRow.Network)
                     or nameof(ToolCallRow.Registries) or nameof(ToolCallRow.OffersTerminal) or nameof(ToolCallRow.CallEnd):
                     ShowStatus(_row);
                     ShowOutput(_row);
@@ -422,7 +489,7 @@ public sealed partial class TranscriptRowTemplate
             _outcome.Margin = new Thickness(link, 0, 0, 0);
             ShowTerminal(row);
             _targetCell.ColumnDefinitions[1].Width = row.NetworkWidth;
-            _network.IsVisible = row.Network;
+            _networkPill.IsVisible = row.Network;
             _status.Text = row.StatusText;
             _status.SetDynamicResource(Label.TextColorProperty, row.StatusColourRole);
             _workingDot.IsVisible = row.StatusMark == ToolStatusMark.Working;
@@ -440,7 +507,9 @@ public sealed partial class TranscriptRowTemplate
             }
 
             _tailBlock.IsVisible = tail.Count > 0;
-            _lines.RowDefinitions[1].Height = row.TailHeight;
+            _whyBlock.IsVisible = row.Why is not null;
+            _whySecond.IsVisible = row.WhySecond.Length > 0;
+            _lines.RowDefinitions[1].Height = row.Why is not null ? GridLength.Auto : row.TailHeight;
 
             bool sourced = row.SourceLine.Length > 0;
             _source.IsVisible = sourced;
@@ -457,7 +526,7 @@ public sealed partial class TranscriptRowTemplate
             _registryBlock.IsVisible = sourced || registries.Count > 0;
             _lines.RowDefinitions[2].Height = row.UnderHeight;
             ShowTexts();
-            _body.RowDefinitions[0].Height = Metrics.ToolBox.LineHeight + row.TailHeight + row.UnderHeight;
+            _body.RowDefinitions[0].Height = row.Why is not null ? GridLength.Auto : Metrics.ToolBox.LineHeight + row.TailHeight + row.UnderHeight;
             SemanticProperties.SetDescription(this, row.AccessibleName);
             if (_button is not null)
             {
@@ -540,10 +609,17 @@ public sealed partial class TranscriptRowTemplate
         private void ShowOutput(ToolCallRow row)
         {
             ShowBoxes(row);
-            bool open = row.IsOpen && !row.IsMeasured;
-            _outputBox.IsVisible = open;
+            bool open = row.ShowsLines;
+            string? reason = row.OpenReason;
+            _outputBox.IsVisible = open || reason is not null;
             _output.IsVisible = open;
-            _body.RowDefinitions[1].Height = row.IsMeasured ? GridLength.Auto : row.OutputHeight;
+            _reason.IsVisible = reason is not null;
+            _reason.Text = reason ?? string.Empty;
+            SemanticProperties.SetDescription(_reason, reason is null ? null : $"{row.OutputDescription}: {reason}");
+            _foot.IsVisible = row.HasFoot;
+            _outputParts.RowDefinitions[0].Height = open ? GridLength.Star : GridLength.Auto;
+            _outputParts.RowDefinitions[1].Height = row.HasFoot ? Metrics.ToolBox.OutputFootHeight : 0;
+            _body.RowDefinitions[1].Height = row.HasBoxes || reason is not null ? GridLength.Auto : row.OutputHeight;
             if (!open)
             {
                 _output.Source = null;
@@ -565,7 +641,7 @@ public sealed partial class TranscriptRowTemplate
         {
             if (_boxes is null)
             {
-                if (!row.IsMeasured)
+                if (!row.HasBoxes)
                 {
                     return;
                 }
@@ -584,10 +660,10 @@ public sealed partial class TranscriptRowTemplate
                 _body.Add(_boxes, 0, 1);
             }
 
-            _boxes.IsVisible = row.IsMeasured;
+            _boxes.IsVisible = row.HasBoxes;
             _allowedBy!.Text = row.AllowedBy;
             _allowedBy.IsVisible = row.AllowedBy.Length > 0;
-            (MarkedText input, MarkedText result) = row.IsMeasured && row.Boxes is { Input: { } given, Result: { } got } ? (given, got) : (MarkedText.Empty, MarkedText.Empty);
+            (MarkedText input, MarkedText result) = row.HasBoxes && row.Boxes is { Input: { } given, Result: { } got } ? (given, got) : (MarkedText.Empty, MarkedText.Empty);
             _input!.Show(RunSentences.InputHeading, input, RunSentences.InputName(input.Text.Length), RunSentences.CopyInput, row.CopyText);
             _result!.Show(RunSentences.ResultHeading, result, RunSentences.ResultName(result.Text.Length), RunSentences.CopyResult, row.CopyText);
             this.Draw(row.Selected);
@@ -604,7 +680,7 @@ public sealed partial class TranscriptRowTemplate
             _box.Margin = new Thickness(0, top ? 0 : -Metrics.ToolBox.Overlap, 0, 0);
             _fill.StrokeShape = Corners(top ? inner : 0, bottom ? inner : 0);
             _fill.Margin = new Thickness(Metrics.ToolBox.Border, top ? Metrics.ToolBox.Border : -Metrics.ToolBox.FillOverlap, Metrics.ToolBox.Border, bottom ? Metrics.ToolBox.Border : 0);
-            _body.Padding = new Thickness(Metrics.ToolBox.SideInset, row.Top, Metrics.ToolBox.SideInset, !row.IsMeasured ? 0 : bottom ? row.Bottom - Metrics.ToolBox.GapUnder : Metrics.ToolBox.GapUnderBoxes);
+            _body.Padding = new Thickness(Metrics.ToolBox.SideInset, row.Top, Metrics.ToolBox.SideInset, !row.IsMeasured ? 0 : bottom ? row.Bottom - Metrics.ToolBox.GapUnder : row.HasBoxes ? Metrics.ToolBox.GapUnderBoxes : row.Bottom);
             Padding = new Thickness(Metrics.Transcript.PaddingHorizontal, 0, Metrics.Transcript.PaddingHorizontal, bottom ? Metrics.ToolBox.GapUnder : 0);
             HeightRequest = row.IsMeasured ? -1 : row.Height;
         }

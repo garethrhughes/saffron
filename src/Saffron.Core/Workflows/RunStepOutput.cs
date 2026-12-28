@@ -111,7 +111,7 @@ public static class RunStepOutput
     /// </summary>
     private const int FirstCodeOfACutRun = 124;
 
-    // PLACEHOLDER wording (DQ-270): why a check was not judged against its baseline. Saffron's own fixed words, never the output's.
+    // (DQ-270): why a check was not judged against its baseline. Saffron's own fixed words, never the output's.
     private const string NotJudged = " Not judged against the baseline: ";
     private const string RunCutShort = "the run may have been cut short";
     private const string OutputTooLong = "its output was too long to keep whole";

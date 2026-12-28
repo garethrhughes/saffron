@@ -102,8 +102,9 @@ public sealed class DecisionWordsTests : IAsyncDisposable
 
         ToolCallItem live = view.ToolCalls.ShouldHaveSingleItem();
         (live.Status, live.Decision).ShouldBe((ToolCallStatus.Refused, ToolCallDecision.None));
-        // Delta 2026-12-07, Transcript: the row's tail is Saffron's own sentence, never what the agent is told.
-        live.Tail.ShouldBe("Saffron makes commits and pushes itself. Agents can't.");
+        // Feature 0047, D-2: the row draws Saffron's own sentence, never what the agent is told; opened, it shows that.
+        live.Why.ShouldBe(new WhyLines("Saffron makes commits and pushes itself. Agents can't."));
+        live.Tail.ShouldBe(PermissionMessages.GitPublish);
         later.ToolCalls.ShouldHaveSingleItem().ShouldBe(live);
         _fixture.Column("SELECT json_extract(payload_json, '$.outcome') FROM event WHERE kind = 'tool_result'").ShouldBe(["refused"]);
     }
@@ -111,7 +112,7 @@ public sealed class DecisionWordsTests : IAsyncDisposable
     [Fact]
     public async Task A_git_command_saffron_cannot_read_is_refused_with_saffrons_own_tail()
     {
-        // Review 0001, design answers m-3: the row's tail is Saffron's sentence, not the agent's instruction to run git alone.
+        // Review 0001, design answers m-3: the row draws Saffron's sentence, not the agent's instruction to run git alone.
         await _fixture.StartAsync();
         FakeAsk ask = FakeAsk.Command("c1", "git branch x");
         _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(Started(ask)).Ask(ask).Emit(new ToolResult("c1", ToolOutcome.Denied, "refused", 0)).Emit(new TurnCompleted()));
@@ -121,8 +122,8 @@ public sealed class DecisionWordsTests : IAsyncDisposable
 
         ToolCallItem refused = view.ToolCalls.ShouldHaveSingleItem();
         refused.Status.ShouldBe(ToolCallStatus.Refused);
-        refused.Tail.ShouldBe(PermissionRules.GitUnsureTail);
-        refused.Tail!.ShouldNotContain("Run git on its own");
+        refused.Why.ShouldBe(new WhyLines("Saffron couldn't tell what this command does with git, so it didn't run it."));
+        refused.Tail.ShouldBe(PermissionMessages.GitUnsure);
     }
 
     [Fact]

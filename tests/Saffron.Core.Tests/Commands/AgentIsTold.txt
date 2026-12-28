@@ -1,0 +1,63 @@
+Cause BwrapMissing: bubblewrap (bwrap) isn't installed.
+Cause BwrapTooOld: the installed bubblewrap (bwrap) is too old.
+Cause FolderTooLarge: Saffron could not check the project folder for sockets: it holds more than 1,000,000 files or folders nested deeper than 256.
+Cause GitFolderUnsafe: Saffron didn't run this command: it couldn't protect every git repository inside this thread's folder. A .git in it is a link, can't be read, or has a name Saffron can't use. The file tools still work.
+Cause HomeUnknown: Saffron doesn't know the home folder, so it can't hide it.
+Cause HostSocketUnsafe: Saffron didn't run this command: it couldn't be sure of keeping it from other programs' sockets on this computer. Other commands may still run, and this one can be tried again. If it is refused again, don't keep trying in this turn; the file tools still work.
+Cause HostSocketsClosing: Saffron didn't run this command: other programs' sockets on this computer kept closing while it was starting. Commands can still run; try it again.
+Cause NamespacesOff: the system doesn't allow user namespaces.
+Cause NetworkSelfTestNeverEnds: Saffron didn't run this command with the network: the check of its sandbox for network runs keeps running out of time. It runs again with the first network run 5 minutes after the last check. Run it without the network; other commands and the file tools still work.
+Cause ProtectedPathUnsafe: a protected folder in this thread's folder is a link, missing or moved.
+Cause ReferencesElsewhere: Saffron didn't run this command: a git repository here keeps its branches outside its git folder (extensions.refStorage with a path), where Saffron can't protect them. The file tools still work.
+Cause ScopeUnavailable: Saffron couldn't keep a network run from this computer's desktop sockets.
+Cause ScopeWrapperWritable: Saffron's own files are in a folder commands can write.
+Cause SeccompMissing: libseccomp isn't installed, or is too old.
+Cause SelfTestFailed: Saffron's sandbox failed its check.
+Cause SelfTestNeverEnds: Saffron didn't run this command: the check of its sandbox keeps running out of time. It runs again with the first command 5 minutes after the last check. Don't try commands again before then; the file tools still work.
+Cause SelfTestTimedOut: Saffron didn't run this command: the check of its sandbox took too long, which can happen when this computer is very busy. Try it again.
+Cause StartFailed: Saffron's sandbox couldn't start.
+Cause TooManyGitFolders: Saffron didn't run this command: this thread's folder holds more git repositories than Saffron can protect (about 500). The file tools still work.
+Cause UnsupportedPlatform: Saffron doesn't run agent commands on this system yet.
+Cause another: Saffron's sandbox couldn't start.
+For BwrapMissing: Commands can't run on this machine: bubblewrap (bwrap) isn't installed. Saffron did not run it. Don't try commands again in this turn; the file tools still work.
+For BwrapTooOld: Commands can't run on this machine: the installed bubblewrap (bwrap) is too old. Saffron did not run it. Don't try commands again in this turn; the file tools still work.
+For FolderTooLarge: Saffron could not check the project folder for sockets: it holds more than 1,000,000 files or folders nested deeper than 256.
+For GitFolderUnsafe: Saffron didn't run this command: it couldn't protect every git repository inside this thread's folder. A .git in it is a link, can't be read, or has a name Saffron can't use. The file tools still work.
+For HomeUnknown: Commands can't run on this machine: Saffron doesn't know the home folder, so it can't hide it. Saffron did not run it. Don't try commands again in this turn; the file tools still work.
+For HostSocketUnsafe: Saffron didn't run this command: it couldn't be sure of keeping it from other programs' sockets on this computer. Other commands may still run, and this one can be tried again. If it is refused again, don't keep trying in this turn; the file tools still work.
+For HostSocketsClosing: Saffron didn't run this command: other programs' sockets on this computer kept closing while it was starting. Commands can still run; try it again.
+For NamespacesOff: Commands can't run on this machine: the system doesn't allow user namespaces. Saffron did not run it. Don't try commands again in this turn; the file tools still work.
+For NetworkSelfTestNeverEnds: Saffron didn't run this command with the network: the check of its sandbox for network runs keeps running out of time. It runs again with the first network run 5 minutes after the last check. Run it without the network; other commands and the file tools still work.
+For ProtectedPathUnsafe: Saffron didn't run this command: a protected folder in this thread's folder (its .git, or the git hooks folder) is a link, or is missing where the repository's settings name it. Saffron needs a real folder there; the file tools still work.
+For ReferencesElsewhere: Saffron didn't run this command: a git repository here keeps its branches outside its git folder (extensions.refStorage with a path), where Saffron can't protect them. The file tools still work.
+For ScopeUnavailable: Saffron didn't run this command with the network: it couldn't keep the run from this computer's desktop sockets. Run it without the network; other commands and the file tools still work.
+For ScopeWrapperWritable: Saffron didn't run this command with the network: Saffron's own files are in a folder commands can write, so it can't start a network run safely. Run it without the network; other commands and the file tools still work.
+For SeccompMissing: Commands can't run on this machine: libseccomp isn't installed, or is too old. Saffron did not run it. Don't try commands again in this turn; the file tools still work.
+For SelfTestFailed: Commands can't run on this machine: Saffron's sandbox failed its check. Saffron did not run it. Don't try commands again in this turn; the file tools still work.
+For SelfTestNeverEnds: Saffron didn't run this command: the check of its sandbox keeps running out of time. It runs again with the first command 5 minutes after the last check. Don't try commands again before then; the file tools still work.
+For SelfTestTimedOut: Saffron didn't run this command: the check of its sandbox took too long, which can happen when this computer is very busy. Try it again.
+For StartFailed: Commands can't run on this machine: Saffron's sandbox couldn't start. Saffron did not run it. Don't try commands again in this turn; the file tools still work.
+For TooManyGitFolders: Saffron didn't run this command: this thread's folder holds more git repositories than Saffron can protect (about 500). The file tools still work.
+For UnsupportedPlatform: Commands can't run on this machine: Saffron doesn't run agent commands on this system yet. Saffron did not run it. Don't try commands again in this turn; the file tools still work.
+For another: Commands can't run on this machine: Saffron's sandbox couldn't start. Saffron did not run it. Don't try commands again in this turn; the file tools still work.
+Permission Background: Background commands are not available in this thread. Run it in the foreground.
+Permission ConnectionCallCutOff: The call was sent and may have taken effect. Don't make it again before you have checked.
+Permission ConnectionCallRepeated: Saffron has already had this call. Nothing was sent again.
+Permission ConnectionInputTooLong: The input is too long for the user to read before they answer, so they weren't asked. Nothing was sent. Send less at once.
+Permission Denied: The user denied this.
+Permission Expired: The agent stopped waiting.
+Permission GitDir: The repository's git folder is out of an agent's reach in Saffron.
+Permission GitDirSearch: This search would reach a git folder, which is out of an agent's reach in Saffron. Name file types in it, as in **/*.cs, or search a folder that holds no git folder.
+Permission GitPublish: Saffron never lets an agent commit, push or open a pull request. Leave your changes in the folder; the user publishes them.
+Permission GitUnsure: Saffron could not tell what this command does with git, so it did not run. Run git on its own as `git <subcommand> …`, with nothing around it.
+Permission LeavesWorkingFolder: Saffron refused this command: it leaves the project folder. Commands run inside the project folder; use paths inside it.
+Permission NotGranted: This tool is not available in this thread.
+Permission NotRecorded: Saffron could not record your answer, so nothing ran.
+Permission OutsideFolder: That path is outside this thread's folder.
+Permission Protected: That file is kept by the tool runtime and cannot be changed.
+Permission RequestNotSaved: Saffron couldn't save this request, so it didn't run.
+Permission SearchUnproven: Saffron hasn't checked this version of Claude Code for this kind of search, so it was refused. Name file types in it, as in **/*.cs.
+Permission Stopped: The thread was stopped.
+Permission Unsandboxed: Commands cannot run outside the sandbox in this thread.
+Ran without the network: Ran without the network: the user chose to run this command without it.
+Status unknown: Saffron couldn't read how this command ended, so it doesn't count as passed. Run it again.

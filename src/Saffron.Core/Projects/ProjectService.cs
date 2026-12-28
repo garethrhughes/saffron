@@ -204,7 +204,7 @@ internal sealed partial class ProjectService(
         }
 
         DateTimeOffset now = time.GetUtcNow();
-        await store.WriteAsync(new WriteCommand([new DeleteProject(project.Id), new SetDraft("project:" + project.Id, string.Empty, now)], Flush: true), cancellationToken).ConfigureAwait(false);
+        await store.WriteAsync(new WriteCommand([new DeleteProject(project.Id), new SetDraft("project:" + project.Id, string.Empty, now), new SetSetting(Commits.PushSwitches.MyCheckoutPrefix + project.Id, ValueJson: null, now)], Flush: true), cancellationToken).ConfigureAwait(false);
         lock (catalog.Gate)
         {
             _projects.Remove(project);
@@ -330,17 +330,30 @@ internal sealed partial class ProjectService(
     /// </summary>
     private async Task DetectAndStoreAsync(ProjectRecord project, CancellationToken cancellationToken)
     {
-        ProjectCommandDetection detection;
+        if (await DetectAsync(project, cancellationToken).ConfigureAwait(false) is { } found)
+        {
+            await StoreDetectedAsync(project, found, namesInLog: true, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>What the detector finds in the project's folder; null when it failed. Stores nothing.</summary>
+    internal async Task<ProjectCommandDetection?> DetectAsync(ProjectRecord project, CancellationToken cancellationToken)
+    {
         try
         {
-            detection = await detector.DetectAsync(project.Path, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+            return await detector.DetectAsync(project.Path, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
             DetectionFailed(logger, "detect", failure.GetType().Name);
-            return;
+            return null;
         }
+    }
 
+    /// <summary>Puts what was found in place of what was detected before, whatever the fingerprint; false when it could not be written, and what was stored is then as it was.</summary>
+    /// <param name="namesInLog">False when Settings asked: no name is logged then (D-S9).</param>
+    internal async Task<bool> StoreDetectedAsync(ProjectRecord project, ProjectCommandDetection detection, bool namesInLog, CancellationToken cancellationToken)
+    {
         List<ProjectCommandLine> usable = [];
         foreach (ProjectCommandLine command in detection.Commands)
         {
@@ -358,12 +371,13 @@ internal sealed partial class ProjectService(
         catch (StoreWriteException failure)
         {
             DetectionFailed(logger, "store", failure.GetType().Name);
-            return;
+            return false;
         }
 
         string toolchain = ToolchainForLog(detection.Toolchain);
-        string names = string.Join(',', usable.Select(command => command.Name));
+        string names = namesInLog ? string.Join(',', usable.Select(command => command.Name)) : "found again";
         Detected(logger, usable.Count == 0 ? "none" : "detected", toolchain, names, detection.Commands.Count - usable.Count);
+        return true;
     }
 
     /// <summary>The toolchain as the log names it: a short plain word, or "other" for anything else a detector gave.</summary>

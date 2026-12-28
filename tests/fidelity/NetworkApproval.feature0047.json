@@ -1,0 +1,46 @@
+{
+  "frame": "The network card and a row that had the network (no frame)",
+  "note": "Feature 0047, D-5, on the waiting-network fixture (a command allowed with the network, then one asking for it): a REGRESSION GUARD written from the build, since CommandCards draws its card in an answer sheet (NetworkCard compares its buttons). The card leads with Saffron's sentence, then the agent's words, the list of what the network reaches with every point, the hidden folders, and Run without network, Allow with network and Deny. Every y is judged from the lead's top (anchor), as the transcript above sets the card's own y; the row's network pill is judged without its y for the same reason.",
+  "elements": [
+    {
+      "id": "span:tool-network",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "span:card-lead",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "span:card-reason",
+      "anchor": "span:card-lead"
+    },
+    {
+      "id": "div:card-reach",
+      "anchor": "span:card-lead"
+    },
+    {
+      "id": "p:card-hidden",
+      "anchor": "span:card-lead"
+    },
+    {
+      "id": "button:Run without network",
+      "anchor": "span:card-lead"
+    },
+    {
+      "id": "button:Allow with network",
+      "anchor": "span:card-lead"
+    },
+    {
+      "id": "button:Deny",
+      "anchor": "span:card-lead"
+    }
+  ]
+}

@@ -95,6 +95,28 @@ public sealed class RegistrySettingsTests : IAsyncDisposable
         RunPolicy().Registries.ShouldBe([.. RegistryHosts.Defaults, "*.registry.example.org"]);
     }
 
+    /// <summary>
+    /// Feature 0047, D-S11: what was stored before the move to Settings, Sandbox is what that page's two services read: the three keys are written here as they are in a user's
+    /// database, and not through Saffron.
+    /// </summary>
+    [Fact]
+    public async Task What_the_three_settings_held_before_the_move_is_what_the_sandbox_page_reads()
+    {
+        string tools = Path.Combine(_fixture.HomeDirectory!, "tools");
+        Directory.CreateDirectory(tools);
+        await _fixture.StartAsync();
+        _fixture.Execute("INSERT INTO setting (key, value_json, updated_at) VALUES ('sandbox.registry_access', 'false', 0), ('sandbox.registry_hosts', '[\"registry.example.org\"]', 0)");
+        _fixture.Execute($"INSERT INTO setting (key, value_json, updated_at) VALUES ('sandbox.toolchain_folders', '[\"{tools}\"]', 0)");
+        await _fixture.RestartAsync();
+
+        RegistrySettingsList registries = await _fixture.Engine.Registries.ReadAsync(Token);
+        ToolchainList folders = await _fixture.Engine.Toolchains.ReadAsync(Token);
+
+        (registries.On, registries.Defaults, registries.Problem).ShouldBe((false, false, null));
+        registries.Entries.ShouldBe(["registry.example.org"]);
+        (folders.Detected, folders.Folders.ShouldHaveSingleItem().Path).ShouldBe((false, tools));
+    }
+
     [Fact]
     public async Task An_entry_already_listed_is_left_where_it_is()
     {

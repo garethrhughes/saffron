@@ -11,7 +11,7 @@ thread as it should be.
 
 1. **One run of calls is one box**: 1 px `border-color`, corners of 10, fill `term-bg`, padding 10 by 14, 3 between rows. Nothing else is
    between rows: no line, no gap.
-2. **What ends a run** is something drawn: the agent's words, a card, a divider, a step's header. The next call begins a new box, 16 away.
+2. **What ends a run** is something drawn: the agent's words, a card, a divider, a step's header. The next call begins a new box, 14 away.
 3. **What draws nothing doesn't end it.** A reply with no words, or only white space, between two calls takes no room and no place in the
    grouping. While a reply hasn't its first word yet, the box stays whole.
 4. The box is the same while it grows, when a row opens or gets a tail, and after the thread is scrolled away and back.
@@ -23,10 +23,10 @@ the other way round, so that there is nothing to cover:
 
 | Place | Lines | Height, no tail |
 |---|---|---|
-| Only | all four, corners of 10 | 42, then 16 of the thread |
+| Only | all four, corners of 10 | 42, then 14 of the thread |
 | First | top and sides, the top corners | 34 |
 | Middle | sides only | 23 |
-| Last | bottom and sides, the bottom corners | 31, then 16 of the thread |
+| Last | bottom and sides, the bottom corners | 31, then 14 of the thread |
 
 - Fill and sides run the row's whole height, with the 3 under it.
 - **Whole pixels.** A tail line is 17 high, not 17.25. With 17.25 a row after a tail starts between two pixels, and its edges are blurred

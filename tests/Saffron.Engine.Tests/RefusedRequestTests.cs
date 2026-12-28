@@ -60,7 +60,7 @@ public sealed class RefusedRequestTests : IAsyncDisposable
         await RowAsync(rows, ThreadState.Working);
         view.Composer!.Block.ShouldBe(SendBlock.ThreadBusy);
         ToolCallItem row = view.ToolCalls.ShouldHaveSingleItem();
-        (row.Status, row.Tail).ShouldBe((ToolCallStatus.Denied, Tail));
+        (row.Status, row.Tail, row.Why).ShouldBe((ToolCallStatus.Denied, Tail, new WhyLines(Tail, "Ask the agent to try again.")));
         (await Threads.AnswerAsync(thread, requestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.NotPending);
         NothingStoredFor(thread);
         _fixture.Notifier.Showing.ShouldBeEmpty();
@@ -70,7 +70,7 @@ public sealed class RefusedRequestTests : IAsyncDisposable
         // The runtime says the call was denied: the row and the log keep why.
         gate.Release();
         await view.WaitForStateAsync(ThreadState.Done);
-        view.ToolCalls.ShouldHaveSingleItem().Tail.ShouldBe(Tail);
+        (view.ToolCalls.ShouldHaveSingleItem().Tail, view.ToolCalls[0].Why).ShouldBe((Tail, new WhyLines(Tail, "Ask the agent to try again.")));
         _fixture.Column("SELECT json_extract(payload_json, '$.tail') FROM event WHERE kind = 'tool_result'").ShouldBe([Tail]);
     }
 

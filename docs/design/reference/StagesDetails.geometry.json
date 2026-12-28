@@ -100,13 +100,13 @@
    "label": "Architect",
    "x": 170,
    "y": 320,
-   "w": 89,
+   "w": 88.5,
    "h": 25.5
   },
   {
    "tag": "button",
    "label": "Developer",
-   "x": 297,
+   "x": 296.5,
    "y": 320,
    "w": 95,
    "h": 25.5
@@ -204,13 +204,13 @@
    "label": "Architect",
    "x": 170,
    "y": 467,
-   "w": 89,
+   "w": 88.5,
    "h": 25.5
   },
   {
    "tag": "button",
    "label": "Developer",
-   "x": 297,
+   "x": 296.5,
    "y": 467,
    "w": 95,
    "h": 25.5
@@ -409,7 +409,7 @@
   },
   {
    "tag": "button",
-   "label": "Infosecskipped, condition false",
+   "label": "Infosecskipped, branch not taken",
    "x": 80,
    "y": 1227,
    "w": 298,
@@ -580,7 +580,7 @@
    "label": "Built-in agents on the Agents screen",
    "x": 785.5,
    "y": 1931,
-   "w": 244,
+   "w": 243.5,
    "h": 20.5
   },
   {

@@ -6,6 +6,7 @@ using Microsoft.Maui.Platforms.Linux.Gtk4.Handlers;
 using Saffron.Contracts.Shells;
 using Saffron.Platform.Linux.Corrections;
 using Saffron.Platform.Linux.Input;
+using Saffron.Platform.Linux.Windowing;
 
 namespace Saffron.Platform.Linux.Terminal;
 
@@ -609,7 +610,7 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
 
     Task<string?> ITerminalWidget.ReadAsync(bool selected, CancellationToken cancellationToken) => ClipboardText.ReadAsync(ClipboardOf(selected), cancellationToken);
 
-    void ITerminalWidget.Write(bool selected, string text) => ClipboardOf(selected).SetText(text);
+    void ITerminalWidget.Write(bool selected, string text) => ClipboardOf(selected).Write(text);
 
     private Gdk.Clipboard ClipboardOf(bool selected) => selected ? PlatformView.GetDisplay().GetPrimaryClipboard() : PlatformView.GetDisplay().GetClipboard();
 

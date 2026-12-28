@@ -444,6 +444,20 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, string, FileO
         }
     }
 
+    /// <summary>The same file for the user's own page (feature 0047, D-S8): what could be read, or why it couldn't.</summary>
+    internal async Task<Projects.CommandsFileRead> ProjectCommandsForUserAsync(string projectRoot, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(projectRoot);
+        try
+        {
+            return new Projects.CommandsFileRead(await ReadCommandsAsync(new DefinitionRoot(DefinitionRootKind.Project, projectRoot), cancellationToken).ConfigureAwait(false), Problem: null);
+        }
+        catch (DefinitionFormatException exception)
+        {
+            return new Projects.CommandsFileRead(null, exception.Message);
+        }
+    }
+
     /// <summary>Why the commands file in <paramref name="project"/> cannot be used, as an agent may be told it, or null when it can (feature 0038, AC-5 and AC-8).</summary>
     internal async Task<string?> CommandsProblemAsync(DefinitionRoot project, CancellationToken cancellationToken)
     {

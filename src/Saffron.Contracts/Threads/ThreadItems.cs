@@ -278,7 +278,14 @@ public sealed record StepHeaderItem(
     /// changed nothing, or an agent is blocked); null when it did not.
     /// </summary>
     public LoopEndReason? LoopEnd { get; init; }
+
+    /// <summary>Feature 0047, DQ-239: for Saffron's own first step that looks for the project's commands; null for any other.</summary>
+    public CommandSearch? Search { get; init; }
 }
+
+/// <summary>Saffron's own step "Find this project's commands", which has no number and no agent of the user's.</summary>
+/// <param name="Found">How many commands it found, once it ended with an answer; null before, and when it gave none.</param>
+public sealed record CommandSearch(int? Found);
 
 public sealed record RunErrorItem(long Seq, RunErrorKind Kind, bool Retryable, DateTimeOffset? RetryAfter) : ThreadItem(Seq);
 
@@ -314,6 +321,9 @@ public sealed record ToolCallItem(
     /// <summary>Feature 0034, AC-9: for a workflow's run of a project command, where its line came from; null for any other call.</summary>
     public ProjectCommandOrigin? CommandOrigin { get; init; }
 
+    /// <summary>With <see cref="CommandOrigin"/>, the name the project has the command under, hidden characters as codes; null in a log written before feature 0047's round D.</summary>
+    public string? CommandName { get; init; }
+
     /// <summary>Feature 0038, AC-10: for a check of one of Saffron's own files that ended with an answer, which; else none.</summary>
     public FileCheckResult FileCheck { get; init; }
 
@@ -331,6 +341,34 @@ public sealed record ToolCallItem(
     /// other. Its changes arrive as the row's do, with <see cref="ItemReplaced"/>.
     /// </summary>
     public CommandRun? Run { get; init; }
+
+    /// <summary>
+    /// Feature 0047, round D: what Saffron itself says under the row, in place of <see cref="Tail"/>: why it didn't run the call, or that it couldn't read how a command
+    /// ended (<see cref="CommandState.Unknown"/>). Null for any other row: words from a command's output are never here (D-S23).
+    /// </summary>
+    public WhyLines? Why { get; init; }
+
+    /// <summary>Feature 0047, DQ-276: for a search with a filter, its two parts as they are drawn; null for any other call.</summary>
+    public SearchShown? Search { get; init; }
+}
+
+/// <summary>A search's target as its row draws it; <see cref="ToolCallItem.Target"/> has the filter as it was sent. On one line, cleaned, as that is.</summary>
+/// <param name="Pattern">What was searched for.</param>
+/// <param name="Filter">" in " and the filter the agent gave.</param>
+/// <param name="LeavesGitOut">
+/// Saffron had the search leave git folders out, by the adapter's own record that it changed the filter. Never because the agent's own filter reads so (infosec, round D).
+/// </param>
+public sealed record SearchShown(string Pattern, string Filter, bool LeavesGitOut);
+
+/// <summary>
+/// The lines under a row, in Saffron's words, chosen from a reason's code (feature 0047; delta 2026-12-27, commands, item 1): what is in the way, then what to do. The user's
+/// only: the second can hold a path or a process, so nothing that is sent to a provider may read them (D-S24).
+/// </summary>
+/// <param name="Second">Null when there is nothing to do about it, or nothing has been written for the reason.</param>
+public sealed record WhyLines(string First, string? Second = null)
+{
+    /// <summary>Its name alone: a log or an exception must never hold a path.</summary>
+    public override string ToString() => nameof(WhyLines);
 }
 
 /// <summary>Where a call of a connection's tool was broken off (feature 0039, AC-18; feature 0047, item 7).</summary>
@@ -433,6 +471,12 @@ public sealed record ApprovalCard(
 {
     /// <summary>Feature 0039, AC-7: the call is one of a connection's tool, and <see cref="Input"/> exactly what would be sent; null for any other.</summary>
     public ConnectionAsk? Connection { get; init; }
+
+    /// <summary>
+    /// On a network card (<see cref="ApprovalOfferKind.Network"/>): this computer can't keep the run from abstract sockets, such as the display's (ADR 0068, point 10). A fact
+    /// of its own, so that nothing is read out of a sentence (feature 0047, D-S22).
+    /// </summary>
+    public bool ReachesAbstractSockets { get; init; }
 }
 
 /// <summary>
@@ -692,6 +736,9 @@ public sealed record GateCard(
     /// card.
     /// </summary>
     public ProjectCommandOrigin? CheckOrigin { get; init; }
+
+    /// <summary>For <see cref="GateCardKind.CheckFailsBefore"/>, the check's line, drawn safe (DQ-229); null for any other card, and where the copy has none.</summary>
+    public string? CheckLine { get; init; }
 
     /// <summary>Feature 0034, AC-7: for <see cref="GateCardKind.ProjectCommands"/>, the commands it asks the user to accept; empty otherwise.</summary>
     public IReadOnlyList<CommandToAccept> Commands { get; init; } = [];

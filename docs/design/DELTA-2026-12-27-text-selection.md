@@ -16,7 +16,7 @@ pointer, in reading order, across replies, tool calls, cards and dividers.
   opened output; what cards, errors, dividers and step headers say.
 - **Passed over:** labels of buttons, "open in terminal", chips, menus, tabs, marks and icons.
 - **A selection of its own**, by the same rules: the Changes panel (without line numbers and + or -), a file, a stage's detail, a dialog. The
-  terminal keeps what features 0044 and 0045 say. A selection never runs from one of these into another, and the window has one at a time.
+  terminal keeps what features 0044 and 0045 say. A selection never runs from one of these into another, and the window has one at a time, beside the terminal's own (DQ-470).
 
 ## With the pointer and the keys
 
@@ -26,7 +26,7 @@ pointer, in reading order, across replies, tool calls, cards and dividers.
 | Double press | The word. In Geist Mono a path, an option or an address is one word |
 | Triple press | The paragraph, the cell, or the call's line |
 | Shift and press | Moves the nearer end to there |
-| Shift with an arrow | Moves the end that was moved last, by a letter or a line. Starts nothing by itself |
+| Shift with an arrow | Moves the end that was moved last, by a letter or a line. With a paragraph in focus and nothing selected it begins one there (DQ-467) |
 | Ctrl+A (⌘A) | The whole thread, with what isn't on screen. In the message box, its text |
 | Ctrl+C (⌘C) | Copies the window's selection; with none it does nothing |
 | Escape, or a press on text | Lets go of it. Escape does its other work only when nothing is selected |
@@ -52,9 +52,9 @@ a pointer: Tab to it, then the Menu key.
 
 ## What is copied
 
-- **Plain text, as it reads.** An empty line between blocks; "- " and "1. " before items; a call on one line with two spaces between its parts,
+- **Plain text, as it reads.** An empty line between blocks; "- " and "1. " before items, "> " before a quote (DQ-460); a call on one line with two spaces between its parts,
   its lines indented by two; a table's row on one line with tabs between its cells.
-- **Copy as Markdown** gives the source of replies. A block that is only partly selected gives its plain text. Calls are the same as in Copy.
+- **Copy as Markdown** gives the source of replies. A block that is only partly selected gives its plain text. Calls are in a code block (DQ-476).
   Ctrl+C on a table's own stop still copies its Markdown (DQ-367).
 - **What is drawn is what is copied**: a hidden character as its code (`\u{200B}`), and "…" where a row cuts its command.
 - **Copy command** gives the whole command, also when the row cuts it, with codes for hidden characters. The row's tooltip shows the same

@@ -51,7 +51,7 @@ public sealed class NetworkCommandTests : IAsyncDisposable
         {
             ApprovalCard card = view.Approval!;
 
-            (card.Offer, card.Reason, card.RuleSentence).ShouldBe((ApprovalOfferKind.Network, "Install the packages", PermissionRules.NetworkSentence));
+            (card.Offer, card.Reason, card.RuleSentence, card.ReachesAbstractSockets).ShouldBe((ApprovalOfferKind.Network, "Install the packages", string.Empty, false));
         }
     }
 
@@ -200,22 +200,26 @@ public sealed class NetworkCommandTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Where_abstract_sockets_cannot_be_scoped_the_card_says_they_are_reachable_too()
+    public async Task Where_abstract_sockets_cannot_be_scoped_the_card_is_told_so_as_a_fact_of_its_own()
     {
-        // ADR 0068, point 10: on a kernel without Landlock's scope the run goes on, and the card adds one sentence.
+        // ADR 0068, point 10: on a kernel without Landlock's scope the run goes on, and the card says so (feature 0047, D-S22).
         _fixture.CommandSandbox.NetworkRunsScopeAbstractSockets = false;
         (_, ThreadView view, _) = await AskAsync(Networked("c1", "npm ci"));
         await using (view)
         {
-            view.Approval!.RuleSentence.ShouldBe(PermissionRules.NetworkSentence + " " + PermissionRules.NetworkUnscopedSentence);
+            (view.Approval!.ReachesAbstractSockets, view.Approval.RuleSentence).ShouldBe((true, string.Empty));
         }
     }
 
     [Fact]
-    public void The_network_sentence_says_it_may_act_as_you()
+    public async Task An_ordinary_card_never_says_what_the_network_reaches()
     {
-        PermissionRules.NetworkSentence.ShouldBe(
-            "With the network it can reach the internet, your local network and services on this computer, which may let it act as you. The folders the sandbox hides stay hidden.");
+        _fixture.CommandSandbox.NetworkRunsScopeAbstractSockets = false;
+        (_, ThreadView view, _) = await AskAsync(FakeAsk.Command("c1", "npm ci", reason: "Install").Request);
+        await using (view)
+        {
+            view.Approval!.ReachesAbstractSockets.ShouldBeFalse();
+        }
     }
 
     [Fact]

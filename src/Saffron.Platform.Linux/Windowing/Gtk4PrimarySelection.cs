@@ -30,7 +30,7 @@ public sealed class Gtk4PrimarySelection : IPrimarySelection
     public void Take(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        Write(() => _primary?.SetText(text));
+        Write(() => _primary?.Write(text));
     }
 
     public void Clear()

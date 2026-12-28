@@ -79,6 +79,15 @@ public enum TextButtonKind
 
     /// <summary>Save under a field, where nothing beside it warns (docs/design/ConnectionsAdd.dc.html).</summary>
     SmallFilled,
+
+    /// <summary><see cref="SmallRaised"/> in 4 by 9: Detect again, Add (SettingsProjectCommands, SettingsSandbox).</summary>
+    TinyRaised,
+
+    /// <summary><see cref="SmallGhost"/> in 4 by 9: Remove, Change, Clear (SettingsProjectCommands, SettingsSandbox).</summary>
+    TinyGhost,
+
+    /// <summary><see cref="SmallFilled"/> in 4 by 9: Save beside a project's command (SettingsProjectCommands).</summary>
+    TinyFilled,
 }
 
 /// <summary>Where a button's pointer is: what its content's fill follows when the content draws the fill.</summary>
@@ -138,7 +147,7 @@ public static class ButtonStates
         // WorkflowRows (DQ-124): a row that can't be chosen draws its words at 55% itself, so the button stays opaque.
         new(ButtonVariant.PopoverRow, "popover-row", Metrics.Popover.RowRadius, ButtonKind.Transparent, DisabledOpacity: 1),
         // A command row that cannot open (refused or denied) looks as any tool row; off, it is not a tab stop.
-        new(ButtonVariant.CommandRow, "command-row", Metrics.ToolBox.OutputRadius, ButtonKind.Transparent, DisabledOpacity: 1),
+        new(ButtonVariant.CommandRow, "command-row", Metrics.ToolBox.RowRadius, ButtonKind.Transparent, DisabledOpacity: 1),
         new(ButtonVariant.SmallPrimary, "small-primary", Metrics.Terminal.SmallButtonRadius, ButtonKind.Filled),
         new(ButtonVariant.Switch, "switch", Metrics.CommitPanel.SwitchRadius, ButtonKind.Transparent),
     ];
@@ -156,15 +165,18 @@ public static class ButtonStates
         TextButtonKind.SmallGhostDanger => ControlClasses.TextSmallGhostDanger,
         TextButtonKind.SmallGhost => ControlClasses.TextSmallGhost,
         TextButtonKind.SmallFilled => ControlClasses.TextSmallFilled,
+        TextButtonKind.TinyRaised => ControlClasses.TextTinyRaised,
+        TextButtonKind.TinyGhost => ControlClasses.TextTinyGhost,
+        TextButtonKind.TinyFilled => ControlClasses.TextTinyFilled,
         _ => ControlClasses.TextGhostDanger,
     };
 
     /// <summary>The kind of the states table a text-only button follows.</summary>
     public static ButtonKind KindOf(TextButtonKind kind) => kind switch
     {
-        TextButtonKind.Raised or TextButtonKind.SmallRaised => ButtonKind.Raised,
-        TextButtonKind.Ghost or TextButtonKind.GhostWarn or TextButtonKind.Plain or TextButtonKind.SmallGhost => ButtonKind.Transparent,
-        TextButtonKind.Filled or TextButtonKind.SmallFilled => ButtonKind.Filled,
+        TextButtonKind.Raised or TextButtonKind.SmallRaised or TextButtonKind.TinyRaised => ButtonKind.Raised,
+        TextButtonKind.Ghost or TextButtonKind.GhostWarn or TextButtonKind.Plain or TextButtonKind.SmallGhost or TextButtonKind.TinyGhost => ButtonKind.Transparent,
+        TextButtonKind.Filled or TextButtonKind.SmallFilled or TextButtonKind.TinyFilled => ButtonKind.Filled,
         _ => ButtonKind.Danger,
     };
 
