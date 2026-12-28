@@ -24,10 +24,17 @@ public sealed class LinkFace : Grid
     private ContentButton? _button;
 
     public LinkFace(string textStyle = TextStyles.Caption)
+        : this(textStyle, new Label())
+    {
+    }
+
+    /// <param name="words">What its words are drawn in: a text that can be selected with what is around it (feature 0048).</param>
+    internal LinkFace(string textStyle, Label words)
     {
         SetDynamicResource(RestInkProperty, "Color.Link");
         SetDynamicResource(HoverInkProperty, "Color.LinkHover");
-        Words = new Label { VerticalOptions = LayoutOptions.Center };
+        Words = words;
+        Words.VerticalOptions = LayoutOptions.Center;
         Words.SetDynamicResource(StyleProperty, textStyle);
         Underline = new BoxView
         {

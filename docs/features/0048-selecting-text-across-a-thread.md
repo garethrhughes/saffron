@@ -15,10 +15,10 @@ Each part is built, reviewed and merged by itself.
 
 ## Criteria
 
-- **AC-1.** A thread has one selection. Its two ends are places in the content (the item, its part, the letter), never in a view. It runs in reading order through what the delta calls text, and passes over what it names.
+- **AC-1.** Each place has one selection (a thread, the Changes panel, a file, a stage's detail, a dialog), and the window shows one at a time, but for the terminal's (DQ-470). Its two ends are places in the content (the item, its part, the letter), never in a view. It runs in reading order through what the delta calls text, and passes over what it names.
 - **AC-2.** The pointer and keys do what the delta's table says. A press within 8 px opens a row or asks about a link as today; a longer one selects, and opens nothing.
 - **AC-3.** Copy is made from the content, so rows without a view are in it: nothing missing, nothing twice, in the delta's plain form, or as Markdown.
-- **AC-4.** What is copied is the string that is drawn, never the text it was made from. In a command, an output and a card a hidden character is its code (`\u{XXXX}`). In a reply it is U+FFFD, and the joiners, variation selectors and soft hyphens that replies keep are kept. In the user's own message hidden characters are drawn, and so copied, by the reply's rule. A "…" or a cut marker is copied as drawn.
+- **AC-4.** What is copied is the string that is drawn, never the text it was made from. It is as drawn in that place. In a command, an output, and a card's command, input, server description, tool name, folder and reason, a hidden character is its code (`\u{XXXX}`). A diff draws, and gives, its tag. Returned values, a gate's fields, files, commit rows and a remote's name draw U+FFFD. In a reply it is U+FFFD, and the joiners, variation selectors and soft hyphens that replies keep are kept. In the user's own message hidden characters are drawn, and so copied, by the reply's rule. A "…" or a cut marker is copied as drawn.
 - **AC-4a. Copy command** gives the command from `ToolCallItem.Run`, as the approval card drew it, never `Target`: without "$ ", status or output, and with no line end at its end; line ends inside stay as LF. It is offered only for a command that ran or runs, not for one that was denied or refused; that one's text can still be selected. A command too long to be held whole isn't copied in part: the entry is dimmed and says why.
 - **AC-4b. More than was seen.** After a copy that holds a command of several lines, or text that wasn't on screen, Saffron says so where the user looks, such as "Copied 12 lines, more than the row shows." (Infosec offered this or a dialog before each such copy; the line is chosen, as copying runs nothing.)
 - **AC-4c. Copy as Markdown** is made in Core, from the text after hidden characters were replaced, never from the raw message; the UI neither builds nor parses it. Beyond what is drawn it holds only Markdown's own marks, a code block's language, and a link's title and address: the canonical address that the link's dialog shows, copies and opens. A target that can't be opened stays the text that is drawn. A test over replies with comments, raw HTML, reference links, entities and hidden characters checks that every character is drawn, a mark, or one of those three.
@@ -30,8 +30,8 @@ Each part is built, reviewed and merged by itself.
   - A press that began as a selection never presses a button or a link where it ends. A press that began on a button never selects. The second and third press of a double or triple press never press anything.
   - If the pointer's grab breaks, the window loses focus or the button's release is never seen, the drag is over and nothing is pressed.
   - Selecting never moves focus to a card's button. Enter and Space answer a card only when the user has moved focus there. An open menu over a card counts as a cover.
-- **AC-6a.** With a selection, Escape only lets go of it: it doesn't deny a card, close a dialog or panel, or stop a thread. A held Escape does nothing more; the next press does its usual work.
-- **AC-7.** A selection never runs from the thread into a panel, the terminal or a dialog, or back. The terminal keeps the rules of features 0044 and 0045. A password field, a value typed in one, and a part of an imported file shown with Show are never in a selection, in Ctrl+A, in this menu or in the primary selection. In a dialog only Saffron's own labels can be selected. The Settings pages stay as they are and are outside this feature.
+- **AC-6a.** With a selection in the place on top (AC-20), Escape only lets go of it: it doesn't deny a card, close a dialog or panel, or stop a thread. A held Escape does nothing more; the next press does its usual work.
+- **AC-7.** A selection never runs from the thread into a panel, the terminal or a dialog, or back. The terminal keeps the rules of features 0044 and 0045. A password field, a value typed in one, and a part of an imported file shown with Show are never in a selection, in Ctrl+A, in this menu or in the primary selection. In a dialog only what it draws as text can be selected, never a field or its value. The Settings pages stay as they are and are outside this feature.
 - **AC-8.** The clipboard is written only on the user's own copy. Linux's primary selection gets only what the user took by dragging, by a double or triple press or with Shift, once, when the button or key comes up; Ctrl+A doesn't write it. When the selection goes, Saffron clears it if it is still Saffron's. Both get plain text only.
 - **AC-8a.** Nothing selected or copied is stored. No log, exception or `ToString` holds it; an error in copying logs its type only; a screen reader is told a count, never the text. A test with a canary string holds this.
 - **AC-9.** The delta's "To check" list passes, with Ctrl+A in a thread of 5,000 items measured. Nothing but view-state deltas runs on the UI thread.
@@ -65,7 +65,7 @@ Each part is built, reviewed and merged by itself.
 - **AC-6c.** A right-click never presses, opens, answers or starts a drag, and gives no card's button the focus. When the menu closes, focus goes back where it was; if that has gone, to the thread and never to a card's button.
 - **AC-6d.** Escape with the menu open only closes the menu: the selection stays, no card is denied and no thread stops. A held Escape does nothing more.
 - **AC-6e.** The menu closes, and does nothing, when the thread is switched or hidden or a dialog opens.
-- **AC-7a.** In part 2 the menu opens only on the thread's own text and rows. On a card, a dialog, a password field or the terminal, this menu doesn't open.
+- **AC-7a.** Replaced by AC-17 (part 3). In part 2 the menu opened only on the thread's own text and rows, never on a card.
 - **AC-8b.** Opening the menu or choosing an entry never writes the primary selection, and Select all here is the same as Ctrl+A. A right-click outside the selection lets go of it, which clears the primary selection if it is Saffron's; one on the selection changes nothing.
 - **AC-8c.** The entries' names, tooltips and accessible names are fixed words and never hold the text, the command or an address. Why an entry is dimmed is told to a screen reader too. The canary test covers the menu, its notices and the log.
 
@@ -131,10 +131,10 @@ The severity is what breaking one would be.
   - The canary test covers a card's command and input, a returned value, a diff line, a file line, what a stage was given, and a dialog's text and address. It also covers every new record's `ToString`.
 - **AC-26 (Medium). Copy as Markdown from the new rows.** A command, input, returned value, JSON, diff or file goes in a code block under AC-4c.2. A card's other words are escaped under AC-4c.1. AC-4c.5's read-back test includes them.
 
-**What it changes in the criteria above, for part 3**
+**What it changes in the criteria above, for part 3** (their own text above has the changes)
 
 - **Unchanged:** AC-2, 3, 5, 6, 8, 8a, 9, 10; AC-4a with 4a.1 to 4a.3; AC-4b, 4c with 4c.1 to 4c.5, 4d, 4e, 4f, 4g; AC-6b to 6e; AC-8b, 8c. The part 2 rule that a key counts only while its button is in view also stays.
-- **To amend:**
+- **Amended:**
   - **AC-1:** each place has one selection, and the window shows one at a time (apart from DQ-470).
   - **AC-4:** "a card" gives codes only where codes are drawn. Returned values, gate fields, files, commit rows and remotes draw U+FFFD, and a diff draws tags. The rule is "as drawn in that place".
   - **AC-6a:** Escape acts on the place on top (AC-20).

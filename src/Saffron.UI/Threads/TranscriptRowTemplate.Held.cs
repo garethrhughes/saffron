@@ -16,16 +16,18 @@ public sealed partial class TranscriptRowTemplate
         private readonly View _row;
         private readonly CardWatch _watch;
         private readonly View _card;
+        private readonly Action<SelectableLabel> _made;
 
         // Made when they are first needed: a card that fits has none of it.
-        private Label? _text;
+        private SelectableLabel? _text;
         private ContentButton? _show;
 
         /// <param name="row">The card's row view.</param>
         /// <param name="card">Takes the keyboard when the line goes with it.</param>
-        public HeldLine(View row, CardWatch watch, View card)
+        /// <param name="made">Told what the sentence is drawn in, once there is one.</param>
+        public HeldLine(View row, CardWatch watch, View card, Action<SelectableLabel> made)
         {
-            (_row, _watch, _card) = (row, watch, card);
+            (_row, _watch, _card, _made) = (row, watch, card, made);
             ColumnSpacing = Metrics.ApprovalCard.ButtonGap;
             ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)];
             IsVisible = false;
@@ -58,9 +60,9 @@ public sealed partial class TranscriptRowTemplate
 
         private void Make()
         {
-            _text = new() { VerticalOptions = LayoutOptions.Center };
-            _text.SetDynamicResource(StyleProperty, TextStyles.CaptionWrap);
-            _text.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
+            _text = Said(TextStyles.CaptionWrap, "Color.TextPrimary");
+            _text.VerticalOptions = LayoutOptions.Center;
+            _made(_text);
             DesignId.SetId(_text, CardOutOfViewId);
             _show = ApprovalCardView.RaisedButton(RunSentences.ShowUnseen, Spinner());
             SemanticProperties.SetHint(_show, RunSentences.ShowUnseenHint);

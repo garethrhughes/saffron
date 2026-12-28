@@ -9,7 +9,7 @@ using Saffron.UI.Threads;
 namespace Saffron.UI.Selecting;
 
 /// <summary>
-/// What the pointer and the keys do to a thread's selection (feature 0048, AC-2, AC-6 and AC-6a). It answers no card and gives no button the keyboard: a press that is a
+/// What the pointer and the keys do to a thread's selection (feature 0048, AC-2, AC-6, AC-6a and AC-11 to AC-13). It answers no card and gives no button the keyboard: a press that is a
 /// selection is nobody else's, and while one is held the list shows nobody what comes by (<see cref="VirtualList.IsSelecting"/>). UI thread only.
 /// </summary>
 internal sealed partial class ThreadSelector
@@ -345,8 +345,8 @@ internal sealed partial class ThreadSelector
     }
 
     // A press on one is the button's, also when it can't be pressed; the one that is all of a command's row is text as well, and a link's stop lets the pointer through.
-    private bool IsOnButton(View view, IDrawsSelection drawn, Point point) => ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<ContentButton>()
-        .Any(button => !button.InputTransparent && !ReferenceEquals(button, drawn.RowButton) && IsShownIn(button, view) && _screen.BoundsOf(button).Contains(point));
+    private bool IsOnButton(View view, IDrawsSelection drawn, Point point) => ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<View>()
+        .Any(button => button is ContentButton or Button or InputView or CheckBox or Switch && !button.InputTransparent && !ReferenceEquals(button, drawn.RowButton) && IsShownIn(button, view) && _screen.BoundsOf(button).Contains(point));
 
     private static bool IsShownIn(VisualElement part, VisualElement view)
     {
@@ -377,7 +377,7 @@ internal sealed partial class ThreadSelector
 
     private bool OnEscape()
     {
-        if (_thread is not { } thread || Selection is not { } selection)
+        if (_thread is not { } thread || Selection is not { } selection || IsUnderAnother(thread))
         {
             return false;
         }
@@ -421,7 +421,7 @@ internal sealed partial class ThreadSelector
             return true;
         }
 
-        if (_thread is not { } thread || Selection is not { Exists: true } selection || !_list.IsShown || IsStopElsewhere())
+        if (_thread is not { } thread || Selection is not { Exists: true } selection || !_list.IsShown || IsStopElsewhere() || IsUnderAnother(thread))
         {
             return false;
         }
@@ -507,8 +507,10 @@ internal sealed partial class ThreadSelector
 
     // The keys are the thread's: no text or list elsewhere has them, and nothing is open over it that takes keys.
     private bool IsForThread(ThreadViewModel thread) => _list.IsShown && !IsStopElsewhere() && KeyboardFocus.IsInTextInPlatform?.Invoke() != true
-        && thread.Dialogs.Current is null && !thread.IsMoreMenuOpen && !thread.Composer.IsAllowanceListOpen
-        && !thread.TextMenu.IsOpen;
+        && !IsUnderAnother(thread) && !thread.TextMenu.IsOpen;
+
+    // What is on top has the keys (AC-20): a dialog, a menu or a list.
+    private static bool IsUnderAnother(ThreadViewModel thread) => thread.Dialogs.Current is not null || thread.IsMoreMenuOpen || thread.Composer.IsAllowanceListOpen;
 
     private bool IsStopElsewhere()
     {

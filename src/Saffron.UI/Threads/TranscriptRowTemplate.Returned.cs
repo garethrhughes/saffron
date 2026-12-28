@@ -5,6 +5,7 @@ using Microsoft.Maui.Controls.Shapes;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Threads;
 
@@ -21,7 +22,7 @@ public sealed partial class TranscriptRowTemplate
     public const string JsonToggleId = "button:{ } JSON";
 
     /// <summary>One returned field as the returned block draws it, for the Stages detail's Result tab (feature 0018, AC-6).</summary>
-    internal static Grid ReturnedFieldView(ReturnedFieldRow field) => ReturnedRowView.FieldView(field);
+    internal static Grid ReturnedFieldView(ReturnedFieldRow field) => ReturnedRowView.FieldView(field, texts: null);
 
     /// <summary>
     /// The returned block (ThreadReturned): a box on surface-alt, the full width of the transcript. Its header row is
@@ -31,25 +32,21 @@ public sealed partial class TranscriptRowTemplate
     /// secondary; None and Not returned in secondary ink. The toggle swaps the rows for the raw JSON in Geist Mono 12.5,
     /// read-only. Nothing scrolls or is cut: the text wraps.
     /// </summary>
-    private sealed class ReturnedRowView : ContentView
+    private sealed class ReturnedRowView : SaidView
     {
-        private readonly Label _title = new() { VerticalOptions = LayoutOptions.Center };
-        private readonly Label _count = new() { VerticalOptions = LayoutOptions.Center };
         private readonly ContentButton _toggle;
         private readonly VerticalStackLayout _fields = new() { Spacing = 0 };
-        private readonly SelectableLabel _json = Text(TextStyles.Code, "Color.TextPrimary");
         private readonly Label _toggleLabel = new() { Text = ReturnedSentences.JsonToggle, VerticalOptions = LayoutOptions.Center };
         private readonly Border _toggleFace;
         private readonly ContentView _jsonBox;
+        private readonly SelectableLabel _json;
         private ReturnedRow? _row;
 
         public ReturnedRowView()
         {
-            _title.SetDynamicResource(StyleProperty, TextStyles.Eyebrow);
-            _title.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
-            _count.SetDynamicResource(StyleProperty, TextStyles.Caption);
-            _count.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
-
+            SelectableLabel title = Part(ReturnedTexts.TitlePart, Said(TextStyles.Eyebrow, "Color.TextSecondary"));
+            SelectableLabel count = Part(ReturnedTexts.CountPart, Said(TextStyles.Caption, "Color.TextSecondary"));
+            title.VerticalOptions = count.VerticalOptions = LayoutOptions.Center;
             _toggleLabel.SetDynamicResource(StyleProperty, TextStyles.ReturnedToggle);
             _toggleFace = new()
             {
@@ -67,12 +64,13 @@ public sealed partial class TranscriptRowTemplate
                 ColumnSpacing = Metrics.ReturnedBlock.HeaderGap,
                 ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
             };
-            header.Add(_title, 0, 0);
-            header.Add(_count, 1, 0);
+            header.Add(title, 0, 0);
+            header.Add(count, 1, 0);
             header.Add(_toggle, 3, 0);
 
             // DQ-100: one colour, Saffron's own 2-space pretty-printing; a long string breaks anywhere it must, so the block
             // never scrolls or cuts.
+            _json = Drawn(ReturnedTexts.JsonPart, Text(TextStyles.Code, "Color.TextPrimary", inThread: true));
             _json.LineBreakMode = LineBreakMode.CharacterWrap;
             _jsonBox = new ContentView { Padding = Metrics.ReturnedBlock.JsonPadding, Content = _json, IsVisible = false };
             Border box = new()
@@ -104,11 +102,9 @@ public sealed partial class TranscriptRowTemplate
                 row.PropertyChanged += OnRowChanged;
             }
 
-            _title.Text = row?.Title.ToUpperInvariant() ?? string.Empty;
-            _count.Text = row?.CountText ?? string.Empty;
             _toggle.Command = row?.ToggleJsonCommand;
-            _json.Text = row?.Json ?? string.Empty;
             _fields.Children.Clear();
+            List<SelectableLabel> texts = [];
             for (int index = 0; index < (row?.Fields.Count ?? 0); index++)
             {
                 if (index > 0)
@@ -116,11 +112,14 @@ public sealed partial class TranscriptRowTemplate
                     _fields.Children.Add(Rule("Color.BorderLight"));
                 }
 
-                _fields.Children.Add(FieldView(row!.Fields[index]));
+                _fields.Children.Add(FieldView(row!.Fields[index], texts));
             }
+
+            DrawnFrom(ReturnedTexts.Fields, texts);
 
             SemanticProperties.SetDescription(this, row?.AccessibleName);
             ShowJson();
+            Say(row);
         }
 
         private void OnRowChanged(object? sender, PropertyChangedEventArgs args)
@@ -135,8 +134,7 @@ public sealed partial class TranscriptRowTemplate
         {
             bool json = _row?.ShowsJson == true;
             _fields.IsVisible = !json;
-            _jsonBox.IsVisible = json;
-            _json.IsVisible = json;
+            _jsonBox.IsVisible = _json.IsVisible = json;
 
             // On, the Changes button's open look (DQ-100): an accent border and title-ink words.
             _toggleFace.SetDynamicResource(Border.StrokeProperty, json ? "Color.Accent" : "Color.BorderColor");
@@ -151,10 +149,13 @@ public sealed partial class TranscriptRowTemplate
             return rule;
         }
 
-        public static Grid FieldView(ReturnedFieldRow field)
+        /// <param name="texts">Takes its labels in the order they are read, one for each part of the field's text; null where each selects by itself.</param>
+        public static Grid FieldView(ReturnedFieldRow field, List<SelectableLabel>? texts)
         {
             // A name longer than its column wraps: cut, a part of what a card asks about would never be shown (infosec M-4 over feature 0044).
-            Label name = new() { Text = field.Name, LineBreakMode = LineBreakMode.CharacterWrap, StyleClass = [ControlClasses.NoHyphens], Margin = new Thickness(0, Metrics.ReturnedBlock.NameTop, 0, 0) };
+            Label name = texts is null ? new Label { StyleClass = [ControlClasses.NoHyphens] }
+                : Added(new SelectableLabel { IsPartOfSelection = true, StyleClass = [ControlClasses.NoHyphens, ControlClasses.NoStop] }, texts);
+            (name.Text, name.LineBreakMode, name.Margin) = (field.Name, LineBreakMode.CharacterWrap, new Thickness(0, Metrics.ReturnedBlock.NameTop, 0, 0));
             name.SetDynamicResource(StyleProperty, TextStyles.Mono12Wrap);
             name.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
             Grid grid = new()
@@ -164,15 +165,21 @@ public sealed partial class TranscriptRowTemplate
                 ColumnDefinitions = [new ColumnDefinition(Metrics.ReturnedBlock.NameColumn), new ColumnDefinition(GridLength.Star)],
             };
             grid.Add(name, 0, 0);
-            grid.Add(ValueView(field), 1, 0);
+            grid.Add(ValueView(field, texts), 1, 0);
             return grid;
         }
 
-        private static View ValueView(ReturnedFieldRow field)
+        private static SelectableLabel Added(SelectableLabel label, List<SelectableLabel>? texts)
+        {
+            texts?.Add(label);
+            return label;
+        }
+
+        private static View ValueView(ReturnedFieldRow field, List<SelectableLabel>? texts)
         {
             if (field.Placeholder is { } placeholder)
             {
-                Label shown = Text(TextStyles.ReturnedValue, "Color.TextSecondary");
+                Label shown = Added(Text(TextStyles.ReturnedValue, "Color.TextSecondary", texts is not null), texts);
                 shown.Text = placeholder;
                 return shown;
             }
@@ -180,21 +187,21 @@ public sealed partial class TranscriptRowTemplate
             switch (field.Kind)
             {
                 case ReturnedValueKind.Status:
-                    return StatusView(field);
+                    return StatusView(field, texts);
                 case ReturnedValueKind.Objects when field.Objects is { } objects:
-                    return Stack(0, objects.Select(ObjectLine));
+                    return Stack(0, objects.Select(line => ObjectLine(line, texts)));
                 case ReturnedValueKind.Paths when field.Links.Count > 0:
                     // AC-7: each path is a link that opens it read-only in Saffron.
                     return Stack(Metrics.ReturnedBlock.LineGap, [
-                        .. field.Links.Select(link => (View)PathLinkButton.Create(link.Path, link.OpenCommand)),
-                        .. field.LinesAfterLinks.Select(line => (View)Line(TextStyles.ReturnedValue, line))]);
+                        .. field.Links.Select(link => (View)PathLinkButton.Create(link.Path, link.OpenCommand, texts is null ? new Label() : Added(Said(), texts))),
+                        .. field.LinesAfterLinks.Select(line => (View)Line(TextStyles.ReturnedValue, line, texts))]);
                 case ReturnedValueKind.Paths:
-                    return Stack(Metrics.ReturnedBlock.LineGap, field.Lines.Select(line => Line(TextStyles.ReturnedMono, line)));
+                    return Stack(Metrics.ReturnedBlock.LineGap, field.Lines.Select(line => Line(TextStyles.ReturnedMono, line, texts)));
                 case ReturnedValueKind.Value:
                     // Feature 0034, AC-7: the acceptance card's source sentence is a command's note.
-                    return Stack(0, [.. NoteOf(field), .. field.Lines.Select(line => Line(TextStyles.ReturnedMono, line))]);
+                    return Stack(0, [.. NoteOf(field, texts), .. field.Lines.Select(line => Line(TextStyles.ReturnedMono, line, texts))]);
                 default:
-                    return Stack(0, [.. NoteOf(field), .. field.Lines.Select(line => Line(TextStyles.ReturnedValue, line))]);
+                    return Stack(0, [.. NoteOf(field, texts), .. field.Lines.Select(line => Line(TextStyles.ReturnedValue, line, texts))]);
             }
         }
 
@@ -210,30 +217,30 @@ public sealed partial class TranscriptRowTemplate
         }
 
         /// <summary>A field's note, in the secondary ink above its lines (review of c90393f, M2); none when it has none.</summary>
-        private static IEnumerable<View> NoteOf(ReturnedFieldRow field)
+        private static IEnumerable<View> NoteOf(ReturnedFieldRow field, List<SelectableLabel>? texts)
         {
             if (field.Note is not { } note)
             {
                 yield break;
             }
 
-            SelectableLabel label = Line(TextStyles.ReturnedValue, note);
+            SelectableLabel label = Line(TextStyles.ReturnedValue, note, texts);
             label.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
             yield return label;
         }
 
-        private static SelectableLabel Line(string style, string text)
+        private static SelectableLabel Line(string style, string text, List<SelectableLabel>? texts)
         {
-            SelectableLabel label = Text(style, "Color.TextPrimary");
+            SelectableLabel label = Added(Text(style, "Color.TextPrimary", texts is not null), texts);
             label.LineBreakMode = LineBreakMode.CharacterWrap;
             label.Text = text;
             return label;
         }
 
         /// <summary>A one_of value: its meaning's mark, 7 before the word in Geist Mono 12.5, both in the meaning's ink.</summary>
-        private static HorizontalStackLayout StatusView(ReturnedFieldRow field)
+        private static HorizontalStackLayout StatusView(ReturnedFieldRow field, List<SelectableLabel>? texts)
         {
-            SelectableLabel word = Text(TextStyles.ReturnedMono, field.ColourRole);
+            SelectableLabel word = Added(Text(TextStyles.ReturnedMono, field.ColourRole, texts is not null), texts);
             word.Text = field.Lines.Count > 0 ? field.Lines[0] : string.Empty;
             word.VerticalOptions = LayoutOptions.Center;
             HorizontalStackLayout value = new() { Spacing = Metrics.ReturnedBlock.MarkGap, HorizontalOptions = LayoutOptions.Start };
@@ -250,9 +257,9 @@ public sealed partial class TranscriptRowTemplate
         }
 
         /// <summary>One object: "severity: high · file: src/a.ts", the names and dots secondary, a literal value in Geist Mono 12.5.</summary>
-        private static SelectableLabel ObjectLine(IReadOnlyList<ReturnedPair> pairs)
+        private static SelectableLabel ObjectLine(IReadOnlyList<ReturnedPair> pairs, List<SelectableLabel>? texts)
         {
-            SelectableLabel label = Text(TextStyles.ReturnedValue, "Color.TextPrimary");
+            SelectableLabel label = Added(Text(TextStyles.ReturnedValue, "Color.TextPrimary", texts is not null), texts);
             FormattedString line = new();
             for (int index = 0; index < pairs.Count; index++)
             {
@@ -322,35 +329,44 @@ public sealed partial class TranscriptRowTemplate
         return line;
     }
 
-    private static Label DividerWords(string role)
+    private static SelectableLabel DividerWords(string role)
     {
-        Label words = new() { VerticalOptions = LayoutOptions.Center };
-        words.SetDynamicResource(VisualElement.StyleProperty, TextStyles.Caption);
-        words.SetDynamicResource(Label.TextColorProperty, role);
+        SelectableLabel words = Said(TextStyles.Caption, role);
+        words.VerticalOptions = LayoutOptions.Center;
+        return words;
+    }
+
+    /// <summary>A name or a time in a divider, in Geist Mono 11.</summary>
+    private static SelectableLabel DividerMono()
+    {
+        SelectableLabel mono = Said(TextStyles.Mono11, "Color.TextSecondary");
+        mono.VerticalOptions = LayoutOptions.Center;
+        return mono;
+    }
+
+    private static SelectableLabel OnOneLine(SelectableLabel words)
+    {
+        (words.LineBreakMode, words.MaxLines) = (LineBreakMode.TailTruncation, 1);
         return words;
     }
 
     /// <summary>Asked again (ThreadReturned): the Retried divider's look with the sentence in place of "Retried".</summary>
-    private sealed class AskedAgainRowView : ContentView
+    private sealed class AskedAgainRowView : SaidView
     {
-        private readonly Label _text = DividerWords("Color.TextSecondary");
-        private readonly Label _time = new();
-
         public AskedAgainRowView()
         {
             Microsoft.Maui.Controls.Shapes.Path icon = TranscriptIcon(IconPaths.Retry, Metrics.RetriedRow.IconSize, Metrics.RetriedRow.IconStroke, "Color.TextSecondary");
             AutomationProperties.SetIsInAccessibleTree(this, true);
             Padding = Metrics.Transcript.RowPadding;
-            Content = DividerLine(icon, [_text], _time);
+            Content = DividerLine(icon, [Part(DividerTexts.Words, DividerWords("Color.TextSecondary"))], Part(DividerTexts.Time, Said()));
         }
 
         protected override void OnBindingContextChanged()
         {
             base.OnBindingContextChanged();
             AskedAgainRow? row = BindingContext as AskedAgainRow;
-            _text.Text = row?.Text ?? string.Empty;
-            _time.Text = row?.Time ?? string.Empty;
             SemanticProperties.SetDescription(this, row?.AccessibleName);
+            Say(row);
         }
     }
 
@@ -358,23 +374,25 @@ public sealed partial class TranscriptRowTemplate
     /// A connection, or some of its tools, a turn went without (ConnectionsUse, "When one is left out"): as the row below, with the link to where it is put right. A
     /// sentence too long for the line takes the rule's room and wraps: its reason is never cut.
     /// </summary>
-    private sealed class ConnectionLeftOutRowView : ContentView
+    private sealed class ConnectionLeftOutRowView : SaidView
     {
         private const int TextColumn = 1;
         private const int RuleColumn = 3;
 
-        private readonly Label _text = DividerWords("Color.Warn");
+        private readonly SelectableLabel _text;
         private readonly LinkFace _open = new(TextStyles.CaptionMedium);
         private readonly ContentButton _openButton;
-        private readonly Label _time = new();
+        private readonly SelectableLabel _time;
         private readonly Grid _line;
         private readonly View _icon;
         private double _whole;
 
         public ConnectionLeftOutRowView()
         {
+            _text = Part(DividerTexts.Words, DividerWords("Color.Warn"));
+            _time = Part(DividerTexts.Time, Said());
             _text.LineBreakMode = LineBreakMode.CharacterWrap;
-            _text.StyleClass = [ControlClasses.NoHyphens];
+            _text.StyleClass = [ControlClasses.NoHyphens, ControlClasses.NoStop];
             _openButton = new ContentButton { Variant = ButtonVariant.Link, Content = _open };
             _icon = TranscriptIcon(IconPaths.Warn, Metrics.NotRecordedRow.IconSize, Metrics.NotRecordedRow.IconStroke, "Color.Warn");
             AutomationProperties.SetIsInAccessibleTree(this, true);
@@ -386,14 +404,13 @@ public sealed partial class TranscriptRowTemplate
         {
             base.OnBindingContextChanged();
             ConnectionLeftOutRow? row = BindingContext as ConnectionLeftOutRow;
-            _text.Text = row?.Text ?? string.Empty;
-            _time.Text = row?.Time ?? string.Empty;
             _open.Text = row?.LinkText ?? string.Empty;
             _openButton.Command = row?.OpenCommand;
             _openButton.IsVisible = row?.OpenCommand is not null;
             SemanticProperties.SetDescription(_openButton, row?.LinkName);
             SemanticProperties.SetDescription(this, row?.AccessibleName);
             _whole = 0;
+            Say(row);
         }
 
         protected override Size MeasureOverride(double widthConstraint, double heightConstraint)
@@ -434,12 +451,10 @@ public sealed partial class TranscriptRowTemplate
     /// A turn whose changes weren't recorded (ChangesPanel, DQ-75): the warn triangle and the sentence in warn, Why drawn as
     /// a link (DQ-101), which opens the Changes panel; the rule; the time.
     /// </summary>
-    private sealed class ChangesNotRecordedRowView : ContentView
+    private sealed class ChangesNotRecordedRowView : SaidView
     {
-        private readonly Label _text = DividerWords("Color.Warn");
         private readonly LinkFace _why = new() { VerticalOptions = LayoutOptions.Center };
         private readonly ContentButton _whyButton;
-        private readonly Label _time = new();
 
         public ChangesNotRecordedRowView()
         {
@@ -447,44 +462,35 @@ public sealed partial class TranscriptRowTemplate
             Microsoft.Maui.Controls.Shapes.Path icon = TranscriptIcon(IconPaths.Warn, Metrics.NotRecordedRow.IconSize, Metrics.NotRecordedRow.IconStroke, "Color.Warn");
             AutomationProperties.SetIsInAccessibleTree(this, true);
             Padding = Metrics.Transcript.RowPadding;
-            Content = DividerLine(icon, [_text, _whyButton], _time);
+            Content = DividerLine(icon, [Part(DividerTexts.Words, DividerWords("Color.Warn")), _whyButton], Part(DividerTexts.Time, Said()));
         }
 
         protected override void OnBindingContextChanged()
         {
             base.OnBindingContextChanged();
             ChangesNotRecordedRow? row = BindingContext as ChangesNotRecordedRow;
-            _text.Text = row?.Text ?? string.Empty;
             _why.Text = row?.WhyLabel ?? string.Empty;
             _whyButton.Command = row?.WhyCommand;
             SemanticProperties.SetDescription(_whyButton, row is null ? null : $"{row.WhyLabel}: open Changes");
-            _time.Text = row?.Time ?? string.Empty;
             SemanticProperties.SetDescription(this, row?.AccessibleName);
+            Say(row);
         }
     }
 
     /// <summary>A commit (feature 0020, AC-7; DQ-217): the tick in ok, "Committed a1b2c3d" and the first line, the branch in mono, the marks in warn; the rule; the time.</summary>
-    private sealed class CommitRowView : ContentView
+    private sealed class CommitRowView : SaidView
     {
-        private readonly Label _committed = DividerWords("Color.TitleInk");
-        private readonly Label _firstLine = DividerWords("Color.TextSecondary");
-        private readonly Label _branch = new() { VerticalOptions = LayoutOptions.Center };
-        private readonly Label _marks = DividerWords("Color.Warn");
-        private readonly Label _time = new();
-        private readonly Label _steps = DividerWords("Color.TextSecondary");
         private readonly Grid _note;
 
         public CommitRowView()
         {
-            _branch.SetDynamicResource(VisualElement.StyleProperty, TextStyles.Mono11);
-            _branch.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
-            _branch.LineBreakMode = LineBreakMode.MiddleTruncation;
-            _branch.MaximumWidthRequest = Metrics.CommitRow.BranchMostWidth;
-            _firstLine.LineBreakMode = LineBreakMode.TailTruncation;
-            _firstLine.MaxLines = 1;
-            _time.VerticalOptions = LayoutOptions.Center;
-            _time.SetDynamicResource(VisualElement.StyleProperty, TextStyles.Mono11);
-            _time.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            // Cut in the text (DividerTexts); the labels cut only what couldn't be reckoned.
+            SelectableLabel firstLine = OnOneLine(Part(DividerTexts.More, DividerWords("Color.TextSecondary")));
+            SelectableLabel branch = Part(DividerTexts.Third, DividerMono());
+            branch.LineBreakMode = LineBreakMode.MiddleTruncation;
+            branch.MaximumWidthRequest = Metrics.CommitRow.BranchMostWidth;
+            SelectableLabel marks = Part(DividerTexts.Note, DividerWords("Color.Warn"));
+            SelectableLabel time = Part(DividerTexts.Time, DividerMono());
             Microsoft.Maui.Controls.Shapes.Path icon = TranscriptIcon(IconPaths.Check, Metrics.RetriedRow.IconSize, Metrics.RetriedRow.IconStroke, "Color.Ok");
             AutomationProperties.SetIsInAccessibleTree(this, true);
             Padding = Metrics.Transcript.RowPadding;
@@ -492,95 +498,74 @@ public sealed partial class TranscriptRowTemplate
             // The first line takes the room the rest leave and is cut at its end; the branch (at most 200) and the time keep their
             // width, so a long message never pushes them out of the column (reviewer of stream B, Major 3).
             Grid line = new() { ColumnSpacing = Metrics.RetriedRow.Gap };
-            View[] parts = [icon, _committed, _firstLine, _branch, _time];
+            View[] parts = [icon, Part(DividerTexts.Words, DividerWords("Color.TitleInk")), firstLine, branch, time];
             foreach (View part in parts)
             {
-                line.ColumnDefinitions.Add(new ColumnDefinition(part == _firstLine ? GridLength.Star : GridLength.Auto));
+                line.ColumnDefinitions.Add(new ColumnDefinition(part == firstLine ? GridLength.Star : GridLength.Auto));
                 line.Add(part, line.ColumnDefinitions.Count - 1, 0);
             }
 
             // Under the line, where a Retried divider puts its note: the marks, then the steps-ran summary (AC-7), cut at its end.
-            _steps.LineBreakMode = LineBreakMode.TailTruncation;
-            _steps.MaxLines = 1;
+            SelectableLabel steps = OnOneLine(Part(DividerTexts.NoteMore, DividerWords("Color.TextSecondary")));
             Grid note = new() { ColumnSpacing = Metrics.RetriedRow.Gap, Margin = new Thickness(Metrics.RetriedRow.NoteIndent, Metrics.RetriedRow.NoteGap, 0, 0) };
             note.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
             note.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-            note.Add(_marks, 0, 0);
-            note.Add(_steps, 1, 0);
+            note.Add(marks, 0, 0);
+            note.Add(steps, 1, 0);
             _note = note;
             Content = new VerticalStackLayout { Children = { line, note } };
 
             // For the geometry guard of a commit row with its longest content (commit-row-long).
             DesignId.SetId(line, "div:commit row");
-            DesignId.SetId(_firstLine, "span:commit first line");
-            DesignId.SetId(_branch, "span:commit branch");
-            DesignId.SetId(_marks, "span:commit marks");
-            DesignId.SetId(_time, "span:commit time");
-            DesignId.SetId(_steps, "span:commit steps");
+            DesignId.SetId(firstLine, "span:commit first line");
+            DesignId.SetId(branch, "span:commit branch");
+            DesignId.SetId(marks, "span:commit marks");
+            DesignId.SetId(time, "span:commit time");
+            DesignId.SetId(steps, "span:commit steps");
         }
 
         protected override void OnBindingContextChanged()
         {
             base.OnBindingContextChanged();
             CommitRow? row = BindingContext as CommitRow;
-            _committed.Text = row?.Committed ?? string.Empty;
-            _firstLine.Text = row?.FirstLine ?? string.Empty;
-            _branch.Text = row?.Branch ?? string.Empty;
-            _marks.Text = row?.Marks ?? string.Empty;
-            _marks.IsVisible = _marks.Text.Length > 0;
-            _time.Text = row?.Time ?? string.Empty;
-            _steps.Text = row?.Steps ?? string.Empty;
-            _steps.IsVisible = _steps.Text.Length > 0;
-            _note.IsVisible = _marks.IsVisible || _steps.IsVisible;
+            _note.IsVisible = row is { Marks.Length: > 0 } or { Steps.Length: > 0 };
             SemanticProperties.SetDescription(this, row?.AccessibleName);
+            Say(row);
         }
     }
 
     /// <summary>A push (feature 0035, AC-11; DQ-245): the up arrow in ok, "Pushed to origin as saffron/…", the short commit in mono, the time.</summary>
-    private sealed class PushRowView : ContentView
+    private sealed class PushRowView : SaidView
     {
-        private readonly Label _pushed = DividerWords("Color.TitleInk");
-        private readonly Label _commit = new() { VerticalOptions = LayoutOptions.Center };
-        private readonly Label _marks = DividerWords("Color.Warn");
-        private readonly Label _time = new() { VerticalOptions = LayoutOptions.Center };
-
         public PushRowView()
         {
-            _pushed.LineBreakMode = LineBreakMode.TailTruncation;
-            _pushed.MaxLines = 1;
-            _commit.SetDynamicResource(VisualElement.StyleProperty, TextStyles.Mono11);
-            _commit.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
-            _time.SetDynamicResource(VisualElement.StyleProperty, TextStyles.Mono11);
-            _time.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            SelectableLabel pushed = OnOneLine(Part(DividerTexts.Words, DividerWords("Color.TitleInk")));
+            SelectableLabel marks = Part(DividerTexts.Note, DividerWords("Color.Warn"));
             Microsoft.Maui.Controls.Shapes.Path icon = TranscriptIcon(IconPaths.Send, Metrics.RetriedRow.IconSize, Metrics.RetriedRow.IconStroke, "Color.Ok");
             AutomationProperties.SetIsInAccessibleTree(this, true);
             Padding = Metrics.Transcript.RowPadding;
 
             // The sentence takes the room the rest leave and is cut at its end, as the commit row's first line is.
             Grid line = new() { ColumnSpacing = Metrics.RetriedRow.Gap };
-            View[] parts = [icon, _pushed, _commit, _time];
-            _marks.Margin = new Thickness(Metrics.RetriedRow.NoteIndent, Metrics.RetriedRow.NoteGap, 0, 0);
+            View[] parts = [icon, pushed, Part(DividerTexts.More, DividerMono()), Part(DividerTexts.Time, DividerMono())];
+            marks.Margin = new Thickness(Metrics.RetriedRow.NoteIndent, Metrics.RetriedRow.NoteGap, 0, 0);
             foreach (View part in parts)
             {
-                line.ColumnDefinitions.Add(new ColumnDefinition(part == _pushed ? GridLength.Star : GridLength.Auto));
+                line.ColumnDefinitions.Add(new ColumnDefinition(part == pushed ? GridLength.Star : GridLength.Auto));
                 line.Add(part, line.ColumnDefinitions.Count - 1, 0);
             }
 
-            Content = new VerticalStackLayout { Children = { line, _marks } };
+            Content = new VerticalStackLayout { Children = { line, marks } };
             DesignId.SetId(line, "div:push row");
-            DesignId.SetId(_marks, "span:push marks");
+            DesignId.SetId(marks, "span:push marks");
         }
 
         protected override void OnBindingContextChanged()
         {
             base.OnBindingContextChanged();
             PushRow? row = BindingContext as PushRow;
-            _pushed.Text = row?.Pushed ?? string.Empty;
-            _commit.Text = row?.Commit ?? string.Empty;
-            _marks.Text = row?.WithoutHooks ?? string.Empty;
-            _marks.IsVisible = _marks.Text.Length > 0;
-            _time.Text = row?.Time ?? string.Empty;
             SemanticProperties.SetDescription(this, row?.AccessibleName);
+            Say(row);
         }
     }
 
@@ -588,28 +573,19 @@ public sealed partial class TranscriptRowTemplate
     /// A pull request opened or taken (feature 0036; DQ-255), drawn as the push row is: the branch mark in ok, the sentence cut at its
     /// end, "draft" when it was opened as one, and the time. Provisional: no frame draws it.
     /// </summary>
-    private sealed class PullRequestRowView : ContentView
+    private sealed class PullRequestRowView : SaidView
     {
-        private readonly Label _opened = DividerWords("Color.TitleInk");
-        private readonly Label _draft = new() { VerticalOptions = LayoutOptions.Center };
-        private readonly Label _time = new() { VerticalOptions = LayoutOptions.Center };
-
         public PullRequestRowView()
         {
-            _opened.LineBreakMode = LineBreakMode.TailTruncation;
-            _opened.MaxLines = 1;
-            _draft.SetDynamicResource(VisualElement.StyleProperty, TextStyles.Mono11);
-            _draft.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
-            _time.SetDynamicResource(VisualElement.StyleProperty, TextStyles.Mono11);
-            _time.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            SelectableLabel opened = OnOneLine(Part(DividerTexts.Words, DividerWords("Color.TitleInk")));
             Microsoft.Maui.Controls.Shapes.Path icon = TranscriptIcon(IconPaths.Branch, Metrics.RetriedRow.IconSize, Metrics.RetriedRow.IconStroke, "Color.Ok");
             AutomationProperties.SetIsInAccessibleTree(this, true);
             Padding = Metrics.Transcript.RowPadding;
             Grid line = new() { ColumnSpacing = Metrics.RetriedRow.Gap };
-            View[] parts = [icon, _opened, _draft, _time];
+            View[] parts = [icon, opened, Part(DividerTexts.More, DividerMono()), Part(DividerTexts.Time, DividerMono())];
             foreach (View part in parts)
             {
-                line.ColumnDefinitions.Add(new ColumnDefinition(part == _opened ? GridLength.Star : GridLength.Auto));
+                line.ColumnDefinitions.Add(new ColumnDefinition(part == opened ? GridLength.Star : GridLength.Auto));
                 line.Add(part, line.ColumnDefinitions.Count - 1, 0);
             }
 
@@ -621,11 +597,8 @@ public sealed partial class TranscriptRowTemplate
         {
             base.OnBindingContextChanged();
             PullRequestRow? row = BindingContext as PullRequestRow;
-            _opened.Text = row?.Opened ?? string.Empty;
-            _draft.Text = row is { Draft: true } ? PullRequestRow.DraftMark : string.Empty;
-            _draft.IsVisible = row?.Draft == true;
-            _time.Text = row?.Time ?? string.Empty;
             SemanticProperties.SetDescription(this, row?.AccessibleName);
+            Say(row);
         }
     }
 
@@ -633,25 +606,20 @@ public sealed partial class TranscriptRowTemplate
     /// What the merge watch came to (feature 0036; DQ-257), drawn as the push row is: the check mark in ok when the worktree was
     /// removed, the warn mark in warn when it was kept, the sentence and the time. Provisional: no frame draws it.
     /// </summary>
-    private sealed class MergeOutcomeRowView : ContentView
+    private sealed class MergeOutcomeRowView : SaidView
     {
-        private readonly Label _outcome = DividerWords("Color.TitleInk");
-        private readonly Label _time = new() { VerticalOptions = LayoutOptions.Center };
         private readonly ContentView _mark = new() { VerticalOptions = LayoutOptions.Center };
 
         public MergeOutcomeRowView()
         {
-            _outcome.LineBreakMode = LineBreakMode.TailTruncation;
-            _outcome.MaxLines = 1;
-            _time.SetDynamicResource(VisualElement.StyleProperty, TextStyles.Mono11);
-            _time.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            SelectableLabel outcome = OnOneLine(Part(DividerTexts.Words, DividerWords("Color.TitleInk")));
             AutomationProperties.SetIsInAccessibleTree(this, true);
             Padding = Metrics.Transcript.RowPadding;
             Grid line = new() { ColumnSpacing = Metrics.RetriedRow.Gap };
-            View[] parts = [_mark, _outcome, _time];
+            View[] parts = [_mark, outcome, Part(DividerTexts.Time, DividerMono())];
             foreach (View part in parts)
             {
-                line.ColumnDefinitions.Add(new ColumnDefinition(part == _outcome ? GridLength.Star : GridLength.Auto));
+                line.ColumnDefinitions.Add(new ColumnDefinition(part == outcome ? GridLength.Star : GridLength.Auto));
                 line.Add(part, line.ColumnDefinitions.Count - 1, 0);
             }
 
@@ -665,9 +633,8 @@ public sealed partial class TranscriptRowTemplate
             MergeOutcomeRow? row = BindingContext as MergeOutcomeRow;
             bool kept = row?.Kept == true;
             _mark.Content = TranscriptIcon(kept ? IconPaths.Warn : IconPaths.Check, Metrics.RetriedRow.IconSize, Metrics.RetriedRow.IconStroke, kept ? "Color.Warn" : "Color.Ok");
-            _outcome.Text = row?.Outcome ?? string.Empty;
-            _time.Text = row?.Time ?? string.Empty;
             SemanticProperties.SetDescription(this, row?.AccessibleName);
+            Say(row);
         }
     }
 }

@@ -1,6 +1,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Saffron.Contracts.Threads;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Threads;
 
@@ -10,6 +11,12 @@ namespace Saffron.UI.Threads;
 /// </summary>
 public sealed partial class StepHeaderRow(StepHeaderItem item) : TranscriptRow(item.Seq)
 {
+    internal override bool HasText => true;
+
+    internal override bool IsTextFixed => false;
+
+    internal override RowText TextAt(double width) => DividerTexts.Of(this);
+
     /// <summary>"Step N", or in a loop "Step N · round R" (feature 0016, section 4; WsRounds.dc.html).</summary>
     public string StepText { get; } = WorkflowSentences.Step(item.Number, item.Round);
 

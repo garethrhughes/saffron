@@ -82,7 +82,7 @@ internal static class CallTexts
     public const int Source = 6;
     public const int Registries = 7;
 
-    /// <summary>From here on a part comes and goes as the row opens and closes, which changes nothing else of it.</summary>
+    /// <summary>From here on a part comes and goes as the row opens and closes (<see cref="RowPart.ComesAndGoes"/>).</summary>
     public const int AllowedBy = 9;
     public const int Input = 10;
     public const int Result = 11;
@@ -125,12 +125,13 @@ internal static class CallTexts
         string allowedBy = boxes is null ? string.Empty : row.AllowedBy;
         OutputLine[] lines = row.IsOpen && boxes is null ? [.. row.OutputRows.Rows] : [];
         int first = row.FirstLinePart;
+        bool holdsCodes = row.Run is { HoldsCodes: true };
         return new RowText(RowShape.Call, () =>
         {
             List<RowPart> parts =
             [
                 Line(Name, DrawnCells.CutEnd(tool, Cells(nameWidth, Metrics.ToolBox.TargetFontSize)), string.Empty),
-                Line(Target, TargetOf(target, kind, Cells(room, Metrics.ToolBox.TargetFontSize)), Beside),
+                Line(Target, TargetOf(target, kind, Cells(room, Metrics.ToolBox.TargetFontSize)), Beside) with { MayHoldCodes = holdsCodes },
             ];
             if (network)
             {
@@ -147,16 +148,16 @@ internal static class CallTexts
             parts.AddRange(registries.Select((line, index) => UnderLine(Registries + index, UnderOf(line, width))));
             if (allowedBy.Length > 0)
             {
-                parts.Add(UnderLine(AllowedBy, allowedBy) with { IsLiteral = false });
+                parts.Add(UnderLine(AllowedBy, allowedBy) with { IsLiteral = false, ComesAndGoes = true });
             }
 
             if (boxes is { Input: { } input, Result: { } result })
             {
-                parts.Add(UnderLine(Input, input.Text) with { HasLines = true });
-                parts.Add(UnderLine(Result, result.Text) with { HasLines = true });
+                parts.Add(UnderLine(Input, input.Text) with { HasLines = true, ComesAndGoes = true });
+                parts.Add(UnderLine(Result, result.Text) with { HasLines = true, ComesAndGoes = true });
             }
 
-            parts.AddRange(lines.Select((line, index) => UnderLine(first + index, line.Text)));
+            parts.AddRange(lines.Select((line, index) => UnderLine(first + index, line.Text) with { ComesAndGoes = true }));
             return parts;
         });
     }

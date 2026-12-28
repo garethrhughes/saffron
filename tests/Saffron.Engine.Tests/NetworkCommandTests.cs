@@ -199,6 +199,19 @@ public sealed class NetworkCommandTests : IAsyncDisposable
         }
     }
 
+    /// <summary>Feature 0048, AC-14: what a card gives to be copied has no character that hides or turns the text around, and says whether a code in the command is one.</summary>
+    [Theory]
+    [InlineData("rm \u202Eb\u200B\U000E0041", @"rm \u{202E}b\u{200B}\u{E0041}", true)]
+    [InlineData(@"echo \u{202E} é", @"echo \u{202E} é", false)]
+    public async Task A_cards_command_says_whether_its_codes_are_Saffrons(string command, string shown, bool mayHoldCodes)
+    {
+        (_, ThreadView view, _) = await AskAsync(FakeAsk.Command("c1", command).Request);
+        await using (view)
+        {
+            (view.Approval!.Input, view.Approval.InputMayHoldCodes).ShouldBe((shown, mayHoldCodes));
+        }
+    }
+
     [Fact]
     public async Task Where_abstract_sockets_cannot_be_scoped_the_card_says_they_are_reachable_too()
     {

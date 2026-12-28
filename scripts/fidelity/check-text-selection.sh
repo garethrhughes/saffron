@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # One selection across a thread (feature 0048), in the real window: drags over hundreds of rows, presses, keys, what is on the clipboard and the primary selection,
-# and the pixels (drive_text_selection.py). At 1440x900 and 960x640 in the three themes, and once with 5,000 items. In the isolated session run-headless.sh
+# and the pixels (drive_text_selection.py); cards, dividers and headers (drive_card_selection.py). At 1440x900 and 960x640 in the three themes, and once with 5,000 items. In the isolated session run-headless.sh
 # starts, with a display, a clipboard, a home and a data folder of the run's own: the desktop's clipboard is never read or written.
 #
 #   scripts/fidelity/check-text-selection.sh <empty out-dir> [Debug]
 #
-# SIZES and THEMES narrow what runs; LONG=0 leaves out the 5,000 items. Needs: kwin_x11, xclip, ffmpeg, python3 with numpy.
+# SIZES and THEMES narrow what runs; LONG=0 leaves out the 5,000 items, THREAD=0 the thread and CARDS=0 the cards. Needs: kwin_x11, xclip, ffmpeg, python3 with numpy.
 set -u
 
 fail() { echo "check-text-selection: $*" >&2; exit 1; }
@@ -20,9 +20,9 @@ OUT="$(readlink -f "$1")"
 export SAFFRON_APP="$REPO/src/Saffron.App.Linux/bin/${2:-Debug}/net11.0/Saffron"
 STATUS=0
 
-run() { # name, fixture, size, theme, kind
+run() { # name, fixture, size, theme, kind, the drive
   AT="$OUT/$1"
-  if ! PRIVATE_HOME=1 GTK_A11Y=atspi WM=kwin_x11 SCREEN_W="${3%x*}" SCREEN_H="${3#*x}" AFTER_READY="python3 '$HERE/drive_text_selection.py' \"\$OUT\" $4 $5" \
+  if ! PRIVATE_HOME=1 GTK_A11Y=atspi WM=kwin_x11 SCREEN_W="${3%x*}" SCREEN_H="${3#*x}" AFTER_READY="python3 '$HERE/${6:-drive_text_selection.py}' \"\$OUT\" $4 $5" \
       "$HERE/run-headless.sh" "$AT" --fidelity-fixture "$2" --theme "$4" > "$AT.log" 2>&1; then
     STATUS=1
   fi
@@ -40,7 +40,8 @@ run() { # name, fixture, size, theme, kind
 
 for SIZE in ${SIZES:-1440x900 960x640}; do
   for THEME in ${THEMES:-dark light flexoki-dark}; do
-    run "$SIZE.$THEME" text-selection "$SIZE" "$THEME" short
+    [ "${THREAD:-1}" = 0 ] || run "$SIZE.$THEME" text-selection "$SIZE" "$THEME" short
+    [ "${CARDS:-1}" = 0 ] || run "cards.$SIZE.$THEME" text-selection "$SIZE" "$THEME" cards drive_card_selection.py
   done
 done
 [ "${LONG:-1}" = 0 ] || run long text-selection-long 1440x900 dark long

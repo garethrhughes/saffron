@@ -42,6 +42,15 @@ internal sealed record RowPart(int Id, string Text, string Before = "", string I
     /// <summary>A triple press takes it with its neighbours of the same row: a call's line.</summary>
     public bool IsOfLine { get; init; }
 
+    /// <summary>What is written as it is, a command, an input, a file's name: in Markdown it is in a block that nothing in it can end (AC-26).</summary>
+    public bool IsCode { get; init; }
+
+    /// <summary>It comes and goes, which changes nothing else of the row: a line of output, a sentence over a card's buttons.</summary>
+    public bool ComesAndGoes { get; init; }
+
+    /// <summary>What looks like a code in it, <c>\u{202E}</c>, is Saffron's, in place of a character that can't be seen (AC-14).</summary>
+    public bool MayHoldCodes { get; init; }
+
     /// <summary>Never the text itself: a log or an exception must not hold it (AC-8a).</summary>
     public override string ToString() => nameof(RowPart);
 }

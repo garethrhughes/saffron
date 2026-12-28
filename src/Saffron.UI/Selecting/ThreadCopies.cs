@@ -32,7 +32,7 @@ internal sealed class ThreadCopies(VirtualRows<TranscriptRow> rows, ThreadSelect
         string notice = lines > 1 ? SelectionSentences.CopiedMoreThanTheRow(lines)
             : text != CallTexts.TargetOf(row, selection.Width) ? SelectionSentences.CopiedWholeCommand
             : string.Empty;
-        return Task.FromResult(new ThreadCopy(text, run.HoldsCodes ? Join(notice, SelectionSentences.HoldsCodes) : notice));
+        return Task.FromResult(new ThreadCopy(text, run.HoldsCodes ? SelectionSentences.Join(notice, SelectionSentences.HoldsCodes) : notice));
     });
 
     /// <summary>What the opened row shows of the output, or would: that of a running command as it is now (AC-4g). It opens nothing.</summary>
@@ -63,7 +63,7 @@ internal sealed class ThreadCopies(VirtualRows<TranscriptRow> rows, ThreadSelect
         }
 
         string notice = isShown ? string.Empty : SelectionSentences.CopiedMoreThanShown(output.Lines.Length);
-        return new ThreadCopy(string.Join('\n', output.Lines.Select(static line => line.Text)), output.IsCut ? Join(notice, SelectionSentences.OutputWasCut) : notice);
+        return new ThreadCopy(string.Join('\n', output.Lines.Select(static line => line.Text)), output.IsCut ? SelectionSentences.Join(notice, SelectionSentences.OutputWasCut) : notice);
     }
 
     // Never a line's own text: a note can be one that isn't fixed (AC-8c).
@@ -93,6 +93,4 @@ internal sealed class ThreadCopies(VirtualRows<TranscriptRow> rows, ThreadSelect
     }
 
     private ToolCallRow? Call(long seq) => rows.LastIndexOf(row => row is ToolCallRow && row.Seq == seq) is >= 0 and int index ? (ToolCallRow)rows[index] : null;
-
-    private static string Join(string one, string other) => one.Length == 0 ? other : $"{one} {other}";
 }

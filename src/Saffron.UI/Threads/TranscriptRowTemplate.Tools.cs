@@ -626,35 +626,28 @@ public sealed partial class TranscriptRowTemplate
     /// The Retried divider (States and ThreadSingle, DQ-33): the retry icon, "Retried" 12px, a 1px border-color rule,
     /// the time in Geist Mono 11 at the right, all in secondary ink, 8 apart; the note under it, 13px primary, indented 20.
     /// </summary>
-    private sealed class RetriedRowView : ContentView
+    private sealed class RetriedRowView : SaidView
     {
-        private readonly Label _label = DividerWords("Color.TextSecondary");
-        private readonly Label _time = new();
-        private readonly Label _note = new() { Margin = new Thickness(Metrics.RetriedRow.NoteIndent, 0, 0, 0) };
-
         private readonly Terminal.SentAttachmentsView _attached = new() { Margin = new Thickness(Metrics.RetriedRow.NoteIndent, 0, 0, 0) };
 
         public RetriedRowView()
         {
-            _note.SetDynamicResource(StyleProperty, TextStyles.BodyWrap);
-            _note.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
+            SelectableLabel note = Part(DividerTexts.Note, Said(TextStyles.BodyWrap, "Color.TextPrimary"));
+            note.Margin = new Thickness(Metrics.RetriedRow.NoteIndent, 0, 0, 0);
             Grid line = DividerLine(
-                TranscriptIcon(IconPaths.Retry, Metrics.RetriedRow.IconSize, Metrics.RetriedRow.IconStroke, "Color.TextSecondary"), [_label], _time, RetriedRuleId);
+                TranscriptIcon(IconPaths.Retry, Metrics.RetriedRow.IconSize, Metrics.RetriedRow.IconStroke, "Color.TextSecondary"), [Part(DividerTexts.Words, DividerWords("Color.TextSecondary"))], Part(DividerTexts.Time, Said()), RetriedRuleId);
             AutomationProperties.SetIsInAccessibleTree(this, true);
             Padding = Metrics.Transcript.RowPadding;
-            Content = new VerticalStackLayout { Spacing = Metrics.RetriedRow.NoteGap, Children = { line, _note, _attached } };
+            Content = new VerticalStackLayout { Spacing = Metrics.RetriedRow.NoteGap, Children = { line, note, _attached } };
         }
 
         protected override void OnBindingContextChanged()
         {
             base.OnBindingContextChanged();
             RetriedRow? row = BindingContext as RetriedRow;
-            _label.Text = row?.Label ?? string.Empty;
-            _time.Text = row?.Time ?? string.Empty;
-            _note.Text = row?.Note ?? string.Empty;
-            _note.IsVisible = row?.HasNote == true;
             _attached.Show(row?.Attachments);
             SemanticProperties.SetDescription(this, row?.AccessibleName);
+            Say(row);
         }
     }
 
@@ -664,11 +657,9 @@ public sealed partial class TranscriptRowTemplate
     /// thread (raised, 33 px as ThreadCards draws it since 2026-12-07). Switch provider is not drawn: there is one
     /// adapter. Retry's hover, pressed, focus and disabled looks are the placeholders of DQ-7.
     /// </summary>
-    private sealed class FailureCardView : ContentView
+    private sealed class FailureCardView : SaidView
     {
         private readonly Border _card;
-        private readonly Label _title = new();
-        private readonly Label _body = new();
         private readonly ContentButton _retry;
         private readonly Button _providers = new() { Text = RunSentences.OpenProviders, VerticalOptions = LayoutOptions.Center };
         private readonly Button _agent = new() { Text = RunSentences.OpenTheAgent, VerticalOptions = LayoutOptions.Center };
@@ -681,11 +672,9 @@ public sealed partial class TranscriptRowTemplate
             StatusMark mark = new() { Kind = StatusMarkKind.Stopped, VerticalOptions = LayoutOptions.Center };
             SemanticProperties.SetDescription(mark, "Failed");
             DesignId.SetId(mark, CardStoppedId);
-            _title.SetDynamicResource(StyleProperty, TextStyles.FailureTitle);
-            _title.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
-            _title.VerticalOptions = LayoutOptions.Center;
-            _body.SetDynamicResource(StyleProperty, TextStyles.ThreadText);
-            _body.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
+            SelectableLabel title = Part(CardTexts.Title, Said(TextStyles.FailureTitle, "Color.TitleInk"));
+            title.VerticalOptions = LayoutOptions.Center;
+            SelectableLabel body = Part(CardTexts.Body, Said(TextStyles.ThreadText, "Color.TextPrimary"));
 
             Grid heading = new()
             {
@@ -693,7 +682,7 @@ public sealed partial class TranscriptRowTemplate
                 ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)],
             };
             heading.Add(mark, 0, 0);
-            heading.Add(_title, 1, 0);
+            heading.Add(title, 1, 0);
 
             _retry = PrimaryButton(RunSentences.Retry);
             foreach (Button button in new[] { _providers, _agent, _stop })
@@ -711,7 +700,7 @@ public sealed partial class TranscriptRowTemplate
                 StrokeThickness = Metrics.FailureCard.Border,
                 StrokeShape = new RoundRectangle { CornerRadius = Metrics.FailureCard.Radius },
                 Padding = Metrics.FailureCard.Padding,
-                Content = new VerticalStackLayout { Spacing = Metrics.FailureCard.Gap, Children = { heading, _body, buttons } },
+                Content = new VerticalStackLayout { Spacing = Metrics.FailureCard.Gap, Children = { heading, body, buttons } },
             };
             _card.SetDynamicResource(Border.StrokeProperty, "Color.Danger");
             AutomationProperties.SetIsInAccessibleTree(_card, true);
@@ -734,8 +723,6 @@ public sealed partial class TranscriptRowTemplate
                 row.PropertyChanged += OnRowChanged;
             }
 
-            _title.Text = row?.Title ?? string.Empty;
-            _body.Text = row?.Body ?? string.Empty;
             SemanticProperties.SetDescription(_card, row?.AccessibleName ?? RunSentences.FailureTitle);
             _retry.IsVisible = row?.OffersRetry == true;
             _retry.IsEnabled = row?.IsRetryEnabled == true;
@@ -745,20 +732,12 @@ public sealed partial class TranscriptRowTemplate
             _agent.IsVisible = row?.OffersAgent == true;
             _agent.Command = row?.OpenAgentCommand;
             _stop.Command = row?.StopCommand;
+            Say(row);
         }
 
         private void OnRowChanged(object? sender, PropertyChangedEventArgs args)
         {
-            if (_row is null)
-            {
-                return;
-            }
-
-            if (args.PropertyName == nameof(FailureCardRow.Body))
-            {
-                _body.Text = _row.Body;
-            }
-            else if (args.PropertyName == nameof(FailureCardRow.IsRetryEnabled))
+            if (_row is not null && args.PropertyName == nameof(FailureCardRow.IsRetryEnabled))
             {
                 _retry.IsEnabled = _row.IsRetryEnabled;
             }

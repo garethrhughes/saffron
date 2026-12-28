@@ -141,14 +141,10 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
     }
 
     /// <summary>Interrupted (ThreadSingle, DQ-17): an 11px square at stroke 2.2, 6 before the word, 12px, secondary ink.</summary>
-    private sealed class InterruptedRowView : ContentView
+    private sealed class InterruptedRowView : SaidView
     {
-        private readonly Label _text = new() { VerticalOptions = LayoutOptions.Center };
-
         public InterruptedRowView()
         {
-            _text.SetDynamicResource(StyleProperty, TextStyles.Caption);
-            _text.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
             Content = new HorizontalStackLayout
             {
                 Spacing = Metrics.Streaming.InterruptedGap,
@@ -156,7 +152,7 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
                 Children =
                 {
                     TranscriptIcon(IconPaths.StopSquare, Metrics.Streaming.InterruptedIconSize, Metrics.Streaming.InterruptedIconStroke, "Color.TextSecondary"),
-                    _text,
+                    Part(DividerTexts.Words, DividerWords("Color.TextSecondary")),
                 },
             };
             Padding = Metrics.Transcript.RowPadding;
@@ -165,7 +161,7 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
         protected override void OnBindingContextChanged()
         {
             base.OnBindingContextChanged();
-            _text.Text = (BindingContext as InterruptedRow)?.Text ?? string.Empty;
+            Say(BindingContext as InterruptedRow);
         }
     }
 
@@ -331,19 +327,16 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
         };
     }
 
-    private sealed class ErrorRowView : ContentView
+    private sealed class ErrorRowView : SaidView
     {
-        private RunErrorRow? _row;
-        private readonly Label _sentence = new();
         private readonly Button _providers = new() { Text = "Open Providers", VerticalOptions = LayoutOptions.Center };
 
         public ErrorRowView()
         {
             StatusMark mark = new() { Kind = StatusMarkKind.Stopped, VerticalOptions = LayoutOptions.Center };
             SemanticProperties.SetDescription(mark, "Stopped");
-            _sentence.SetDynamicResource(StyleProperty, TextStyles.BodyWrap);
-            _sentence.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
-            _sentence.VerticalOptions = LayoutOptions.Center;
+            SelectableLabel sentence = Part(CardTexts.Title, Said(TextStyles.BodyWrap, "Color.TitleInk"));
+            sentence.VerticalOptions = LayoutOptions.Center;
             _providers.SetDynamicResource(StyleProperty, TextStyles.TextButton);
             ControlClasses.SetClass(_providers, ControlClasses.TextRaised);
             Grid grid = new()
@@ -353,7 +346,7 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
                 ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
             };
             grid.Add(mark, 0, 0);
-            grid.Add(_sentence, 1, 0);
+            grid.Add(sentence, 1, 0);
             grid.Add(_providers, 2, 0);
             Content = grid;
         }
@@ -361,28 +354,10 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
         protected override void OnBindingContextChanged()
         {
             base.OnBindingContextChanged();
-            if (_row is not null)
-            {
-                _row.PropertyChanged -= OnRowChanged;
-            }
-
-            RunErrorRow? row = _row = BindingContext as RunErrorRow;
-            if (row is not null)
-            {
-                row.PropertyChanged += OnRowChanged;
-            }
-
-            _sentence.Text = row?.Sentence ?? string.Empty;
+            RunErrorRow? row = BindingContext as RunErrorRow;
             _providers.IsVisible = row?.OffersProviders == true;
             _providers.Command = row?.OpenProvidersCommand;
-        }
-
-        private void OnRowChanged(object? sender, PropertyChangedEventArgs args)
-        {
-            if (args.PropertyName == nameof(RunErrorRow.Sentence) && _row is not null)
-            {
-                _sentence.Text = _row.Sentence;
-            }
+            Say(row);
         }
     }
 }

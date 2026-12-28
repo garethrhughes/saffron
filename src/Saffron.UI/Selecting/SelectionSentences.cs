@@ -40,6 +40,9 @@ internal static class SelectionSentences
 
     public const string HoldsCodes = "It holds codes for hidden characters, so it isn't the command as it ran.";
 
+    /// <summary>The same of a text that isn't a command by itself (AC-14).</summary>
+    public const string TextHoldsCodes = "It holds codes in place of hidden characters.";
+
     /// <summary>One line, longer than its row draws.</summary>
     public const string CopiedWholeCommand = "Copied the whole command, more than the row shows.";
 
@@ -48,6 +51,9 @@ internal static class SelectionSentences
 
     /// <summary>There is an answer and no text: "No output kept."</summary>
     public static string NothingCopied(string why) => "Not copied. " + why;
+
+    /// <summary>Two notices, or the one there is.</summary>
+    public static string Join(string one, string other) => one.Length == 0 ? other : other.Length == 0 ? one : $"{one} {other}";
 
     /// <summary>"42 words selected".</summary>
     public static string Selected(int words) => string.Create(CultureInfo.CurrentCulture, $"{words:N0} {(words == 1 ? "word" : "words")} selected");

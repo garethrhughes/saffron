@@ -26,6 +26,12 @@ public abstract class TranscriptRow(long seq) : ObservableObject
     /// <summary>What it draws in a thread so wide, as it is now; null when there is no text in it.</summary>
     internal virtual RowText? TextAt(double width) => null;
 
+    /// <summary>
+    /// It stands where <paramref name="before"/> did and is about the same: the same block of a reply, the same request's card. A selection goes over to it when what is selected
+    /// is still the same, and never to another request's (AC-16).
+    /// </summary>
+    internal virtual bool Follows(TranscriptRow before) => false;
+
     /// <summary>Which of its letters are in the thread's selection. Set by <see cref="ThreadSelection"/> alone; a view draws it.</summary>
     internal RowSelection? Selected
     {
@@ -121,6 +127,8 @@ public sealed partial class AgentBlockRow : TranscriptRow
 
     internal override RowText? TextAt(double width) => !HasText ? null : Block is { } block ? ReplyTexts.Of(block, OpenLink is not null) : ReplyTexts.OfTail(Kind, TailText);
 
+    internal override bool Follows(TranscriptRow before) => before is AgentBlockRow block && block.Seq == Seq && block.BlockIndex == BlockIndex;
+
     /// <summary>Appends streamed text. A closed block ignores it.</summary>
     public void Append(string text)
     {
@@ -159,6 +167,10 @@ public sealed partial class WritingRow(long seq) : TranscriptRow(seq)
 public sealed class InterruptedRow(long seq) : TranscriptRow(seq)
 {
     public string Text { get; } = RunSentences.Interrupted;
+
+    internal override bool HasText => true;
+
+    internal override RowText TextAt(double width) => DividerTexts.Of(this);
 }
 
 /// <summary>
@@ -198,4 +210,10 @@ public sealed partial class RunErrorRow(long seq, RunErrorKind kind, DateTimeOff
     public IRelayCommand? OpenProvidersCommand { get; } = openProviders;
 
     public bool OffersProviders => OpenProvidersCommand is not null;
+
+    internal override bool HasText => true;
+
+    internal override bool IsTextFixed => false;
+
+    internal override RowText TextAt(double width) => CardTexts.Of(this);
 }

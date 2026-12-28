@@ -9,8 +9,8 @@ using Saffron.UI.Threads;
 namespace Saffron.UI.Selecting;
 
 /// <summary>
-/// The menu of the thread's text (feature 0048, part 2; AC-4e to AC-4g, AC-6b to AC-6e, AC-7a and AC-8b): what opens it, what is in it, and where the keyboard goes when it
-/// closes. While it is open the list counts as covered. It opens on rows with text alone: never on a card.
+/// The menu of the thread's text (feature 0048, part 2; AC-4e to AC-4g, AC-6b to AC-6e, AC-8b and AC-17): what opens it, what is in it, and where the keyboard goes when it
+/// closes. While it is open the list counts as covered. It opens on what is selected, and on a message, a reply's block or a call; a card has nothing of its own in it.
 /// </summary>
 internal sealed partial class ThreadSelector
 {
@@ -49,7 +49,7 @@ internal sealed partial class ThreadSelector
             LetGo();
         }
 
-        if (row is null)
+        if (row is null || (!selection.Exists && HasEntries(row) != true))
         {
             return false;
         }
@@ -99,7 +99,7 @@ internal sealed partial class ThreadSelector
         (TranscriptRow Row, View View)[] shown = [.. _list.RealisedRows.Select(one => one.View).Where(view => view.BindingContext is TranscriptRow
             && view.Y + view.Height > _list.ScrollY && view.Y < _list.ScrollY + _list.Height).Select(view => ((TranscriptRow)view.BindingContext, view))];
         (TranscriptRow Row, View View)[] on = KeyboardFocus.IsIn(_list) ? [.. shown.Where(one => KeyboardFocus.IsIn(one.View))] : shown;
-        return on.Where(one => one.Row.HasText && one.View is IDrawsSelection).Select(one => ((TranscriptRow, View)?)one).LastOrDefault();
+        return on.Where(one => one.Row.HasText && HasEntries(one.Row) == true && one.View is IDrawsSelection).Select(one => ((TranscriptRow, View)?)one).LastOrDefault();
     }
 
     // Under the end that was moved last; in the middle where it isn't on the screen.
@@ -120,6 +120,20 @@ internal sealed partial class ThreadSelector
     }
 
     // ---- What is in it ----
+
+    /// <summary>
+    /// Whether the menu has something of its own for a row when nothing is selected (AC-17). Each kind is named: one that isn't has nothing, so that what a new card says is never
+    /// offered as a message or a command.
+    /// </summary>
+    internal static bool? HasEntries(TranscriptRow row) => row switch
+    {
+        UserMessageRow or AgentBlockRow or ToolCallRow => true,
+        ApprovalCardRow or GateCardRow or RoundsCardRow or FailureCardRow => false,
+        RunErrorRow or InterruptedRow or RetriedRow or AskedAgainRow or ConnectionLeftOutRow or ChangesNotRecordedRow => false,
+        CommitRow or PushRow or PullRequestRow or MergeOutcomeRow => false,
+        StepHeaderRow or ReturnedRow or RoundsFoldRow or ModelLineRow or WritingRow => false,
+        _ => null,
+    };
 
     /// <param name="row">What the menu is for when nothing is selected.</param>
     private void Open(ThreadViewModel thread, ThreadSelection selection, TranscriptRow? row, Point at)
@@ -175,7 +189,7 @@ internal sealed partial class ThreadSelector
                 }
 
                 break;
-            default:
+            case UserMessageRow:
                 yield return Entry(SelectionSentences.CopyMessage, () => _ = copies.ItemAsync(item, asMarkdown: false, AreShown));
                 break;
         }

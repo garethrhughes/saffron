@@ -23,7 +23,7 @@ internal sealed record ThreadCopy(string Text, string Notice = "")
 }
 
 /// <summary>
-/// A thread's one selection (feature 0048, AC-1): two places in its rows, in the order they are read. Rows with no text, a card among them, are passed over. It keeps to its text:
+/// A thread's one selection (feature 0048, AC-1): two places in its rows, in the order they are read. Rows with no text are passed over. It keeps to its text:
 /// it stays while other rows come, go or change, and goes when what is selected does (AC-5). Each row is told which of its letters are in it; copying asks no view (AC-3).
 /// UI thread only, but for putting the text together. Nothing here logs or stores what is selected (AC-8a).
 /// </summary>
@@ -307,7 +307,8 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
 
     private static ThreadCopy Copy(Outcome outcome, PlainSelection? made, bool isMoreThanShown) => outcome switch
     {
-        Outcome.Made when made is not null => new ThreadCopy(made.Text, isMoreThanShown && made.Text.Length > 0 ? SelectionSentences.CopiedMoreThanShown(made.Lines) : string.Empty),
+        Outcome.Made when made is not null => new ThreadCopy(made.Text, SelectionSentences.Join(
+            isMoreThanShown && made.Text.Length > 0 ? SelectionSentences.CopiedMoreThanShown(made.Lines) : string.Empty, made.HoldsCodes ? SelectionSentences.TextHoldsCodes : string.Empty)),
         Outcome.TooLarge => new ThreadCopy(string.Empty, SelectionSentences.TooLarge),
         _ => new ThreadCopy(string.Empty, SelectionSentences.NotCopied),
     };
@@ -475,25 +476,38 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     // A block that closed as another kind: another row for the same place in the reply.
     private void OnReplaced(int index)
     {
-        if (_rows[index] is not AgentBlockRow now || _held.Keys.OfType<AgentBlockRow>().FirstOrDefault(row => row.Seq == now.Seq && row.BlockIndex == now.BlockIndex) is not { } before)
+        _areRowsChanged = true;
+        SettleNow();
+    }
+
+    /// <summary>
+    /// What is selected of a row that has gone goes over to the one that stands for the same (<see cref="TranscriptRow.Follows"/>): the card of the same request, made again as
+    /// another waits behind it. False when there is none, or it says another thing where the selection is (AC-16).
+    /// </summary>
+    private bool GoOver()
+    {
+        HashSet<TranscriptRow> there = new(_rows.Rows, ReferenceEqualityComparer.Instance);
+        foreach (TranscriptRow before in _selected.Where(row => !there.Contains(row)).ToArray())
         {
-            _areRowsChanged = true;
-            SettleNow();
-            return;
+            int index = _rows.LastIndexOf(row => row.Follows(before));
+            if (index < 0 || !_held.TryGetValue(before, out RowText? was) || before.Selected is not { } selection
+                || _rows[index].TextAt(Width) is not { } text || Kept(was, text, selection) is not { } kept)
+            {
+                return false;
+            }
+
+            TranscriptRow now = _rows[index];
+            _anchor = Moved(_anchor);
+            _moving = Moved(_moving);
+            _selected[_selected.IndexOf(before)] = now;
+            Forget(before);
+            before.Selected = null;
+
+            SelectionEnd? Moved(SelectionEnd? end) => end is not { } place || !ReferenceEquals(place.Row, before) ? end
+                : new SelectionEnd(now, place.Place == selection.From ? kept.From : place.Place);
         }
 
-        RowSelection selection = before.Selected!.Value;
-        if (now.TextAt(Width) is not { } text || Kept(_held[before], text, selection) is null)
-        {
-            LetGo();
-            return;
-        }
-
-        _anchor = Moved(_anchor);
-        _moving = Moved(_moving);
-        Show();
-
-        SelectionEnd? Moved(SelectionEnd? end) => end is { } place && ReferenceEquals(place.Row, before) ? place with { Row = now } : end;
+        return true;
     }
 
     // Once what belongs together is over.
@@ -552,15 +566,25 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
             _anchor = new SelectionEnd(_rows[top], TextPlace.Start);
         }
 
-        int first = _anchor is { } anchor ? IndexOf(anchor.Row) : -1;
-        int last = _moving is { } moving ? IndexOf(moving.Row) : -1;
-        if (first < 0 || last < 0)
+        // Every row that was in it still is, in the same order; or what stands in its place is.
+        if (!IsStillThere() && !(GoOver() && IsStillThere()))
         {
             LetGo();
             return;
         }
 
-        // Every row that was in it still is, in the same order.
+        Show();
+    }
+
+    private bool IsStillThere()
+    {
+        int first = _anchor is { } anchor ? IndexOf(anchor.Row) : -1;
+        int last = _moving is { } moving ? IndexOf(moving.Row) : -1;
+        if (first < 0 || last < 0)
+        {
+            return false;
+        }
+
         (int index, int end) = (Math.Min(first, last), Math.Max(first, last));
         foreach (TranscriptRow row in _selected)
         {
@@ -571,12 +595,11 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
 
             if (index++ > end)
             {
-                LetGo();
-                return;
+                return false;
             }
         }
 
-        Show();
+        return true;
     }
 
     /// <summary>
@@ -595,7 +618,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
 
             if (now.Find(part.Id) is not { } same)
             {
-                if (isEnd || part.Id < CallTexts.AllowedBy)
+                if (isEnd || !part.ComesAndGoes)
                 {
                     return null;
                 }
@@ -612,7 +635,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         }
 
         // Something new among what is selected.
-        if (now.Parts.Any(part => part.Id < CallTexts.AllowedBy && part.Id > selection.From.Part && part.Id < selection.To.Part && was.Find(part.Id) is null))
+        if (now.Parts.Any(part => !part.ComesAndGoes && part.Id > selection.From.Part && part.Id < selection.To.Part && was.Find(part.Id) is null))
         {
             return null;
         }

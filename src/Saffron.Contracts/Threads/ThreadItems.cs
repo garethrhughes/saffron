@@ -424,6 +424,9 @@ public sealed record ApprovalCard(
 {
     /// <summary>Feature 0039, AC-7: the call is one of a connection's tool, and <see cref="Input"/> exactly what would be sent; null for any other.</summary>
     public ConnectionAsk? Connection { get; init; }
+
+    /// <summary>What looks like a code in <see cref="Input"/> may be Saffron's, for a hidden character; false when it is the call's text letter for letter (feature 0048, AC-14).</summary>
+    public bool InputMayHoldCodes { get; init; } = true;
 }
 
 /// <summary>

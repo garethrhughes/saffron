@@ -18,6 +18,7 @@ public sealed partial class Gtk4Shell
 {
     private const uint BeatMilliseconds = 1;
     private const int MostPlaces = 400;
+    private const string CardAsk = "card:";
 
     private static void AnswerTheTextDrive(Page page, Gtk.Window window, VirtualList list, FakeWorld world, string directory)
     {
@@ -45,6 +46,12 @@ public sealed partial class Gtk4Shell
 
             switch (File.ReadAllText(ask))
             {
+                case "lines":
+                    world.Threads.Publish(Fixtures.ScriptedThread, [.. Fixtures.TextSelectionLines]);
+                    break;
+                case { } card when card.StartsWith(CardAsk, StringComparison.Ordinal):
+                    world.Threads.Publish(Fixtures.ScriptedThread, [.. Fixtures.TextSelectionCard(card[CardAsk.Length..])]);
+                    break;
                 case "grow":
                     world.Threads.Publish(Fixtures.ScriptedThread, [.. Fixtures.TextSelectionGrows(grown++)]);
                     break;
@@ -69,7 +76,7 @@ public sealed partial class Gtk4Shell
         using Utf8JsonWriter json = new(stream);
         json.WriteStartObject();
         json.WriteNumber("away", away);
-        json.WriteNumber("answers", world.Threads.Answers.Count);
+        json.WriteNumber("answers", world.Threads.Answers.Count + world.Threads.RoundsAnswers.Count + world.Threads.GateAnswers.Count);
         json.WriteNumber("scroll", list.ScrollY);
         json.WriteNumber("extent", list.Extent);
         json.WriteStartArray("heard");
@@ -91,6 +98,20 @@ public sealed partial class Gtk4Shell
         }
 
         json.WriteEndObject();
+        json.WriteStartArray("buttons");
+        foreach (VisualElement button in ((IVisualTreeElement)list).GetVisualTreeDescendants().OfType<VisualElement>().Where(part => part is ContentButton or Button))
+        {
+            if (button.Handler?.PlatformView is Gtk.Widget widget && widget.GetMapped())
+            {
+                json.WriteStartObject();
+                json.WriteString("name", (button as Button)?.Text ?? SemanticProperties.GetDescription(button));
+                json.WriteString("id", DesignId.GetId(button));
+                WriteBox(json, "box", widget, window);
+                json.WriteEndObject();
+            }
+        }
+
+        json.WriteEndArray();
         json.WriteStartArray("menu");
         foreach (ContentButton entry in ((IVisualTreeElement)page).GetVisualTreeDescendants().OfType<PopupMenuView>().Where(menu => DesignId.GetId(menu) == "menu:Text")
             .SelectMany(menu => ((IVisualTreeElement)menu).GetVisualTreeDescendants().OfType<ContentButton>()))
@@ -127,6 +148,7 @@ public sealed partial class Gtk4Shell
         string text = label.FormattedText is { } styled ? string.Concat(styled.Spans.Select(span => span.Text)) : label.Text ?? string.Empty;
         json.WriteStartObject();
         json.WriteString("text", text);
+        json.WriteBoolean("cut", widget is Gtk.Label { } drawn && drawn.GetLayout().IsEllipsized());
         json.WriteNumber("from", label.SelectedPart?.Start ?? 0);
         json.WriteNumber("length", label.SelectedPart?.Length ?? 0);
         WriteBox(json, "box", widget, window);

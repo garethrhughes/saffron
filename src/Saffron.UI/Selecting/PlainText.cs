@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Windowing;
 
@@ -26,6 +27,9 @@ internal sealed record ReplyBlock(long Reply, TextBlock Block)
 /// <summary>What a selection comes to. Its text is never in its name.</summary>
 internal sealed record PlainSelection(string Text, int Lines, int Words)
 {
+    /// <summary>Something in it is a code of Saffron's for a character that can't be seen (AC-14).</summary>
+    public bool HoldsCodes { get; init; }
+
     public static PlainSelection Of(string text) => new(text, text.Length == 0 ? 0 : text.AsSpan().Count('\n') + 1, PlainText.Words(text));
 
     public override string ToString() => nameof(PlainSelection);
@@ -35,7 +39,7 @@ internal sealed record PlainSelection(string Text, int Lines, int Words)
 /// The plain form of a selection (feature 0048, "What is copied"): an empty line between blocks, marks before items, a call on one line with two spaces between its parts and
 /// its lines in by two, a table's row on one line with tabs. Made from the content, so a row without a view is in it. Runs on any thread.
 /// </summary>
-internal static class PlainText
+internal static partial class PlainText
 {
     /// <summary>Above this nothing is copied, and Saffron says so (AC-4d): the clipboard and the program it is pasted in hold it whole.</summary>
     public const int MostCharacters = 10_000_000;
@@ -49,6 +53,7 @@ internal static class PlainText
         StringBuilder text = new();
         RowShape? last = null;
         bool follows = true;
+        bool holdsCodes = false;
         foreach ((RowText row, RowSelection selection, bool followsTheLast) in rows)
         {
             follows &= followsTheLast;
@@ -58,7 +63,7 @@ internal static class PlainText
                 text.Append(follows && shape == row.Shape && shape != RowShape.Block ? BetweenRows : BetweenBlocks);
             }
 
-            if (!Add(text, row, selection, isAlone: rows.Count == 1, most))
+            if (!Add(text, row, selection, isAlone: rows.Count == 1, most, ref holdsCodes))
             {
                 text.Length = before;
                 continue;
@@ -72,8 +77,12 @@ internal static class PlainText
             (last, follows) = (row.Shape, true);
         }
 
-        return PlainSelection.Of(text.ToString());
+        return PlainSelection.Of(text.ToString()) with { HoldsCodes = holdsCodes };
     }
+
+    /// <summary>As Core writes one in place of a character that is hidden or turns the text around.</summary>
+    [GeneratedRegex(@"\\u\{[0-9A-Fa-f]{1,6}\}")]
+    private static partial Regex Code { get; }
 
     /// <summary>How many words: what stands between spaces and line ends.</summary>
     public static int Words(string text)
@@ -91,7 +100,7 @@ internal static class PlainText
     }
 
     // False when none of the row is in the selection: one that ends before its first letter.
-    private static bool Add(StringBuilder text, RowText row, RowSelection selection, bool isAlone, int most)
+    private static bool Add(StringBuilder text, RowText row, RowSelection selection, bool isAlone, int most, ref bool holdsCodes)
     {
         bool isFirst = true;
         bool isIn = false;
@@ -119,6 +128,7 @@ internal static class PlainText
             }
 
             ReadOnlySpan<char> own = part.Text.AsSpan(letters?.Start ?? 0, letters?.Length ?? 0);
+            holdsCodes |= part.MayHoldCodes && Code.IsMatch(own);
             string indent = rowIndent + (isIn ? part.Indent : string.Empty);
             if (!isFirst && indent.Length > 0 && part.Before.EndsWith('\n'))
             {
