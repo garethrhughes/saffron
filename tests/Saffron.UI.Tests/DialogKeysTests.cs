@@ -349,6 +349,22 @@ public sealed class DialogKeysTests : IDisposable
         _hasRing.ShouldBeTrue();
     }
 
+    /// <summary>In a dialog with an address or a text Up and Down scroll it; Left and Right would still leave it.</summary>
+    [Fact]
+    public void Left_and_Right_go_between_the_buttons_also_where_Up_and_Down_scroll()
+    {
+        List<ListKey> scrolled = [];
+        _dialogs.ScrollRequested += scrolled.Add;
+        _ = Ask(Push with { Link = new DialogLink("https://docs.example.com/guide", "docs.example.com", Text: "the guide") });
+
+        _keyboard.Press(Right).ShouldBeTrue();
+        _dialogs.FocusIndex.ShouldBe(1);
+        _keyboard.Press(Left).ShouldBeTrue();
+        _keyboard.Press(Down).ShouldBeTrue();
+
+        (_dialogs.FocusIndex, scrolled.Single()).ShouldBe((0, ListKey.LineDown));
+    }
+
     [Fact]
     public void Up_and_Down_go_between_the_buttons_and_what_is_over_them()
     {

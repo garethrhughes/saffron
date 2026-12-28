@@ -93,6 +93,7 @@ public sealed class DialogHost : ContentView
         // On the box, which is always there: the parts come and go with each dialog.
         _surface = new TextSurface(_box, []);
         _selector = new ThreadSelector(_surface);
+        TellOfPresses();
         DesignId.SetId(_menuView, "menu:Dialog text");
         _menuView.AcceptsKeyPress = () => Presenter?.Keyboard.IsRepeat != true;
         TapGestureRecognizer beside = new();
@@ -317,6 +318,39 @@ public sealed class DialogHost : ContentView
         _notice.Selection = selection;
     }
 
+    // The selection is told of each press in the dialog before what is pressed, and so is this.
+    private void TellOfPresses()
+    {
+        TextDrag drag = TextDrag.GetDrag(_box)!;
+        TextDrag.SetDrag(_box, new TextDrag
+        {
+            Pressed = (spot, count) =>
+            {
+                ComeTo(spot);
+                return drag.Pressed(spot, count);
+            },
+            Moved = drag.Moved,
+            Released = drag.Released,
+            Broken = drag.Broken,
+        });
+        Func<PointerSpot, bool> second = SecondPress.GetPressed(_box)!;
+        SecondPress.SetPressed(_box, spot =>
+        {
+            ComeTo(spot);
+            return second(spot);
+        });
+    }
+
+    // Whoever presses the field, the checkbox or a finding has come for the dialog. The press takes the keys from the shell, which would look like the shell's end.
+    private void ComeTo(PointerSpot spot)
+    {
+        if (_typing is not null
+            && new VisualElement?[] { _field, _check?.Button }.Concat(_findings.Select(static finding => finding.Button)).Any(stop => stop is not null && _surface.BoundsOf(stop).Contains(spot.X, spot.Y)))
+        {
+            TakeKeys();
+        }
+    }
+
     private void Hold(bool on)
     {
         // Whoever selects in it has come to it: Ctrl+C is not for the shell that still had the keys.
@@ -356,7 +390,6 @@ public sealed class DialogHost : ContentView
         _focusPlace = KeyboardPlace.Around(this);
     }
 
-    // The user came for a dialog that opened without the keys.
     // The shell lost them by itself: it ended, or its own key left it. After this turn (GTK4's backend runs a plain Dispatch
     // from the UI thread at once), as the platform says what has the keyboard only then: a window at the back takes them for a while only.
     private void OnShellKeysChanged() => Dispatcher.DispatchDelayed(TimeSpan.Zero, () =>
@@ -376,6 +409,7 @@ public sealed class DialogHost : ContentView
         _typing = null;
     }
 
+    // The user came for a dialog that opened without the keys.
     private void TakeKeys()
     {
         if (_typing is { } typing)
@@ -394,10 +428,11 @@ public sealed class DialogHost : ContentView
         if (_typing is { } typing)
         {
             LeaveShell(typing);
-            if (!typing.HasKeys && typing.Aside is { } aside)
+            if (!typing.HasKeys && (typing.Aside is not { } aside || !TooltipPresenter.IsShown(aside) || !KeyboardStop.Focus(aside)))
             {
-                // Its button was pressed, which took them.
-                KeyboardStop.Focus(aside);
+                // Its button was pressed, which took them, or the shell is gone. With its bar hidden too, which GTK takes
+                // for one that can have them, they go to the message, and not to what the platform finds next.
+                _ = FocusElsewhere?.Invoke();
             }
 
             return;
