@@ -58,6 +58,9 @@ internal sealed partial class ThreadSelector
     // Its menu is open: it may be another place's too.
     private bool _hasMenu;
 
+    // The text that was pressed last, and what had the keyboard then: Tab goes on from there while that is so (DQ-468).
+    private (TextRow Row, int Part, object? Holder)? _pressedText;
+
     public ThreadSelector(VirtualList list)
         : this(new TextSurface(list))
     {
@@ -109,6 +112,7 @@ internal sealed partial class ThreadSelector
         }
 
         _keys.Clear();
+        _pressedText = null;
         _place = place;
         if (place is null)
         {
@@ -129,6 +133,10 @@ internal sealed partial class ThreadSelector
         {
             Listen(new KeyChord(KeyModifiers.Shift, key), () => OnArrow(key));
         }
+
+        Listen(new KeyChord(KeyModifiers.Shift, KeyboardStop.End), () => Selection is { Exists: false } && Begins(KeyboardStop.End));
+        Listen(new KeyChord(KeyModifiers.None, KeyNames.Tab), () => OnTab(isBack: false));
+        Listen(new KeyChord(KeyModifiers.Shift, KeyNames.Tab), () => OnTab(isBack: true));
 
         void Listen(KeyChord chord, Func<bool> handler) => _keys.Add(place.Keyboard.RegisterFirst(chord, handler));
     }
@@ -169,6 +177,7 @@ internal sealed partial class ThreadSelector
     private TextPress Press(PointerSpot spot, int count)
     {
         End(isReleased: false);
+        _pressedText = null;
         Point point = new(spot.X, spot.Y);
         if (Selection is not { } selection || TextUnder(point) is not { } on || IsOnButton(on.View, on.Texts, point))
         {
@@ -186,6 +195,7 @@ internal sealed partial class ThreadSelector
         _place!.Places.Pressed = _place;
         _place.Places.Begins(selection);
         (_pressedAt, _pointer, _pressed) = (point, point, hit);
+        _pressedText = (hit.End.Row, hit.End.Place.Part, KeyboardFocus.HolderInPlatform?.Invoke());
         _box = box is null ? null : (on.Row, on.View, box);
         _area = on.Area.Scrolls ? on.Area : null;
         if (spot.Shift && selection.Exists)
@@ -575,7 +585,13 @@ internal sealed partial class ThreadSelector
 
     private bool OnArrow(string key)
     {
-        if (_place is not { } place || Selection is not { Exists: true, Moving: { } moving } selection || _isSelecting || !HasTheKeys(place))
+        // One that the keys brought back to nothing goes on from where it began, while Shift is down.
+        if (Selection is { Exists: false } nothing && !(_isByKeys && nothing.Moving is not null))
+        {
+            return Begins(key);
+        }
+
+        if (_place is not { } place || Selection is not { Moving: { } moving } selection || _isSelecting || !HasTheKeys(place))
         {
             return false;
         }
@@ -592,22 +608,7 @@ internal sealed partial class ThreadSelector
             _column = null;
         }
 
-        if (!_isByKeys)
-        {
-            _isByKeys = true;
-            TellHeld();
-            place.Keyboard.WhenShiftIsUp(() =>
-            {
-                if (_isByKeys)
-                {
-                    _isByKeys = false;
-                    _column = null;
-                    TellHeld();
-                    _ = selection.TakenAsync();
-                }
-            });
-        }
-
+        HoldByKeys(place, selection);
         if (to is { } end)
         {
             selection.Extend(end);
@@ -615,6 +616,102 @@ internal sealed partial class ThreadSelector
         }
 
         return true;
+    }
+
+    // Until Shift is up, what is on the screen is seen by nobody and no card can be answered, as with the pointer (AC-12, H-S22).
+    private void HoldByKeys(SelectablePlace place, ThreadSelection selection)
+    {
+        if (_isByKeys)
+        {
+            return;
+        }
+
+        _isByKeys = true;
+        TellHeld();
+        place.Keyboard.WhenShiftIsUp(() =>
+        {
+            if (_isByKeys)
+            {
+                _isByKeys = false;
+                _column = null;
+                TellHeld();
+                _ = selection.TakenAsync();
+            }
+        });
+    }
+
+    /// <summary>
+    /// With nothing selected and the keyboard on a paragraph (DQ-467): Right begins at its first letter, Down takes its first line, End all of it, and Left and Up do nothing.
+    /// Anywhere else the key isn't this one's (H-S21).
+    /// </summary>
+    private bool Begins(string key)
+    {
+        if (_place is not { } place || Selection is not { } selection || _isSelecting || !HasTheKeys(place) || ParagraphWithKeys() is not { } on || selection.TextOf(on.Row)?.Find(on.Part) is not { } part)
+        {
+            return false;
+        }
+
+        if (key is KeyboardStop.Left or KeyboardStop.Up)
+        {
+            return true;
+        }
+
+        SelectionEnd first = new(on.Row, new TextPlace(on.Part, 0));
+        SelectionEnd last = first with { Place = new TextPlace(on.Part, part.Text.Length) };
+        SelectionEnd to = key switch
+        {
+            KeyboardStop.Right => ByLetter(selection, first, 1) ?? first,
+            // The last line has none under it in the same paragraph: all of it is taken, and nothing of the next.
+            KeyboardStop.Down when ByLine(selection, first, 1) is { } under && ReferenceEquals(under.Row, on.Row) && under.Place.Part == on.Part => under,
+            _ => last,
+        };
+        place.Places.Pressed = place;
+        HoldByKeys(place, selection);
+        selection.LetOthersGo();
+        selection.Select(first, to);
+        ShowEnd(selection, to);
+        return true;
+    }
+
+    // The paragraph of a message or a reply that is the keyboard's own stop: not a link in it, a table or a box that scrolls, nor any text of a card.
+    private (TextRow Row, int Part)? ParagraphWithKeys()
+    {
+        foreach (ListArea area in _surface.Areas.OfType<ListArea>())
+        {
+            foreach ((TextRow row, View view) in area.Rows)
+            {
+                if (row is not (UserMessageRow or AgentBlockRow) || !KeyboardFocus.IsIn(view) || TextOnScreen.TextsOn(view, area) is not { } drawn)
+                {
+                    continue;
+                }
+
+                HashSet<SelectableLabel> boxed = [.. drawn.Boxes.SelectMany(static box => box.Texts).Select(static text => text.Label)];
+                foreach (PartLabel text in drawn.Texts)
+                {
+                    if (!boxed.Contains(text.Label) && KeyboardFocus.IsIn(text.Label))
+                    {
+                        return (row, text.Part);
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    // A press on text takes the keyboard from what is outside, and gives it to nothing: Tab goes to the next stop after what was pressed, and Shift+Tab to the one before
+    // (DQ-468). Once something else has the keyboard, it goes on from that as ever. A dialog keeps its own all along.
+    private bool OnTab(bool isBack)
+    {
+        if (_pressedText is not { } pressed || _place is not { IsDialog: false } place || !ReferenceEquals(place.Places.Pressed, place) || !_surface.IsShown || place.IsUnderAnother() || place.Menu.IsOpen)
+        {
+            return false;
+        }
+
+        _pressedText = null;
+        return Equals(KeyboardFocus.HolderInPlatform?.Invoke(), pressed.Holder)
+            && DrawnOf(pressed.Row)?.Texts.Where(text => text.Part == pressed.Part).Select(static text => text.Label).FirstOrDefault() is { } label
+            && KeyboardFocus.MoveFromInPlatform?.Invoke(label, isBack) == true;
     }
 
     // The keys are this place's: no text or list elsewhere has them, and nothing is open over it that takes keys. Those that are nowhere are for the place that was pressed last.
@@ -677,12 +774,15 @@ internal sealed partial class ThreadSelector
         if (label is { } shown && TextOnScreen.PlaceOf(shown, letter) is { } place)
         {
             double x = _column ??= place.X;
-            double y = step > 0 ? place.Bottom + 1 : place.Top - 1;
+
+            // Half a line further: a letter is lower than its line, and a point just beside it is in that line still (GTK).
+            double y = step > 0 ? place.Bottom + (place.Height / 2) : place.Top - (place.Height / 2);
             Rect whole = _screen.BoundsOf(shown.Text.Label);
-            if (y > whole.Top && y < whole.Bottom)
+            if (y > whole.Top && y < whole.Bottom && OnLine(selection, at.Row, [shown with { Shown = whole }], new Point(x, y)) is { } other
+                && TextOnScreen.PlaceOf(shown, other.Place.Letter) is { } there && (step > 0 ? IsUnder(there, place) : IsUnder(place, there)))
             {
-                // Another line of the same text, also where a box doesn't show it.
-                return TextOnScreen.In(at.Row, shown with { Shown = whole }, new Point(x, y))?.End;
+                // Another line of the same text, also where a box doesn't show it. What a label has over its first line and under its last is no line.
+                return other;
             }
 
             // The nearest text above or under it in the same row: not what is beside it.
@@ -691,14 +791,14 @@ internal sealed partial class ThreadSelector
             if (beyond.Length > 0)
             {
                 double line = step > 0 ? beyond.Min(one => one.Shown.Top) + 1 : beyond.Max(one => one.Shown.Bottom) - 1;
-                return TextOnScreen.In(at.Row, beyond, new Point(x, line))?.End;
+                return OnLine(selection, at.Row, beyond, new Point(x, line));
             }
 
             int row = selection.NextWithText(selection.IndexOf(at.Row) + step, step);
             if (part.Id < CallTexts.FirstLine && row >= 0 && Shown(selection.RowAt(row)) is { Count: > 0 } next)
             {
                 double line = step > 0 ? next.Min(one => one.Shown.Top) + 1 : next.Max(one => one.Shown.Bottom) - 1;
-                return TextOnScreen.In(selection.RowAt(row), next, new Point(x, line))?.End;
+                return OnLine(selection, selection.RowAt(row), next, new Point(x, line));
             }
         }
 
@@ -707,6 +807,24 @@ internal sealed partial class ThreadSelector
             ? beside.End with { Place = new TextPlace(beside.Part.Id, Math.Min(letter, beside.Part.Text.Length)) }
             : null;
     }
+
+    // The place in the line at that point. Past the end of a line that the label breaks itself it is the letter before the break: the place after that is drawn on the next line.
+    private static SelectionEnd? OnLine(ThreadSelection selection, TextRow row, IReadOnlyList<ShownText> texts, Point point)
+    {
+        if (TextOnScreen.In(row, texts, point)?.End is not { } end)
+        {
+            return null;
+        }
+
+        ShownText text = texts.First(one => one.Text.Part == end.Place.Part);
+        return end.Place.Letter > 0 && ByLetter(selection, end, -1) is { } back && back.Place.Part == end.Place.Part && ReferenceEquals(back.Row, end.Row)
+            && TextOnScreen.PlaceOf(text, end.Place.Letter) is { } place && TextOnScreen.PlaceOf(text, back.Place.Letter) is { } before
+            && IsUnder(place, before) && point.Y < (before.Bottom + place.Top) / 2
+            ? back : end;
+    }
+
+    // In a line lower down: in one line what is in a smaller font, as code is, has a lower place that isn't as high.
+    private static bool IsUnder(Rect place, Rect other) => place.Center.Y > other.Bottom;
 
     private IReadOnlyList<ShownText> Shown(TextRow row) => DrawnOf(row) is { } drawn ? _screen.TextsOf(drawn) : [];
 

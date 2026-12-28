@@ -32,4 +32,7 @@ public sealed class SelectableLabel : Label, IPressableText, IPartOfSelection
         get => (TextPart?)GetValue(SelectedPartProperty);
         set => SetValue(SelectedPartProperty, value);
     }
+
+    /// <summary>The labels of the line it is in. Set before <see cref="SelectedPart"/>.</summary>
+    public IReadOnlyList<IPartOfSelection> InItsLine { get; set; } = [];
 }

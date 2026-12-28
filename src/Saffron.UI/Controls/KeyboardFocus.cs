@@ -42,6 +42,12 @@ public static class KeyboardFocus
     /// <summary>Draws the ring on what has the keyboard, wherever Saffron moves it, and keeps it drawn until it is told not to. Set once by a head.</summary>
     public static Action<bool>? KeepShownInPlatform { get; set; }
 
+    /// <summary>
+    /// Gives the keyboard to the first stop after a view, or before it, as Tab does from what has the keyboard, and shows where it is; false when there is none, or the view isn't
+    /// there. The view itself is passed over. Set once by a head; without it Tab begins where the platform has it begin.
+    /// </summary>
+    public static Func<VisualElement, bool, bool>? MoveFromInPlatform { get; set; }
+
     /// <summary>What a view that is used for one thing after another shows now, when its <c>BindingContext</c> doesn't say it all: a stop or a text, its link.</summary>
     public static readonly BindableProperty ShowsProperty = BindableProperty.CreateAttached("Shows", typeof(object), typeof(KeyboardFocus), null);
 
@@ -71,6 +77,12 @@ public static class KeyboardFocus
     public static void HasLeft(BindableObject field) => GetLeft(field)?.Invoke();
 
     private static void OnUnfocused(object? sender, FocusEventArgs left) => HasLeft((BindableObject)sender!);
+
+    /// <summary>The keyboard went from one place in the window to another, or to nothing. Told by a head, in the midst of the move: what it does about it waits for a turn of its own.</summary>
+    public static event Action? Moved;
+
+    /// <summary>The platform says the keyboard has moved.</summary>
+    public static void HasMoved() => Moved?.Invoke();
 
     public static bool IsIn(VisualElement view) =>
         IsInPlatform?.Invoke(view) ?? view.IsFocused || ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<VisualElement>().Any(part => part.IsFocused);

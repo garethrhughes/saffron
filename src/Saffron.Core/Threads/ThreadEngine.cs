@@ -2556,7 +2556,9 @@ internal sealed partial class ThreadEngine(
                         if (running is AgentBlock)
                         {
                             // Feature 0016: a run or report step has no header; the last agent step's stays as it was drawn.
-                            MarkHeader(entry, end switch { Completed => toGate ? StepOutcome.HandedOff : StepOutcome.Done, Failed => StepOutcome.Failed, _ => StepOutcome.None });
+                            MarkHeader(
+                                entry, end switch { Completed => toGate ? StepOutcome.HandedOff : StepOutcome.Done, Failed => StepOutcome.Failed, _ => StepOutcome.None },
+                                end is Completed { Returned: JsonElement given } ? WordOf(entry, given) : null);
                         }
                         if (end is Completed { Returned: JsonElement output } && walk is not null)
                         {

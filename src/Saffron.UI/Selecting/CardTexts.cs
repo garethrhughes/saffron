@@ -395,6 +395,8 @@ internal static class DividerTexts
         (string label, string note) = (row.StepLabel, row.Note);
         return new RowText(RowShape.Block, () =>
         {
+            // An agent's own word can be 64 characters long; Saffron's are short.
+            outcome = CutEnd(outcome, width, (width - (2 * Metrics.Transcript.PaddingHorizontal) - NamesLeast) / 2);
             double beside = Letters(outcome) + Letters(working) + Metrics.StepHeader.CrossSize + (2 * Metrics.StepHeader.Gap)
                 + DrawnLetters.WidthOf(label, StepSize, isBold: true) + (label.Length * StepSize * StepTracking);
             double all = width - (2 * Metrics.Transcript.PaddingHorizontal) - (4 * Metrics.StepHeader.Gap) - beside;

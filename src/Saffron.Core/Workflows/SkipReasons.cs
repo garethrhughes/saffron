@@ -18,6 +18,9 @@ public static class SkipReasons
     /// <summary>The line for <see cref="NothingToPublish"/> (provisional, with DQ-243).</summary>
     public const string NothingToPublishLine = "Nothing to commit or push.";
 
+    /// <summary>The same on the step's pill (feature 0047, DQ-485).</summary>
+    private const string NothingToPublishPill = "Skipped: nothing to commit or push.";
+
     /// <summary>"No check command; no tests ran." for <c>check</c>; "No &lt;name&gt; command; it did not run." for any other.</summary>
     public static string Line(string command)
     {
@@ -62,7 +65,8 @@ public static class SkipReasons
         (null, _) => "Skipped: its branch wasn't taken.",
         (NoCommand, RunBlock { ProjectCommand: string command }) =>
             command == CheckCommand ? "Skipped: no check command, so no tests ran." : $"Skipped: no {command} command, so it did not run.",
-        _ => LineFor(reason, block) ?? "Skipped.",
+        (NothingToPublish, PublishBlock) => NothingToPublishPill,
+        _ => "Skipped.",
     };
 
     /// <summary>The command whose skip means that no tests ran.</summary>

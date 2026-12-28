@@ -47,7 +47,7 @@ public sealed partial class StepHeaderRow(StepHeaderItem item) : TranscriptRow(i
     public bool ShowsWorking => IsRunning && Outcome == StepOutcome.None;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(OutcomeText), nameof(OutcomeWord), nameof(HasOutcome), nameof(IsFailed), nameof(ShowsWorking), nameof(AccessibleName), nameof(Note), nameof(OutcomeColourRole))]
+    [NotifyPropertyChangedFor(nameof(OutcomeText), nameof(OutcomeWord), nameof(HasOutcome), nameof(IsFailed), nameof(ShowsWorking), nameof(AccessibleName), nameof(Note), nameof(OutcomeColourRole), nameof(HasMark))]
     public partial StepOutcome Outcome { get; private set; } = item.Outcome;
 
     /// <summary>Feature 0028, AC-6: why the loop this step's round ended stopped without its condition met; null for none.</summary>
@@ -55,22 +55,40 @@ public sealed partial class StepHeaderRow(StepHeaderItem item) : TranscriptRow(i
     [NotifyPropertyChangedFor(nameof(OutcomeText), nameof(LoopEndText), nameof(AccessibleName))]
     public partial LoopEndReason? LoopEnd { get; private set; } = item.LoopEnd;
 
+    /// <summary>The agent's own word for how its step ended (feature 0047, DQ-484), in place of "Handed off" and "Done"; null when it gave none that the workflow reads.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OutcomeText), nameof(OutcomeWord), nameof(AccessibleName), nameof(OutcomeColourRole), nameof(HasMark))]
+    private partial StepWord? Word { get; set; } = item.Word;
+
+    // "Failed" is Saffron's alone, and a step that runs again has ended with nothing yet.
+    private StepWord? Said => Outcome is StepOutcome.HandedOff or StepOutcome.Done ? Word : null;
+
     /// <summary>How many of the project's commands Saffron's own search found, once it ended with an answer (CommandRows, DQ-239); null otherwise, and for any other step.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(OutcomeText), nameof(OutcomeWord), nameof(AccessibleName), nameof(Note), nameof(OutcomeColourRole))]
     private partial int? Found { get; set; } = item.Search?.Found;
 
     /// <summary>"Handed off", "Done" or "Failed"; empty while the step runs. With why its loop stopped, when it did.</summary>
-    public string OutcomeText => Found is not null ? OutcomeWord : WorkflowSentences.Outcome(Outcome, LoopEnd);
+    public string OutcomeText => Found is not null ? OutcomeWord : WorkflowSentences.WithLoopEnd(OutcomeWord, LoopEnd);
 
     /// <summary>The outcome alone, in its colour.</summary>
-    public string OutcomeWord => Found is int found && HasOutcome ? WorkflowSentences.FoundCommands(found) : WorkflowSentences.Outcome(Outcome);
+    public string OutcomeWord => Found is int found && HasOutcome ? WorkflowSentences.FoundCommands(found) : Said?.Text ?? WorkflowSentences.Outcome(Outcome);
 
-    /// <summary>The outcome's colour role: a search that found nothing is quiet, unless the workflow can't go on (DQ-239).</summary>
-    public string OutcomeColourRole => IsFailed ? "Color.Danger" : Found == 0 ? "Color.TextSecondary" : "Color.Ok";
+    /// <summary>
+    /// The outcome's colour role: a search that found nothing is quiet, unless the workflow can't go on (DQ-239). An agent's word is in <c>ok</c> only when what it returned met
+    /// its loop's condition (infosec H-S26): one that Saffron doesn't know is quiet, not an approval.
+    /// </summary>
+    public string OutcomeColourRole => IsFailed ? "Color.Danger" : Said?.Meaning switch
+    {
+        null => Found == 0 ? "Color.TextSecondary" : "Color.Ok",
+        StepWordMeaning.Danger => "Color.Danger",
+        StepWordMeaning.Blocked => "Color.Warn",
+        StepWordMeaning.Met => "Color.Ok",
+        _ => "Color.TextSecondary",
+    };
 
-    /// <summary>The outcome has a check or a cross before it; that of a search for commands is a word alone.</summary>
-    public bool HasMark => Found is null;
+    /// <summary>The outcome has a check or a cross before it; that of a search for commands is a word alone, and so is an agent's word but one in <c>ok</c>.</summary>
+    public bool HasMark => Found is null && Said?.Meaning is null or StepWordMeaning.Met;
 
     /// <summary>Under the line: what it means that the search found no command, or no check for a workflow that needs one; empty otherwise.</summary>
     public string Note => Found is not int count || !HasOutcome ? string.Empty
@@ -87,21 +105,25 @@ public sealed partial class StepHeaderRow(StepHeaderItem item) : TranscriptRow(i
 
     /// <summary>What a screen reader says for the row: "Step 1, architect, opus, Handed off", or "…, Working" while it runs.</summary>
     public string AccessibleName =>
-        string.Join(", ", new[] { StepText, Agent, Model, ShowsWorking ? RunSentences.Working : OutcomeText, Note }.Where(part => part.Length > 0));
+        string.Join(", ", new[] { StepText, Agent, Model, ShowsWorking ? RunSentences.Working : HeardOutcome, Note }.Where(part => part.Length > 0));
 
     /// <summary>What is announced when the step ends: "Step 1, architect, Handed off" (review of 1e03c80, item 4).</summary>
-    public string Announcement => string.Join(", ", StepText, Agent, OutcomeText);
+    public string Announcement => string.Join(", ", StepText, Agent, HeardOutcome);
+
+    // The colour doesn't reach who can't see it: whose word it is does (infosec H-S25).
+    private string HeardOutcome => Said is { } said ? WorkflowSentences.WithLoopEnd(WorkflowSentences.AgentSaid(said.Text), LoopEnd) : OutcomeText;
 
     /// <summary>Takes the step's new outcome. True when it changed.</summary>
     public bool Update(StepHeaderItem now)
     {
         ArgumentNullException.ThrowIfNull(now);
-        if (now.Outcome == Outcome && now.LoopEnd == LoopEnd && now.Search?.Found == Found)
+        if (now.Outcome == Outcome && now.LoopEnd == LoopEnd && now.Search?.Found == Found && now.Word == Word)
         {
             return false;
         }
 
         Found = now.Search?.Found;
+        Word = now.Word;
         Outcome = now.Outcome;
         LoopEnd = now.LoopEnd;
         return true;
@@ -206,12 +228,14 @@ public static class WorkflowSentences
     /// Feature 0028, AC-6: the outcome and, when the step's loop stopped without its condition met, why: "Done · loop
     /// stopped: no change". The words are DQ-236's, as built.
     /// </summary>
-    public static string Outcome(StepOutcome outcome, LoopEndReason? loopEnd)
+    public static string WithLoopEnd(string text, LoopEndReason? loopEnd)
     {
-        string text = Outcome(outcome);
         string? why = LoopEnd(loopEnd);
         return why is null ? text : text.Length == 0 ? why : text + " · " + why;
     }
+
+    /// <summary>For a screen reader: the word a step ended with is its agent's, not Saffron's.</summary>
+    public static string AgentSaid(string word) => $"the agent said {word}";
 
     /// <summary>Why a step's loop stopped without its condition met; null when it did not.</summary>
     public static string? LoopEnd(LoopEndReason? loopEnd) => loopEnd switch

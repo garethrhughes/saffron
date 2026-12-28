@@ -218,6 +218,11 @@ public sealed class LoopEscapeTests : IAsyncDisposable
 
         Rounds().ShouldBe(["developer:1"]);
         (view.Rounds!.Reason, view.Rounds.Blocked?.Text, view.Rounds.OutsideLoop).ShouldBe((LoopEndReason.Blocked, "The three failing tests are outside this task.", false));
+
+        // Feature 0047, DQ-484: the header says it too, in the agent's place and without its reason.
+        view.Items.OfType<StepHeaderItem>().Last().ShouldSatisfyAllConditions(
+            header => header.Word.ShouldBe(new StepWord("Blocked", StepWordMeaning.Blocked)),
+            header => header.LoopEnd.ShouldBe(LoopEndReason.Blocked));
         view.Items.OfType<ReturnedItem>().Last().Fields.Select(field => field.Name).ShouldContain("blocked");
     }
 

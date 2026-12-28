@@ -289,8 +289,34 @@ public sealed record StepHeaderItem(
     /// </summary>
     public LoopEndReason? LoopEnd { get; init; }
 
+    /// <summary>Feature 0047, DQ-484: the word the step's agent ended it with, drawn in place of "Handed off" and "Done"; null when it gave none that the workflow reads.</summary>
+    public StepWord? Word { get; init; }
+
     /// <summary>Feature 0047, DQ-239: for Saffron's own first step that looks for the project's commands; null for any other.</summary>
     public CommandSearch? Search { get; init; }
+}
+
+/// <summary>What an agent's own word on its step's header means to Saffron, which is its colour (feature 0047, DQ-484).</summary>
+public enum StepWordMeaning
+{
+    /// <summary>Nothing that Saffron knows, or nothing yet: never drawn as an approval.</summary>
+    Plain,
+
+    /// <summary>What the step returned met the condition of its loop.</summary>
+    Met,
+
+    /// <summary>It is against the change.</summary>
+    Danger,
+
+    /// <summary>The agent said that it is blocked.</summary>
+    Blocked,
+}
+
+/// <param name="Text">The agent's own value, in words: no hidden character, no underscore, a capital first.</param>
+public sealed record StepWord(string Text, StepWordMeaning Meaning)
+{
+    /// <summary>Never the word: it is the agent's.</summary>
+    public override string ToString() => nameof(StepWord);
 }
 
 /// <summary>Saffron's own step "Find this project's commands", which has no number and no agent of the user's.</summary>

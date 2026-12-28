@@ -99,6 +99,9 @@ internal sealed class HeldKeys
         return _here.Contains(keycode);
     }
 
+    /// <summary>A key was let go of: whether its press was this shell's.</summary>
+    public bool Released(uint keycode) => _here.Remove(keycode);
+
     /// <summary>The keys went elsewhere.</summary>
     public void Forget() => _here.Clear();
 }

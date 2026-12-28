@@ -63,7 +63,7 @@ internal sealed class ThreadCopies(VirtualRows<TranscriptRow> rows, ThreadSelect
         }
 
         string notice = isShown ? string.Empty : SelectionSentences.CopiedMoreThanShown(output.Lines.Length);
-        return new ThreadCopy(string.Join('\n', output.Lines.Select(static line => line.Text)), output.IsCut ? SelectionSentences.Join(notice, SelectionSentences.OutputWasCut) : notice);
+        return new ThreadCopy(string.Join('\n', output.Lines.Select(static line => line.Text)), output.IsCut ? SelectionSentences.Join(notice, SelectionSentences.OutputWasCut) : notice) { IsPart = output.IsCut };
     }
 
     // Never a line's own text: a note can be one that isn't fixed (AC-8c).

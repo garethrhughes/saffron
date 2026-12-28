@@ -26,6 +26,34 @@ public sealed class PlainTextTests
         (await AllOf(Paragraph(1, "List:"), Item(2, 1, "one"), Item(2, 2, "deep", depth: 2), Item(2, 3, "two", "2."), Item(2, 4, "done", done: true), Item(2, 5, "not", "3.", done: false), Paragraph(3, "End.")))
             .ShouldBe("List:\n\n- one\n  - deep\n2. two\n☑ done\n3. ☐ not\n\nEnd.");
 
+    /// <summary>DQ-460: "> " before each line of a quote, once for each level, wherever it is.</summary>
+    [Fact]
+    public async Task A_quote_has_its_mark_before_each_line_once_for_each_level() =>
+        (await AllOf(
+            Paragraph(1, "They said:"),
+            Within(1, 1, "one\ntwo", TextContainer.Quote),
+            Within(1, 2, "deeper", TextContainer.Quote, TextContainer.Quote),
+            Within(1, 3, "an item", TextContainer.Quote, TextContainer.ListItem),
+            Within(1, 4, "a quote in it", TextContainer.Quote, TextContainer.ListItem, TextContainer.Quote),
+            Within(1, 5, "in a list", TextContainer.ListItem, TextContainer.Quote),
+            Paragraph(2, "End.")))
+            .ShouldBe("They said:\n\n> one\n> two\n\n> > deeper\n\n> - an item\n\n>   > a quote in it\n\n  > in a list\n\nEnd.");
+
+    /// <summary>All of a quote by itself is still one; a few words of it are words, as a part of an item is.</summary>
+    [Theory]
+    [InlineData(0, 7, "> one\n> two")]
+    [InlineData(0, 6, "one\ntw")]
+    [InlineData(4, 7, "two")]
+    public async Task A_quote_by_itself_has_its_mark_when_all_of_it_is_taken(int from, int to, string copied)
+    {
+        AgentBlockRow quote = Within(1, 0, "one\ntwo", TextContainer.ListItem, TextContainer.Quote);
+        using SelectionBench bench = new(quote);
+
+        bench.Selection.Select(At(quote, from), At(quote, to));
+
+        (await bench.CopyAsync()).ShouldBe(copied);
+    }
+
     [Fact]
     public async Task A_call_is_one_line_with_two_spaces_between_its_parts_and_its_lines_in_by_two() =>
         (await AllOf(Paragraph(1, "Look:"), Call(2, "npm test", ToolCallStatus.Failed, "1 failed\nDone"), Call(3, "ls")))

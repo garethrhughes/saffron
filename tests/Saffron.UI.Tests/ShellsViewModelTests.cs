@@ -261,13 +261,14 @@ public sealed class ShellsViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task The_bar_says_that_an_agent_works_in_the_folder_and_that_lines_were_let_go()
+    public async Task The_bar_says_that_an_agent_works_in_the_folder_and_nothing_of_lines_that_were_let_go()
     {
         ThreadViewModel thread = await ShownAsync();
         ShellTabItem tab = await OpenAsync(thread);
 
         Shells.Change(tab.Id, now => now with { ScrollbackCut = true });
-        await _harness.Ui.Until(() => tab.State == ShellSentences.ScrollbackCut);
+        await _harness.Ui.Until(() => tab.SaysCut);
+        (tab.State, tab.AccessibleName.Contains(ShellSentences.ScrollbackCut)).ShouldBe((ShellSentences.TypeHere, false));
         Shells.Change(tab.Id, now => now with { AgentWorking = true });
         await _harness.Ui.Until(() => tab.State == ShellSentences.AgentWorking);
         Shells.Change(tab.Id, now => now with { AgentWorking = false, ScrollbackCut = false });
@@ -1334,7 +1335,7 @@ public sealed class ShellsViewModelTests : IDisposable
         ThreadViewModel thread = await ShownAsync();
         ShellsViewModel shells = thread.Terminal.Shells;
         List<string> done = [];
-        shells.MenuCloses += () => done.Add("closed");
+        shells.MenuCloses += byEscape => done.Add(byEscape ? "closed by Escape" : "closed");
 
         Ui(() => shells.OpenMenu(null, () => done.Add("paste"), () => done.Add("all"), null));
         Offered().ShouldBe([("Copy", false, "Primary, Shift C"), ("Paste", true, "Primary, Shift V"), ("Select all", true, null), ("Send selection to thread", false, null)]);
@@ -1346,7 +1347,7 @@ public sealed class ShellsViewModelTests : IDisposable
         Ui(() => shells.Menu[0].Command.Execute(null));
 
         shells.IsMenuOpen.ShouldBeFalse();
-        done.ShouldBe(["closed", "copy"]);
+        done.ShouldBe(["closed by Escape", "copy"]);
         _harness.Keyboard.Press(Escape).ShouldBeFalse();
 
         IEnumerable<(string Text, bool IsEnabled, string? Keys)> Offered() => shells.Menu.Select(item => (item.Text, item.IsEnabled, item.Keys));

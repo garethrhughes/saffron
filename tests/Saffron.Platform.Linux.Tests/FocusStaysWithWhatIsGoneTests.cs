@@ -16,7 +16,8 @@ public sealed class FocusStaysWithWhatIsGoneTests
     public void Tab_reaches_what_is_beside_a_row_that_went_with_the_keyboard()
     {
         Gtk.Window window = Gtk.Window.New();
-        FocusStaysWithWhatIsGone.Follow(window);
+        List<string?> told = [];
+        FocusStaysWithWhatIsGone.Follow(window, () => told.Add((window.GetFocus() as Gtk.Button)?.GetLabel()));
         Gtk.Box page = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
         Gtk.Box part = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
         Gtk.Box rows = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
@@ -34,10 +35,12 @@ public sealed class FocusStaysWithWhatIsGoneTests
         window.Present();
         Painted(frames);
         answer.GrabFocus().ShouldBeTrue();
+        told[^1].ShouldBe("answer");
 
         rows.Remove(answer);
         rows.SetVisible(false);
         first.GrabFocus().ShouldBeTrue();
+        told[^1].ShouldBe("first");
 
         Painted(frames);
         window.ChildFocus(Gtk.DirectionType.TabForward).ShouldBeTrue();

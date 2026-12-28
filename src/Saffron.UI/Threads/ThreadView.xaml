@@ -244,8 +244,8 @@
                        TopInset="{x:Static d:Metrics+Transcript.PaddingTop}"
                        TakesPagingKeys="True" FinishesClampedScrolls="True" />
 
-        <!-- Feature 0048, AC-4b: what a copy held, over the thread's end for a few seconds. It takes no press. -->
-        <s:CopyNotice Grid.Row="2" Selection="{Binding Selection}" />
+        <!-- Feature 0048, AC-4b: what a copy held, over the thread's end for a few seconds, and as long as the pointer is on it. -->
+        <s:CopyNotice Grid.Row="2" Margin="{x:Static d:Metrics+TextSelection.NoticeOverMessageMargin}" Selection="{Binding Selection}" />
 
         <Grid Grid.Row="3" x:Name="ComposerRow" Padding="{x:Static d:Metrics+Composer.OuterPadding}" IsVisible="{Binding ShowsThread}">
             <t:ComposerView x:Name="Composer" BindingContext="{Binding Composer}" />
@@ -298,5 +298,17 @@
         <c:PopupMenuView Grid.Row="0" Grid.RowSpan="5" Grid.ColumnSpan="2" x:Name="TextMenu" d:DesignId.Id="menu:Text"
                          Items="{Binding TextMenu.Items}" IsVisible="{Binding TextMenu.IsOpen}"
                          HorizontalOptions="Start" VerticalOptions="Start" />
+
+        <!-- A shell's menu is in the drawer, with a cover of its own there; these lie over all the rest, so that a press on the thread or a panel closes it too (DQ-458). -->
+        <Grid x:Name="ShellMenuCover" Grid.Row="0" Grid.RowSpan="4" Grid.ColumnSpan="2" IsVisible="{Binding Terminal.Shells.IsMenuOpen}">
+            <Grid.GestureRecognizers>
+                <TapGestureRecognizer Command="{Binding Terminal.Shells.CloseMenuCommand}" />
+            </Grid.GestureRecognizers>
+        </Grid>
+        <Grid x:Name="ShellMenuCoverBeside" Grid.Row="4" Grid.Column="1" IsVisible="{Binding Terminal.Shells.IsMenuOpen}">
+            <Grid.GestureRecognizers>
+                <TapGestureRecognizer Command="{Binding Terminal.Shells.CloseMenuCommand}" />
+            </Grid.GestureRecognizers>
+        </Grid>
     </Grid>
 </ContentView>

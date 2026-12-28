@@ -183,6 +183,60 @@ public sealed class StepHeaderRowTests : IDisposable
         DesignId.GetId(All<Microsoft.Maui.Controls.Shapes.Path>(view).Single(IsShown)).ShouldBe(TranscriptRowTemplate.StepCheckId);
     }
 
+    /// <summary>DQ-484 (infosec H-S25, H-S26): the agent's own word, in the colour of what it means; the check only before one that met its loop's condition.</summary>
+    [Theory]
+    [InlineData(StepWordMeaning.Met, "Color.Ok", true)]
+    [InlineData(StepWordMeaning.Danger, "Color.Danger", false)]
+    [InlineData(StepWordMeaning.Blocked, "Color.Warn", false)]
+    [InlineData(StepWordMeaning.Plain, "Color.TextSecondary", false)]
+    public void An_agents_word_is_drawn_in_place_of_saffrons_and_said_to_be_the_agents(StepWordMeaning meaning, string role, bool hasCheck)
+    {
+        StepHeaderRow row = new(Plan with { Outcome = StepOutcome.HandedOff, Word = new StepWord("Not sure", meaning) });
+        View view = Bound(row);
+
+        ResourceDictionary dark = [];
+        Themes.Apply(dark, SaffronPalette.Dark);
+        Label said = LabelOf(view, "Not sure");
+        (IsShown(said), said.TextColor).ShouldBe((true, (Color)dark[role]));
+        All<Microsoft.Maui.Controls.Shapes.Path>(view).Count(IsShown).ShouldBe(hasCheck ? 1 : 0);
+        All<Label>(view).ShouldNotContain(label => IsShown(label) && label.Text == "Handed off");
+        SemanticProperties.GetDescription(view).ShouldBe("Step 1, architect, opus, the agent said Not sure");
+        row.Announcement.ShouldBe("Step 1, architect, the agent said Not sure");
+    }
+
+    /// <summary>"Failed" is Saffron's alone, and a step that runs again has no word yet.</summary>
+    [Fact]
+    public void A_word_is_drawn_for_a_step_that_completed_only()
+    {
+        StepWord word = new("Approved", StepWordMeaning.Met);
+        StepHeaderRow row = new(Plan with { Outcome = StepOutcome.Done, Word = word });
+        View view = Bound(row);
+
+        row.Update(Plan with { Outcome = StepOutcome.Failed, Word = word }).ShouldBeTrue();
+        (row.OutcomeText, row.OutcomeColourRole).ShouldBe(("Failed", "Color.Danger"));
+        DesignId.GetId(All<Microsoft.Maui.Controls.Shapes.Path>(view).Single(IsShown)).ShouldBe(TranscriptRowTemplate.StepCrossId);
+
+        row.Update(Plan).ShouldBeTrue();
+        row.OutcomeText.ShouldBeEmpty();
+
+        row.Update(Plan with { Outcome = StepOutcome.Done, LoopEnd = LoopEndReason.Blocked, Word = new StepWord("Blocked", StepWordMeaning.Blocked) }).ShouldBeTrue();
+        row.OutcomeText.ShouldBe("Blocked · loop stopped: blocked");
+        LabelOf(view, "Blocked").TextColor.ShouldBe(SaffronPalette.Dark.Warn);
+        All<Microsoft.Maui.Controls.Shapes.Path>(view).ShouldAllBe(path => !IsShown(path));
+    }
+
+    /// <summary>A declared value can have 64 characters: the line is one, and the step's names keep their room.</summary>
+    [Fact]
+    public void A_long_word_is_cut_in_a_narrow_thread()
+    {
+        StepHeaderRow row = new(Plan with { Outcome = StepOutcome.Done, Word = new StepWord(new string('W', 64), StepWordMeaning.Plain) });
+
+        string outcome = row.TextAt(480)!.Find(Saffron.UI.Selecting.DividerTexts.Outcome)!.Text;
+
+        (outcome.Length < 40, outcome[^1], row.TextAt(480)!.Find(Saffron.UI.Selecting.DividerTexts.More)!.Text).ShouldBe((true, '…', "architect"));
+        row.TextAt(2_000)!.Find(Saffron.UI.Selecting.DividerTexts.Outcome)!.Text.Length.ShouldBe(64);
+    }
+
     [Fact]
     public void A_failed_step_says_failed_in_danger_after_the_cross()
     {

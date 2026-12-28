@@ -36,6 +36,15 @@ public sealed partial class ThreadView : ContentView
             _thread?.TextMenu.Close();
             return true;
         });
+        foreach (Grid cover in (Grid[])[ShellMenuCover, ShellMenuCoverBeside])
+        {
+            Controls.SecondPress.SetPressed(cover, _ =>
+            {
+                _thread?.Terminal.Shells.CloseMenu();
+                return true;
+            });
+        }
+
         ChangesPanel.ViewSwitch = _changesSwitch;
         ChangesPanel.CloseButton = _changesClose;
         CommitPanel.CloseButton = _commitClose;
@@ -189,6 +198,12 @@ public sealed partial class ThreadView : ContentView
     {
         bool open = _thread is { ShowsTerminal: true };
         bool maximised = open && _thread is { Terminal.IsMaximised: true };
+        if (Drawer.IsVisible && !open)
+        {
+            // Stages came in its place: a menu left open there would still take Escape.
+            _thread?.Terminal.Shells.CloseMenu();
+        }
+
         if (Drawer.IsVisible && !open && _thread is { IsConversationShown: true } && Drawer.HasKeyboardFocus)
         {
             // Closed from inside it: the keyboard was on what goes away. The composer may be coming back in this same change.
@@ -316,6 +331,7 @@ public sealed partial class ThreadView : ContentView
         Place(ChangesPanel, placement);
         Place(EventsPanel, placement);
         Place(CommitPanel, placement);
+        Place(ShellMenuCoverBeside, placement with { Overlays = open && placement.Overlays });
         OverlayShadowLayer.IsVisible = open && placement.Overlays;
         OverlayShadowBox.WidthRequest = placement.Width;
         ChangesPanel.IsVisible = changes;
