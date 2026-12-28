@@ -338,7 +338,7 @@ internal sealed partial class ThreadEngine
             // Feature 0023, AC-9: the check's last lines, Carry on and Stop; feature 0034, AC-9: and where the check came from.
             string output = workflow.Outputs.TryGetValue(StartingCheck.StepId, out JsonElement ran) ? StartingCheck.OutputOf(ran) : string.Empty;
             JsonElement lines = JsonSerializer.SerializeToElement(SaffronPreamble.LastLines(output), EventJson.Default.String);
-            return new GateCard(requestSeq, gate.StepId, [EventProjection.ShownField(RunStepOutput.OutputField, "text", lines)], gate.Answers)
+            return new GateCard(requestSeq, gate.StepId, [EventProjection.ShownField(RunStepOutput.OutputField, "text", lines) with { MayHoldCodes = true }], gate.Answers)
             {
                 Kind = GateCardKind.CheckFailsBefore,
                 CheckOrigin = checkOrigin,

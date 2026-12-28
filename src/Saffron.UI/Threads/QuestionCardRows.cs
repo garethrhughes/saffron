@@ -277,7 +277,7 @@ public sealed class GateCardRow : QuestionCardRow
                     command.Name, ReturnedValueKind.Value, [command.Line],
                     Note: command.ShadowedBy is ProjectCommandOrigin by
                         ? RunSentences.CommandSource(command.Origin) + " " + RunSentences.ShadowedNote(by)
-                        : RunSentences.CommandSource(command.Origin))))];
+                        : RunSentences.CommandSource(command.Origin)) { MayHoldCodes = command.MayHoldCodes }))];
             SetButtons([(GateAnswers.Accept, RunSentences.AcceptCommands, QuestionButtonLook.PrimaryBordered), (GateAnswers.NotNow, RunSentences.NotNow, QuestionButtonLook.Raised)]);
             return;
         }

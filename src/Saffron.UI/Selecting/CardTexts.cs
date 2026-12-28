@@ -217,7 +217,7 @@ internal static class ReturnedTexts
             parts.Add(new RowPart(Title, row.Title.ToUpperInvariant()) { IsOfLine = true }).AddBeside(Count, row.CountText);
             if (json)
             {
-                return parts.Add(new RowPart(Json, row.Json, "\n") { IsLiteral = true, HasLines = true, IsCode = true }).All;
+                return parts.Add(new RowPart(Json, row.Json, "\n") { IsLiteral = true, HasLines = true, IsCode = true, MayHoldCodes = row.MayHoldCodes }).All;
             }
 
             Add(parts, row.Fields, Fields, width <= 0 ? 0 : width - (2 * Metrics.Transcript.PaddingHorizontal));
@@ -250,7 +250,7 @@ internal static class ReturnedTexts
             bool isFirst = true;
             foreach ((string line, bool isLiteral) in LinesOf(field, cells))
             {
-                all.Add(new RowPart(first + all.Count, line, isFirst ? SaidParts.Beside : "\n", FurtherIn) { IsLiteral = isLiteral, IsCode = true, HasLines = true });
+                all.Add(new RowPart(first + all.Count, line, isFirst ? SaidParts.Beside : "\n", FurtherIn) { IsLiteral = isLiteral, IsCode = true, HasLines = true, MayHoldCodes = field.MayHoldCodes });
                 isFirst = false;
             }
         }
@@ -302,6 +302,14 @@ internal static class DividerTexts
     private const double WordsSize = 12;
     private const double MonoSize = 11;
 
+    // A step's: "STEP 1" in its style, and somewhat more for the heavier font; its agent.
+    private const double StepSize = 10;
+    private const double StepTracking = 0.14;
+    private const double AgentSize = 13;
+
+    // What the agent and the model keep in the narrowest thread.
+    private const double NamesLeast = 160;
+
     public static RowText Of(InterruptedRow row) => Line((Words, row.Text));
 
     public static RowText Of(AskedAgainRow row) => Line((Words, row.Text), (Time, row.Time));
@@ -314,10 +322,22 @@ internal static class DividerTexts
         .AddBeside(Words, row.Label).AddBeside(Time, row.Time)
         .Add(new RowPart(Note, row.HasNote ? row.Note : string.Empty, "\n") { HasLines = true }).All);
 
-    public static RowText Of(StepHeaderRow row)
+    /// <summary>How it ended is whole, and why its loop did while the names have some room; the model has half of that at most, and the agent what is left.</summary>
+    public static RowText Of(StepHeaderRow row, double width)
     {
-        (string outcome, string loopEnd, bool working) = (row.OutcomeWord, row.LoopEndText, row.ShowsWorking);
-        return Line((Words, row.StepLabel), (More, row.Agent), (Third, row.Model), (Outcome, outcome), (LoopEnd, row.HasOutcome ? loopEnd : string.Empty), (Working, working ? RunSentences.Working : string.Empty));
+        string outcome = row.OutcomeWord, loopEnd = row.HasOutcome ? row.LoopEndText : string.Empty, working = row.ShowsWorking ? RunSentences.Working : string.Empty;
+        string label = row.StepLabel;
+        return new RowText(RowShape.Block, () =>
+        {
+            double beside = Letters(outcome) + Letters(working) + Metrics.StepHeader.CrossSize + (2 * Metrics.StepHeader.Gap)
+                + DrawnLetters.WidthOf(label, StepSize, isBold: true) + (label.Length * StepSize * StepTracking);
+            double all = width - (2 * Metrics.Transcript.PaddingHorizontal) - (4 * Metrics.StepHeader.Gap) - beside;
+            loopEnd = CutEnd(loopEnd, width, all - NamesLeast);
+            double room = all - Letters(loopEnd);
+            string model = width <= 0 ? row.Model : DrawnCells.CutEnd(row.Model, ToolTargets.CharactersThatFit(Math.Max(1, room / 2), MonoSize));
+            string agent = width <= 0 ? row.Agent : DrawnLetters.CutEnd(row.Agent, Math.Max(1, room - Cells(model)), AgentSize, isBold: true);
+            return new SaidParts().AddBeside(Words, label).AddBeside(More, agent).AddBeside(Third, model).AddBeside(Outcome, outcome).AddBeside(LoopEnd, loopEnd).AddBeside(Working, working).All;
+        });
     }
 
     /// <summary>"Committed a1b2c3d", the message's first line, the branch and the time; under it the marks and the steps that ran.</summary>

@@ -63,6 +63,8 @@ internal static class SaidRows
         ["open pull request"] = () => new PullRequestRow(new PullRequestItem(1, 12, "github.com", Draft: true, AlreadyOpen: true, At), "14:41"),
         ["merge"] = () => new MergeOutcomeRow(new MergeOutcomeItem(1, MergeWatchStatus.Removed, BranchDeleted: true, At), "14:41"),
         ["step"] = () => new StepHeaderRow(new StepHeaderItem(1, 2, "build", "developer", "opus", StepOutcome.Done, Round: 2) { LoopEnd = LoopEndReason.Unchanged }),
+        ["long step"] = () => new StepHeaderRow(new StepHeaderItem(1, 12, "build", "agent-" + string.Concat(Enumerable.Repeat("wmw", 20)), "claude-" + Long, StepOutcome.HandedOff, Round: 3) { LoopEnd = LoopEndReason.Rounds }),
+        ["long running step"] = () => new StepHeaderRow(new StepHeaderItem(1, 1, "build", "agent-" + string.Concat(Enumerable.Repeat("wmw", 20)), string.Empty)) { IsRunning = true },
         ["failed step"] = () => new StepHeaderRow(new StepHeaderItem(1, 2, "build", "developer", string.Empty, StepOutcome.Failed)),
         ["running step"] = () => new StepHeaderRow(new StepHeaderItem(1, 1, "build", "developer", "opus")) { IsRunning = true },
         ["returned"] = () => new ReturnedRow(new ReturnedItem(1, Fields, "{\n  \"a\": 1\n}")),

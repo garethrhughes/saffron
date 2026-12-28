@@ -142,7 +142,13 @@ public sealed record ReturnedPair(string Name, string Value, bool Literal);
 /// </param>
 public sealed record ReturnedField(
     string Name, ReturnedValueKind Kind, IReadOnlyList<string> Lines, ReturnedMeaning Meaning = ReturnedMeaning.Plain, bool IsReturned = true,
-    IReadOnlyList<IReadOnlyList<ReturnedPair>>? Objects = null, int PathLines = 0, string? Note = null);
+    IReadOnlyList<IReadOnlyList<ReturnedPair>>? Objects = null, int PathLines = 0, string? Note = null)
+{
+    /// <summary>
+    /// A <c>\u{...}</c> in <see cref="Lines"/> may be Saffron's, for a character nobody sees: a command's line, its output. False where one can only be the value's own text.
+    /// </summary>
+    public bool MayHoldCodes { get; init; } = true;
+}
 
 /// <summary>What an agent's step returned (feature 0008, AC-2): each declared field in declaration order, under its message. Keyed by the <c>step_finished</c>'s seq.</summary>
 /// <param name="Json">The reply as indented JSON, for the block's { } JSON view (DQ-86); cut at a number of lines.</param>
@@ -150,7 +156,11 @@ public sealed record ReturnedField(
 /// The reply laid out as <paramref name="Json"/> is, but with a string that has line ends drawn as its lines under its name
 /// (feature 0022, AC-8): for the JSON shown beside the fields where there is no toggle back to them (an opened Stages row).
 /// </param>
-public sealed record ReturnedItem(long Seq, IReadOnlyList<ReturnedField> Fields, string Json = "", string JsonLines = "") : ThreadItem(Seq);
+public sealed record ReturnedItem(long Seq, IReadOnlyList<ReturnedField> Fields, string Json = "", string JsonLines = "") : ThreadItem(Seq)
+{
+    /// <summary>As <see cref="ReturnedField.MayHoldCodes"/>, of <see cref="Json"/> and <see cref="JsonLines"/>.</summary>
+    public bool MayHoldCodes { get; init; } = true;
+}
 
 /// <summary>
 /// Saffron asked the agent again because its reply did not match the declared fields (feature 0008, section 6). Keyed by
@@ -573,6 +583,9 @@ public sealed record CommandToAccept(string Name, string Line, ProjectCommandOri
 {
     /// <summary>The source whose command of this name the thread uses instead (review round 2, Major 1); null when this one is used.</summary>
     public ProjectCommandOrigin? ShadowedBy { get; init; }
+
+    /// <summary>A <c>\u{...}</c> in <see cref="Line"/> may be Saffron's, for a character nobody sees; false when the line is exactly what runs.</summary>
+    public bool MayHoldCodes { get; init; } = true;
 }
 
 /// <summary>The user's answer to the approval card.</summary>

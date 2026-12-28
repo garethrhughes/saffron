@@ -328,6 +328,46 @@ public sealed class CardSelectionTests : IDisposable
         thread.Selection.Version.ShouldNotBe(version);
     }
 
+    /// <summary>AC-16: another request's card never has the selection of the one before, also when it says the same.</summary>
+    [Theory]
+    [InlineData("gate")]
+    [InlineData("commands")]
+    [InlineData("rounds")]
+    public void Another_request_that_says_the_same_does_not_get_the_selection(string kind)
+    {
+        ThreadDelta Asked(long seq) => kind switch
+        {
+            "gate" => new GateCardChanged(Gate(seq)),
+            "commands" => new GateCardChanged(Commands(seq)),
+            _ => new RoundsCardChanged(new RoundsCard(seq, 3, "reviewer")),
+        };
+        using ShownThread thread = new(High, Message(1, "before"));
+        void Select() => thread.Do(() => thread.Selection.Select(new SelectionEnd(thread.Row(1), TextPlace.Start), new SelectionEnd(thread.Row(1), TextPlace.End)));
+        thread.Apply(Asked(50));
+        Select();
+
+        thread.Apply(Asked(50));
+        thread.Selection.Exists.ShouldBeTrue("the same request's");
+
+        thread.Apply(Asked(60));
+        thread.Selection.Exists.ShouldBeFalse();
+    }
+
+    /// <summary>A card made again for the same request is as long to read as it was; another's isn't said to be before it is drawn.</summary>
+    [Theory]
+    [InlineData(50, true)]
+    [InlineData(60, false)]
+    public void Only_the_same_request_is_known_to_have_much_to_read(long seq, bool isKnown)
+    {
+        ApprovalCardRow before = Approval(Connection(50));
+        before.InputScrolls = true;
+
+        ApprovalCardRow now = Approval(Connection(seq));
+        now.KeepGuardOf(before);
+
+        now.InputScrolls.ShouldBe(isKnown);
+    }
+
     /// <summary>The line over the buttons comes and goes by itself, and takes nothing with it.</summary>
     [Fact]
     public async Task The_line_that_says_a_part_was_not_seen_comes_and_goes()
@@ -400,12 +440,19 @@ public sealed class CardSelectionTests : IDisposable
         await thread.DragAsync(thread.PointOf(0, 0), thread.PointOf(0, 4));
         thread.Do(() => _ = thread.Thread.Dialogs.ShowAsync(new DialogRequest("Title", [new DialogRun("Body")], [], [new DialogButton("Cancel", DialogButtonKind.Ghost)], FocusedButton: 0, CancelButton: 0)));
 
-        thread.Key(KeyModifiers.Primary, "C");
-        thread.Harness.Copied.ShouldBeEmpty();
+        thread.Key(KeyModifiers.Primary, "C").ShouldBeFalse("the thread takes no key of the dialog's");
         thread.Key(KeyModifiers.None, KeyNames.Escape).ShouldBeTrue("the dialog's");
 
         thread.Thread.Dialogs.Current.ShouldBeNull();
         thread.Selection.Exists.ShouldBeTrue();
+
+        // It is still held: that press was for the dialog.
+        thread.Harness.Keyboard.IsRepeat = true;
+        thread.Key(KeyModifiers.None, KeyNames.Escape);
+        thread.Selection.Exists.ShouldBeTrue();
+        thread.Harness.Keyboard.IsRepeat = false;
+        thread.Key(KeyModifiers.None, KeyNames.Escape).ShouldBeTrue();
+        thread.Selection.Exists.ShouldBeFalse();
     }
 
     private static UserMessageItem Message(long seq, string text) => new(seq, text);

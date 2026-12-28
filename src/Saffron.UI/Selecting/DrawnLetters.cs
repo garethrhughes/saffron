@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace Saffron.UI.Selecting;
@@ -13,16 +14,21 @@ internal static class DrawnLetters
     // What the desktop may add: letters moved apart, and widths rounded.
     private const double ToSpare = 1.03;
 
-    // A letter Geist has and the table doesn't, a general sign, one that another font draws, and one of the wide ones.
+    // In ems: a letter Geist has and the table doesn't, one that another font draws, a picture, and those that are wider than most.
     private const double OtherLatin = 1.1;
     private const double OfAnotherFont = 1.4;
+    private const double Picture = 1.5;
+    private const double Wide = 2.6;
+    private const double VeryWide = 3;
+    private const double Cuneiform = 6;
+    private const double Phrase = 12;
 
     /// <summary>The room it needs in a line, at most.</summary>
     /// <param name="isBold">In Geist 600; else in 400.</param>
     public static double WidthOf(string text, double fontSize, bool isBold = false)
     {
         double ems = 0;
-        System.Globalization.TextElementEnumerator letters = System.Globalization.StringInfo.GetTextElementEnumerator(text);
+        TextElementEnumerator letters = StringInfo.GetTextElementEnumerator(text);
         while (letters.MoveNext())
         {
             ems += EmsOf(letters.GetTextElement(), isBold ? SemiBold : Regular);
@@ -35,11 +41,36 @@ internal static class DrawnLetters
     public static string CutEnd(string text, double room, double fontSize, bool isBold = false) =>
         room <= 0 ? text : LineCut.To(text, Math.Max(0.01, Math.Floor(room) / (fontSize * ToSpare)), isBold ? static letter => EmsOf(letter, SemiBold) : static letter => EmsOf(letter, Regular), LineKeeps.Start);
 
+    // A font may have one picture for a whole sequence, or draw each of its parts: which isn't known here. An accent stands on its letter.
     private static double EmsOf(ReadOnlySpan<char> letter, ReadOnlySpan<short> widths)
     {
-        _ = Rune.DecodeFromUtf16(letter, out Rune rune, out _);
-        return rune.Value is >= ' ' and <= '~' ? widths[rune.Value - ' '] / UnitsPerEm : rune.Value < 0x2600 && letter.Length == 1 ? OtherLatin : OfAnotherFont;
+        double ems = 0;
+        foreach (Rune rune in letter.EnumerateRunes())
+        {
+            ems += ems > 0 && Rune.GetUnicodeCategory(rune) is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark or UnicodeCategory.Format ? 0
+                : rune.Value is >= ' ' and <= '~' ? widths[rune.Value - ' '] / UnitsPerEm
+                : EmsOf(rune.Value);
+        }
+
+        return ems;
     }
+
+    // The most that was seen with the fonts of a desktop, and some more: Geist has none of these but the first.
+    private static double EmsOf(int letter) => letter switch
+    {
+        < 0x01C4 or (>= 0x01F4 and < 0x0460) or (>= 0x1E00 and < 0x1F00) or (>= 0x2010 and <= 0x2027) or (>= 0x20A0 and <= 0x20CF) or (>= 0x2190 and <= 0x21FF) => OtherLatin,
+        < 0x0900 or (>= 0x1F00 and < 0x2000) => OfAnotherFont,
+
+        // The scripts of India and South-East Asia, and the ligatures of Arabic.
+        < 0x1E00 or 0x2E3A or 0x2E3B or (>= 0xFB50 and <= 0xFDFC) or (>= 0xFE70 and <= 0xFEFF) => VeryWide,
+        0xFDFD => Phrase,
+        < 0x2600 or (>= 0x302A and <= 0x302F) or (>= 0xA000 and < 0xAC00) or (>= 0xD800 and < 0xFE70) => Wide,
+        < 0x10000 => OfAnotherFont,
+        >= 0x12000 and < 0x12550 => Cuneiform,
+        < 0x1F000 => VeryWide,
+        < 0x20000 => Picture,
+        _ => OfAnotherFont,
+    };
 
     // From the font files in assets/fonts: the advances of " " to "~".
     private static ReadOnlySpan<short> Regular =>

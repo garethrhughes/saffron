@@ -56,6 +56,9 @@ public sealed class ReturnedFieldRow(ReturnedField field, Action<string>? openPa
 
     public IReadOnlyList<string> Lines { get; } = field.Lines;
 
+    /// <inheritdoc cref="ReturnedField.MayHoldCodes"/>
+    public bool MayHoldCodes { get; } = field.MayHoldCodes;
+
     /// <summary>Drawn above the lines in the secondary ink, never as one of them: "And 48 earlier lines." (review of c90393f, M2).</summary>
     public string? Note { get; } = field.Note;
 
@@ -106,6 +109,7 @@ public sealed partial class ReturnedRow : TranscriptRow
     {
         Fields = [.. item.Fields.Select(field => new ReturnedFieldRow(field, openPath))];
         Json = item.Json;
+        MayHoldCodes = item.MayHoldCodes;
         CountText = ReturnedSentences.FieldCount(Fields.Count);
         ToggleJsonCommand = new RelayCommand(() =>
         {
@@ -126,6 +130,9 @@ public sealed partial class ReturnedRow : TranscriptRow
     public string Json { get; }
 
     /// <summary>True while the rows are swapped for the raw JSON.</summary>
+    /// <inheritdoc cref="ReturnedItem.MayHoldCodes"/>
+    public bool MayHoldCodes { get; }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ToggleName))]
     public partial bool ShowsJson { get; private set; }

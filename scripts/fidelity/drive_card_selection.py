@@ -165,13 +165,19 @@ check("long: all of it is copied", got is not None and "\n".join(LINES) in got, 
 print(f"     Ctrl+A and Ctrl+C with it: the UI thread away {drive.away} ms at most", flush=True)
 xinput.key("Escape")
 allow = None
-for _ in range(80):
+turns = 0
+for turns in range(1, 81):
+    before = told["scroll"]
     told = to_the_end()
     allow = next((b for b in told["buttons"] if (b["name"] or "").startswith("Allow once")), None)
-    if allow is not None and shows(told, allow["box"]):
+    if (allow is not None and shows(told, allow["box"])) or told["scroll"] == before:
         break
 time.sleep(WAIT)
-check("long: Allow once is in view at its end", allow is not None and shows(ask(), allow["box"]))
+told = ask()
+# Where the wheel came to, and where the list ends: a list that is at its end with the button out of view has rows that are measured lower than they are drawn.
+numbers = {"scroll": told["scroll"], "end": told["extent"] - told["list"][3], "extent": told["extent"], "list": told["list"], "button": allow and allow["box"], "turns of 40 clicks": turns}
+print(f"     long: at its end {numbers}", flush=True)
+check("long: Allow once is in view at its end", allow is not None and shows(told, allow["box"]), numbers)
 if allow is not None:
     xinput.click(*middle(allow["box"]))
     time.sleep(0.6)

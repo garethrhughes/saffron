@@ -15,7 +15,7 @@ public sealed partial class StepHeaderRow(StepHeaderItem item) : TranscriptRow(i
 
     internal override bool IsTextFixed => false;
 
-    internal override RowText TextAt(double width) => DividerTexts.Of(this);
+    internal override RowText TextAt(double width) => DividerTexts.Of(this, width);
 
     /// <summary>"Step N", or in a loop "Step N · round R" (feature 0016, section 4; WsRounds.dc.html).</summary>
     public string StepText { get; } = WorkflowSentences.Step(item.Number, item.Round);

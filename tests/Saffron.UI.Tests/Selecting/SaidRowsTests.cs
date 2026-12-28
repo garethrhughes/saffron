@@ -60,12 +60,33 @@ public sealed class SaidRowsTests : IDisposable
     [InlineData("long push", "…")]
     [InlineData("returned that opens files", "…")]
     [InlineData("gate that opens files", "…")]
+    [InlineData("long step", "…")]
+    [InlineData("long running step", "…")]
+    [InlineData("step", null)]
     [InlineData("commit", null)]
     public void What_does_not_fit_is_cut_in_the_content(string kind, string? cut)
     {
         string text = string.Concat(SaidRows.Makers[kind]().TextAt(760)!.Parts.Select(part => part.Text));
 
         text.Contains(DrawnCells.Cut, StringComparison.Ordinal).ShouldBe(cut is not null);
+    }
+
+    /// <summary>An agent's name of the most letters there may be: what is beside it is still on the row, in the narrowest window as well.</summary>
+    [Theory]
+    [InlineData("long step", 420)]
+    [InlineData("long step", 760)]
+    [InlineData("long running step", 420)]
+    public void The_parts_of_a_step_have_room_beside_each_other(string kind, double width)
+    {
+        StepHeaderRow row = (StepHeaderRow)SaidRows.Makers[kind]();
+        RowText text = row.TextAt(width)!;
+        string Of(int part) => text.Find(part)?.Text ?? string.Empty;
+
+        double names = DrawnLetters.WidthOf(Of(DividerTexts.Words), 10, isBold: true) + DrawnLetters.WidthOf(Of(DividerTexts.More), 13, isBold: true) + (DrawnCells.Of(Of(DividerTexts.Third)) * 11 * Metrics.ToolBox.MonoAdvanceEm);
+        double outcome = DrawnLetters.WidthOf(Of(DividerTexts.Outcome) + Of(DividerTexts.LoopEnd) + Of(DividerTexts.Working), 12);
+
+        (names + outcome + (3 * Metrics.StepHeader.Gap)).ShouldBeLessThan(width - (2 * Metrics.Transcript.PaddingHorizontal));
+        Of(DividerTexts.More).ShouldStartWith("age");
     }
 
     [Theory]

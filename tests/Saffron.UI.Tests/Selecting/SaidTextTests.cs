@@ -50,18 +50,7 @@ public sealed class SaidTextTests
     [InlineData("step", "STEP 2 · ROUND 2  developer  opus  Done  · loop stopped: no change")]
     [InlineData("commit", "Committed a1b2c3d  Fix it  main  14:41")]
     [InlineData("retried with a note", "Retried  14:32\nTry the\nother one")]
-    [InlineData("returned", """
-        RETURNED  8 fields
-
-        summary  Done.
-        a_name_that_is_longer_than_its_column  Set by the reviewer.
-          42
-        tail  And 5 earlier lines.
-          one
-          
-          three
-        status  changes_requested
-        """)]
+    [InlineData("returned", "RETURNED  8 fields\n\nsummary  Done.\na_name_that_is_longer_than_its_column  Set by the reviewer.\n  42\ntail  And 5 earlier lines.\n  one\n  \n  three\nstatus  changes_requested")]
     public async Task A_row_copies_what_it_says_in_the_order_it_is_read(string kind, string begins) => (await AllOfAsync(Makers[kind]())).ShouldStartWith(begins);
 
     /// <summary>AC-14: a code stands for a character nobody sees, and the one who pastes it is told; what only looks like one is what it is.</summary>
@@ -75,6 +64,10 @@ public sealed class SaidTextTests
     [InlineData("description")]
     [InlineData("takes")]
     [InlineData("blocked")]
+    [InlineData("accepted line")]
+    [InlineData("output")]
+    [InlineData("output on a card")]
+    [InlineData("json")]
     public async Task A_copy_that_holds_a_code_says_so(string where)
     {
         const string code = @"a\u{202E}b\u{200B}\u{E0041}";
@@ -89,6 +82,14 @@ public sealed class SaidTextTests
             "input" => Approval(Connection(50, code)),
             "description" => Approval(much with { Connection = much.Connection! with { Description = code, DescriptionMarks = [] } }),
             "takes" => Approval(much with { Connection = much.Connection! with { Takes = code } }),
+            "accepted line" => Question(new GateCard(50, "commands", [], [GateAnswers.Accept, GateAnswers.NotNow])
+            {
+                Kind = GateCardKind.ProjectCommands,
+                Commands = [new CommandToAccept("test", code, ProjectCommandOrigin.Repository)],
+            }),
+            "output" => new ReturnedRow(new ReturnedItem(50, [Output(code)]) { MayHoldCodes = false }),
+            "output on a card" => Question(Gate(50) with { Shown = [Output(code)] }),
+            "json" => AsJson(new ReturnedItem(50, [Output("none") with { MayHoldCodes = false }], "{\n  \"output\": \"" + code + "\"\n}")),
             _ => Question(new RoundsCard(50, 2, "developer") { Reason = LoopEndReason.Blocked, Blocked = new MarkedText(code, []) }),
         };
         using SelectionBench bench = new(row);
@@ -115,6 +116,41 @@ public sealed class SaidTextTests
 
         bench.Selection.Notice.ShouldBeEmpty();
     }
+
+    /// <summary>AC-14: what an agent returned has U+FFFD for a character nobody sees, so a code in it is the agent's own text; so is one in a line that is shown as it runs.</summary>
+    [Theory]
+    [InlineData("field")]
+    [InlineData("json")]
+    [InlineData("accepted line")]
+    public async Task What_an_agent_wrote_as_a_code_is_not_said_to_be_one(string where)
+    {
+        const string own = @"\u{202E}";
+        TranscriptRow row = where switch
+        {
+            "field" => new ReturnedRow(new ReturnedItem(50, [Output(own) with { MayHoldCodes = false }])),
+            "json" => AsJson(new ReturnedItem(50, [Output("none") with { MayHoldCodes = false }], own) { MayHoldCodes = false }),
+            _ => Question(new GateCard(50, "commands", [], [GateAnswers.Accept])
+            {
+                Kind = GateCardKind.ProjectCommands,
+                Commands = [new CommandToAccept("test", own, ProjectCommandOrigin.Repository) { MayHoldCodes = false }],
+            }),
+        };
+        using SelectionBench bench = new(row);
+        bench.Selection.Select(StartOf(row), EndOf(row));
+
+        (await bench.CopyAsync())!.ShouldContain(own);
+
+        bench.Selection.Notice.ShouldBeEmpty();
+    }
+
+    private static ReturnedRow AsJson(ReturnedItem item)
+    {
+        ReturnedRow row = new(item);
+        row.ToggleJsonCommand.Execute(null);
+        return row;
+    }
+
+    private static ReturnedField Output(string line) => new("output", ReturnedValueKind.Text, [line]);
 
     /// <summary>AC-14: the notice is of what is copied, not of the rest of the card.</summary>
     [Fact]

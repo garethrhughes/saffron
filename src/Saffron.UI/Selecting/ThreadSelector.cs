@@ -49,6 +49,7 @@ internal sealed partial class ThreadSelector
     // Where Shift with Up and Down keeps to, and whether Shift has been down since a key moved an end.
     private double? _column;
     private bool _isByKeys;
+    private bool _escapeWasAnothers;
     private bool _wasEscaped;
 
     // The menu has closed, and Enter or Space hasn't been pressed anew since.
@@ -456,11 +457,13 @@ internal sealed partial class ThreadSelector
 
         if (place.IsUnderAnother())
         {
+            _escapeWasAnothers = true;
             return false;
         }
 
-        // Still the press that closed the menu, or let go of the selection.
-        if (_wasEscaped && place.Keyboard.IsRepeat)
+        // Still the press that closed the menu, or let go of the selection; or the one that closed what was on top, which is nothing to what is selected here.
+        _escapeWasAnothers &= place.Keyboard.IsRepeat;
+        if ((_wasEscaped && place.Keyboard.IsRepeat) || (_escapeWasAnothers && (selection.Exists || place.Menu.IsOpen)))
         {
             return true;
         }

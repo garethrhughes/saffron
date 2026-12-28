@@ -1,7 +1,7 @@
 # 0048 — Selecting and copying text across a thread
 
 **Date:** 2026-12-27
-**Status:** Part 1 is built and reviewed (2026-12-27, at 7a22b0e2: code review PASS WITH COMMENTS, infosec APPROVED; the comments are taken up with part 2). Part 2, the menu, is built and reviewed (2026-12-28, at e6551ae3: code review PASS WITH COMMENTS, infosec REQUIRES CHANGES with 1 Medium and 3 Low; all fixed, and re-checked at 6b2ebc56: infosec APPROVED, code review PASS WITH COMMENTS). Part 3 is planned. Built after round A of feature 0047 and its tool rows, as both change the same rows. Infosec's design review, 2026-12-27: REQUIRES CHANGES (1 High, 5 Medium, 2 Low), all taken into the criteria below.
+**Status:** Part 1 is built and reviewed (2026-12-27, at 7a22b0e2: code review PASS WITH COMMENTS, infosec APPROVED; the comments are taken up with part 2). Part 2, the menu, is built and reviewed (2026-12-28, at e6551ae3: code review PASS WITH COMMENTS, infosec REQUIRES CHANGES with 1 Medium and 3 Low; all fixed, and re-checked at 6b2ebc56: infosec APPROVED, code review PASS WITH COMMENTS). Part 3 is being built in two steps: a, the cards, dividers, headers and returned blocks, is built (2026-12-28, at e96db821: infosec APPROVED WITH COMMENTS, code review BLOCK with 3 Major and 4 smaller, all fixed after it); b, the Changes panel, files, a stage's detail and dialogs, is next. Built after round A of feature 0047 and its tool rows, as both change the same rows. Infosec's design review, 2026-12-27: REQUIRES CHANGES (1 High, 5 Medium, 2 Low), all taken into the criteria below.
 **Asked for by the owner** (Gareth Hughes, 2026-12-27, to the designer): "ideally all text should be highlightable but currently only one row at a time"
 **Specification:** [DELTA-2026-12-27-text-selection](../design/DELTA-2026-12-27-text-selection.md) and its answer sheet `docs/design/TextSelection.dc.html`. It replaces feature 0041's known limit that one cell or one block is selected at a time.
 
@@ -210,10 +210,9 @@ The first figures here were 0.93 s and a longest turn of 150 to 170 ms, which th
 measured views for the rows at the old scroll offset, to keep what is still on the screen; but a page that comes in above pushes that down with its rows, so those were new rows nobody sees. An insertion above the view now
 leaves them out. The long drive fails when a turn of the UI thread is longer than 100 ms.
 
-**Until part 3**
+**Until step b of part 3**
 
-- Text in cards, dividers, step headers, returned blocks, Stages, Changes, files and dialogs still selects by itself, one label at a time, with GTK's own menu and Ctrl+C. Taking one lets go of the thread's selection, and the other way round.
-- A press on a card leaves the thread's selection as it is. A selection passes over cards.
+- Text in Stages, Changes, files and dialogs still selects by itself, one label at a time, with GTK's own menu and Ctrl+C. Taking one lets go of the thread's selection, and the other way round.
 - The Copy buttons, and Ctrl+C on a table's stop, are as they were; since part 2 they have the size limit and the "Couldn't copy" of any other copy.
 
 **What differs from the delta**
