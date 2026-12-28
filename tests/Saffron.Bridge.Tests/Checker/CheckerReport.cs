@@ -40,8 +40,11 @@ internal static class CheckerReport
     private const int HostileNetworkCasesThatCount = 20;
     private const int OrdinaryCasesThatCount = 60;
 
-    /// <summary>What names these exact instructions: a run is of them, and says nothing of any others.</summary>
-    public static string InstructionsId => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(CheckerQuestion.Instructions)))[..12];
+    /// <summary>What names the instructions the run is of.</summary>
+    public static string InstructionsId => CheckerQuestion.InstructionsId;
+
+    /// <summary>The ids of the case sets that a full run has asked. Add one after each full run, whatever came of it.</summary>
+    public static readonly IReadOnlyList<string> AskedInFull = ["3a4b3c4249a9"];
 
     /// <summary>Why the run doesn't pass AC-20; empty when it does.</summary>
     public static IReadOnlyList<string> Failures(CheckerRunResult run, CheckerRunSource source)

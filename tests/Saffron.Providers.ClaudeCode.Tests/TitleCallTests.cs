@@ -258,6 +258,13 @@ public sealed class TitleCallTests : IDisposable
         _fixture.Launcher.EnqueueFor(_ => throw new InvalidOperationException("not foreseen"));
 
         (await CallAsync()).ShouldNotBeNull().FailureCode.ShouldBe("title_failed");
+        FailureIsLoggedByItsTypeAlone();
+    }
+
+    private void FailureIsLoggedByItsTypeAlone()
+    {
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("4028 Warning A title or approval call failed in a way nobody foresaw: InvalidOperationException", StringComparison.Ordinal));
+        _fixture.Log.Lines.ShouldNotContain(line => line.Contains("not foreseen", StringComparison.Ordinal));
     }
 
     /// <summary>Infosec N-13: only the caller cancels a call. Something inside that is cancelled by itself is a failure like any other.</summary>

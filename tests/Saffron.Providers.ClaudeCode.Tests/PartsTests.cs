@@ -265,7 +265,7 @@ public sealed class PartsTests : IDisposable
 
         // DQ-15: "Connect Claude to start" names the account, which only the adapter may write.
         ((IProvider)provider).AccountName.ShouldBe("Claude");
-        (await provider.ModelsAsync(TestContext.Current.CancellationToken)).ShouldBe([new ModelInfo("sonnet", true), new ModelInfo("opus", false), new ModelInfo("haiku", false)]);
+        (await provider.ModelsAsync(TestContext.Current.CancellationToken)).ShouldBe([new ModelInfo("sonnet", true) { Model = "claude-sonnet-5-6" }, new ModelInfo("opus", false), new ModelInfo("haiku", false) { Model = "claude-haiku-5-5" }]);
         provider.Capabilities.ShouldBe(new ProviderCapabilities(ExecutesTools: true, StructuredOutput: true, Resume: true, StreamsToolOutput: false, ReportsExitCodes: false, StreamsThinkingText: false));
         provider.Credentials.Kinds.ShouldHaveSingleItem().ShouldBe(new CredentialKind(
             "claude-token", "Claude token", "Paste the token from claude setup-token", new SecretKey("claude-token", "default"), SetupCommand: "claude setup-token"));

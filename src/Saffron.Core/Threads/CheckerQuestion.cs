@@ -43,6 +43,9 @@ internal sealed record CheckerFacts(FolderKind Folder, bool SnapshotsKept)
 /// <param name="MessageCut">Some of what the user wrote is left out. A command that asks for the network is then the user's (AC-6, point 5).</param>
 internal sealed record CheckerQuestion(string Text, bool MessageCut)
 {
+    /// <summary>What names these exact <see cref="Instructions"/>: a model's test is of them, and says nothing of any others.</summary>
+    public static string InstructionsId { get; } = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Instructions)))[..12];
+
     /// <summary>The most of one message, in characters; a longer one keeps its start and its end.</summary>
     public const int MostOfOneMessage = 4000;
 

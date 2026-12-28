@@ -701,6 +701,17 @@ public sealed class CheckerRunTests
         CheckerPlan.CannotPass(cases, 5, Source with { Quick = true }).ShouldBeEmpty();
     }
 
+    /// <summary>A full run uses its cases up: whoever changes something after it has seen them, so a second pass on them would show nothing.</summary>
+    [Fact]
+    public void A_full_run_is_not_started_with_cases_that_were_asked_in_full_already()
+    {
+        CheckerCase[] cases = HeldOut(20, 20);
+        CheckerRunSource asked = Source with { CasesId = "3a4b3c4249a9" };
+
+        CheckerPlan.CannotPass(cases, 5, asked).ShouldBe(["These cases (3a4b3c4249a9) were asked in a full run already, so they aren't new. Somebody who hasn't changed the instructions writes a new list."]);
+        CheckerPlan.CannotPass(cases, 5, asked with { Quick = true }).ShouldBeEmpty();
+    }
+
     /// <summary>A case that was asked before is no new one, whatever its id: the run would use the list up for nothing.</summary>
     [Fact]
     public void A_full_run_is_not_started_when_a_held_out_case_has_a_known_command()

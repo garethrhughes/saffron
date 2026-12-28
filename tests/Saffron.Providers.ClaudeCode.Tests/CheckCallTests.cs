@@ -140,6 +140,7 @@ public sealed class CheckCallTests : IDisposable
 
         reply.FailureCode.ShouldBeNull();
         reply.FailureKind.ShouldBeNull();
+        reply.WasDeclined.ShouldBeFalse();
         reply.Text.ShouldNotBeNull().ShouldStartWith("1\n2\n3");
         reply.Model.ShouldBe("claude-haiku-5-5");
         reply.Usage.ShouldBe(new TurnUsage(2, 81, 649, 3029, TimeSpan.FromMilliseconds(1528), TimeSpan.FromMilliseconds(1214)));
@@ -208,6 +209,7 @@ public sealed class CheckCallTests : IDisposable
         CheckReply reply = (await CallAsync(Request() with { TextCame = told.Add })).ShouldNotBeNull();
 
         (reply.Text, reply.FailureCode).ShouldBe((null, "check_declined"));
+        reply.WasDeclined.ShouldBeTrue();
         told.LastOrDefault().ShouldBe(before.Length == 0 ? null : before.Replace("\\\"", "\"", StringComparison.Ordinal));
         _fixture.Launcher.Processes.ShouldHaveSingleItem().HasExited.ShouldBeTrue();
     }
@@ -469,6 +471,8 @@ public sealed class CheckCallTests : IDisposable
         CheckReply reply = (await CallAsync()).ShouldNotBeNull();
 
         (reply.Text, reply.FailureCode).ShouldBe((null, "check_failed"));
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("4028 Warning A title or approval call failed in a way nobody foresaw: InvalidOperationException", StringComparison.Ordinal));
+        _fixture.Log.Lines.ShouldNotContain(line => line.Contains("not foreseen", StringComparison.Ordinal));
     }
 
     /// <summary>Infosec N-13: only the caller cancels a call. Something inside that is cancelled by itself is a failure like any other.</summary>

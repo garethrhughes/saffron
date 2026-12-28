@@ -14,7 +14,15 @@ namespace Saffron.Core.Providers;
 /// <param name="StreamsThinkingText">False for an adapter whose thinking deltas carry a token estimate and no text (spike S3).</param>
 public sealed record ProviderCapabilities(bool ExecutesTools, bool StructuredOutput, bool Resume, bool StreamsToolOutput, bool ReportsExitCodes, bool StreamsThinkingText);
 
-public sealed record ModelInfo(string Alias, bool IsDefault);
+/// <summary>A model a provider lists, by the name it is asked for.</summary>
+public sealed record ModelInfo(string Alias, bool IsDefault)
+{
+    /// <summary>
+    /// The exact model the alias stood for when the adapter was written, as replies name it (feature 0046); null when the adapter doesn't know. The provider can change it, so what a
+    /// reply reports decides (<see cref="CheckReply.Model"/>).
+    /// </summary>
+    public string? Model { get; init; }
+}
 
 /// <param name="Id">Opaque to Core and the UI, for example the id the Providers card passes back.</param>
 /// <param name="SetupCommand">The command the user runs to get the credential, for the line under the field (DQ-12); null when there is none.</param>
@@ -553,12 +561,16 @@ public interface IProvider
     /// </summary>
     Task<TitleReply?> TitleAsync(TitleRequest request, ITurnHost host, CancellationToken cancellationToken) => Task.FromResult<TitleReply?>(null);
 
+    /// <summary>What the adapter's <see cref="CheckAsync"/> is, and which models passed Saffron's test with it (ADR 0086, point 11); null for a provider that can't answer approvals.</summary>
+    CheckerSupport? Checker => null;
+
     /// <summary>
     /// Asks a model of <see cref="CheckRequest.Size"/> whether one command may run, for the user (feature 0046, AC-9; ADR 0086, point 4): a call held as
     /// <see cref="TitleAsync"/>'s is, with <see cref="CheckRequest.Instructions"/> as the whole of its system prompt. It knows nothing of
     /// an earlier one. A failure, a tool call, a second message and an answer that is too long are each a reply with a code, never an
     /// exception; Core sets the time it may take by cancelling. Null: the provider has no such operation, and the user is asked.
     /// </summary>
+    /// <remarks>Never made unless <see cref="Checker"/> is there.</remarks>
     Task<CheckReply?> CheckAsync(CheckRequest request, ITurnHost host, CancellationToken cancellationToken) => Task.FromResult<CheckReply?>(null);
 }
 
@@ -609,6 +621,9 @@ public sealed record CheckRequest : SmallCallRequest
     /// <summary>How large a model answers. Only the adapter knows its name (AC-9).</summary>
     public ModelSize Size { get; init; }
 
+    /// <summary>One of <see cref="IProvider.ModelsAsync"/>'s aliases, which then counts and not <see cref="Size"/>: the model the user set for approvals; null for none.</summary>
+    public string? ModelAlias { get; init; }
+
     /// <summary>The call's system prompt: Saffron's own fixed words, and nothing of the user's or an agent's, since a process's arguments can be read by the user's other programs.</summary>
     public required string Instructions { get; init; }
 
@@ -630,7 +645,13 @@ public sealed record CheckReply(string? Text, string? FailureCode = null)
     /// <summary>For a used-up allowance, when the provider says it is there again; null when it didn't say, and then it may be a short limit on requests.</summary>
     public DateTimeOffset? AllowanceReturnsAt { get; init; }
 
-    /// <summary>The model the runtime says it used, not the alias it was asked for; null when it didn't say.</summary>
+    /// <summary>What stands between the names in <see cref="Model"/>.</summary>
+    public const string BetweenModels = ", ";
+
+    /// <summary>The provider declined to give this answer, by its own safety. The user is asked, and it isn't tried again.</summary>
+    public bool WasDeclined { get; init; }
+
+    /// <summary>The model the runtime says it used, not the alias it was asked for; every one of them, with <see cref="BetweenModels"/> between, if it names several; null when it didn't say.</summary>
     public string? Model { get; init; }
 
     /// <summary>What the call used; null when it ended before the runtime said.</summary>

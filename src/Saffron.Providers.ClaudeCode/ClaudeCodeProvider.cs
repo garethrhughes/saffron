@@ -124,7 +124,21 @@ public sealed partial class ClaudeCodeProvider : IProvider
     public ICredentialScheme Credentials { get; } = new ClaudeCredentialScheme();
 
     public Task<IReadOnlyList<ModelInfo>> ModelsAsync(CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<ModelInfo>>([new ModelInfo("sonnet", IsDefault: true), new ModelInfo("opus", IsDefault: false), new ModelInfo("haiku", IsDefault: false)]);
+        Task.FromResult<IReadOnlyList<ModelInfo>>(
+        [
+            new ModelInfo("sonnet", IsDefault: true) { Model = "claude-sonnet-5-6" },
+            new ModelInfo("opus", IsDefault: false),
+            new ModelInfo("haiku", IsDefault: false) { Model = "claude-haiku-5-5" },
+        ]);
+
+    /// <summary>
+    /// Feature 0046, ADR 0086, point 11. The way of calling goes up with any change to a check's flags, settings, environment or the form of what it sends; a test holds that. The
+    /// versions are those whose request <c>CheckerRequestTests</c> looked at against a stand-in, no model asked: it makes none of them a tested version for turns.
+    /// </summary>
+    public CheckerSupport Checker { get; } = new(WayOfCalling: 1, [new CheckerTest("claude-sonnet-5-6", "9cbe1c95dc6e", WayOfCalling: 1, new DateOnly(2026, 12, 28), Passed: true)])
+    {
+        CheckedRuntimeVersions = ["2.1.332", "2.1.355"],
+    };
 
     /// <summary>The commit message draft's model (feature 0020, AC-4): the smallest the CLI offers.</summary>
     public string? SmallModelAlias => SmallestModelAlias;
@@ -223,6 +237,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
         }
         catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
+            SmallCallFailed(_logger, failure.GetType().Name);
             return new TitleReply(null, TitleFailed);
         }
     }
@@ -275,6 +290,8 @@ public sealed partial class ClaudeCodeProvider : IProvider
         }
         catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
+            SmallCallFailed(_logger, failure.GetType().Name);
+
             // Only the caller cancels (infosec N-13). The operation's contract: whatever went wrong, the user is asked, and the thread goes on.
             return new CheckReply(null, CheckFailed);
         }
@@ -286,7 +303,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
         string? answer = null;
         int messages = 0;
         int streamed = 0;
-        await foreach (ProviderEvent happened in SmallCallAsync(request, AliasOf(request.Size), call, host, cancellationToken).ConfigureAwait(false))
+        await foreach (ProviderEvent happened in SmallCallAsync(request, request.ModelAlias ?? AliasOf(request.Size), call, host, cancellationToken).ConfigureAwait(false))
         {
             switch (happened)
             {
@@ -304,7 +321,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                     usage = reported.Usage;
                     break;
                 case TurnFailed failed:
-                    return Failed(failed.Code) with { FailureKind = failed.Kind, AllowanceReturnsAt = failed.RetryAfter };
+                    return Failed(failed.Code) with { FailureKind = failed.Kind, AllowanceReturnsAt = failed.RetryAfter, WasDeclined = failed == Declined };
                 case TurnCompleted:
                     return answer is null ? Failed(CheckNoMessage) : new CheckReply(answer) { Model = call.Models, Usage = usage };
                 default:
@@ -1519,6 +1536,10 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
     [LoggerMessage(EventId = 4025, Level = LogLevel.Warning, Message = "Workspace check before spawn failed: {Code}")]
     private static partial void WorkspaceCheckFailed(ILogger logger, string code);
+
+    /// <summary>The exception's type alone: its message can hold a path or what was asked.</summary>
+    [LoggerMessage(EventId = 4028, Level = LogLevel.Warning, Message = "A title or approval call failed in a way nobody foresaw: {Exception}")]
+    private static partial void SmallCallFailed(ILogger logger, string exception);
 
     [LoggerMessage(EventId = 4016, Level = LogLevel.Warning, Message = "Tool ceiling reached with {OpenCalls} calls open")]
     private static partial void ToolCeilingReached(ILogger logger, int openCalls);
