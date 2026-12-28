@@ -110,7 +110,7 @@ public sealed class SidePanelEntry(SidePanelEntryKind kind, string text, IRelayC
 /// The Workspace destination: the side panel's lists and footer, and the one thing the main region shows
 /// (a new thread, or an open one). Everything comes from <see cref="IWorkspaceService"/> as batches.
 /// </summary>
-public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, Agents.ISkillSources
+public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, Agents.ISkillSources, IProjectList
 {
     public const string NewThreadRowText = "New thread";
     private const string NotConnectedText = "Not connected";
@@ -562,6 +562,46 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
         async Task RelayAsync() => answer.TrySetResult(await Dialogs.AskAsync(dialog).ConfigureAwait(false));
     }
 
+    /// <inheritdoc />
+    public IReadOnlyList<ProjectRow> Projects => _snapshot.Projects;
+
+    /// <inheritdoc />
+    public event Action? ProjectsChanged;
+
+    IAsyncRelayCommand IProjectList.OpenFolderCommand => OpenFolderCommand;
+
+    /// <inheritdoc />
+    public async Task RemoveProjectAsync(string projectId)
+    {
+        RemoveProjectResult result = await Task.Run(() => _workspace.RemoveProjectAsync(projectId, CancellationToken.None)).ConfigureAwait(false);
+        if (result is not (RemoveProjectResult.Removed or RemoveProjectResult.RemovedValuesLeft))
+        {
+            return;
+        }
+
+        _services.Ui.Post(() =>
+        {
+            if (CurrentPlace is ProjectSource open && open.ProjectId == projectId)
+            {
+                _ = SelectUnaskedAsync(new NewThreadSelected(new ScratchpadSource()));
+            }
+
+            if (result == RemoveProjectResult.RemovedValuesLeft)
+            {
+                _ = Dialogs.ShowAsync(Saffron.UI.Settings.ConnectionSentences.ValuesLeftDialog());
+            }
+        });
+    }
+
+    /// <inheritdoc />
+    public void NewThreadsStartIn(string projectId, WorkspaceKind kind)
+    {
+        if (NewThread is { Source: ProjectSource open } form && open.ProjectId == projectId)
+        {
+            form.ChooseLocation(kind);
+        }
+    }
+
     public void Apply(WorkspaceDeltaBatch batch)
     {
         WorkspaceSelection before = _snapshot.Selection;
@@ -569,6 +609,11 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
         foreach (WorkspaceDelta delta in batch.Deltas)
         {
             _snapshot = Reduce(_snapshot, delta);
+        }
+
+        if (batch.Deltas.Any(delta => delta is WorkspaceReset or ProjectChanged or ProjectRemoved or ThreadRowChanged or ThreadRowRemoved))
+        {
+            ProjectsChanged?.Invoke();
         }
 
         // A thread can be deleted from its row, with another one open: what the window kept of it goes too (feature 0044, infosec L-3).

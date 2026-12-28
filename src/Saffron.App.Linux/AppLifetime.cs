@@ -139,12 +139,13 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
             chrome.MayClose = new QuitQuestion(shells, services.GetService<IDesktopSession>(), dialogs, ui, TimeProvider.System, chrome.Close).MayClose;
         }
 
+        WorkspaceViewModel workspace = new(services.GetRequiredService<IWorkspaceService>(), threads, services.GetRequiredService<IFolderPicker>())
+        {
+            Clipboard = services.GetRequiredService<IClipboardWriter>(),
+        };
         return new SessionViewModels(
             providers,
-            new WorkspaceViewModel(services.GetRequiredService<IWorkspaceService>(), threads, services.GetRequiredService<IFolderPicker>())
-            {
-                Clipboard = services.GetRequiredService<IClipboardWriter>(),
-            },
+            workspace,
             new SettingsViewModel(
                 providers,
                 new GitLineViewModel(services.GetRequiredService<IProviderSettings>(), ui, TimeProvider.System),
@@ -160,6 +161,10 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
                         SignIn = services.GetService<Saffron.Contracts.Connections.IConnectionSignIn>(),
                         Clipboard = services.GetRequiredService<IClipboardWriter>(),
                     })
+                    : null,
+                services.GetService<IProjectSettings>() is { } projects
+                    ? new ProjectsSettingsViewModel(new ProjectsServices(
+                        projects, threads.ReviewRules!, workspace, (project, stop) => threads.Threads.ListAgentsAsync(new ProjectSource(project), stop), threads.Dialogs, ui))
                     : null));
     }
 

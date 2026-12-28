@@ -216,6 +216,56 @@ public static class Metrics
     }
 
     /// <summary>
+    /// Settings, Projects (SettingsProjectCommands; feature 0047, round D). A project's row is 12 by 16; the opened project stands on <c>surface-alt</c> with 12, 16, 6 and
+    /// 46 around it and its blocks 10 apart; a command's row has 8 over and under it, its name 52 wide.
+    /// </summary>
+    public static class ProjectsPage
+    {
+        public const double SectionGap = 22;
+        public const double LabelGap = 8;
+        public const double RowGap = 12;
+        public const double TextGap = 2;
+        public const double LineGap = 1;
+        public const double EditorGap = 4;
+        public const double Rule = 1;
+        public const double ChevronSize = 12;
+        public const double ChevronStroke = 2.4;
+        public const double FolderSize = 15;
+        public const double FolderStroke = 2;
+        public const double PlaceLabelWidth = 110;
+        public const double PlaceGap = 6;
+        public const double PlaceChevronSize = 10;
+        public const double PlaceChevronStroke = 3;
+        public const double ButtonBorder = 1;
+        public const double ButtonRadius = 8;
+
+        /// <summary>A 12 px line of 17.4 in padding 4 and the border.</summary>
+        public const double PlaceHeight = 27.5;
+
+        /// <summary>A 12 px line of 15.6 (line height 1.3) in padding 4 and the border.</summary>
+        public const double RemoveHeight = 25.5;
+        public const double OpenedGap = 10;
+        public const double CommandsHeadGap = 8;
+        public const double NameWidth = 52;
+        public const double FieldHeight = 30;
+        public const double OpenFolderIcon = 13;
+        public const double OpenFolderStroke = 2;
+
+        /// <summary>A 13 px line of 16.9 (line height 1.3) in padding 6 and the border.</summary>
+        public const double OpenFolderHeight = 31;
+
+        /// <summary>A control that waits: the frame's 0.5.</summary>
+        public const double OffStrength = 0.5;
+
+        public static readonly Thickness RowPadding = new(16, 12);
+        public static readonly Thickness OpenedPadding = new(46, 12, 16, 6);
+        public static readonly Thickness CommandPadding = new(0, 8);
+        public static readonly Thickness CommandsHeadPadding = new(0, OpenedGap, 0, CommandsHeadGap);
+        public static readonly Thickness SmallButtonPadding = new(9, 0);
+        public static readonly Thickness OpenFolderPadding = new(12, 0);
+    }
+
+    /// <summary>
     /// Settings, Connections (Connections; feature 0040). The header is the Providers page's with a button at its right; the list is 320 wide with
     /// its 1 px right border inside; the connection beside it has 20 by 24 around it and its blocks 18 apart.
     /// </summary>

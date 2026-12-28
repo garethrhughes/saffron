@@ -333,7 +333,7 @@
                     <ag:AgentsView BindingContext="{Binding Agents}" />
                 </Grid>
 
-                <!-- Settings: Providers, General (feature 0037), Connections (feature 0040), Sandbox (feature 0047), or a section that is not built. -->
+                <!-- Settings: Providers, General (feature 0037), Connections (feature 0040), Projects and Sandbox (feature 0047), or a section that is not built. -->
                 <Grid IsVisible="{Binding ShowsSettings}">
                     <Grid BindingContext="{Binding Settings}" x:DataType="s:SettingsViewModel">
                         <Grid IsVisible="{Binding IsProviders}">
@@ -344,6 +344,9 @@
                         </Grid>
                         <Grid IsVisible="{Binding IsConnections}">
                             <s:ConnectionsView BindingContext="{Binding Connections}" />
+                        </Grid>
+                        <Grid IsVisible="{Binding IsProjects}">
+                            <s:ProjectsView BindingContext="{Binding Projects}" />
                         </Grid>
                         <Grid IsVisible="{Binding IsSandbox}">
                             <s:SandboxView BindingContext="{Binding Sandbox}" />
