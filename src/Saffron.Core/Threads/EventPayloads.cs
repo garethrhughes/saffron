@@ -407,9 +407,10 @@ public sealed record DecisionPayload(string? CallId, long? RequestSeq, string Ou
     public CheckedPayload? Checker { get; init; }
 
     /// <summary>
-    /// Feature 0046, AC-15: for a refusal of the checker's, a digest of the command and the folder it starts in, by which the same one is known again. For any other, null.
+    /// Feature 0046, AC-15: a digest of the command and the folder it starts in, by which the same one is known again, its text kept elsewhere or not. For a refusal of the checker's and
+    /// for the user's own answer to a command's card; left out for any other.
     /// </summary>
-    public string? Refused { get; init; }
+    public string? CommandKey { get; init; }
 }
 
 /// <summary>What a workflow's own decision answers, and its answers' words (feature 0016, section 4).</summary>

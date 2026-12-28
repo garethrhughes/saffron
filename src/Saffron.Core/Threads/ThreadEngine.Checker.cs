@@ -222,6 +222,12 @@ internal sealed partial class ThreadEngine
 
         public CheckerModel? Model { get; set; }
 
+        /// <summary>The rule it was asked under.</summary>
+        public string? Rule { get; set; }
+
+        /// <summary><see cref="ThreadEntry.UserDenials"/> before the counts were read.</summary>
+        public int Denials { get; set; }
+
         /// <summary>The command and its folder, by which a refusal is known again.</summary>
         public string Key { get; set; } = string.Empty;
 
@@ -336,12 +342,18 @@ internal sealed partial class ThreadEngine
     private async Task AskCheckerAsync(
         ThreadEntry entry, ActiveTurn turn, PermissionRequest request, RunStepAsk? runStep, CommandFolders folders, PermissionEvaluation asked, Checking checking, CancellationToken cancellationToken)
     {
+        checking.Rule = asked.Rule;
+        lock (entry.Gate)
+        {
+            checking.Denials = entry.UserDenials;
+        }
+
         // Every decision up to here is in the database: the counts are read from it, so a restart changes nothing.
         await store.FlushAsync(cancellationToken).ConfigureAwait(false);
         CheckerHistory history = CheckerHistory.Of(await store.ReadEventsAsync(entry.Id, long.MaxValue, int.MaxValue, CheckerHistory.Kinds, cancellationToken).ConfigureAwait(false));
         bool network = AsksForNetwork(request, asked);
         checking.Refused = history.Refused;
-        checking.Key = CheckerHistory.KeyOf(request.Command!, folders.Start);
+        checking.Key = KeyOf(request, folders);
         CheckerFacts facts = FactsOf(entry, runStep, await HasAgentWrittenAsync(entry, history, request.Command!, folders, cancellationToken).ConfigureAwait(false));
         string? start = StartOf(folders);
         CheckerQuestion question = CheckerQuestion.Of(history.Messages, facts, request.Command!, start ?? ".", request.Reason);
@@ -391,6 +403,8 @@ internal sealed partial class ThreadEngine
             checking.Outcome = CheckerOutcomes.Changed;
         }
     }
+
+    private static string KeyOf(PermissionRequest request, CommandFolders folders) => CheckerHistory.KeyOf(request.Command!, folders.Start);
 
     private static bool AsksForNetwork(PermissionRequest request, PermissionEvaluation asked) => request.Flags.HasFlag(PermissionFlags.Network) || asked.Rule == PermissionRules.Network;
 
@@ -678,20 +692,20 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
-    /// AC-3 and AC-12a: what the request comes to now that the rules were looked at again. An answer counts only while the switch, the model and the ask are those it was given for. Under the thread's lock.
+    /// AC-3 and AC-12a: what the request comes to now that the rules were looked at again. An answer counts only while the switch, the model and the rule are those it was given for, and the user has said no to nothing since. Under the thread's lock.
     /// </summary>
     private string Settled(ThreadEntry entry, Checking checking, PermissionEvaluation now) =>
         now.Outcome != PermissionOutcome.Ask ? CheckerOutcomes.Changed
         : checking.Outcome is not (CheckerOutcomes.Allowed or CheckerOutcomes.Refused or CheckerOutcomes.RefusedStep or CheckerOutcomes.Stopped) ? checking.Outcome
         : entry.Checker is null ? CheckerOutcomes.SwitchedOff
-        : !ReferenceEquals(entry.Checker, checking.Checker) || CheckerModels?.Current != checking.Model ? CheckerOutcomes.Changed
+        : !ReferenceEquals(entry.Checker, checking.Checker) || CheckerModels?.Current != checking.Model || now.Rule != checking.Rule || entry.UserDenials != checking.Denials ? CheckerOutcomes.Changed
         : checking.Outcome;
 
     /// <summary>The checker's decision, stored before anything runs or the agent is told (AC-12, AC-14). Under the thread's lock.</summary>
     private void DecideByChecker(ThreadEntry entry, PermissionRequest request, OpenToolCall call, PermissionEvaluation evaluation, Checking checking, bool allowed, string stepExecutionId, List<WriteOp> ops)
     {
         CheckedPayload answer = new(allowed, checking.Reason!, AsksForNetwork(request, evaluation) ? true : null);
-        DecisionPayload decision = new(request.CallId, null, allowed ? Allow : Deny, PermissionBy.Checker, evaluation.Rule, null, 0, null) { Checker = answer, Refused = allowed ? null : checking.Key };
+        DecisionPayload decision = new(request.CallId, null, allowed ? Allow : Deny, PermissionBy.Checker, evaluation.Rule, null, 0, null) { Checker = answer, CommandKey = allowed ? null : checking.Key };
         ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, JsonSerializer.Serialize(decision, EventJson.Default.DecisionPayload), stepExecutionId, refSeq: call.Seq)));
         entry.CheckerNotes[request.CallId] = answer;
         if (!allowed)

@@ -39,6 +39,10 @@ internal sealed class CheckerHistory
     private int _networkAllows;
     private bool _networkRefused;
 
+    /// <summary>What the user said no to, by <see cref="KeyOf"/>: theirs until they allow that very command.</summary>
+    private readonly HashSet<string> _deniedKeys = new(StringComparer.Ordinal);
+    private bool _networkDenied;
+
     private CheckerHistory()
     {
     }
@@ -73,7 +77,9 @@ internal sealed class CheckerHistory
 
     /// <summary>Why the next request is the user's, one of <see cref="CheckerOutcomes"/>; null when the checker may be asked.</summary>
     public string? UsersTurn(string key, bool asksForNetwork) =>
-        _refusedKeys.Contains(key) ? CheckerOutcomes.RefusedBefore
+        _deniedKeys.Contains(key) ? CheckerOutcomes.DeniedByUser
+        : asksForNetwork && _networkDenied ? CheckerOutcomes.NetworkDeniedByUser
+        : _refusedKeys.Contains(key) ? CheckerOutcomes.RefusedBefore
         : _inARow >= MostInARow ? CheckerOutcomes.RefusedInARow
         : _refusals >= MostRefusals ? CheckerOutcomes.RefusedOften
         : asksForNetwork && _networkRefused ? CheckerOutcomes.NetworkRefusedBefore
@@ -109,6 +115,14 @@ internal sealed class CheckerHistory
         {
             bool allowed = decision.Outcome == ThreadEngine.Allow;
             UserAnswered(allowed);
+            bool withoutNetwork = decision.Network == false;
+            _networkDenied |= withoutNetwork;
+            if (decision.CommandKey is string answered)
+            {
+                // Run without network is a no to the command as it was asked.
+                _ = allowed && !withoutNetwork ? _deniedKeys.Remove(answered) : _deniedKeys.Add(answered);
+            }
+
             if (allowed && command is not null)
             {
                 _allowedByUser.Add(command);
@@ -128,7 +142,7 @@ internal sealed class CheckerHistory
             _refusals++;
             _networkRefused |= answer.Network == true;
             _refused.Add(new CheckerRefusal(command is null ? string.Empty : CommandRules.ForDisplay(command), answer.Reason));
-            if (decision.Refused is string key)
+            if (decision.CommandKey is string key)
             {
                 _refusedKeys.Add(key);
             }
@@ -137,7 +151,7 @@ internal sealed class CheckerHistory
 
     /// <summary>
     /// The totals begin again with any answer of the user's. What was refused, and how many in a row, only with an allow or a message: after a Deny the agent could
-    /// otherwise go on asking for the same.
+    /// otherwise go on asking for the same. A command the user said no to is not among them: neither a message nor another command's allow gives that to the checker.
     /// </summary>
     private void UserAnswered(bool allowed)
     {
@@ -145,7 +159,7 @@ internal sealed class CheckerHistory
         if (allowed)
         {
             _inARow = 0;
-            _networkRefused = false;
+            (_networkRefused, _networkDenied) = (false, false);
             _refusedKeys.Clear();
             _refused.Clear();
         }

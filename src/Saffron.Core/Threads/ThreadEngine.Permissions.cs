@@ -122,7 +122,7 @@ internal sealed partial class ThreadEngine
                 entry, EventKinds.Decision,
                 Decision(
                     pending.CallId, pending.RequestSeq, allowed ? Allow : Deny, PermissionBy.User, added?.Id ?? (given is ThreadAllowance named ? PermissionRules.Allowance(named) : allowedTool is not null ? PermissionRules.ConnectionAllowance : accepted is not null ? PermissionRules.ConnectionAllowed : null),
-                    allowed ? scope : null, kept, asksNetwork ? network : null, isCommand: pending is { Command: not null, Connection: null }),
+                    allowed ? scope : null, kept, asksNetwork ? network : null, isCommand: pending is { Command: not null, Connection: null }, pending.CommandKey),
                 stepExecutionId: null, refSeq: pending.CallSeq);
             ops.Add(new AppendEvent(decided));
             if (added is not null)
@@ -149,6 +149,12 @@ internal sealed partial class ThreadEngine
                 // Feature 0039, AC-18: the card told the user that the earlier call may have taken effect, and they went on.
                 told = [.. entry.CutOffConnectionCalls.Where(cut => cut.Value == repeated.Key).Select(cut => cut.Key)];
                 ops.AddRange(told.Select(seq => new ForgetConnectionCall(entry.Id, seq)));
+            }
+
+            if (!allowed || (asksNetwork && !network))
+            {
+                // The checker's answer to another request, on its way now, was given without this no.
+                entry.UserDenials++;
             }
 
             decision = allowed ? new PermissionAllowed { Network = network } : new PermissionDenied(PermissionMessages.UserDenied(kept));
@@ -549,7 +555,7 @@ internal sealed partial class ThreadEngine
                     {
                         Checker = CardNoteOf(outcome, checking),
                     };
-                    pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), request.Effect);
+                    pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), request.Effect, folders is null ? null : KeyOf(request, folders));
                     (row, owed, moved) = AskUser(entry, pending, asked, ops);
                 }
                 else
@@ -1113,10 +1119,11 @@ internal sealed partial class ThreadEngine
             : sentence;
     }
 
+    /// <param name="commandKey">With <paramref name="isCommand"/>, what the command is known by again.</param>
     /// <param name="isCommand">For the user's own answer to a command's card (feature 0046, AC-15).</param>
     /// <param name="network">For the user's answer to a network card (feature 0024, AC-6): whether they granted it; null otherwise.</param>
-    private static string Decision(string callId, long? requestSeq, string outcome, string by, string? rule, string? scope, string? note, bool? network = null, bool isCommand = false) =>
-        JsonSerializer.Serialize(new DecisionPayload(callId, requestSeq, outcome, by, rule, scope, note?.Length ?? 0, note, Network: network) { Command = isCommand ? true : null }, EventJson.Default.DecisionPayload);
+    private static string Decision(string callId, long? requestSeq, string outcome, string by, string? rule, string? scope, string? note, bool? network = null, bool isCommand = false, string? commandKey = null) =>
+        JsonSerializer.Serialize(new DecisionPayload(callId, requestSeq, outcome, by, rule, scope, note?.Length ?? 0, note, Network: network) { Command = isCommand ? true : null, CommandKey = isCommand ? commandKey : null }, EventJson.Default.DecisionPayload);
 
     /// <summary>The turn's run on the hub (section 2.4); a hub that refuses throws, and the adapter fails the turn closed.</summary>
     private BridgeRun OpenBridge(RunId run, IBridgeHandler handler, IReadOnlyList<OfferedTool>? tools = null) => hub.Open(run, handler, tools);

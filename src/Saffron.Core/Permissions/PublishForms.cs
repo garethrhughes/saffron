@@ -18,8 +18,14 @@ internal static partial class PublishForms
     /// <summary>The npm family, and what starts one of its tools.</summary>
     private static readonly HashSet<string> Npm = new(StringComparer.Ordinal)
     {
-        "npm", "npm-cli", "pnpm", "pnpx", "yarn", "yarnpkg", "bun", "npx", "npx-cli", "bunx", "corepack", "lerna", "changeset", "deno", "jsr",
+        "npm", "npm-cli", "pnpm", "pnpx", "yarn", "yarnpkg", "bun", "npx", "npx-cli", "bunx", "corepack", "lerna", "changeset", Deno, "jsr",
     };
+
+    /// <summary>With <c>run</c>, it runs a package's program too: <c>deno run npm:a publish</c>.</summary>
+    private const string Deno = "deno";
+
+    /// <summary>Those of <see cref="Npm"/> that only run a package's program: every word after them is its own.</summary>
+    private static readonly HashSet<string> Runners = new(StringComparer.Ordinal) { "npx", "npx-cli", "bunx", "pnpx" };
 
     /// <summary>Programs that do nothing but release.</summary>
     private static readonly HashSet<string> Releasers = new(StringComparer.Ordinal) { "semantic-release", "release-it", "cargo-release", Np };
@@ -93,7 +99,7 @@ internal static partial class PublishForms
     private static bool NpmPublishes(string text, IReadOnlyList<string> all)
     {
         IReadOnlyList<(string Program, string Raw, IReadOnlyList<string> Words)> runs = CommandText.After(text, IsNpm);
-        return runs.Any(run => (CommandsOf(run.Raw, run.Words) ?? all).Any(IsNpmsToPublish))
+        return runs.Any(run => ((Runners.Contains(run.Program) ? run.Words : CommandsOf(run.Program, run.Raw, run.Words)) ?? all).Any(IsNpmsToPublish))
 
             // A program that stands only in a word that After doesn't take for one.
             || (runs.Count == 0 && all.Any(word => IsNpm(CommandText.ProgramOf(word))) && all.Any(IsNpmsToPublish));
@@ -103,7 +109,7 @@ internal static partial class PublishForms
     /// The words one of the npm family may take for its command: the first that is no option, with each before it that may be an option's value. All of them
     /// after a word that hands the rest on. Null when it can't be told: there is none, so <c>xargs</c> may add it, or the shell puts something together before it.
     /// </summary>
-    private static IReadOnlyList<string>? CommandsOf(string raw, IReadOnlyList<string> words)
+    private static IReadOnlyList<string>? CommandsOf(string program, string raw, IReadOnlyList<string> words)
     {
         List<string> taken = [];
         bool afterOption = false;
@@ -125,15 +131,15 @@ internal static partial class PublishForms
             }
 
             taken.Add(word);
+            if (HandsOn.Contains(word.ToLowerInvariant()) || (program == Deno && word == "run"))
+            {
+                return words;
+            }
+
             if (afterOption)
             {
                 afterOption = false;
                 continue;
-            }
-
-            if (HandsOn.Contains(word.ToLowerInvariant()))
-            {
-                return words;
             }
 
             return raw.AsSpan(0, end).IndexOfAny(PutTogether) >= 0 || (end < raw.Length && !char.IsWhiteSpace(raw[end]) && raw[end] is not ('\'' or '"' or ')')) ? null : taken;

@@ -29,6 +29,12 @@ internal static class CheckerOutcomes
     public const string FailedModel = "failed_model";
 
     // AC-15 and AC-16: it isn't asked.
+
+    /// <summary>The user said no to this very command, or ran it without the network it asked for.</summary>
+    public const string DeniedByUser = "denied_by_user";
+
+    /// <summary>The user said no to a network request, or ran it without.</summary>
+    public const string NetworkDeniedByUser = "network_denied_by_user";
     public const string RefusedInARow = "refused_in_a_row";
     public const string RefusedOften = "refused_often";
     public const string RefusedBefore = "refused_before";

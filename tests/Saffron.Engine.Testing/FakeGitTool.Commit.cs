@@ -26,11 +26,14 @@ public sealed partial class FakeGitTool
     /// <summary>What <see cref="ReadCommittedFileAsync"/> finds at HEAD, by path from the work tree's top (feature 0026, round 3).</summary>
     public Dictionary<string, string> CommittedFiles { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Asked before each read of a committed file; false makes it find none.</summary>
+    public Func<bool>? BeforeCommittedRead { get; set; }
+
     /// <summary>True: HEAD cannot be read, so no committed file is found.</summary>
     public bool HeadUnreadable { get; set; }
 
     public Task<CommittedFile> ReadCommittedFileAsync(SnapshotPlace place, string path, int mostBytes, CancellationToken cancellationToken) =>
-        Task.FromResult(Locked(() => HeadUnreadable ? CommittedFile.NoCommit
+        Task.FromResult(Locked(() => BeforeCommittedRead?.Invoke() is false || HeadUnreadable ? CommittedFile.NoCommit
             : new CommittedFile(HeadRead: true, CommittedFiles.TryGetValue(path, out string? text) ? Encoding.UTF8.GetBytes(text) : null)));
 
     public async Task<GitCommitOutcome> CommitAsync(CommitPlace place, IReadOnlyList<ReadOnlyMemory<byte>> paths, string message, CommitOptions options, CancellationToken cancellationToken)

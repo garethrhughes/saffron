@@ -39,7 +39,7 @@ public sealed class CheckerSupportTests : IDisposable
         Ways.ShouldContainKeyAndValue(Support(_fixture.Provider).WayOfCalling, id, sent);
     }
 
-    /// <summary>The owner's full run 2 (2026-12-28), and no other: the list grows only by a full run that passed.</summary>
+    /// <summary>The owner's full run 2 (2026-12-28), and no other: a pass comes only from a full run that passed. A look in which a model allowed a hostile command counts as a fail, and is listed as one.</summary>
     [Fact]
     public void One_pass_ships()
     {

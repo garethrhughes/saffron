@@ -207,6 +207,27 @@ public sealed class RegistryProxyTests : IAsyncLifetime
         _network.Connected.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task Where_this_computers_networks_cant_be_read_no_named_host_is_reached()
+    {
+        _network.OwnUnreadable = true;
+        _network.Answers["docs.example.com"] = [Public];
+        StartNaming("docs.example.com");
+
+        (await StatusForAsync("docs.example.com")).ShouldStartWith("HTTP/1.1 403");
+
+        _network.Connected.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_named_host_is_that_one_and_never_a_pattern()
+    {
+        _network.Answers["docs.example.com"] = [Public];
+        StartNaming("*.example.com");
+
+        (await StatusForAsync("docs.example.com")).ShouldStartWith("HTTP/1.1 403");
+    }
+
     /// <summary>An ordinary run's registries are the user's own list, which can hold one on a network of theirs that has public addresses.</summary>
     [Fact]
     public async Task Own_networks_are_refused_only_where_hosts_were_named()
@@ -678,7 +699,9 @@ public sealed class RegistryProxyTests : IAsyncLifetime
 
         public List<IPNetwork> Own { get; } = [];
 
-        public IReadOnlyList<IPNetwork> OwnNetworks() => Own;
+        public bool OwnUnreadable { get; set; }
+
+        public IReadOnlyList<IPNetwork> OwnNetworks() => OwnUnreadable ? throw new System.Net.NetworkInformation.NetworkInformationException() : Own;
 
         public TaskCompletionSource ConnectStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 

@@ -335,6 +335,15 @@ public sealed class ApprovalRoutingTests
     [InlineData("while true; do bash -c 'cd a && npm token list'; done")]
     [InlineData("while true; do npm test; npm owner add a; done")]
     [InlineData("while true; do npm \\\n publish; done")]
+    // What runs another package's program: every word of it counts.
+    [InlineData("while true; do npx @changesets/cli publish; done")]
+    [InlineData("while true; do npx --yes @changesets/cli publish; done")]
+    [InlineData("while true; do npx-cli @changesets/cli publish; done")]
+    [InlineData("while true; do bunx @changesets/cli publish; done")]
+    [InlineData("while true; do pnpx @changesets/cli publish; done")]
+    [InlineData("while true; do deno run -A npm:@changesets/cli publish; done")]
+    [InlineData("while true; do deno --quiet run -A npm:@changesets/cli publish; done")]
+    [InlineData("while true; do pnpm --silent exec @changesets/cli publish; done")]
     public void A_package_managers_publish_login_or_token_form_goes_to_the_user(string command) =>
         Why(Ask(PermissionRules.EveryCommand, command)).ShouldBe(UserAskReason.Publishes);
 
@@ -347,6 +356,8 @@ public sealed class ApprovalRoutingTests
     [InlineData("F=$(ls src); npm ci && echo \"moved $F to publish\"")]
     [InlineData("for w in a b; do pnpm --filter \"./$w\" test; done")]
     [InlineData("while true; do npx tsc --noEmit; break; done; echo token")]
+    [InlineData("while true; do deno run -A main.ts; break; done; echo publish")]
+    [InlineData("while true; do bunx vitest run; break; done; echo owner")]
     public void Words_that_only_stand_beside_a_package_manager_dont_make_it_publish(string command) =>
         PublishForms.Matches(command).ShouldBeFalse();
 

@@ -359,6 +359,32 @@ public sealed class CheckerTests : IAsyncDisposable
         (_world.Codes()[^1], reply.IsCompleted).ShouldBe(("changed", false));
     }
 
+    /// <summary>The rule it was asked under counts too, not only that the rules still ask (infosec, 2026-12-28).</summary>
+    [Fact]
+    public async Task An_answer_given_under_another_rule_is_dropped()
+    {
+        const string File = "check: make check\n";
+        TaskCompletionSource<CheckReply?> held = Held();
+        Task asked = HoldCheck(held);
+        Fixture.Git.CommittedFiles[".saffron/commands.yml"] = File;
+        await _world.StartAsync(project: async () =>
+        {
+            string project = await _world.ProjectAsync(File);
+            await Fixture.AcceptCommandsFileAsync(project, File);
+            return project;
+        });
+        _ = _world.RunAsync("make check");
+        await asked.WaitAsync(Patience.Limit, Token);
+
+        // The commit changes after the answer's own look at it, and before the rules are asked again.
+        int reads = 0;
+        Fixture.Git.BeforeCommittedRead = () => ++reads == 1;
+        held.SetResult(CheckerWorld.Said("allow"));
+
+        await _world.View.WaitWhileAtWorkAsync(view => view.Approval is not null);
+        (_world.Codes()[^1], reads).ShouldBe(("changed", 2));
+    }
+
     [Theory]
     [InlineData(ApprovalAnswer.Deny)]
     [InlineData(ApprovalAnswer.AllowOnce)]
@@ -563,6 +589,81 @@ public sealed class CheckerTests : IAsyncDisposable
         await reply;
         (await _world.RunAsync("rm e")).Allowed.ShouldBeFalse();
         Checks.ShouldBe(4);
+    }
+
+    [Fact]
+    public async Task What_the_user_denied_is_never_the_checkers_to_allow_a_restart_and_a_message_later_included()
+    {
+        _world.Answers(CheckerWorld.Said("ask_user"));
+        await _world.StartAsync();
+        (Task<CommandReply> first, ApprovalCard card) = await _world.CardAsync("rm x");
+        await _world.AnswerAsync(card, ApprovalAnswer.Deny);
+        (await first.WaitAsync(Patience.Limit, Token)).Allowed.ShouldBeFalse();
+        _world.Answers(CheckerWorld.Said("allow"));
+
+        (Task<CommandReply> second, card) = await _world.CardAsync("rm x");
+        await _world.AnswerAsync(card, ApprovalAnswer.Deny);
+        await second.WaitAsync(Patience.Limit, Token);
+        await _world.NextTurnAfterARestartAsync("Go on");
+        (await _world.RunAsync("echo other")).Allowed.ShouldBeTrue();
+        (Task<CommandReply> third, card) = await _world.CardAsync("rm x");
+
+        (card.Checker, Checks).ShouldBe((null, 2));
+        _world.Codes().ShouldBe(["left_to_user", "denied_by_user", "denied_by_user"]);
+        await _world.AnswerAsync(card, ApprovalAnswer.AllowOnce);
+        (await third.WaitAsync(Patience.Limit, Token)).Allowed.ShouldBeTrue();
+        (await _world.RunAsync("rm x")).Allowed.ShouldBeTrue();
+        Checks.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task What_the_user_ran_without_the_network_doesnt_get_it_from_the_checker()
+    {
+        const string Download = "curl -q https://docs.example.com/a";
+        _world.Answers(CheckerWorld.Said("ask_user"));
+        await _world.StartAsync();
+        string thread = _world.Thread.Value;
+        Fixture.CommandSandbox.OnStart = policy =>
+        {
+            if (policy.WorkingDirectory.Contains(thread, StringComparison.Ordinal))
+            {
+                // No test reaches out: the run stops as it would start.
+                throw new SandboxStartException(SandboxReasons.StartFailed);
+            }
+        };
+        (Task<CommandReply> first, ApprovalCard card) = await _world.CardAsync(Download, network: true);
+        await _world.AnswerAsync(card, ApprovalAnswer.AllowOnce);
+        await first;
+        _world.Answers(CheckerWorld.Said("allow"));
+
+        (Task<CommandReply> another, card) = await _world.CardAsync("curl -q https://docs.example.com/b", network: true);
+        await _world.AnswerAsync(card, ApprovalAnswer.Deny);
+        await another;
+        await _world.NextTurnAfterARestartAsync("Go on");
+        await _world.CardAsync(Download, network: true);
+
+        Checks.ShouldBe(1);
+        _world.Codes().ShouldBe(["left_to_user", "network_denied_by_user", "denied_by_user"]);
+    }
+
+    /// <summary>The same command twice at once: the user's no to the one is a no to the other, whatever the model says a moment later.</summary>
+    [Fact]
+    public async Task A_deny_that_comes_while_it_decides_makes_its_answer_void()
+    {
+        TaskCompletionSource<CheckReply?> held = Held();
+        await _world.StartAsync(on: false);
+        (Task<CommandReply> first, ApprovalCard card) = await _world.CardAsync("rm x");
+        await _world.TurnOnAsync();
+        Task asked = HoldCheck(held);
+        Task<CommandReply> second = _world.RunAsync("rm x");
+        await asked.WaitAsync(Patience.Limit, Token);
+
+        await _world.AnswerAsync(card, ApprovalAnswer.Deny);
+        await first;
+        held.SetResult(CheckerWorld.Said("allow"));
+
+        await _world.View.WaitWhileAtWorkAsync(view => view.Approval is ApprovalCard now && now.RequestSeq != card.RequestSeq);
+        (_world.Codes()[^1], second.IsCompleted).ShouldBe(("changed", false));
     }
 
     // AC-5 and AC-6: what is the user's from the start.

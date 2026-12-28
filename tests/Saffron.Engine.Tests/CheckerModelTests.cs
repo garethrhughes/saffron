@@ -198,7 +198,7 @@ public sealed class CheckerModelTests : IAsyncDisposable
         (await TurnAsync(on: true)).ShouldBe(CheckerSwitchResult.NeedsWarning);
         (await TurnAsync(on: true, warned: true)).ShouldBe(CheckerSwitchResult.Done);
         _world.Threads.CheckerIn(_world.Thread)!.Model.ShouldBe("fake-2-large");
-        (await _world.RunAsync("echo hi")).Allowed.ShouldBeTrue();
+        (await _world.RunAsync("echo another")).Allowed.ShouldBeTrue();
     }
 
     [Fact]

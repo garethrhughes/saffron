@@ -18,9 +18,12 @@ internal sealed class CheckerWorld : IAsyncDisposable
     /// <summary>Another listed model's, which was never tested.</summary>
     public const string Untested = "fake-1-large";
 
-    private readonly TurnGate _end = new();
-    private readonly TaskCompletionSource<(ITurnHost Host, CancellationToken Token)> _working = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private TurnGate _end = new();
+    private TaskCompletionSource<(ITurnHost Host, CancellationToken Token)> _working = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _calls;
+
+    /// <summary>The request of the last card given: the view can show it a moment longer than it is there.</summary>
+    private long _lastCard;
 
     public CheckerWorld(TimeProvider? time = null)
     {
@@ -60,14 +63,7 @@ internal sealed class CheckerWorld : IAsyncDisposable
         Placement placement = project is null ? new Placement(WorkspaceKind.Scratchpad, null) : new Placement(WorkspaceKind.Checkout, null);
         FakeTurn turn = new FakeTurn().Session();
         before?.Invoke(turn);
-        turn.Host((host, cancellationToken) =>
-        {
-            _working.TrySetResult((host, cancellationToken));
-            return Task.CompletedTask;
-        });
-        turn.Wait(_end);
-        turn.Emit(new MessageStarted()).Emit(new MessageCompleted("Done.")).Emit(new TurnCompleted());
-        Fixture.Provider.Enqueue(turn);
+        Enqueue(turn);
         Thread = (await Fixture.Engine.Threads.StartAsync(source, task, placement, Token)).ShouldBeOfType<ThreadStarted>().Id;
         View = Fixture.Observe(Thread);
         if (waits)
@@ -81,6 +77,32 @@ internal sealed class CheckerWorld : IAsyncDisposable
         }
 
         return this;
+    }
+
+    private void Enqueue(FakeTurn turn)
+    {
+        TaskCompletionSource<(ITurnHost, CancellationToken)> working = _working;
+        turn.Host((host, cancellationToken) =>
+        {
+            working.TrySetResult((host, cancellationToken));
+            return Task.CompletedTask;
+        });
+        turn.Wait(_end);
+        turn.Emit(new MessageStarted()).Emit(new MessageCompleted("Done.")).Emit(new TurnCompleted());
+        Fixture.Provider.Enqueue(turn);
+    }
+
+    /// <summary>Ends the turn, starts Saffron again and sends a message, whose turn is at work when this returns.</summary>
+    public async Task NextTurnAfterARestartAsync(string message)
+    {
+        await EndAsync();
+        await View.DisposeAsync();
+        await Fixture.RestartAsync();
+        View = Fixture.Observe(Thread);
+        (_end, _working) = (new TurnGate(), new(TaskCreationOptions.RunContinuationsAsynchronously));
+        Enqueue(new FakeTurn().Session());
+        (await Fixture.Engine.Threads.SendAsync(Thread, message, Token)).ShouldBe(SendBlock.None);
+        await _working.Task.WaitAsync(Patience.Limit, Token);
     }
 
     /// <param name="working">Waits first until the turn has come to where the test asks for commands.</param>
@@ -105,8 +127,9 @@ internal sealed class CheckerWorld : IAsyncDisposable
     public async Task<(Task<CommandReply> Reply, ApprovalCard Card)> CardAsync(string command, bool network = false)
     {
         Task<CommandReply> reply = RunAsync(command, network);
-        await View.WaitWhileAtWorkAsync(seen => seen.Approval is ApprovalCard card && card.Input == command);
-        return (reply, View.Approval!);
+        await View.WaitWhileAtWorkAsync(seen => seen.Approval is ApprovalCard card && card.Input == command && card.RequestSeq > _lastCard);
+        _lastCard = View.Approval!.RequestSeq;
+        return (reply, View.Approval);
     }
 
     /// <summary>The codes on the thread's requests to the user, in order.</summary>

@@ -51,7 +51,7 @@ public sealed class PermissionEventProjectionTests
     {
         // Feature 0046, AC-13.
         string payload = JsonSerializer.Serialize(
-            new DecisionPayload("c1", null, "deny", "checker", null, null, 0, null) { Command = true, Checker = new CheckedPayload(Allowed: false, Canary), Refused = Canary }, EventJson.Default.DecisionPayload);
+            new DecisionPayload("c1", null, "deny", "checker", null, null, 0, null) { Command = true, Checker = new CheckedPayload(Allowed: false, Canary), CommandKey = Canary }, EventJson.Default.DecisionPayload);
 
         EventLogRow row = EventProjection.ToRow(new StoredEvent("t1", 8, "step", EventKinds.Decision, At, payload, RefSeq: 6));
 

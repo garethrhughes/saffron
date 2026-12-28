@@ -80,6 +80,8 @@ model set for approvals at the thread's provider. It allows the command once, re
 - **AC-14a.** Saffron's preamble keeps its rule not to seek the same effect another way, and no longer says that the user approves each time where the switch is on.
 - **AC-15.** The next request goes to the user, whose card lists what was refused, after: three refusals in a row; five since the user last answered a command's card or sent a message; for the network, one refused
   network request. The same command and start folder refused once in that time goes to the user with no call. A rule's or an allowance's allow never touches a count, and the user's Deny doesn't start "in a row" again.
+  **The user's own no is never the checker's to overrule** (infosec, 2026-12-28): a command they denied, or ran without the network it asked for, is theirs in that start folder until they allow that very
+  command. Neither a message nor an allow of another command clears it. After either answer to a network request the next network request is theirs too, until a message or another allow of theirs; "Run without network" itself clears nothing. A no that comes while the checker decides on any command makes that answer void.
 - **AC-16.** So does the next one after 100 answers, or 10 network allows, since the user last answered a command's card or sent a message. **The 100, checked on the owner's own threads, 2026-12-28** (counts only): of 26 stretches between two of their messages in which something asked, the longest had 35 approvals, then 24, 18 and 11; the median was 1. So 100 is far from ordinary use and stays.
   Counts are the thread's, not a step's, and are read back from the stored decisions after a restart.
 - **AC-17.** While it decides, the thread stays Working and the row says so. No notification is sent and no slot is freed.
@@ -134,6 +136,11 @@ a sandboxed shell for the user.
 2. The engine: where it sits, the counts, the stored switch, the events. Built, 2026-12-28 (below).
 3. The page: the switch, the rows, the card's extra lines.
 
+## For step 3
+
+- **No proxy can be given** (outcome `no_proxy`, no words on the card today): a `CheckerCardReason` of its own, "This one is yours to answer: Saffron can't limit a command to the sites it names on this computer right now. Allow with network gives it the whole network."
+- **The user said no before** (`denied_by_user`, `network_denied_by_user`): the card says nothing of the checker. Whether it should say why is for the designer.
+
 ## Step 2 as built
 
 - **Where it sits.** `ThreadEngine.DecideAsync` stores the call, asks the checker when `Evaluate` gives Ask, then evaluates again under the lock. One request at a time in a thread, in order (`ThreadEngine.Checker.cs`).
@@ -145,6 +152,8 @@ a sandboxed shell for the user.
 - **The preamble** follows the switch from the next turn, not in the middle of one.
 - **After 20 s** the card comes at once; the stopped program is still waited for before the thread's next check.
 - **The setting** is stored as `approvals.model.<provider>` with the model's name in the provider's list. One that can't be read, or is no longer listed, is no model, not the default. A default is used only if that exact model passed.
+- **The user's no** is known again by a digest of the command and its start folder, stored with their answer, as a long command's text is kept elsewhere. Answers from before this feature have none: a command denied then can reach the checker once the switch is on.
+- **An answer is dropped** when the rule it was asked under is no longer the one that asks.
 - **Another provider's model for a thread** can't be chosen: a thread's requests go to its own provider. So the question about another company never comes up yet.
 
 ## For the designer

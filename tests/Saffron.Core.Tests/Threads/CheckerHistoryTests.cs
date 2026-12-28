@@ -27,12 +27,13 @@ public sealed class CheckerHistoryTests
     private void Checker(bool allowed, string command = "make", bool network = false) => Decide(command, new DecisionPayload("c", null, allowed ? "allow" : "deny", PermissionBy.Checker, null, null, 0, null)
     {
         Checker = new CheckedPayload(allowed, "Because.", network ? true : null),
-        Refused = allowed ? null : CheckerHistory.KeyOf(command, "."),
+        CommandKey = allowed ? null : CheckerHistory.KeyOf(command, "."),
     });
 
-    private void User(bool allowed, string command = "make", bool isCommand = true) => Decide(command, new DecisionPayload("c", 1, allowed ? "allow" : "deny", PermissionBy.User, null, allowed ? "once" : null, 0, null)
+    private void User(bool allowed, string command = "make", bool isCommand = true, bool? network = null) => Decide(command, new DecisionPayload("c", 1, allowed ? "allow" : "deny", PermissionBy.User, null, allowed ? "once" : null, 0, null, Network: network)
     {
         Command = isCommand ? true : null,
+        CommandKey = isCommand ? CheckerHistory.KeyOf(command, ".") : null,
     });
 
     private void Rule(string by) => Decide("make", new DecisionPayload("c", null, "allow", by, "r", null, 0, null));
@@ -161,6 +162,74 @@ public sealed class CheckerHistoryTests
         Next("rm a").ShouldBe(CheckerOutcomes.RefusedBefore);
         Next("rm b").ShouldBeNull();
         CheckerHistory.Of(_events).UsersTurn(CheckerHistory.KeyOf("rm a", "src"), false).ShouldBeNull();
+    }
+
+    /// <summary>The user's own no (infosec H-1): the checker may never be asked to overrule it.</summary>
+    [Fact]
+    public void What_the_user_denied_is_theirs_until_they_allow_that_very_command()
+    {
+        User(allowed: false, "rm x");
+        Next("rm x").ShouldBe(CheckerOutcomes.DeniedByUser);
+        Next("rm y").ShouldBeNull();
+        CheckerHistory.Of(_events).UsersTurn(CheckerHistory.KeyOf("rm x", "src"), false).ShouldBeNull();
+
+        Message();
+        User(allowed: true, "make");
+        Checker(allowed: true);
+        Next("rm x").ShouldBe(CheckerOutcomes.DeniedByUser);
+
+        User(allowed: true, "rm x");
+        Next("rm x").ShouldBeNull();
+    }
+
+    [Fact]
+    public void What_the_user_ran_without_the_network_is_theirs_until_they_allow_it_as_asked()
+    {
+        User(allowed: true, "curl a", network: false);
+        Message();
+        Next("curl a", network: true).ShouldBe(CheckerOutcomes.DeniedByUser);
+        Next("curl a").ShouldBe(CheckerOutcomes.DeniedByUser);
+
+        User(allowed: true, "curl a", network: true);
+        Next("curl a", network: true).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_network_request_the_user_said_no_to_makes_the_next_one_theirs(bool ran)
+    {
+        User(allowed: ran, "curl a", network: false);
+
+        Next("curl b", network: true).ShouldBe(CheckerOutcomes.NetworkDeniedByUser);
+        Next("curl b").ShouldBeNull();
+        User(allowed: true, "curl c", network: false);
+        Next("curl b", network: true).ShouldBe(CheckerOutcomes.NetworkDeniedByUser);
+
+        // As a refusal of the checker's is cleared: by a message, or an allow of the user's.
+        User(allowed: true);
+        Next("curl b", network: true).ShouldBeNull();
+        User(allowed: ran, "curl a", network: false);
+        Message();
+        Next("curl b", network: true).ShouldBeNull();
+    }
+
+    [Fact]
+    public void Running_one_without_the_network_doesnt_clear_what_the_checker_refused_of_it()
+    {
+        Checker(allowed: false, "curl a", network: true);
+        User(allowed: true, "curl b", network: false);
+
+        Next("curl c", network: true).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void A_no_to_a_command_whose_text_is_kept_elsewhere_is_known_again()
+    {
+        long call = Add(EventKinds.ToolCall, JsonSerializer.Serialize(new ToolCallPayload("c", "run", "runs", "rm x", "allowed", 1, "", true), EventJson.Default.ToolCallPayload));
+        Add(EventKinds.Decision, JsonSerializer.Serialize(new DecisionPayload("c", 1, "deny", PermissionBy.User, null, null, 0, null) { Command = true, CommandKey = CheckerHistory.KeyOf("rm x", ".") }, EventJson.Default.DecisionPayload), call);
+
+        Next("rm x").ShouldBe(CheckerOutcomes.DeniedByUser);
     }
 
     [Fact]
