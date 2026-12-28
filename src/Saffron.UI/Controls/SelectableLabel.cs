@@ -26,7 +26,7 @@ public sealed class SelectableLabel : Label, IPressableText, IPartOfSelection
     /// The text is part of a selection that is kept by what the label is in, a thread (feature 0048): the label doesn't select by itself, and draws what it is told is
     /// selected. Set as the label is made. On Linux, SelectionEndsWithItsLabel.
     /// </summary>
-    public bool IsPartOfSelection { get; init; }
+    public bool IsPartOfSelection { get; set; }
 
     public TextPart? SelectedPart
     {

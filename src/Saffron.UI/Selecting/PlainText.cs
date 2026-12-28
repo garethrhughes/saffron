@@ -60,7 +60,7 @@ internal static partial class PlainText
             int before = text.Length;
             if (last is { } shape)
             {
-                text.Append(!follows || shape != row.Shape || shape == RowShape.Block ? BetweenBlocks : row.GoesOn ? string.Empty : BetweenRows);
+                text.Append(!follows || shape != row.Shape || shape == RowShape.Block || row.BeginsAnew ? BetweenBlocks : row.GoesOn ? string.Empty : BetweenRows);
             }
 
             if (!Add(text, row, selection, isAlone: rows.Count == 1, most, ref holdsCodes))

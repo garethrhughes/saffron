@@ -22,7 +22,7 @@ public sealed partial class TranscriptRowTemplate
     public const string JsonToggleId = "button:{ } JSON";
 
     /// <summary>One returned field as the returned block draws it, for the Stages detail's Result tab (feature 0018, AC-6).</summary>
-    internal static Grid ReturnedFieldView(ReturnedFieldRow field) => ReturnedRowView.FieldView(field, texts: null);
+    internal static Grid ReturnedFieldView(ReturnedFieldRow field, List<SelectableLabel> texts) => ReturnedRowView.FieldView(field, texts);
 
     /// <summary>
     /// The returned block (ThreadReturned): a box on surface-alt, the full width of the transcript. Its header row is
@@ -149,12 +149,11 @@ public sealed partial class TranscriptRowTemplate
             return rule;
         }
 
-        /// <param name="texts">Takes its labels in the order they are read, one for each part of the field's text; null where each selects by itself.</param>
-        public static Grid FieldView(ReturnedFieldRow field, List<SelectableLabel>? texts)
+        /// <param name="texts">Takes its labels in the order they are read, one for each part of the field's text.</param>
+        public static Grid FieldView(ReturnedFieldRow field, List<SelectableLabel> texts)
         {
             // A name longer than its column wraps: cut, a part of what a card asks about would never be shown (infosec M-4 over feature 0044).
-            Label name = texts is null ? new Label { StyleClass = [ControlClasses.NoHyphens] }
-                : Added(new SelectableLabel { IsPartOfSelection = true, StyleClass = [ControlClasses.NoHyphens, ControlClasses.NoStop] }, texts);
+            SelectableLabel name = Added(new SelectableLabel { IsPartOfSelection = true, StyleClass = [ControlClasses.NoHyphens, ControlClasses.NoStop] }, texts);
             (name.Text, name.LineBreakMode, name.Margin) = (field.Name, LineBreakMode.CharacterWrap, new Thickness(0, Metrics.ReturnedBlock.NameTop, 0, 0));
             name.SetDynamicResource(StyleProperty, TextStyles.Mono12Wrap);
             name.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
@@ -169,17 +168,17 @@ public sealed partial class TranscriptRowTemplate
             return grid;
         }
 
-        private static SelectableLabel Added(SelectableLabel label, List<SelectableLabel>? texts)
+        private static SelectableLabel Added(SelectableLabel label, List<SelectableLabel> texts)
         {
-            texts?.Add(label);
+            texts.Add(label);
             return label;
         }
 
-        private static View ValueView(ReturnedFieldRow field, List<SelectableLabel>? texts)
+        private static View ValueView(ReturnedFieldRow field, List<SelectableLabel> texts)
         {
             if (field.Placeholder is { } placeholder)
             {
-                Label shown = Added(Text(TextStyles.ReturnedValue, "Color.TextSecondary", texts is not null), texts);
+                Label shown = Added(Text(TextStyles.ReturnedValue, "Color.TextSecondary", inThread: true), texts);
                 shown.Text = placeholder;
                 return shown;
             }
@@ -193,7 +192,7 @@ public sealed partial class TranscriptRowTemplate
                 case ReturnedValueKind.Paths when field.Links.Count > 0:
                     // AC-7: each path is a link that opens it read-only in Saffron.
                     return Stack(Metrics.ReturnedBlock.LineGap, [
-                        .. field.Links.Select(link => (View)PathLinkButton.Create(link.Path, link.OpenCommand, texts is null ? new Label() : Added(Said(), texts))),
+                        .. field.Links.Select(link => (View)PathLinkButton.Create(link.Path, link.OpenCommand, Added(Said(), texts))),
                         .. field.LinesAfterLinks.Select(line => (View)Line(TextStyles.ReturnedValue, line, texts))]);
                 case ReturnedValueKind.Paths:
                     return Stack(Metrics.ReturnedBlock.LineGap, field.Lines.Select(line => Line(TextStyles.ReturnedMono, line, texts)));
@@ -217,7 +216,7 @@ public sealed partial class TranscriptRowTemplate
         }
 
         /// <summary>A field's note, in the secondary ink above its lines (review of c90393f, M2); none when it has none.</summary>
-        private static IEnumerable<View> NoteOf(ReturnedFieldRow field, List<SelectableLabel>? texts)
+        private static IEnumerable<View> NoteOf(ReturnedFieldRow field, List<SelectableLabel> texts)
         {
             if (field.Note is not { } note)
             {
@@ -229,18 +228,18 @@ public sealed partial class TranscriptRowTemplate
             yield return label;
         }
 
-        private static SelectableLabel Line(string style, string text, List<SelectableLabel>? texts)
+        private static SelectableLabel Line(string style, string text, List<SelectableLabel> texts)
         {
-            SelectableLabel label = Added(Text(style, "Color.TextPrimary", texts is not null), texts);
+            SelectableLabel label = Added(Text(style, "Color.TextPrimary", inThread: true), texts);
             label.LineBreakMode = LineBreakMode.CharacterWrap;
             label.Text = text;
             return label;
         }
 
         /// <summary>A one_of value: its meaning's mark, 7 before the word in Geist Mono 12.5, both in the meaning's ink.</summary>
-        private static HorizontalStackLayout StatusView(ReturnedFieldRow field, List<SelectableLabel>? texts)
+        private static HorizontalStackLayout StatusView(ReturnedFieldRow field, List<SelectableLabel> texts)
         {
-            SelectableLabel word = Added(Text(TextStyles.ReturnedMono, field.ColourRole, texts is not null), texts);
+            SelectableLabel word = Added(Text(TextStyles.ReturnedMono, field.ColourRole, inThread: true), texts);
             word.Text = field.Lines.Count > 0 ? field.Lines[0] : string.Empty;
             word.VerticalOptions = LayoutOptions.Center;
             HorizontalStackLayout value = new() { Spacing = Metrics.ReturnedBlock.MarkGap, HorizontalOptions = LayoutOptions.Start };
@@ -257,9 +256,9 @@ public sealed partial class TranscriptRowTemplate
         }
 
         /// <summary>One object: "severity: high · file: src/a.ts", the names and dots secondary, a literal value in Geist Mono 12.5.</summary>
-        private static SelectableLabel ObjectLine(IReadOnlyList<ReturnedPair> pairs, List<SelectableLabel>? texts)
+        private static SelectableLabel ObjectLine(IReadOnlyList<ReturnedPair> pairs, List<SelectableLabel> texts)
         {
-            SelectableLabel label = Added(Text(TextStyles.ReturnedValue, "Color.TextPrimary", texts is not null), texts);
+            SelectableLabel label = Added(Text(TextStyles.ReturnedValue, "Color.TextPrimary", inThread: true), texts);
             FormattedString line = new();
             for (int index = 0; index < pairs.Count; index++)
             {

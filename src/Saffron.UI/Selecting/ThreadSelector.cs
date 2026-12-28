@@ -76,12 +76,15 @@ internal sealed partial class ThreadSelector
             {
                 list.SizeChanged += (_, _) => TellWidth();
             }
-
-            list.Hidden += OnHidden;
         }
+
+        surface.Hidden += OnHidden;
     }
 
     private ThreadSelection? Selection => _place?.Selection;
+
+    /// <summary>Where it is drawn; for a test and the fidelity hooks.</summary>
+    internal TextSurface Surface => _surface;
 
     /// <summary>Another thread is shown here, or another file, or nothing.</summary>
     public void Follow(SelectablePlace? place)
@@ -135,10 +138,7 @@ internal sealed partial class ThreadSelector
     {
         CloseMenu();
         LetGo();
-        if (_place is { } place && !_surface.IsShown)
-        {
-            place.Places.Leaves(place);
-        }
+        _place?.Places.Leaves(_place);
     }
 
     private void TellWidth() => Selection?.Width = _surface.Width;

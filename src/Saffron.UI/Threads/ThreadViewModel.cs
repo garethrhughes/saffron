@@ -178,6 +178,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         };
         ChangesPanel = changesPanel ?? new ChangesPanelState();
         Changes = new ChangesViewModel(services.Changes, services.Ui, services.Time, id);
+        Changes.Selectable = PlaceFor(Changes.Reading);
         Changes.Announced += OnChangesAnnounced;
         Changes.ProvidersRequested += services.OpenProviders;
         Commit = new CommitViewModel(services.Commits, services.CommitDrafts, services.Ui, services.Dialogs, id, new CardPointerGuard(services.Time, services.Keyboard)) { Rules = services.ReviewRules, ThreadFiles = services.Files, PullRequests = services.PullRequests, Agents = (project, stop) => services.Threads.ListAgentsAsync(new ProjectSource(project), stop) };
@@ -194,7 +195,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         ReplyLinkDialog links = new(services, CopyText);
         _openLink = links.CanOpen ? (link, text) => _ = links.OpenAsync(link, text) : null;
         Strip = new WorkflowStripViewModel(OpenStages, ShowConversation, _files.Open);
-        Stages = new StagesViewModel(services.Stages, services.Ui, id, DetailRowsFor, LeaveStages, _files.Open);
+        Stages = new StagesViewModel(services.Stages, services.Ui, id, DetailRowsFor, LeaveStages, _files.Open) { PlaceFor = PlaceFor };
         _deleteFromMenu = new RelayCommand(DeleteFromMenu);
         _memory = memory ??= new ThreadMemory();
         Terminal = new TerminalViewModel(services, id, memory, terminalSize ?? new TerminalSize(services.WindowSizes, services.Ui, services.Time), Attach, _filesStopped.Token);

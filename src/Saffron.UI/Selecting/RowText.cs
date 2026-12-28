@@ -80,6 +80,9 @@ internal sealed class RowText(RowShape shape, Func<IReadOnlyList<RowPart>> parts
     /// <summary>It goes on where the row before stops, in the same line: that was too long for one row.</summary>
     public bool GoesOn { get; init; }
 
+    /// <summary>What it begins is another thing than the lines before it: a file's diff, after a list of files.</summary>
+    public bool BeginsAnew { get; init; }
+
     /// <summary>In the order they are read; never empty.</summary>
     public IReadOnlyList<RowPart> Parts => _parts ??= parts();
 

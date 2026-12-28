@@ -100,7 +100,7 @@ public sealed class ChangesRowViewTests
     {
         View view = Line(DiffLineRow.From(new DiffLine(DiffLineKind.Added, "a\uFFFDb", NewNumber: 1, Hidden: [new HiddenCharacter(1, 0x202E)])));
 
-        Tree(view).OfType<Border>().Single().Content.ShouldBeOfType<Label>().Text.ShouldBe("U+202E");
+        Tree(view).OfType<Border>().Single().Content.ShouldBeOfType<SelectableLabel>().Text.ShouldBe("U+202E");
         Tree(view).OfType<Label>().Where(label => label.IsVisible && label.Parent is not Border).Select(label => label.Text).ShouldBe(["+ a", "b"]);
 
         view.BindingContext = DiffLineRow.From(new DiffLine(DiffLineKind.Added, "plain", NewNumber: 2));

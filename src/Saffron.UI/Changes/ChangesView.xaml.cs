@@ -1,9 +1,12 @@
 using System.ComponentModel;
+using Microsoft.Maui;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Shapes;
 using Saffron.Contracts.Changes;
 using Saffron.Contracts.Input;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Changes;
 
@@ -13,6 +16,11 @@ public sealed partial class ChangesView : ContentView
     private const string SpinAnimation = "spin";
     private const double FullTurn = 360;
 
+    // What the panel says around its lists, and the selection that goes through it all (feature 0048, AC-19 and AC-24).
+    private readonly PageArea _status;
+    private readonly PageArea _notes;
+    private readonly PageArea _empty;
+    private readonly ThreadSelector _selector;
     private ChangesViewModel? _changes;
 
     public ChangesView()
@@ -26,6 +34,10 @@ public sealed partial class ChangesView : ContentView
             || (ChangesKeys.ForDiff(chord) is { } move && DiffList.HandleKey(move))
             || (ChangesKeys.SidewaysFor(chord) is { } direction && DiffList.ScrollSideways(direction * Metrics.DiffPanel.SidewaysStep)));
         DiffList.CutAtRightChanged += () => Fade.IsVisible = DiffList.IsCutAtRight;
+        _status = Page(Status, Status);
+        _notes = Page(NoteStack);
+        _empty = Page(EmptyStack, Empty);
+        _selector = new ThreadSelector(new TextSurface(this, [_status, new ListArea(FileList), _notes, new ListArea(DiffList), _empty]));
     }
 
     /// <summary>
@@ -65,8 +77,54 @@ public sealed partial class ChangesView : ContentView
     /// </summary>
     public event Action? LeaveRequested;
 
+    /// <summary>What the panel has to read, as it is drawn; for a test and the fidelity hooks.</summary>
+    internal TextSurface TextSurface => _selector.Surface;
+
     /// <summary>True while keyboard focus is in one of the panel's stops.</summary>
     public bool HasKeyboardFocus => KeyboardStop.Focused is { } stop && (ReferenceEquals(stop, ScopeGroup) || ReferenceEquals(stop, FileStop) || ReferenceEquals(stop, DiffStop));
+
+    private static PageArea Page(View view, params SelectableLabel[] labels)
+    {
+        SaidLabels said = new(() => view.Width);
+        for (int index = 0; index < labels.Length; index++)
+        {
+            said.Part(index, InSelection(labels[index]));
+        }
+
+        return new PageArea(view, said);
+    }
+
+    private static SelectableLabel InSelection(SelectableLabel label)
+    {
+        (label.IsPartOfSelection, label.StyleClass) = (true, [ControlClasses.NoStop]);
+        return label;
+    }
+
+    // A line for each note: 12 px text-secondary after a 12 px info icon.
+    private void ShowNotes()
+    {
+        NoteStack.Children.Clear();
+        List<SelectableLabel> texts = [];
+        foreach (string _ in _changes?.Notes ?? [])
+        {
+            Microsoft.Maui.Controls.Shapes.Path icon = new() { Margin = Metrics.DiffPanel.NoteIconMargin, VerticalOptions = LayoutOptions.Start };
+            Icon.SetSize(icon, Metrics.DiffPanel.NoteIconSize);
+            Icon.SetStrokeWidth(icon, Metrics.DiffPanel.NoteIconStroke);
+            Icon.SetData(icon, IconPaths.Info);
+            icon.SetDynamicResource(Shape.StrokeProperty, "Color.TextSecondary");
+            SelectableLabel text = InSelection(new SelectableLabel());
+            text.SetDynamicResource(StyleProperty, TextStyles.CaptionWrap);
+            text.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            texts.Add(text);
+            Grid line = new() { ColumnSpacing = Metrics.DiffPanel.NoteIconGap, ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)] };
+            line.Add(icon, 0);
+            line.Add(text, 1);
+            NoteStack.Children.Add(line);
+        }
+
+        _notes.Texts.DrawnFrom(0, int.MaxValue, texts);
+        _notes.Texts.Say();
+    }
 
     private bool Leaves(KeyChord chord)
     {
@@ -89,6 +147,12 @@ public sealed partial class ChangesView : ContentView
         }
 
         _changes = BindingContext as ChangesViewModel;
+        _selector.Follow(_changes?.Selectable);
+        Notice.Selection = _changes?.Selectable?.Selection;
+        _status.Show(_changes?.StatusWords);
+        _notes.Show(_changes?.NoteWords);
+        _empty.Show(_changes?.EmptyWords);
+        ShowNotes();
         if (_changes is not null)
         {
             _changes.PropertyChanged += OnChangesChanged;
@@ -107,6 +171,10 @@ public sealed partial class ChangesView : ContentView
         if (args.PropertyName == nameof(ChangesViewModel.VisibleFileRows) && _changes is { } changes)
         {
             SizeFileList(changes);
+        }
+        else if (args.PropertyName == nameof(ChangesViewModel.Notes))
+        {
+            ShowNotes();
         }
         else if (args.PropertyName == nameof(ChangesViewModel.ShowsSpinner) && _changes is { } spinning)
         {

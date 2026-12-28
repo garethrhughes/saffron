@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using Saffron.UI.Controls;
 
 namespace Saffron.UI.Selecting;
 
@@ -59,6 +60,14 @@ internal sealed class WordsRow : TextRow
         Say(_ => text);
     }
 
+    /// <summary>A list of it alone.</summary>
+    public static IVirtualListSource Only(WordsRow row)
+    {
+        VirtualRows<WordsRow> rows = new();
+        rows.Add(row);
+        return rows;
+    }
+
     public override string ToString() => nameof(WordsRow);
 }
 
@@ -69,6 +78,7 @@ internal static class LineTexts
     public const int Line = 0;
 
     /// <param name="goesOn">It is the rest of the line before, which was too long for one row: no line ends between them.</param>
-    public static RowText Of(string text, bool goesOn = false, bool holdsCodes = false) =>
-        new(RowShape.Line, () => [new RowPart(Line, text) { IsLiteral = true, IsCode = true, IsOfLine = true, HoldsCodes = holdsCodes }]) { GoesOn = goesOn };
+    /// <param name="mayHoldCodes">What looks like a code in it is one of Saffron's.</param>
+    public static RowText Of(string text, bool goesOn = false, bool mayHoldCodes = false) =>
+        new(RowShape.Line, () => [new RowPart(Line, text) { IsLiteral = true, IsCode = true, IsOfLine = true, MayHoldCodes = mayHoldCodes }]) { GoesOn = goesOn };
 }

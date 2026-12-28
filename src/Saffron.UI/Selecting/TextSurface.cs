@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Saffron.UI.Controls;
@@ -10,6 +11,8 @@ namespace Saffron.UI.Selecting;
 /// </summary>
 internal sealed class TextSurface
 {
+    private readonly List<VisualElement> _around = [];
+
     public TextSurface(VirtualList list)
         : this(list, [new ListArea(list)])
     {
@@ -22,7 +25,13 @@ internal sealed class TextSurface
         {
             area.Surface = this;
         }
+
+        root.PropertyChanged += OnAroundChanged;
+        FollowAround();
     }
+
+    /// <summary>The place, or what it is in, was hidden: the user is somewhere else.</summary>
+    public event Action? Hidden;
 
     public View Root { get; }
 
@@ -47,6 +56,36 @@ internal sealed class TextSurface
             }
 
             return Root.Height > 0;
+        }
+    }
+
+    private void FollowAround()
+    {
+        foreach (VisualElement element in _around)
+        {
+            element.PropertyChanged -= OnAroundChanged;
+        }
+
+        _around.Clear();
+        for (Element? at = Root.Parent; at is not null; at = at.Parent)
+        {
+            if (at is VisualElement element)
+            {
+                element.PropertyChanged += OnAroundChanged;
+                _around.Add(element);
+            }
+        }
+    }
+
+    private void OnAroundChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(Element.Parent))
+        {
+            FollowAround();
+        }
+        else if (args.PropertyName == nameof(VisualElement.IsVisible) && sender is VisualElement { IsVisible: false })
+        {
+            Hidden?.Invoke();
         }
     }
 
@@ -151,17 +190,24 @@ internal sealed class ListArea(VirtualList list) : TextArea
     }
 }
 
-/// <summary>What stands around the lists, or is a page of its own: one row, whose view is made once.</summary>
+/// <summary>What stands around the lists, or is a page of its own: one row at a time, whose view is made once.</summary>
 /// <param name="view">What draws it.</param>
 /// <param name="scroller">What it scrolls in, when the page itself does.</param>
-internal sealed class PageArea(TextRow row, View view, IDrawsSelection texts, ScrollView? scroller = null) : TextArea
+internal sealed class PageArea(View view, SaidLabels texts, ScrollView? scroller = null) : TextArea
 {
-    public TextRow Row { get; } = row;
+    public TextRow? Row { get; private set; }
 
     /// <summary>Its labels: they are not all in one view that is theirs alone.</summary>
-    public IDrawsSelection Texts { get; } = texts;
+    public SaidLabels Texts { get; } = texts;
 
-    public override IEnumerable<(TextRow Row, View View)> Rows => Row.HasText && Texts.Texts.Any() && view.IsVisible ? [(Row, view)] : [];
+    public override IEnumerable<(TextRow Row, View View)> Rows => Row is { HasText: true } row && Texts.Texts.Any() && view.IsVisible ? [(row, view)] : [];
+
+    /// <summary>What it says is this row's from now on.</summary>
+    public void Show(TextRow? row)
+    {
+        Row = row;
+        Texts.Say(row);
+    }
 
     public override Rect Pane
     {

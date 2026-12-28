@@ -2,6 +2,7 @@ using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Design;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Controls;
 
@@ -52,9 +53,9 @@ public sealed class FileLineRowTemplate : IVirtualRowTemplate
         }
     }
 
-    private sealed class RowView : ContentView
+    private sealed class RowView : LineView
     {
-        private readonly SelectableLabel _text = new() { LineBreakMode = LineBreakMode.CharacterWrap };
+        private readonly SelectableLabel _text = new() { IsPartOfSelection = true, LineBreakMode = LineBreakMode.CharacterWrap };
 
         public RowView()
         {
@@ -63,7 +64,7 @@ public sealed class FileLineRowTemplate : IVirtualRowTemplate
             _text.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
 
             // GTK's label would draw a hyphen at a break inside a word that is not in the file (re-review of stream D, 6).
-            _text.StyleClass = [ControlClasses.NoHyphens];
+            _text.StyleClass = [ControlClasses.NoHyphens, ControlClasses.NoStop];
             Content = _text;
         }
 
@@ -72,7 +73,8 @@ public sealed class FileLineRowTemplate : IVirtualRowTemplate
             base.OnBindingContextChanged();
 
             // An empty line keeps its height: a label with no text measures to nothing on GTK.
-            if (BindingContext is not FileLine { Text.Length: > 0 } line)
+            FileLineRow? row = BindingContext as FileLineRow;
+            if (row?.Line is not { Text.Length: > 0 } line)
             {
                 _text.FormattedText = null;
                 _text.Text = " ";
@@ -86,6 +88,8 @@ public sealed class FileLineRowTemplate : IVirtualRowTemplate
             {
                 _text.FormattedText = WithCodes(line);
             }
+
+            Shows(row, row is null ? [] : [new PartLabel(LineTexts.Line, _text, row.Line.Text.Length)]);
         }
     }
 }

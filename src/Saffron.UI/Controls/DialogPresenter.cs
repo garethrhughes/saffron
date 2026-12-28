@@ -71,6 +71,9 @@ public sealed record FileLine(string Text, int CutCharacters = 0)
     /// <summary>The places of the codes that Saffron put in it, drawn in the warning's ink: a text can hold the same letters itself. None in a file.</summary>
     public IReadOnlyList<TextMark> Codes { get; init; } = [];
 
+    /// <summary>It is the rest of the line before, which was too long for one row: no line ends between them.</summary>
+    public bool GoesOn { get; init; }
+
     /// <summary>Its name alone: the line is a file's, a command's or a shell's, which a log must never hold.</summary>
     public override string ToString() => nameof(FileLine);
 }
@@ -229,7 +232,7 @@ public sealed record DialogText(IReadOnlyList<FileLine> Rows)
                 next++;
             }
 
-            rows.Add(new FileLine(line.Substring(from, length)) { Codes = here });
+            rows.Add(new FileLine(line.Substring(from, length)) { Codes = here, GoesOn = from > 0 });
         }
     }
 

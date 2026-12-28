@@ -611,8 +611,6 @@ public sealed class DialogHost : ContentView
     // One row per line in a list, as a file's: a paste can be a million characters long.
     private void AddText(DialogText text)
     {
-        VirtualRows<FileLine> rows = new();
-        rows.Reset(text.Rows);
         _text = new VirtualList
         {
             RowTemplate = FileLineRowTemplate.Instance,
@@ -620,7 +618,7 @@ public sealed class DialogHost : ContentView
             TopInset = Metrics.TextDialog.TextInset,
             BottomInset = Metrics.TextDialog.TextInset,
             FollowsTail = false,
-            Source = rows,
+            Source = FileLineRow.RowsOf(text.Rows),
         };
         _text.RowMeasured += _ => FitText();
         Border area = new() { StrokeThickness = Metrics.LinkDialog.AddressBorder, StrokeShape = new RoundRectangle { CornerRadius = Metrics.LinkDialog.AddressRadius }, Content = _text };
@@ -717,7 +715,7 @@ public sealed class DialogHost : ContentView
             TopInset = Metrics.FileView.TextTop,
             BottomInset = Metrics.FileView.TextBottom,
             FollowsTail = false,
-            Source = LinesOf(file),
+            Source = FileLineRow.RowsOf(file.Lines),
         };
         DesignId.SetId(_fileList, FileTextId);
         // The colour is on what the list stands in, never on the list: GTK would paint it over the text's first and last 40 px wherever there is more.
@@ -729,13 +727,6 @@ public sealed class DialogHost : ContentView
         _parts.Add(rule);
         _parts.Add(ground);
         FitFileText();
-    }
-
-    private static VirtualRows<FileLine> LinesOf(DialogFile file)
-    {
-        VirtualRows<FileLine> rows = new();
-        rows.Reset(file.Lines);
-        return rows;
     }
 
     // DQ-193: the box is at most 80% of the window high; the text scrolls inside it.
