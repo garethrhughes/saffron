@@ -1,6 +1,8 @@
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Windowing;
+using Saffron.UI.Controls;
 using Saffron.UI.Selecting;
+using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
 using Shouldly;
 using Xunit;
@@ -603,5 +605,49 @@ public sealed class ThreadSelectionTests
         many.Selection.MoveNearer(At(rows[8], 7));
         Drawn(rows[0]).ShouldBe(new TextPart(0, 10));
         Drawn(rows[8]).ShouldBe(new TextPart(0, 7));
+    }
+
+    /// <summary>A file can have a hundred thousand lines: the UI thread asks none of them for its text, which never changes.</summary>
+    [Fact]
+    public async Task The_texts_that_never_change_are_put_together_off_the_UI_thread()
+    {
+        using ThreadLocal<bool> isCalling = new();
+        int asked = 0;
+        VirtualRows<TextRow> rows = new();
+        rows.AddRange([new Fixed("one", Ask), new Fixed("two", Ask), new Fixed("three", Ask)]);
+        ClipboardDouble clipboard = new();
+        using ThreadSelection selection = new(rows, new TestDispatcher(), TimeProvider.System, clipboard);
+
+        await Call(selection.SelectAllAsync);
+        await Call(() => selection.CopyAsync(isMoreThanShown: false));
+
+        clipboard.Copied.ShouldBe(["one\ntwo\nthree"]);
+        asked.ShouldBe(6);
+
+        // What runs before the first wait is what the UI thread does.
+        Task Call(Func<Task> what)
+        {
+            isCalling.Value = true;
+            Task made = what();
+            isCalling.Value = false;
+            return made;
+        }
+
+        void Ask()
+        {
+            isCalling.Value.ShouldBeFalse();
+            Interlocked.Increment(ref asked);
+        }
+    }
+
+    private sealed class Fixed(string text, Action ask) : TextRow
+    {
+        internal override bool HasText => true;
+
+        internal override RowText? TextAt(double width)
+        {
+            ask();
+            return LineTexts.Of(text);
+        }
     }
 }

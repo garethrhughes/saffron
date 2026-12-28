@@ -13,6 +13,7 @@ internal static class MarkdownParts
     {
         List<CopiedPart> parts = [];
         long? reply = null;
+        bool holdsCodes = false;
         for (int index = 0; index < rows.Count; index++)
         {
             SelectedRow row = rows[index];
@@ -28,22 +29,29 @@ internal static class MarkdownParts
             }
 
             reply = null;
-            if (row.Text.Shape != RowShape.Call)
+            if (row.Text.Shape is not (RowShape.Call or RowShape.Line))
             {
                 // Without the mark of the item it is: it isn't all of it.
-                RowText words = new(row.Text.Shape, () => row.Text.Parts);
-                if (PlainText.Of([row with { Text = words }], most) is not { } text)
+                foreach (RowPart[] run in Runs(row.Text.Parts))
                 {
-                    return null;
+                    if (PlainText.Of([row with { Text = new RowText(row.Text.Shape, () => run) }], most) is not { } text)
+                    {
+                        return null;
+                    }
+
+                    holdsCodes |= text.HoldsCodes;
+                    if (text.Text.Length > 0)
+                    {
+                        parts.Add(run[0].IsCode ? new CopiedLines(text.Text) : new CopiedText(text.Text));
+                    }
                 }
 
-                parts.Add(new CopiedText(text.Text));
                 continue;
             }
 
-            // Calls that follow each other are one block, as they are one box.
+            // Calls that follow each other are one block, as they are one box; so are the lines of a file, and those of a diff with what it leaves out between them.
             int first = index;
-            while (index + 1 < rows.Count && rows[index + 1] is { Text.Shape: RowShape.Call, FollowsTheLast: true })
+            while (index + 1 < rows.Count && rows[index + 1].Text.Shape == row.Text.Shape && (rows[index + 1].FollowsTheLast || row.Text.Shape == RowShape.Line))
             {
                 index++;
             }
@@ -53,15 +61,29 @@ internal static class MarkdownParts
                 return null;
             }
 
+            holdsCodes |= calls.HoldsCodes;
             parts.Add(new CopiedLines(calls.Text));
         }
 
-        return markdown.Write(parts, most) is { } made ? PlainSelection.Of(made) : null;
+        return markdown.Write(parts, most) is { } made ? PlainSelection.Of(made) with { HoldsCodes = holdsCodes } : null;
 
         void Add(ReplyBlock block)
         {
             parts.Add(new CopiedBlock(block.Block, FollowsTheLast: reply == block.Reply));
             reply = block.Reply;
+        }
+    }
+
+    // A command, an input or a returned value is a block of code; the words around it aren't (AC-26).
+    private static IEnumerable<RowPart[]> Runs(IReadOnlyList<RowPart> parts)
+    {
+        for (int first = 0, index = 1; index <= parts.Count; index++)
+        {
+            if (index == parts.Count || parts[index].IsCode != parts[first].IsCode)
+            {
+                yield return [.. parts.Skip(first).Take(index - first)];
+                first = index;
+            }
         }
     }
 

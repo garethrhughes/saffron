@@ -3,6 +3,7 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Shapes;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Threads;
 
@@ -23,29 +24,30 @@ public sealed partial class TranscriptRowTemplate
     private sealed class NetworkReachPart : VerticalStackLayout
     {
         private readonly VerticalStackLayout _points = new() { Spacing = 0 };
-        private readonly Label _lead = Sentence();
-        private readonly Label _hidden = Sentence();
+        private readonly Action<IReadOnlyList<SelectableLabel>> _drawn;
 
-        public NetworkReachPart()
+        /// <param name="drawn">Takes a label that shows a part of the card's text, and hands it back.</param>
+        /// <param name="reaches">Takes the labels of what the network reaches, in order.</param>
+        public NetworkReachPart(Func<int, SelectableLabel, SelectableLabel> drawn, Action<IReadOnlyList<SelectableLabel>> reaches)
         {
+            _drawn = reaches;
+            SelectableLabel hidden = drawn(CardTexts.ReachesEnd, Said(TextStyles.BodyLoose, "Color.TextPrimary"));
             Spacing = Metrics.ApprovalCard.ReachGap;
             DesignId.SetId(this, ReachId);
-            Children.Add(_lead);
+            Children.Add(drawn(CardTexts.ReachesLead, Said(TextStyles.BodyLoose, "Color.TextPrimary")));
             Children.Add(_points);
-            DesignId.SetId(_hidden, HiddenFoldersId);
-            Children.Add(_hidden);
+            DesignId.SetId(hidden, HiddenFoldersId);
+            Children.Add(hidden);
         }
 
         public void Show(ApprovalCardRow row)
         {
-            _lead.Text = row.ReachesLead;
-            _hidden.Text = row.ReachesEnd;
             _points.Children.Clear();
-            foreach (string reach in row.Reaches)
+            List<SelectableLabel> texts = [];
+            foreach (string _ in row.Reaches)
             {
-                Label text = new() { Text = reach };
-                text.SetDynamicResource(StyleProperty, TextStyles.DialogPoint);
-                text.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
+                SelectableLabel text = Said(TextStyles.DialogPoint, "Color.TextPrimary");
+                texts.Add(text);
                 DesignId.SetId(text, ReachPointId);
                 BoxView dot = new()
                 {
@@ -63,14 +65,8 @@ public sealed partial class TranscriptRowTemplate
                 point.Add(text, 1);
                 _points.Children.Add(point);
             }
-        }
 
-        private static Label Sentence()
-        {
-            Label label = new();
-            label.SetDynamicResource(StyleProperty, TextStyles.BodyLoose);
-            label.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
-            return label;
+            _drawn(texts);
         }
     }
 
@@ -80,58 +76,68 @@ public sealed partial class TranscriptRowTemplate
     /// </summary>
     private sealed class CommandsPart : VerticalStackLayout
     {
-        public CommandsPart() => Spacing = Metrics.ApprovalCard.Gap;
+        private readonly Func<int, SelectableLabel, SelectableLabel> _drawn;
 
-        public void Show(GateCardRow row)
+        /// <param name="drawn">Takes a label that shows a part of the card's text, and hands it back.</param>
+        public CommandsPart(Func<int, SelectableLabel, SelectableLabel> drawn)
+        {
+            _drawn = drawn;
+            Spacing = Metrics.ApprovalCard.Gap;
+        }
+
+        /// <param name="texts">Gets the labels of the commands to accept, in the order of their parts (<see cref="CommandTexts"/>).</param>
+        public void Show(GateCardRow row, List<SelectableLabel> texts)
         {
             Children.Clear();
             if (row.CheckSource.Length > 0)
             {
-                Children.Add(Source(row.CheckSource, CheckSourceId));
+                Children.Add(_drawn(CardTexts.CheckSource, Source(CheckSourceId)));
             }
 
             if (row.CheckLine.Length > 0)
             {
-                Children.Add(Outside(row.CheckLine, "Color.TitleInk", RunSentences.CommandName(row.CheckLine), CheckLineId));
+                Children.Add(Outside(CardTexts.CheckLine, "Color.TitleInk", RunSentences.CommandName(row.CheckLine), CheckLineId));
             }
 
             if (row.LastLines.Length > 0)
             {
-                Label label = new() { Text = row.LastLinesTitle };
-                label.SetDynamicResource(StyleProperty, TextStyles.Mono11);
-                label.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+                SelectableLabel label = _drawn(CardTexts.LastLinesTitle, Said(TextStyles.Mono11, "Color.TextSecondary"));
                 Children.Add(new VerticalStackLayout
                 {
                     Spacing = Metrics.QuestionCard.SaidGap,
-                    Children = { label, Outside(row.LastLines, "Color.TextPrimary", row.LastLinesTitle, CheckOutputId) },
+                    Children = { label, Outside(CardTexts.LastLines, "Color.TextPrimary", row.LastLinesTitle, CheckOutputId) },
                 });
             }
 
             foreach (CommandGroup group in row.Groups)
             {
-                Children.Add(Source(group.Source, CommandGroupId));
+                Children.Add(Next(Source(CommandGroupId)));
                 VerticalStackLayout rows = new() { Spacing = 0 };
                 foreach (CommandToAcceptRow command in group.Commands)
                 {
-                    rows.Children.Add(Row(command));
+                    rows.Children.Add(Row(command, Next));
                 }
 
                 Children.Add(rows);
             }
+
+            SelectableLabel Next(SelectableLabel label)
+            {
+                texts.Add(label);
+                return label;
+            }
         }
 
-        private static Label Source(string text, string id)
+        private static SelectableLabel Source(string id)
         {
-            Label label = new() { Text = text };
-            label.SetDynamicResource(StyleProperty, TextStyles.CaptionWrap);
-            label.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            SelectableLabel label = Said(TextStyles.CaptionWrap, "Color.TextSecondary");
             DesignId.SetId(label, id);
             return label;
         }
 
-        private static Border Outside(string text, string ink, string name, string id)
+        private Border Outside(int part, string ink, string name, string id)
         {
-            SelectableLabel label = new() { Text = text, LineBreakMode = LineBreakMode.CharacterWrap, StyleClass = [ControlClasses.NoHyphens] };
+            SelectableLabel label = _drawn(part, new SelectableLabel { LineBreakMode = LineBreakMode.CharacterWrap, StyleClass = [ControlClasses.NoHyphens] });
             Border box = ApprovalCardView.OutsideText(label);
             label.SetDynamicResource(StyleProperty, TextStyles.OutsideText);
             label.SetDynamicResource(Label.TextColorProperty, ink);
@@ -140,14 +146,15 @@ public sealed partial class TranscriptRowTemplate
             return box;
         }
 
-        private static VerticalStackLayout Row(CommandToAcceptRow command)
+        private static VerticalStackLayout Row(CommandToAcceptRow command, Func<SelectableLabel, SelectableLabel> next)
         {
             BoxView rule = new() { HeightRequest = Metrics.QuestionCard.CommandRule, InputTransparent = true };
             rule.SetDynamicResource(BoxView.ColorProperty, "Color.BorderLight");
-            VerticalStackLayout says = new() { Spacing = 0, Children = { Mono(command.Line, "Color.TextPrimary") } };
-            if (command.Note is string note)
+            SelectableLabel name = next(Mono("Color.TitleInk"));
+            VerticalStackLayout says = new() { Spacing = 0, Children = { next(Mono("Color.TextPrimary")) } };
+            if (command.Note is not null)
             {
-                says.Children.Add(Source(note, CommandGroupId + "-note"));
+                says.Children.Add(next(Source(CommandGroupId + "-note")));
             }
 
             Grid cells = new()
@@ -156,18 +163,19 @@ public sealed partial class TranscriptRowTemplate
                 ColumnSpacing = Metrics.QuestionCard.CommandGap,
                 ColumnDefinitions = [new ColumnDefinition(Metrics.QuestionCard.CommandNameWidth), new ColumnDefinition(GridLength.Star)],
             };
-            cells.Add(Mono(command.Name, "Color.TitleInk"), 0);
+            cells.Add(name, 0);
             cells.Add(says, 1);
             VerticalStackLayout row = new() { Spacing = 0, Children = { rule, cells } };
             DesignId.SetId(row, AcceptRowId);
             return row;
         }
 
-        private static Label Mono(string text, string ink)
+        private static SelectableLabel Mono(string ink)
         {
-            Label label = new() { Text = text, LineBreakMode = LineBreakMode.CharacterWrap, StyleClass = [ControlClasses.NoHyphens], VerticalOptions = LayoutOptions.Start };
-            label.SetDynamicResource(StyleProperty, TextStyles.Mono12Wrap);
-            label.SetDynamicResource(Label.TextColorProperty, ink);
+            SelectableLabel label = Said(TextStyles.Mono12Wrap, ink);
+            label.LineBreakMode = LineBreakMode.CharacterWrap;
+            label.StyleClass = [ControlClasses.NoHyphens, ControlClasses.NoStop];
+            label.VerticalOptions = LayoutOptions.Start;
             return label;
         }
     }

@@ -27,7 +27,7 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown, IDrawsSelection
     // An address or a path can be longer than the thread is wide: it wraps inside itself, and gains no hyphen.
     private readonly SelectableLabel _text;
     private readonly SelectableLabel? _marker;
-    private readonly SelectableLabel? _info;
+    private readonly Label? _info;
     private readonly BoxView? _ground;
     private readonly BoxView? _rule;
     private readonly ReplyTableFrame? _table;
@@ -40,23 +40,22 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown, IDrawsSelection
     /// <param name="headingStyle">
     /// The text style of a heading, for good: GTK takes a font given to a label in use only after the row was measured, at its new line height and its old size.
     /// </param>
-    /// <param name="inThread">Its text is part of the thread's selection; otherwise each label selects by itself (a stage's detail, until part 3 of feature 0048).</param>
-    public ReplyBlockView(TextBlockKind kind, string headingStyle = TextStyles.ThreadHeading, bool inThread = false)
+    public ReplyBlockView(TextBlockKind kind, string headingStyle = TextStyles.ThreadHeading)
     {
         _kind = kind;
-        _text = new SelectableLabel { LineBreakMode = LineBreakMode.CharacterWrap, StyleClass = [ControlClasses.NoHyphens], IsPartOfSelection = inThread };
+        _text = new SelectableLabel { LineBreakMode = LineBreakMode.CharacterWrap, StyleClass = [ControlClasses.NoHyphens] };
         switch (kind)
         {
             case TextBlockKind.Code:
                 _ground = new BoxView { InputTransparent = true };
                 _ground.SetDynamicResource(BoxView.ColorProperty, "Color.TermBg");
                 AutomationProperties.SetIsInAccessibleTree(_ground, false);
-                _info = Styled(new SelectableLabel(), TextStyles.Mono11, "Color.TextSecondary");
+                _info = Styled(new Label(), TextStyles.Mono11, "Color.TextSecondary");
                 Add(_ground);
                 Add(_info);
                 break;
             case TextBlockKind.ListItem:
-                _marker = Styled(new SelectableLabel { IsPartOfSelection = inThread, StyleClass = inThread ? [ControlClasses.NoStop] : [] }, TextStyles.ThreadText, "Color.TextPrimary");
+                _marker = Styled(new SelectableLabel { StyleClass = [ControlClasses.NoStop] }, TextStyles.ThreadText, "Color.TextPrimary");
                 Add(_marker);
                 break;
             case TextBlockKind.Rule:
@@ -66,7 +65,7 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown, IDrawsSelection
                 Add(_rule);
                 break;
             case TextBlockKind.Table:
-                _table = new ReplyTableFrame(inThread);
+                _table = new ReplyTableFrame();
                 Add(_table);
                 break;
             default:
@@ -120,10 +119,10 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown, IDrawsSelection
         {
             // Let go: the text, a table's layout and what a screen reader is told belong to the row.
             _table?.Show(null);
-            foreach (SelectableLabel label in new[] { _text, _marker, _info }.OfType<SelectableLabel>())
+            foreach (Label label in new[] { _text, _marker, _info }.OfType<Label>())
             {
                 ReplyText.Clear(label);
-                label.SelectedPart = null;
+                (label as SelectableLabel)?.SelectedPart = null;
             }
 
             _links?.Show([], null);
@@ -145,7 +144,8 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown, IDrawsSelection
         DrawSelection();
     }
 
-    private static SelectableLabel Styled(SelectableLabel label, string style, string colourRole)
+    private static T Styled<T>(T label, string style, string colourRole)
+        where T : Label
     {
         label.SetDynamicResource(StyleProperty, style);
         label.SetDynamicResource(Label.TextColorProperty, colourRole);

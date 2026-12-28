@@ -71,6 +71,9 @@ public sealed record FileLine(string Text, int CutCharacters = 0)
     /// <summary>The places of the codes that Saffron put in it, drawn in the warning's ink: a text can hold the same letters itself. None in a file.</summary>
     public IReadOnlyList<TextMark> Codes { get; init; } = [];
 
+    /// <summary>It is the rest of the line before, which was too long for one row: no line ends between them.</summary>
+    public bool GoesOn { get; init; }
+
     /// <summary>Its name alone: the line is a file's, a command's or a shell's, which a log must never hold.</summary>
     public override string ToString() => nameof(FileLine);
 }
@@ -229,7 +232,7 @@ public sealed record DialogText(IReadOnlyList<FileLine> Rows)
                 next++;
             }
 
-            rows.Add(new FileLine(line.Substring(from, length)) { Codes = here });
+            rows.Add(new FileLine(line.Substring(from, length)) { Codes = here, GoesOn = from > 0 });
         }
     }
 
@@ -338,6 +341,27 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
     // A pointer press that doesn't count is giving its button the keyboard: until the focus is back, that is no choice of the user's.
     private bool _focusGoesBack;
 
+    // Text of the dialog is being selected, or the menu of it is open: nothing but Cancel is answered (feature 0048, AC-22).
+    private bool _isHeld;
+
+    /// <summary>The menu of the dialog's text is open: the keys are its own. Set by the host.</summary>
+    internal Func<bool>? HasMenu { get; set; }
+
+    internal IKeyboardService Keyboard => keyboard;
+
+    /// <summary>
+    /// A selection is being made in the dialog, or its menu is open; and that it isn't any more, or that one was made or let go of at once. Then the wait before any answer but
+    /// Cancel begins anew, for the pointer and for Enter: the press that ended it was for the text.
+    /// </summary>
+    internal void Hold(bool on)
+    {
+        _isHeld = on;
+        if (!on)
+        {
+            _guard.Restart();
+        }
+    }
+
     /// <summary>
     /// A scroll key was pressed while a file, a link or details show (review of 4c stream D, Major 3): the host moves the file's list, the address or the details. The keys
     /// are the diff's: Page Up, Page Down, Home, End and the arrows.
@@ -346,6 +370,24 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
 
     /// <summary>The dialog is to have the keys (<see cref="TakeKeys"/>).</summary>
     public event Action? KeysAsked;
+
+    /// <summary>
+    /// Has the host say which stop has the keyboard, through <see cref="FocusMoved"/> and its like: asked before a key or a press is answered. GTK moves it by itself, with an arrow
+    /// or a press, and tells nobody; the button that shows the ring is the one that answers. False when none of them has it: the host has then given it to the button that says
+    /// no, and the key that asked does nothing, whatever had the keyboard last (infosec M-1).
+    /// </summary>
+    internal Func<bool>? FocusAsked { get; set; }
+
+    /// <summary>A key moved the keyboard, or would have: whoever draws the dialog shows where it is.</summary>
+    internal Action? MovedByKey { get; set; }
+
+    private bool HasTheKeyboard() => FocusAsked?.Invoke() != false;
+
+    /// <summary>The places of the window whose text can be selected (feature 0048, AC-19).</summary>
+    internal Selecting.SelectionPlaces Places { get; } = new();
+
+    /// <summary>What selecting a dialog's text needs of the desktop (feature 0048, AC-22), set once by the head; null: it can't be selected.</summary>
+    public Selecting.SelectionServices? Selecting { get; set; }
 
     /// <summary>The dialog on screen, or null.</summary>
     [ObservableProperty]
@@ -472,6 +514,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
         _guard = new CardPointerGuard(time ?? TimeProvider.System, keyboard);
         _press = null;
         _focusGoesBack = false;
+        _isHeld = false;
         OpenFindings = new HashSet<int>(Enumerable.Range(0, request.FindingRows.Count).Where(index => request.FindingRows[index].IsOpen));
         FocusedFinding = -1;
         CheckFocused = false;
@@ -494,6 +537,11 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
                 return;
             }
 
+            if (!HasTheKeyboard())
+            {
+                return;
+            }
+
             if (FieldFocused && request.Field is { } field)
             {
                 PressByKey(field.SubmitButton);
@@ -511,23 +559,23 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
                 PressByKey(FocusIndex);
             }
         })));
-        if (request.Check is not null)
-        {
-            // Space turns the checkbox while it has focus; elsewhere it is left to the focused button.
-            _keys.Add(keyboard.Register(Space, () => CheckFocused && Take(ToggleCheck)));
-        }
-        else
-        {
-            // Held since it was typed somewhere else: the button that got the keyboard isn't pressed by it.
-            _keys.Add(keyboard.Register(Space, () => Current is not null && keyboard.IsRepeat));
-        }
 
-        if (request.File is not null || request.Link is not null || request.Details is not null || request.Text is not null)
+        // Space turns the checkbox while it has the keyboard, and is left to the button or the field that has it. Held since it was typed somewhere else, it presses nothing.
+        _keys.Add(keyboard.Register(Space, () =>
+            Current is not null && HasMenu?.Invoke() != true && (!HasTheKeyboard() || (keyboard.IsRepeat ? !FieldFocused : CheckFocused && Take(ToggleCheck)))));
+        bool scrolls = request.File is not null || request.Link is not null || request.Details is not null || request.Text is not null;
+        if (scrolls)
         {
             foreach ((string key, ListKey move) in ScrollKeys)
             {
                 _keys.Add(keyboard.Register(new KeyChord(KeyModifiers.None, key), () => Take(() => ScrollRequested?.Invoke(move))));
             }
+        }
+
+        // All four arrows: by one that is left to it GTK takes the keyboard to what is behind the dialog.
+        foreach (string arrow in scrolls ? [KeyboardStop.Left, KeyboardStop.Right] : (string[])[KeyboardStop.Up, KeyboardStop.Down, KeyboardStop.Left, KeyboardStop.Right])
+        {
+            _keys.Add(keyboard.Register(new KeyChord(KeyModifiers.None, arrow), () => MoveByArrow(arrow)));
         }
 
         _keys.Add(keyboard.Register(Tab, () => Take(() => MoveFocus(1))));
@@ -632,8 +680,8 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
 
     /// <summary>
     /// A press of a button begins, by the pointer or by a key. Whether it counts is settled now, for any but the cancel button (D-37): one that began before the dialog could be read
-    /// doesn't, however long it is held, nor does a key that is only still held. False when the keyboard must be put back where it is here (<see cref="FocusIsBack"/>):
-    /// a pointer gives it to the button it presses, wherever it is let go.
+    /// doesn't, however long it is held, nor does a key that is only still held. False for a pointer's that doesn't. After any of a pointer's the keyboard is put back where it is
+    /// here (<see cref="FocusIsBack"/>): a pointer gives it to the button it presses, wherever it is let go, and a press that is dragged off must not leave it on a yes.
     /// </summary>
     public bool PressBegan(int index, bool isPointer)
     {
@@ -642,13 +690,14 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
             return true;
         }
 
-        bool counts = _guard.AcceptsPointerPress() && (isPointer || !keyboard.IsRepeat);
+        _ = HasTheKeyboard();
+        bool counts = !_isHeld && _guard.AcceptsPointerPress() && (isPointer || !keyboard.IsRepeat);
         _press = (index, counts);
-        _focusGoesBack = isPointer && !counts;
-        return !_focusGoesBack;
+        _focusGoesBack = isPointer;
+        return counts || !isPointer;
     }
 
-    /// <summary>The keyboard was put back after a press that doesn't count: where it goes from now on is the user's choice again.</summary>
+    /// <summary>The keyboard was put back after a press: where it goes from now on is the user's choice again.</summary>
     public void FocusIsBack() => _focusGoesBack = false;
 
     /// <summary>
@@ -660,7 +709,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
         if (Waits(index))
         {
             // Where the platform doesn't tell of a press's beginning, its end is all there is.
-            bool counts = _press is { } press && press.Button == index ? press.Counts : _guard.AcceptsPointerPress();
+            bool counts = _press is { } press && press.Button == index ? press.Counts : !_isHeld && _guard.AcceptsPointerPress();
             _press = null;
             if (!counts)
             {
@@ -673,8 +722,8 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
     }
 
     /// <summary>
-    /// Keyboard focus moved to a button by other means (a click that focused it): Enter now chooses that one. Not when a press that doesn't count moved it: a later key
-    /// would answer with that button.
+    /// Keyboard focus moved to a button by other means (a click that focused it): Enter now chooses that one. Not when a press of an answer that waits moved it: a
+    /// later key would answer with that button.
     /// </summary>
     public void FocusMoved(int index)
     {
@@ -712,12 +761,69 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
             return;
         }
 
+        if (HasTheKeyboard())
+        {
+            int count = Over(request) + request.Buttons.Count;
+            GoTo(request, (((Stop(request) + step) % count) + count) % count);
+            MovedByKey?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// Left and Right go from button to button, Up and Down between what is over them, one after the other, and the first of them; no arrow goes round or leaves the dialog. In the
+    /// field Left and Right are the field's.
+    /// </summary>
+    private bool MoveByArrow(string arrow)
+    {
+        if (Current is not { } request || HasMenu?.Invoke() == true)
+        {
+            return false;
+        }
+
+        if (!HasTheKeyboard())
+        {
+            return true;
+        }
+
+        bool sideways = arrow is KeyboardStop.Left or KeyboardStop.Right;
+        if (sideways && FieldFocused)
+        {
+            return false;
+        }
+
+        (int stop, int over) = (Stop(request), Over(request));
+        bool isButton = stop >= over;
+        int to = arrow switch
+        {
+            KeyboardStop.Left when isButton => Math.Max(over, stop - 1),
+            KeyboardStop.Right when isButton => Math.Min(over + request.Buttons.Count - 1, stop + 1),
+            KeyboardStop.Up => isButton ? over - 1 : stop - 1,
+            KeyboardStop.Down when !isButton => stop + 1,
+            _ => stop,
+        };
+        if (to >= 0 && to != stop)
+        {
+            GoTo(request, to);
+        }
+
+        MovedByKey?.Invoke();
+        return true;
+    }
+
+    // What stands over the buttons, and where the keyboard is among all of the stops.
+    private static int Over(DialogRequest request) => (request.Field is null ? 0 : 1) + request.FindingRows.Count + (request.Check is null ? 0 : 1);
+
+    private int Stop(DialogRequest request)
+    {
+        int fields = request.Field is null ? 0 : 1;
+        return FieldFocused ? 0 : FocusedFinding >= 0 ? fields + FocusedFinding : CheckFocused ? fields + request.FindingRows.Count : Over(request) + FocusIndex;
+    }
+
+    private void GoTo(DialogRequest request, int stop)
+    {
         int fields = request.Field is null ? 0 : 1;
         int findings = request.FindingRows.Count;
         int checks = request.Check is null ? 0 : 1;
-        int count = fields + findings + checks + request.Buttons.Count;
-        int stop = FieldFocused ? 0 : FocusedFinding >= 0 ? fields + FocusedFinding : CheckFocused ? fields + findings : fields + findings + checks + FocusIndex;
-        stop = (((stop + step) % count) + count) % count;
         FieldFocused = fields == 1 && stop == 0;
         FocusedFinding = stop >= fields && stop < fields + findings ? stop - fields : -1;
         CheckFocused = checks == 1 && stop == fields + findings;
@@ -726,7 +832,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
 
     private bool Take(Action action)
     {
-        if (Current is null)
+        if (Current is null || HasMenu?.Invoke() == true)
         {
             return false;
         }

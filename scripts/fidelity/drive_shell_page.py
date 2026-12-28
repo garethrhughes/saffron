@@ -14,7 +14,7 @@ if os.environ.get("SAFFRON_FIDELITY_INNER") != "1":
     sys.exit("drive_shell_page: run this through scripts/fidelity/check-shell-page.sh; it sends synthetic input")
 
 import xinput  # noqa: E402
-from shell_page import (MESSAGE, Atspi, box_of, check, checks, click, comes, focused, goes, has, message, names, on_tab, settles_on, shell_view, shown, start, tab_of,  # noqa: E402
+from shell_page import (MESSAGE, Atspi, box_of, check, checks, click, comes, focused, goes, has, message, names, node_of, on_tab, settles_on, shell_view, shown, start, tab_of,  # noqa: E402
                         type_text, wait_for)
 
 OUT = sys.argv[1]
@@ -85,10 +85,29 @@ def press_shell(shell):
     return arrives(f"{shell} focus", since, f"a press in Shell {shell} gives it the keys")
 
 
+def press_field():
+    extents = Atspi.Component.get_extents(node_of("Token"), Atspi.CoordType.WINDOW)
+    xinput.click(extents.x + extents.width / 2, extents.y + extents.height / 2)
+
+
 # ---- Take over (AC-17), and the way in and out (AC-10) ----
 
 click(TAKE_OVER, "Take over is pressed on the rounds card")
 arrives("1 focus", 0, "a shell opens, and has the keys")
+
+if sys.argv[2:] == ["last"]:
+    # The only shell ends under a dialog, and its bar goes with it. GTK would find the keyboard a place by itself, which the next key presses.
+    say(1, "/token")
+    comes("Add a token", "a dialog shows while the shell keeps its keys")
+    say(1, "/gone")
+    settles_on("Cancel", "the shell is gone, and the no has the keyboard")
+    xinput.key("Return")
+    goes("Add a token", "Return answers no")
+    settles_on(MESSAGE, "and the message has the keyboard then")
+    failed = checks.count(False)
+    print(f"all {len(checks)} checks passed" if not failed else f"{failed} of {len(checks)} checks failed")
+    sys.exit(1 if failed else 0)
+
 check("the card waits as it did", has(TAKE_OVER) and has("One more round"), names()[-40:])
 type_text("hi")
 arrives("1 key i", 0, "what is typed reaches it")
@@ -242,6 +261,33 @@ since = len(acts())
 say(2, "/gone")
 check("its tab is gone, and the first shell is shown", wait_for(lambda: shell_view(1) is not None and shell_view(2) is None), names()[-30:])
 goes_nowhere(len(acts()), 1, "which gets nothing of what is typed on")
+
+# A shell that ends under a dialog with a field, while the user types on: none of it is the field's, and Return saves nothing (infosec L-3, feature 0048).
+press_shell(1)
+say(1, "/folder")
+click(NEW, "+ is pressed")
+comes("Open the shell here?", "a second shell is asked about")
+click("Open here", "Open here is pressed")
+arrives("3 focus", 0, "and opens")
+since = len(acts())
+say(3, "/token")
+comes("Add a token", "a dialog with a field shows, and the shell keeps its keys")
+press_field()
+type_text("abc")
+xinput.key("Return")
+goes("Add a token", "a press in its field takes the keys, and Return after what is typed there saves it")
+check("with the field's yes, and the shell had none of it", wait_for(lambda: "3 answered 1" in acts()[since:]) and typed_in(since, 3) == "/token", acts()[since:])
+press_shell(3)
+since = len(acts())
+say(3, "/token")
+comes("Add a token", "it shows again, and the shell keeps its keys")
+time.sleep(0.6)
+type_text("/gone")
+xinput.key("Return")
+type_text("secret")
+xinput.key("Return")
+goes("Add a token", "with what is typed on, Return answers it once")
+check("with no, not the field's yes", wait_for(lambda: "3 answered 0" in acts()[since:]), acts()[since:])
 
 # ---- Run again (AC-15, AC-16) ----
 

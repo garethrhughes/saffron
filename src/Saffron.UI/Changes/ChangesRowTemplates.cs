@@ -5,6 +5,7 @@ using Microsoft.Maui.Controls.Shapes;
 using Saffron.Contracts.Changes;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Changes;
 
@@ -51,11 +52,11 @@ public sealed class DiffLineRowTemplate : IVirtualRowTemplate
         SemanticProperties.SetDescription(view, row?.AccessibleName);
     }
 
-    private sealed class RowView : ContentView
+    private sealed class RowView : LineView
     {
         // Filled both ways, so the row never depends on the label's measured size: the style centres the text in its
         // 20.4px line box. The row is as wide as the diff's widest line, and the list scrolls it sideways.
-        private readonly Label _text = new() { Margin = Metrics.DiffPanel.DiffLineInset, VerticalOptions = LayoutOptions.Fill, HorizontalOptions = LayoutOptions.Fill };
+        private readonly SelectableLabel _text = Said();
         private readonly HorizontalStackLayout _runs = new() { Margin = Metrics.DiffPanel.DiffLineInset, IsVisible = false };
         private readonly string _style;
         private readonly string _inkRole;
@@ -64,6 +65,8 @@ public sealed class DiffLineRowTemplate : IVirtualRowTemplate
         {
             _style = style;
             _inkRole = inkRole;
+            _text.Margin = Metrics.DiffPanel.DiffLineInset;
+            (_text.VerticalOptions, _text.HorizontalOptions) = (LayoutOptions.Fill, LayoutOptions.Fill);
             _text.SetDynamicResource(StyleProperty, style);
             _text.SetDynamicResource(Label.TextColorProperty, inkRole);
             HeightRequest = Metrics.DiffPanel.DiffLineHeight;
@@ -87,17 +90,23 @@ public sealed class DiffLineRowTemplate : IVirtualRowTemplate
                 _text.FormattedText = null;
                 _text.Text = row?.Text ?? string.Empty;
                 (_text.IsVisible, _runs.IsVisible) = (true, false);
+                Shows(row, row is null ? [] : [new PartLabel(0, _text, row.Text.Length - row.Marker, row.Marker)]);
                 return;
             }
 
             if (runs.Any(static run => run.Kind == DiffRunKind.Tag))
             {
                 _text.Text = string.Empty;
+                List<PartLabel> pieces = [];
                 foreach (DiffRun run in runs)
                 {
-                    _runs.Add(run.Kind == DiffRunKind.Tag ? Tag(run.Text) : Piece(run.Text));
+                    SelectableLabel label = run.Kind == DiffRunKind.Tag ? TagText(run.Text) : Piece(run.Text);
+                    int marker = pieces.Count == 0 ? row.Marker : 0;
+                    pieces.Add(new PartLabel(pieces.Count, label, run.Text.Length - marker, marker));
+                    _runs.Add(run.Kind == DiffRunKind.Tag ? Tag(label) : label);
                 }
 
+                Shows(row, pieces);
                 (_text.IsVisible, _runs.IsVisible) = (false, true);
                 return;
             }
@@ -117,22 +126,30 @@ public sealed class DiffLineRowTemplate : IVirtualRowTemplate
 
             _text.FormattedText = formatted;
             (_text.IsVisible, _runs.IsVisible) = (true, false);
+            Shows(row, new PartLabel(0, _text, row.Text.Length));
         }
 
-        private Label Piece(string text)
+        private SelectableLabel Piece(string text)
         {
-            Label label = new() { Text = text, VerticalOptions = LayoutOptions.Fill };
+            SelectableLabel label = Said();
+            (label.Text, label.VerticalOptions) = (text, LayoutOptions.Fill);
             label.SetDynamicResource(StyleProperty, _style);
             label.SetDynamicResource(Label.TextColorProperty, _inkRole);
             return label;
         }
 
         // DQ-74: Geist Mono 10 on a 15px line, padding 0 3, margin 0 1, radius 3, warn on warn at 16%.
-        private static Border Tag(string codePoint)
+        private static SelectableLabel TagText(string codePoint)
         {
-            Label label = new() { Text = codePoint };
+            SelectableLabel label = Said();
+            label.Text = codePoint;
             label.SetDynamicResource(StyleProperty, TextStyles.DiffTag);
             label.SetDynamicResource(Label.TextColorProperty, "Color.Warn");
+            return label;
+        }
+
+        private static Border Tag(SelectableLabel label)
+        {
             Border tag = new()
             {
                 StrokeThickness = 0,
@@ -218,15 +235,40 @@ public sealed class ChangedFileRowTemplate : IVirtualRowTemplate
 
     public View Create(object key) => ReferenceEquals(key, More) ? new MoreView() : new FileView();
 
-    private static Label Cell(string style, string inkRole, LineBreakMode cut = LineBreakMode.TailTruncation)
+    private static SelectableLabel Cell(string style, string inkRole, LineBreakMode cut = LineBreakMode.TailTruncation)
     {
-        Label label = new() { VerticalOptions = LayoutOptions.Center, LineBreakMode = cut };
+        SelectableLabel label = new() { StyleClass = [ControlClasses.NoStop], VerticalOptions = LayoutOptions.Center, LineBreakMode = cut };
         label.SetDynamicResource(VisualElement.StyleProperty, style);
         label.SetDynamicResource(Label.TextColorProperty, inkRole);
         return label;
     }
 
-    private sealed class FileView : ContentView
+    /// <summary>What the two share: their labels say what the row gives to a selection.</summary>
+    private abstract class CellsView : ContentView, IDrawsSelection
+    {
+        private readonly SaidLabels _said;
+
+        protected CellsView()
+        {
+            _said = new SaidLabels(() => Width);
+            SizeChanged += (_, _) => _said.Say();
+        }
+
+        public IEnumerable<PartLabel> Texts => _said.Texts;
+
+        protected SelectableLabel Part(int id, SelectableLabel label) => _said.Part(id, label);
+
+        protected void Say(ChangedFileRow? row) => _said.Say(row);
+
+        protected override void OnHandlerChanged()
+        {
+            base.OnHandlerChanged();
+            _said.Listen(Handler is not null);
+            _said.Say();
+        }
+    }
+
+    private sealed class FileView : CellsView
     {
         private readonly ContentButton _button = new() { Variant = ButtonVariant.FileRow, Margin = Metrics.DiffPanel.FileRowMargin };
         // The selected row's fill is a layer of its own that is shown and hidden: a background taken off a border
@@ -239,14 +281,16 @@ public sealed class ChangedFileRowTemplate : IVirtualRowTemplate
             InputTransparent = true,
         };
 
-        private readonly Label _mark = Cell(TextStyles.DiffMark, "Color.TextPrimary");
+        private readonly SelectableLabel _mark;
         // Cut in its middle, so a long folder path does not hide which file the row is (infosec F-7). PLACEHOLDER: the
-        // frame cuts the end (DQ-78).
-        private readonly Label _path = Cell(TextStyles.Mono12, "Color.TextPrimary", LineBreakMode.MiddleTruncation);
+        // frame cuts the end (DQ-78). The row cuts it (AC-18); the label would only where a font is wider than it counts.
+        private readonly SelectableLabel _path;
         private ChangedFileRow? _row;
 
         public FileView()
         {
+            _mark = Part(ChangedFileRow.MarkPart, Cell(TextStyles.DiffMark, "Color.TextPrimary"));
+            _path = Part(ChangedFileRow.PathPart, Cell(TextStyles.Mono12, "Color.TextPrimary", LineBreakMode.MiddleTruncation));
             Grid grid = new()
             {
                 ColumnSpacing = Metrics.DiffPanel.FileRowGap,
@@ -270,6 +314,7 @@ public sealed class ChangedFileRowTemplate : IVirtualRowTemplate
             }
 
             _row = BindingContext as ChangedFileRow;
+            Say(_row);
             if (_row is null)
             {
                 _button.Command = null;
@@ -277,8 +322,6 @@ public sealed class ChangedFileRowTemplate : IVirtualRowTemplate
             }
 
             _row.PropertyChanged += OnRowChanged;
-            _mark.Text = _row.Mark;
-            _path.Text = _row.Text;
             _button.Command = _row.SelectCommand;
             SemanticProperties.SetDescription(_button, _row.AccessibleName);
             ShowSelection(_row);
@@ -308,10 +351,8 @@ public sealed class ChangedFileRowTemplate : IVirtualRowTemplate
     }
 
     /// <summary>DQ-66: "and 312 more files" in Geist 12, the secondary ink, where a row's path would start (padding 5 8 0 28).</summary>
-    private sealed class MoreView : ContentView
+    private sealed class MoreView : CellsView
     {
-        private readonly Label _text = Cell(TextStyles.Caption, "Color.TextSecondary");
-
         public MoreView()
         {
             HeightRequest = Metrics.DiffPanel.FileRowSlot;
@@ -320,13 +361,13 @@ public sealed class ChangedFileRowTemplate : IVirtualRowTemplate
                 Metrics.DiffPanel.FileRowPaddingVertical,
                 Metrics.DiffPanel.FileRowPaddingHorizontal,
                 Metrics.DiffPanel.FileRowPaddingVertical + Metrics.DiffPanel.FileGap);
-            Content = _text;
+            Content = Part(ChangedFileRow.PathPart, Cell(TextStyles.Caption, "Color.TextSecondary"));
         }
 
         protected override void OnBindingContextChanged()
         {
             base.OnBindingContextChanged();
-            _text.Text = (BindingContext as ChangedFileRow)?.Text ?? string.Empty;
+            Say(BindingContext as ChangedFileRow);
         }
     }
 }

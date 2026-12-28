@@ -3,6 +3,7 @@ using Microsoft.Maui.Controls;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Selecting;
 using Saffron.UI.Settings;
 
 namespace Saffron.UI.Threads;
@@ -64,52 +65,66 @@ public sealed partial class TranscriptRowTemplate
     /// </summary>
     private sealed class ConnectionAskPart : VerticalStackLayout
     {
-        private readonly Label _project = Said(CardProjectId);
-        private readonly Label _tool = new() { LineBreakMode = LineBreakMode.CharacterWrap, TextType = TextType.Text };
-        private readonly MarkedLine _cutOff = Warning(CardCutOffId);
-        private readonly MarkedLine _changed = Warning(CardChangedId);
-        private readonly ReadBox _description = new(CardDescriptionId);
-        private readonly Label _noDescription = Said(CardNoDescriptionId, RunSentences.ServerDescribesNothing);
-        private readonly Label _descriptionCut = Said(CardDescriptionCutId, RunSentences.DescriptionCut);
-        private readonly ReadBox _takes = new(CardTakesId);
-        private readonly SelectableLabel _plainInput = new() { LineBreakMode = LineBreakMode.CharacterWrap };
+        private readonly MarkedLine _cutOff;
+        private readonly MarkedLine _changed;
+        private readonly ReadBox _description = new(CardDescriptionId, CardTexts.Description);
+        private readonly ReadBox _takes = new(CardTakesId, CardTexts.Takes);
+        private readonly SelectableLabel _plainInput = new() { LineBreakMode = LineBreakMode.CharacterWrap, StyleClass = [ControlClasses.NoHyphens] };
         private readonly Border _plainInputBox;
-        private readonly ReadBox _input = new(CardInputId);
-        private readonly MarkedLine _inputLength = Warning(CardInputLengthId);
-        private readonly MarkedLine _serverLength = Warning(CardServerLengthId);
-        private readonly Label _why = Said(CardWhyId);
-        private readonly Label _acceptGives = Gives(CardAcceptGivesId, RunSentences.AllowToolFromNowOn, RunSentences.ToolFromNowOnGives);
-        private readonly Label _threadGives = Gives(CardThreadGivesId, RunSentences.AllowToolInThread, RunSentences.ToolInThreadGives);
+        private readonly ReadBox _input = new(CardInputId, CardTexts.Input);
+        private readonly MarkedLine _inputLength;
+        private readonly MarkedLine _serverLength;
         private ApprovalCardRow? _row;
 
-        // The input whose length was said once its box was laid out: it goes on being said of that one.
-        private string? _scrolls;
-
-        public ConnectionAskPart()
+        /// <param name="part">Takes a label that shows a part of the card's text, and hands it back.</param>
+        /// <param name="drawn">The same, for one that is shown or not with what it is in.</param>
+        public ConnectionAskPart(Func<int, SelectableLabel, SelectableLabel> part, Func<int, SelectableLabel, SelectableLabel> drawn)
         {
             Spacing = Metrics.ApprovalCard.Gap;
+            Label project = part(CardTexts.Project, Said(CardProjectId));
+            _cutOff = Warning(CardCutOffId, CardTexts.CutOff);
+            _changed = Warning(CardChangedId, CardTexts.Changed);
+            _inputLength = Warning(CardInputLengthId, CardTexts.InputLength);
+            _serverLength = Warning(CardServerLengthId, CardTexts.ServerLength);
+            Label noDescription = part(CardTexts.NoDescription, Said(CardNoDescriptionId));
+            Label descriptionCut = part(CardTexts.DescriptionCut, Said(CardDescriptionCutId));
+            Label why = part(CardTexts.Why, Said(CardWhyId));
+            Label acceptGives = part(CardTexts.AcceptGives, Gives(CardAcceptGivesId, RunSentences.AllowToolFromNowOn, RunSentences.ToolFromNowOnGives));
+            Label threadGives = part(CardTexts.ThreadGives, Gives(CardThreadGivesId, RunSentences.AllowToolInThread, RunSentences.ToolInThreadGives));
+            foreach ((int heading, ReadBox box) in new[] { (CardTexts.DescriptionHeading, _description), (CardTexts.TakesHeading, _takes), (CardTexts.InputHeading, _input) })
+            {
+                drawn(heading, box.Heading);
+                drawn(heading + 1, box.Body);
+            }
+
+            drawn(CardTexts.PlainInput, _plainInput);
             _plainInputBox = ApprovalCardView.OutsideText(_plainInput);
             _plainInputBox.Padding = Metrics.ApprovalCard.InputPadding;
             _plainInput.SetDynamicResource(StyleProperty, TextStyles.OutsideText);
             DesignId.SetId(_plainInputBox, CardPlainInputId);
-            Label tool = new() { Text = RunSentences.ToolLabel };
-            tool.SetDynamicResource(StyleProperty, TextStyles.CaptionMedium);
-            tool.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
-            _tool.SetDynamicResource(StyleProperty, TextStyles.CommandBox);
-            _tool.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
-            DesignId.SetId(_tool, CardToolId);
+            SelectableLabel tool = TranscriptRowTemplate.Said(TextStyles.CommandBox, "Color.TitleInk");
+            tool.LineBreakMode = LineBreakMode.CharacterWrap;
+            tool.TextType = TextType.Text;
+            tool.StyleClass = [ControlClasses.NoHyphens, ControlClasses.NoStop];
+            DesignId.SetId(tool, CardToolId);
             Grid toolLine = new()
             {
                 ColumnSpacing = Metrics.ApprovalCard.ToolGap,
                 ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)],
             };
-            toolLine.Add(tool, 0);
-            toolLine.Add(_tool, 1);
-            _tool.StyleClass = [ControlClasses.NoHyphens];
+            toolLine.Add(drawn(CardTexts.ToolLabel, TranscriptRowTemplate.Said(TextStyles.CaptionMedium, "Color.TitleInk")), 0);
+            toolLine.Add(drawn(CardTexts.Tool, tool), 1);
             _input.Moved += LookAtLength;
-            foreach (View part in (View[])[_project, toolLine, _cutOff, _changed, _description, _noDescription, _descriptionCut, _takes, _plainInputBox, _input, _inputLength, _serverLength, _why, _acceptGives, _threadGives])
+            foreach (View view in (View[])[project, toolLine, _cutOff, _changed, _description, noDescription, descriptionCut, _takes, _plainInputBox, _input, _inputLength, _serverLength, why, acceptGives, threadGives])
             {
-                Add(part);
+                Add(view);
+            }
+
+            MarkedLine Warning(string id, int text)
+            {
+                MarkedLine line = new(drawn(text, new SelectableLabel { StyleClass = [ControlClasses.NoHyphens, ControlClasses.NoStop] })) { IsVisible = false };
+                DesignId.SetId(line, id);
+                return line;
             }
         }
 
@@ -118,29 +133,23 @@ public sealed partial class TranscriptRowTemplate
 
         public void Show(ApprovalCardRow row)
         {
+            // Made again for the same request, its box isn't laid out anew, and scrolls as it did.
+            row.InputScrolls |= _row is { InputScrolls: true } before && before.Command == row.Command;
             _row = row;
-            _scrolls = _scrolls == row.Command ? _scrolls : null;
-            _project.Text = row.WholeProject;
-            _project.IsVisible = row.WholeProject.Length > 0;
-            _tool.Text = row.ToolName;
             Say(_cutOff, row.Warnings.FirstOrDefault(line => line == RunSentences.ToolCutOff));
             Say(_changed, row.Warnings.FirstOrDefault(line => line != RunSentences.ToolCutOff));
             ShowBox(_description, RunSentences.ServerDescribes, row.Description, RunSentences.DescriptionName, RunSentences.CopyDescription, row.CopyText);
-            _noDescription.IsVisible = row.Description is { Text.Length: 0 };
-            _descriptionCut.IsVisible = row.DescriptionIsCut;
             ShowBox(_takes, RunSentences.ServerTakes, row.Takes, RunSentences.TakesName, RunSentences.CopyTakes, row.CopyText);
             ShowBox(_input, RunSentences.InputHeading, row.HasBoxes ? row.Input : null, RunSentences.InputName, RunSentences.CopyInput, row.CopyText);
             _plainInputBox.IsVisible = row.Card.Connection is not null && row.IsPlain;
             ReadBox.Fill(_plainInput, _plainInputBox.IsVisible ? row.Input : MarkedText.Empty);
-            _plainInput.StyleClass = [ControlClasses.NoHyphens];
             SemanticProperties.SetDescription(_plainInputBox, RunSentences.InputName(row.Command.Length));
-            Say(_inputLength, row.InputLength ?? (row.HasBoxes && _scrolls is not null ? row.LengthOfInput : null));
+            ShowLength(row);
             Say(_serverLength, row.ServerLength);
-            _why.Text = row.Why;
-            _why.IsVisible = row.Why.Length > 0;
-            _acceptGives.IsVisible = row.OffersAcceptTool;
-            _threadGives.IsVisible = row.OffersToolInThread;
         }
+
+        /// <summary>How long the input is, which can turn out only once its box is laid out.</summary>
+        public void ShowLength(ApprovalCardRow row) => Say(_inputLength, row.InputLength);
 
         private static void Say(MarkedLine line, string? sentence)
         {
@@ -154,17 +163,9 @@ public sealed partial class TranscriptRowTemplate
         /// </summary>
         private void LookAtLength()
         {
-            if (_row is { HasBoxes: true } row && _scrolls is null && !_inputLength.IsVisible && _input.IsScrolling)
+            if (_row is { HasBoxes: true, InputLength: null } row && _input.IsScrolling)
             {
-                _scrolls = row.Command;
-                row.Presses.AfterPaint(() =>
-                {
-                    if (_row is { } now && _scrolls == now.Command)
-                    {
-                        Say(_inputLength, now.LengthOfInput);
-                        now.HeightChanged?.Invoke();
-                    }
-                });
+                row.Presses.AfterPaint(() => row.InputScrolls = true);
             }
         }
 
@@ -175,31 +176,23 @@ public sealed partial class TranscriptRowTemplate
         }
 
         // Saffron's own words on a connection's card, 12 at 1.5 in the secondary ink.
-        private static Label Said(string id, string text = "")
+        private static SelectableLabel Said(string id)
         {
-            Label line = new() { Text = text, LineBreakMode = LineBreakMode.CharacterWrap, StyleClass = [ControlClasses.NoHyphens], TextType = TextType.Text, IsVisible = false };
-            line.SetDynamicResource(StyleProperty, TextStyles.CaptionLoose);
-            line.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            SelectableLabel line = TranscriptRowTemplate.Said(TextStyles.CaptionLoose, "Color.TextSecondary");
+            (line.LineBreakMode, line.TextType, line.StyleClass, line.IsVisible) = (LineBreakMode.CharacterWrap, TextType.Text, [ControlClasses.NoHyphens, ControlClasses.NoStop], false);
             DesignId.SetId(line, id);
             return line;
         }
 
         /// <summary>What a button gives, after its name in the heading's ink (DQ-304, DQ-305).</summary>
-        private static Label Gives(string id, string button, string gives)
+        private static SelectableLabel Gives(string id, string button, string gives)
         {
-            Label line = Said(id);
+            SelectableLabel line = Said(id);
             line.LineBreakMode = LineBreakMode.WordWrap;
             Span name = new() { Text = button, FontFamily = Fonts.Geist500 };
             name.SetDynamicResource(Span.TextColorProperty, "Color.TitleInk");
             line.FormattedText = new FormattedString { Spans = { name, new Span { Text = " " + gives } } };
             SemanticProperties.SetDescription(line, $"{button} {gives}");
-            return line;
-        }
-
-        private static MarkedLine Warning(string id)
-        {
-            MarkedLine line = new() { IsVisible = false };
-            DesignId.SetId(line, id);
             return line;
         }
     }

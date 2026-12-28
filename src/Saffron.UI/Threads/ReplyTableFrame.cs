@@ -24,10 +24,9 @@ internal sealed class ReplyTableFrame : Border, IHoldsStops, ISelectionBox
 
     bool IHoldsStops.HoldsStops => _table.HasLinks;
 
-    /// <param name="inThread">Its cells are part of the thread's selection.</param>
-    public ReplyTableFrame(bool inThread = false)
+    public ReplyTableFrame()
     {
-        _table = new ReplyTable(inThread);
+        _table = new ReplyTable();
         _scroller = new Scroller(this) { Orientation = ScrollOrientation.Horizontal, StyleClass = [ControlClasses.NoStop], Content = _table };
         StrokeThickness = 0;
         Content = _scroller;

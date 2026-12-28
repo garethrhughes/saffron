@@ -181,6 +181,27 @@ public sealed class EventProjectionTests
         item.JsonLines.ShouldContain("\n    red\n    done\n");
     }
 
+    /// <summary>Feature 0048, AC-14: only a command's output has codes of Saffron's in it; elsewhere one is the agent's own text.</summary>
+    [Fact]
+    public void Only_a_run_steps_output_may_hold_codes()
+    {
+        string run = "{\"outcome\":\"completed\",\"output\":{\"exit_code\":1,\"summary\":\"Exited 1.\",\"output\":\"a\\u202Eb\\nc\"},"
+            + "\"types\":{\"exit_code\":\"number\",\"summary\":\"text\",\"output\":\"text\"}}";
+        string agent = "{\"outcome\":\"completed\",\"output\":{\"output\":\"a\\u202Eb\\nc\",\"missing\":null,\"more\":[1]},\"types\":{\"output\":\"text\",\"missing\":\"text\"}}";
+
+        ReturnedItem ran = EventProjection.ToItem(Event(EventKinds.StepFinished, run)).ShouldBeOfType<ReturnedItem>();
+        ReturnedItem returned = EventProjection.ToItem(Event(EventKinds.StepFinished, agent)).ShouldBeOfType<ReturnedItem>();
+
+        ran.Fields[2].Lines.ShouldBe([@"a\u{202E}b", "c"]);
+        ran.JsonLines.ShouldContain(@"a\u{202E}b");
+        ran.Fields.Select(field => field.MayHoldCodes).ShouldBe([false, false, true]);
+        ran.MayHoldCodes.ShouldBeTrue();
+        returned.Fields[0].Lines.ShouldBe(["a\uFFFDb", "c"]);
+        returned.Fields.ShouldAllBe(field => !field.MayHoldCodes);
+        returned.MayHoldCodes.ShouldBeFalse();
+        EventProjection.ShownField("a", "text", null).MayHoldCodes.ShouldBeFalse();
+    }
+
     [Fact]
     public void A_run_steps_output_that_ends_inside_a_sequence_ends_with_the_marker()
     {

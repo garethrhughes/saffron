@@ -9,7 +9,7 @@ using Saffron.UI.Threads;
 namespace Saffron.UI.Selecting;
 
 /// <summary>One end of a selection: a place in the content, never in a view.</summary>
-internal readonly record struct SelectionEnd(TranscriptRow Row, TextPlace Place)
+internal readonly record struct SelectionEnd(TextRow Row, TextPlace Place)
 {
     public override string ToString() => nameof(SelectionEnd);
 }
@@ -23,7 +23,7 @@ internal sealed record ThreadCopy(string Text, string Notice = "")
 }
 
 /// <summary>
-/// A thread's one selection (feature 0048, AC-1): two places in its rows, in the order they are read. Rows with no text, a card among them, are passed over. It keeps to its text:
+/// The one selection of a thread, or of another place in the window (feature 0048, AC-1): two places in its rows, in the order they are read. Rows with no text are passed over. It keeps to its text:
 /// it stays while other rows come, go or change, and goes when what is selected does (AC-5). Each row is told which of its letters are in it; copying asks no view (AC-3).
 /// UI thread only, but for putting the text together. Nothing here logs or stores what is selected (AC-8a).
 /// </summary>
@@ -37,16 +37,16 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
 
     private const long MostParts = 1 << 19;
 
-    private readonly VirtualRows<TranscriptRow> _rows;
+    private readonly IVirtualListSource _rows;
     private readonly IUiDispatcher _ui;
     private readonly TimeProvider _time;
     private readonly IClipboardWriter? _clipboard;
     private readonly IPrimarySelection? _primary;
 
     // The rows with text in the selection, in order; of those whose text can change, what it was.
-    private readonly List<TranscriptRow> _selected = [];
-    private readonly Dictionary<TranscriptRow, RowText> _held = new(ReferenceEqualityComparer.Instance);
-    private readonly HashSet<TranscriptRow> _changed = new(ReferenceEqualityComparer.Instance);
+    private readonly List<TextRow> _selected = [];
+    private readonly Dictionary<TextRow, RowText> _held = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<TextRow> _changed = new(ReferenceEqualityComparer.Instance);
 
     private SelectionEnd? _anchor;
     private SelectionEnd? _moving;
@@ -56,10 +56,10 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     private bool _isFromAll;
     private bool _areRowsChanged;
     private int _changes;
+    private int _puts;
 
     // What was taken since: a text that was still being put together then isn't what the user has now.
     private int _turn;
-    private int _copies;
 
     // Lines that left it, with the live window of an output.
     private int _textChanges;
@@ -70,7 +70,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     private ITimer? _copiedEnds;
 
     /// <param name="primary">Null where the desktop has none.</param>
-    public ThreadSelection(VirtualRows<TranscriptRow> rows, IUiDispatcher ui, TimeProvider time, IClipboardWriter? clipboard = null, IPrimarySelection? primary = null)
+    public ThreadSelection(IVirtualListSource rows, IUiDispatcher ui, TimeProvider time, IClipboardWriter? clipboard = null, IPrimarySelection? primary = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
         (_rows, _ui, _time, _clipboard, _primary) = (rows, ui, time, clipboard, primary);
@@ -118,6 +118,9 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     /// <summary>Told the type's name of an exception, and nothing else of it: its message may hold what is selected.</summary>
     internal Action<string>? Failed { get; init; }
 
+    /// <summary>The window's places: one of them has a selection (AC-19), and the copy that was asked for last wins in all of them.</summary>
+    internal SelectionPlaces Places { get; init; } = new();
+
     /// <summary>The most characters that are copied at once.</summary>
     internal int MostCharacters { get; set; } = PlainText.MostCharacters;
 
@@ -130,8 +133,8 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     /// <summary>The end that stays.</summary>
     internal SelectionEnd? Anchor => _anchor;
 
-    /// <summary>The rows of the selection, for what is asked of the screen: the first and the last.</summary>
-    internal (int First, int Last)? Range => Exists ? (IndexOf(_selected[0]), IndexOf(_selected[^1])) : null;
+    /// <summary>How many rows are in the selection.</summary>
+    internal int Rows => _selected.Count;
 
     /// <summary>Selects from one place to another; between two that are the same nothing is, and the first is kept for a selection that begins there.</summary>
     internal void Select(SelectionEnd anchor, SelectionEnd moving)
@@ -183,22 +186,23 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         }
 
         LetOthersGo();
-        Select(new SelectionEnd(_rows[first], TextPlace.Start), new SelectionEnd(_rows[last], TextPlace.End));
+        Select(new SelectionEnd(RowAt(first), TextPlace.Start), new SelectionEnd(RowAt(last), TextPlace.End));
         (_isAll, _isFromAll) = (true, true);
-        await SayAsync(takesPrimary: false).ConfigureAwait(false);
+        await (Taking = SayAsync(takesPrimary: false)).ConfigureAwait(false);
     }
 
     /// <summary>What else in the window is selected isn't any more: there is one selection.</summary>
     internal void LetOthersGo()
     {
         _isFromAll = false;
+        Places.Begins(this);
         _primary?.Clear();
     }
 
     /// <summary>The user has let go of the button, or of Shift: what they took goes to the primary selection, once, and a screen reader hears how much it is.</summary>
     internal Task TakenAsync() => Taking = SayAsync(takesPrimary: true);
 
-    /// <summary>The last of those, on its way: a test waits for it to see that there was none.</summary>
+    /// <summary>The last of those, or of a Select all, on its way: a test waits for it to see that there was none.</summary>
     internal Task Taking { get; private set; } = Task.CompletedTask;
 
     /// <summary>Lets go of it, on the desktop too.</summary>
@@ -222,9 +226,9 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     });
 
     /// <summary>Copies rows, all of each, whatever is selected (AC-4f): a reply, a message.</summary>
-    internal Task CopyRowsAsync(IReadOnlyList<TranscriptRow> rows, bool isMoreThanShown, IReplyMarkdown? markdown = null)
+    internal Task CopyRowsAsync(IReadOnlyList<TextRow> rows, bool isMoreThanShown, IReplyMarkdown? markdown = null)
     {
-        List<SelectedRow> gathered = Gather(rows, static _ => new RowSelection(TextPlace.Start, TextPlace.End));
+        List<GatheredRow> gathered = Gather(rows, static _ => new RowSelection(TextPlace.Start, TextPlace.End));
         return CopyAsync(async () =>
         {
             (Outcome outcome, PlainSelection? made) = await PutTogetherAsync(gathered, markdown).ConfigureAwait(false);
@@ -243,7 +247,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
             return;
         }
 
-        int copy = ++_copies;
+        int copy = Places.Copies(this);
         ThreadCopy made;
         try
         {
@@ -257,17 +261,20 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
 
         _ui.Post(() =>
         {
-            if (copy == _copies)
+            if (Places.IsLast(copy))
             {
                 Put(made);
             }
         });
     }
 
+    /// <summary>Nothing is there any more of what the menu was opened on.</summary>
+    internal Task SayChangedAsync() => CopyAsync(static () => Task.FromResult(new ThreadCopy(string.Empty, SelectionSentences.HasChanged)));
+
     /// <summary>Copies a text that is at hand: a box's, a table's.</summary>
     internal void CopyInstead(string text)
     {
-        _copies++;
+        _ = Places.Copies(this);
         _ = Put(new ThreadCopy(text));
     }
 
@@ -275,7 +282,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     internal void CopyTable(AgentBlockRow table, string source)
     {
         ArgumentNullException.ThrowIfNull(table);
-        _copies++;
+        _ = Places.Copies(this);
         bool isCopied = Put(new ThreadCopy(source));
         _copiedEnds?.Dispose();
         _copiedEnds = null;
@@ -345,7 +352,8 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
 
     private static ThreadCopy Copy(Outcome outcome, PlainSelection? made, bool isMoreThanShown) => outcome switch
     {
-        Outcome.Made when made is not null => new ThreadCopy(made.Text, isMoreThanShown && made.Text.Length > 0 ? SelectionSentences.CopiedMoreThanShown(made.Lines) : string.Empty),
+        Outcome.Made when made is not null => new ThreadCopy(made.Text, SelectionSentences.Join(
+            isMoreThanShown && made.Text.Length > 0 ? SelectionSentences.CopiedMoreThanShown(made.Lines) : string.Empty, made.HoldsCodes ? SelectionSentences.TextHoldsCodes : string.Empty)),
         Outcome.TooLarge => new ThreadCopy(string.Empty, SelectionSentences.TooLarge),
         _ => new ThreadCopy(string.Empty, SelectionSentences.NotCopied),
     };
@@ -365,6 +373,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     public void Dispose()
     {
         LetGo();
+        Places.Leaves(this);
         _noticeEnds?.Dispose();
         _copiedEnds?.Dispose();
         _rows.WasReset -= LetGo;
@@ -377,7 +386,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     /// <summary>The nearest row with text from <paramref name="index"/> on, in the direction of <paramref name="step"/>; -1 for none.</summary>
     internal int NextWithText(int index, int step)
     {
-        while (index >= 0 && index < _rows.Count && !_rows[index].HasText)
+        while (index >= 0 && index < _rows.Count && !RowAt(index).HasText)
         {
             index += step;
         }
@@ -385,16 +394,27 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         return index >= 0 && index < _rows.Count ? index : -1;
     }
 
-    internal TranscriptRow RowAt(int index) => _rows[index];
+    internal TextRow RowAt(int index) => (TextRow)_rows.RowAt(index);
 
-    internal int IndexOf(TranscriptRow row) => _rows.LastIndexOf(other => ReferenceEquals(other, row));
+    internal int IndexOf(TextRow row)
+    {
+        for (int index = _rows.Count - 1; index >= 0; index--)
+        {
+            if (ReferenceEquals(_rows.RowAt(index), row))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
 
     /// <summary>Which of two places is read first.</summary>
     internal int Compare(SelectionEnd one, SelectionEnd other) =>
         ReferenceEquals(one.Row, other.Row) ? one.Place.CompareTo(other.Place) : IndexOf(one.Row).CompareTo(IndexOf(other.Row));
 
     /// <summary>What a row draws, as it was when it was selected or as it is.</summary>
-    internal RowText? TextOf(TranscriptRow row) => _held.TryGetValue(row, out RowText? held) ? held : row.TextAt(Width);
+    internal RowText? TextOf(TextRow row) => _held.TryGetValue(row, out RowText? held) ? held : row.TextAt(Width);
 
     // Rows first, then parts, then letters: near enough to say which end is nearer. Less than nothing when the other is before the one.
     private long Distance(SelectionEnd one, SelectionEnd other)
@@ -423,15 +443,18 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         }
 
         (SelectionEnd first, SelectionEnd last) = Compare(anchor, moving) <= 0 ? (anchor, moving) : (moving, anchor);
-        List<TranscriptRow> rows = [];
+        List<TextRow> rows = [];
         if (first != last)
         {
             int end = IndexOf(last.Row);
-            for (int index = IndexOf(first.Row); index >= 0 && index <= end; index++)
+            int start = IndexOf(first.Row);
+            rows.EnsureCapacity(end - start + 1);
+            for (int index = start; index >= 0 && index <= end; index++)
             {
-                if (_rows[index].HasText)
+                TextRow row = RowAt(index);
+                if (row.HasText)
                 {
-                    rows.Add(_rows[index]);
+                    rows.Add(row);
                 }
             }
         }
@@ -439,13 +462,18 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         Put(rows, first, last);
     }
 
-    private void Put(List<TranscriptRow> rows, SelectionEnd first, SelectionEnd last)
+    private void Put(List<TextRow> rows, SelectionEnd first, SelectionEnd last)
     {
         bool had = Exists;
-        HashSet<TranscriptRow> now = new(rows, ReferenceEqualityComparer.Instance);
-        foreach (TranscriptRow row in _selected)
+        int put = ++_puts;
+        foreach (TextRow row in rows)
         {
-            if (!now.Contains(row))
+            row.SelectedAt = put;
+        }
+
+        foreach (TextRow row in _selected)
+        {
+            if (row.SelectedAt != put)
             {
                 Forget(row);
                 row.Selected = null;
@@ -454,11 +482,12 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
 
         _selected.Clear();
         _selected.AddRange(rows);
-        foreach (TranscriptRow row in rows)
+        RowSelection whole = new(TextPlace.Start, TextPlace.End);
+        foreach (TextRow row in rows)
         {
-            row.Selected = new RowSelection(
-                ReferenceEquals(row, first.Row) ? first.Place : TextPlace.Start,
-                ReferenceEquals(row, last.Row) ? last.Place : TextPlace.End);
+            bool isFirst = ReferenceEquals(row, first.Row);
+            bool isLast = ReferenceEquals(row, last.Row);
+            row.Selected = !isFirst && !isLast ? whole : new RowSelection(isFirst ? first.Place : TextPlace.Start, isLast ? last.Place : TextPlace.End);
             if (!row.IsTextFixed && !_held.ContainsKey(row) && row.TextAt(Width) is { } text)
             {
                 _held.Add(row, text);
@@ -477,7 +506,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         }
     }
 
-    private void Forget(TranscriptRow row)
+    private void Forget(TextRow row)
     {
         if (_held.Remove(row))
         {
@@ -488,9 +517,9 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
 
     private void OnRowChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName != nameof(TranscriptRow.Selected))
+        if (args.PropertyName != nameof(TextRow.Selected))
         {
-            _changed.Add((TranscriptRow)sender!);
+            _changed.Add((TextRow)sender!);
             SettleNow();
         }
     }
@@ -514,25 +543,43 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     // A block that closed as another kind: another row for the same place in the reply.
     private void OnReplaced(int index)
     {
-        if (_rows[index] is not AgentBlockRow now || _held.Keys.OfType<AgentBlockRow>().FirstOrDefault(row => row.Seq == now.Seq && row.BlockIndex == now.BlockIndex) is not { } before)
+        _areRowsChanged = true;
+        SettleNow();
+    }
+
+    /// <summary>
+    /// What is selected of a row that has gone goes over to the one that stands for the same (<see cref="TextRow.Follows"/>): the card of the same request, made again as
+    /// another waits behind it. False when there is none, or it says another thing where the selection is (AC-16).
+    /// </summary>
+    private bool GoOver()
+    {
+        HashSet<TextRow> there = new(Enumerable.Range(0, _rows.Count).Select(RowAt), ReferenceEqualityComparer.Instance);
+        foreach (TextRow before in _selected.Where(row => !there.Contains(row)).ToArray())
         {
-            _areRowsChanged = true;
-            SettleNow();
-            return;
+            int index = _rows.Count - 1;
+            while (index >= 0 && !RowAt(index).Follows(before))
+            {
+                index--;
+            }
+
+            if (index < 0 || !_held.TryGetValue(before, out RowText? was) || before.Selected is not { } selection
+                || RowAt(index).TextAt(Width) is not { } text || Kept(was, text, selection) is not { } kept)
+            {
+                return false;
+            }
+
+            TextRow now = RowAt(index);
+            _anchor = Moved(_anchor);
+            _moving = Moved(_moving);
+            _selected[_selected.IndexOf(before)] = now;
+            Forget(before);
+            before.Selected = null;
+
+            SelectionEnd? Moved(SelectionEnd? end) => end is not { } place || !ReferenceEquals(place.Row, before) ? end
+                : new SelectionEnd(now, place.Place == selection.From ? kept.From : place.Place);
         }
 
-        RowSelection selection = before.Selected!.Value;
-        if (now.TextAt(Width) is not { } text || Kept(_held[before], text, selection) is null)
-        {
-            LetGo();
-            return;
-        }
-
-        _anchor = Moved(_anchor);
-        _moving = Moved(_moving);
-        Show();
-
-        SelectionEnd? Moved(SelectionEnd? end) => end is { } place && ReferenceEquals(place.Row, before) ? place with { Row = now } : end;
+        return true;
     }
 
     // Once what belongs together is over.
@@ -549,7 +596,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
             return;
         }
 
-        foreach (TranscriptRow row in _changed.ToArray())
+        foreach (TextRow row in _changed.ToArray())
         {
             _changed.Remove(row);
             if (!_held.TryGetValue(row, out RowText? was) || row.Selected is not { } selection)
@@ -588,34 +635,43 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     {
         if (_isAll && NextWithText(0, 1) is >= 0 and int top)
         {
-            _anchor = new SelectionEnd(_rows[top], TextPlace.Start);
+            _anchor = new SelectionEnd(RowAt(top), TextPlace.Start);
         }
 
-        int first = _anchor is { } anchor ? IndexOf(anchor.Row) : -1;
-        int last = _moving is { } moving ? IndexOf(moving.Row) : -1;
-        if (first < 0 || last < 0)
+        // Every row that was in it still is, in the same order; or what stands in its place is.
+        if (!IsStillThere() && !(GoOver() && IsStillThere()))
         {
             LetGo();
             return;
         }
 
-        // Every row that was in it still is, in the same order.
-        (int index, int end) = (Math.Min(first, last), Math.Max(first, last));
-        foreach (TranscriptRow row in _selected)
+        Show();
+    }
+
+    private bool IsStillThere()
+    {
+        int first = _anchor is { } anchor ? IndexOf(anchor.Row) : -1;
+        int last = _moving is { } moving ? IndexOf(moving.Row) : -1;
+        if (first < 0 || last < 0)
         {
-            while (index <= end && !ReferenceEquals(_rows[index], row))
+            return false;
+        }
+
+        (int index, int end) = (Math.Min(first, last), Math.Max(first, last));
+        foreach (TextRow row in _selected)
+        {
+            while (index <= end && !ReferenceEquals(RowAt(index), row))
             {
                 index++;
             }
 
             if (index++ > end)
             {
-                LetGo();
-                return;
+                return false;
             }
         }
 
-        Show();
+        return true;
     }
 
     /// <summary>
@@ -634,7 +690,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
 
             if (now.Find(part.Id) is not { } same)
             {
-                if (isEnd || part.Id < CallTexts.AllowedBy)
+                if (isEnd || !part.ComesAndGoes)
                 {
                     return null;
                 }
@@ -651,7 +707,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         }
 
         // Something new among what is selected.
-        if (now.Parts.Any(part => part.Id < CallTexts.AllowedBy && part.Id > selection.From.Part && part.Id < selection.To.Part && was.Find(part.Id) is null))
+        if (now.Parts.Any(part => !part.ComesAndGoes && part.Id > selection.From.Part && part.Id < selection.To.Part && was.Find(part.Id) is null))
         {
             return null;
         }
@@ -743,7 +799,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
             }
 
             // In turns of the UI thread that this comes back to.
-            TaskCompletionSource<IReadOnlyList<SelectedRow>?> gathered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource<IReadOnlyList<GatheredRow>?> gathered = new(TaskCreationOptions.RunContinuationsAsynchronously);
             int turn = _turn;
             bool hasAll = await load().ConfigureAwait(false);
             _ui.Post(() =>
@@ -767,42 +823,57 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         }
     }
 
-    private async Task<(Outcome Outcome, PlainSelection? Text)> PutTogetherAsync(IReadOnlyList<SelectedRow> rows, IReplyMarkdown? markdown)
+    private async Task<(Outcome Outcome, PlainSelection? Text)> PutTogetherAsync(IReadOnlyList<GatheredRow> gathered, IReplyMarkdown? markdown)
     {
+        double width = Width;
         try
         {
-            return await Task.Run(() => markdown is null ? PlainText.Of(rows, MostCharacters) : MarkdownParts.Of(rows, markdown, MostCharacters)).ConfigureAwait(false) is { } made ? (Outcome.Made, made) : (Outcome.TooLarge, null);
+            return await Task.Run(Made).ConfigureAwait(false) is { } made ? (Outcome.Made, made) : (Outcome.TooLarge, null);
         }
         catch (OutOfMemoryException)
         {
             // As any that is too large: nothing is copied, and never a part.
             return (Outcome.TooLarge, null);
         }
+
+        PlainSelection? Made()
+        {
+            // A text that never changes is asked for here: a file has a hundred thousand of them.
+            SelectedRow[] rows = [.. gathered.Select(row => new SelectedRow(row.Text ?? row.Row.TextAt(width)!, row.Selection, row.FollowsTheLast) { Passed = row.Passed ?? [], Block = row.Block })];
+            return markdown is null ? PlainText.Of(rows, MostCharacters) : MarkdownParts.Of(rows, markdown, MostCharacters);
+        }
     }
 
-    private List<SelectedRow> Gather() => Gather(_selected, static row => row.Selected!.Value);
+    /// <summary>What is taken of a row on the UI thread.</summary>
+    /// <param name="Text">What it draws now; null for one whose text never changes.</param>
+    private readonly record struct GatheredRow(TextRow Row, RowText? Text, RowSelection Selection, bool FollowsTheLast, List<ReplyBlock>? Passed, ReplyBlock? Block)
+    {
+        public override string ToString() => nameof(GatheredRow);
+    }
+
+    private List<GatheredRow> Gather() => Gather(_selected, static row => row.Selected!.Value);
 
     /// <param name="chosen">In the thread's order.</param>
-    private List<SelectedRow> Gather(IReadOnlyList<TranscriptRow> chosen, Func<TranscriptRow, RowSelection> selectionOf)
+    private List<GatheredRow> Gather(IReadOnlyList<TextRow> chosen, Func<TextRow, RowSelection> selectionOf)
     {
-        List<SelectedRow> rows = new(chosen.Count);
+        List<GatheredRow> rows = new(chosen.Count);
         int last = -1;
         int index = chosen.Count > 0 ? IndexOf(chosen[0]) : 0;
-        foreach (TranscriptRow row in chosen)
+        foreach (TextRow row in chosen)
         {
             bool follows = true;
-            List<ReplyBlock> passed = [];
-            for (; !ReferenceEquals(_rows[index], row); index++)
+            List<ReplyBlock>? passed = null;
+            for (; !ReferenceEquals(RowAt(index), row); index++)
             {
-                follows &= last < 0 || _rows[index].DrawsNothing;
-                if (last >= 0 && _rows[index] is AgentBlockRow { Block: { } between } reply)
+                follows &= last < 0 || RowAt(index).DrawsNothing;
+                if (last >= 0 && RowAt(index) is AgentBlockRow { Block: { } between } reply)
                 {
-                    passed.Add(new ReplyBlock(reply.Seq, between));
+                    (passed ??= []).Add(new ReplyBlock(reply.Seq, between));
                 }
             }
 
             last = index++;
-            rows.Add(new SelectedRow(TextOf(row)!, selectionOf(row), follows) { Passed = passed, Block = row is AgentBlockRow { Block: { } block } ? new ReplyBlock(row.Seq, block) : null });
+            rows.Add(new GatheredRow(row, _held.GetValueOrDefault(row) ?? (row.IsTextFixed ? null : row.TextAt(Width)!), selectionOf(row), follows, passed, row is AgentBlockRow { Block: { } block } drawn ? new ReplyBlock(drawn.Seq, block) : null));
         }
 
         return rows;

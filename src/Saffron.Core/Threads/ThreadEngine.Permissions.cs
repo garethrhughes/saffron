@@ -530,11 +530,14 @@ internal sealed partial class ThreadEngine
                             },
                             EventJson.Default.RequestPayload),
                         stepExecutionId, refSeq: call.Seq);
+                    string input = request.Command is string asks ? CommandRules.ForDisplay(asks) : Text.ServerText.OnOneLine(request.Target);
                     ApprovalCard card = new(
-                        asked.Seq, call.Seq, request.Tool, call.Kind, request.Command is string asks ? CommandRules.ForDisplay(asks) : Text.ServerText.OnOneLine(request.Target), CommandRules.ReasonForDisplay(request.Reason),
+                        asked.Seq, call.Seq, request.Tool, call.Kind, input, CommandRules.ReasonForDisplay(request.Reason),
                         CardSentence(evaluation, listedLine: runStep is null && committed, lastCommit),
                         evaluation.Offer!.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, source, evaluation.Offer.Allowance, StartFolderOf(folders))
                     {
+                        // Drawn letter for letter, what looks like a code in it is the command's own.
+                        InputMayHoldCodes = input != (request.Command ?? request.Target),
                         ReachesAbstractSockets = evaluation.Rule == PermissionRules.Network && !commands.NetworkRunsScopeAbstractSockets,
                     };
                     pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), request.Effect);

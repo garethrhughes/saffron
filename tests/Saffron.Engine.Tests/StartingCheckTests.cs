@@ -169,6 +169,7 @@ public sealed class StartingCheckTests : IAsyncDisposable
         view.Gate!.Kind.ShouldBe(GateCardKind.CheckFailsBefore);
         view.Gate.Answers.ShouldBe([StartingCheck.CarryOn]);
         view.Gate.Shown.Single().Lines.ShouldBe(["one", "two"]);
+        view.Gate.Shown.Single().MayHoldCodes.ShouldBeTrue("they are cleaned as a command's output is (feature 0048, AC-14)");
         (view.Header!.State, view.Header.Reason).ShouldBe((ThreadState.NeedsYou, ThreadStateReason.Gate));
         _fixture.Provider.Requests.ShouldBeEmpty();
     }

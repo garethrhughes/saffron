@@ -163,6 +163,7 @@ public sealed class Harness : IDisposable
             Shells = World.Shells,
             ShellScreens = World.Shells,
         };
+        Dialogs.Selecting = Services.Selecting;
     }
 
     /// <summary>The window's dialog: what it shows, and the button a test chooses.</summary>

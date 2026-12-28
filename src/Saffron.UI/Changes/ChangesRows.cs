@@ -2,6 +2,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Changes;
 using Saffron.UI.Design;
+using Saffron.UI.Selecting;
+using Saffron.UI.Threads;
 
 namespace Saffron.UI.Changes;
 
@@ -9,7 +11,7 @@ namespace Saffron.UI.Changes;
 /// One row of the file list (Main.dc.html lines 198 to 200): a mark and a path (a rename's two, DQ-65), or, as the last
 /// row of a list cut at the file bound, the count of files not listed (DQ-66).
 /// </summary>
-public sealed partial class ChangedFileRow : ObservableObject
+public sealed partial class ChangedFileRow : TextRow
 {
     public ChangedFileRow(ChangedFile file, Action<ChangedFileRow> select)
     {
@@ -55,6 +57,25 @@ public sealed partial class ChangedFileRow : ObservableObject
 
     [ObservableProperty]
     public partial bool IsSelected { get; set; }
+
+    /// <summary>Its mark, and then its path: the parts of what is copied of it (feature 0048, AC-18).</summary>
+    internal const int MarkPart = 0;
+
+    /// <inheritdoc cref="MarkPart"/>
+    internal const int PathPart = 1;
+
+    internal override bool HasText => true;
+
+    // The path is cut here to its room in the list, so that what is copied is what is drawn.
+    internal override RowText? TextAt(double width) => new(RowShape.Line, () =>
+    {
+        double cells = width <= 0 ? double.PositiveInfinity : ToolTargets.CharactersThatFit(Math.Max(1, width - Metrics.DiffPanel.FileRowMargin.HorizontalThickness
+            - Metrics.DiffPanel.FileRowPadding.HorizontalThickness - Metrics.DiffPanel.FileMarkWidth - Metrics.DiffPanel.FileRowGap), Metrics.DiffPanel.FilePathSize);
+        return IsMore ? [new RowPart(PathPart, Text)]
+            : [new RowPart(MarkPart, Mark) { IsOfLine = true }, new RowPart(PathPart, DrawnCells.CutMiddle(Text, cells), SaidParts.Beside) { IsOfLine = true, IsLiteral = true, IsCode = true }];
+    });
+
+    public override string ToString() => nameof(ChangedFileRow);
 }
 
 /// <summary>What one line of the diff area is.</summary>
@@ -82,10 +103,14 @@ public enum DiffRunKind
 }
 
 /// <summary>A run of a line that is not drawn as one piece of text.</summary>
-public sealed record DiffRun(string Text, DiffRunKind Kind);
+public sealed record DiffRun(string Text, DiffRunKind Kind)
+{
+    /// <summary>Never its text: a log must not hold it.</summary>
+    public override string ToString() => nameof(DiffRun);
+}
 
 /// <summary>One line of the diff area, ready to draw: built off the UI thread and never changed.</summary>
-public sealed class DiffLineRow
+public sealed class DiffLineRow : TextRow
 {
     private const string HeaderMarker = "@@ ";
     private const string AddedMarker = "+ ";
@@ -101,6 +126,46 @@ public sealed class DiffLineRow
         Runs = runs;
         Width = width;
     }
+
+    /// <summary>How many letters stand before the line's own, and are neither selected nor copied: its marker (feature 0048, AC-24).</summary>
+    internal int Marker => Kind switch
+    {
+        DiffRowKind.FileHeader => HeaderMarker.Length,
+        DiffRowKind.Added or DiffRowKind.Removed or DiffRowKind.Context => ContextMarker.Length,
+        _ => 0,
+    };
+
+    // "Line 214" is a line's number, which isn't copied either.
+    internal override bool HasText => Kind != DiffRowKind.Hunk;
+
+    // The line as it is drawn: each hidden character as its tag.
+    internal override RowText? TextAt(double width) => !HasText ? null : new RowText(RowShape.Line, () => Runs is not { } runs || Kind == DiffRowKind.Note
+        ? [new RowPart(0, Text[Marker..]) { IsOfLine = true, IsLiteral = Kind != DiffRowKind.Note, IsCode = true, Literals = LiteralsOf(Runs) }]
+        : [.. runs.Select((run, index) => new RowPart(index, index == 0 ? run.Text[Marker..] : run.Text) { IsOfLine = true, IsLiteral = true, IsCode = true, HoldsCodes = run.Kind == DiffRunKind.Tag })])
+    {
+        BeginsAnew = Kind == DiffRowKind.FileHeader,
+    };
+
+    // The names in Geist Mono in a sentence.
+    private static List<Contracts.Windowing.TextPart> LiteralsOf(IReadOnlyList<DiffRun>? runs)
+    {
+        List<Contracts.Windowing.TextPart> literals = [];
+        int at = 0;
+        foreach (DiffRun run in runs ?? [])
+        {
+            if (run.Kind == DiffRunKind.Code)
+            {
+                literals.Add(new Contracts.Windowing.TextPart(at, run.Text.Length));
+            }
+
+            at += run.Text.Length;
+        }
+
+        return literals;
+    }
+
+    /// <summary>Never the line: a log must not hold it.</summary>
+    public override string ToString() => nameof(DiffLineRow);
 
     public DiffRowKind Kind { get; }
 

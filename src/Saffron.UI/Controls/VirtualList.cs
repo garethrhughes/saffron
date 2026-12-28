@@ -716,9 +716,6 @@ public sealed class VirtualList : ScrollView
     /// <summary>Rows got views, or lost them.</summary>
     internal event Action? RowsPlaced;
 
-    /// <summary>The list, or what it is in, was hidden: the user is somewhere else.</summary>
-    internal event Action? Hidden;
-
     /// <summary>The list is on the screen, whether or not something lies over it.</summary>
     internal bool IsShown => Height > 0 && IsInAShownPlace();
 
@@ -797,10 +794,6 @@ public sealed class VirtualList : ScrollView
     {
         _wasHidden = true;
         TellTheView(scrolled: false);
-        if (!IsInAShownPlace())
-        {
-            Hidden?.Invoke();
-        }
 
         // Shown again with what it is in, at the place and the size it had: without this no layout need come.
         ((IView)this).InvalidateMeasure();

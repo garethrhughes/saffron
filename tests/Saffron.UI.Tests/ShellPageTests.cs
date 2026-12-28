@@ -95,6 +95,7 @@ public sealed class ShellPageTests : IDisposable
         DialogHost.CaptureFocus = null;
         KeyboardFocus.HolderInPlatform = null;
         KeyboardFocus.IsInPlatform = null;
+        KeyboardFocus.KeepOutInPlatform = null;
         Ui(() =>
         {
             foreach (ShellTerminal terminal in Terminals())
@@ -351,6 +352,158 @@ public sealed class ShellPageTests : IDisposable
                 Give(place);
             }
         });
+    }
+
+    /// <summary>A dialog nobody asked for leaves the shell its keys, until its text is selected: Ctrl+C is then for that, not an interrupt for the shell (feature 0048, AC-20).</summary>
+    [Fact]
+    public async Task Selecting_text_of_a_dialog_that_came_by_itself_takes_the_keys_from_the_shell()
+    {
+        ShellTerminal terminal = await PlacedAsync();
+        DialogHost host = _harness.Ui.Run(() => ((IVisualTreeElement)_page).GetVisualTreeDescendants().OfType<DialogHost>().Single());
+        Ui(() => _ = _harness.Dialogs.ShowAsync(ShellDialogs.StillRunning("sudo") with { IsAskedFor = false }));
+        Turn();
+        ShellTerminal.Typing.ShouldBe(terminal);
+        Selecting.ShownPlace dialog = new(_harness, host, () => host.TextSurface, 900, 600);
+        dialog.Settle();
+
+        Point start = dialog.PointOf("sudo");
+        List<bool> keptOut = [];
+        KeyboardFocus.KeepOutInPlatform = (_, isOut) => keptOut.Add(isOut);
+        dialog.Drag(start, start with { X = start.X + 30 });
+
+        ShellTerminal.Typing.ShouldBeNull();
+        keptOut.ShouldBe([true], "the page behind can't have them from now on");
+        _harness.Ui.Run(() => host.Selection!.Exists).ShouldBeTrue();
+        (await dialog.CopyAsync()).ShouldNotBeEmpty();
+    }
+
+    /// <summary>Infosec M-1: the shell keeps its keys from a dialog nobody asked for. When it loses them the dialog has them, and never the page behind it.</summary>
+    [Fact]
+    public async Task Keys_that_the_shell_loses_under_a_dialog_go_to_the_dialog()
+    {
+        ShellTerminal terminal = await PlacedAsync();
+        List<bool> keptOut = [];
+        KeyboardFocus.IsInPlatform = view => ReferenceEquals(_keys, view);
+        KeyboardFocus.KeepOutInPlatform = (_, isOut) => keptOut.Add(isOut);
+        DialogHost host = _harness.Ui.Run(() => ((IVisualTreeElement)_page).GetVisualTreeDescendants().OfType<DialogHost>().Single());
+        Ui(() => _ = _harness.Dialogs.ShowAsync(ShellDialogs.StillRunning("sudo") with { IsAskedFor = false }));
+        Turn();
+        (ShellTerminal.Typing, keptOut.Count).ShouldBe((terminal, 0));
+
+        // The window went to the back: the keyboard is still there when it comes again.
+        Ui(() => terminal.SetKeys(false));
+        Turn();
+        keptOut.ShouldBeEmpty();
+        Ui(() => terminal.SetKeys(true));
+
+        VisualElement? asked = null;
+        foreach (View button in host.Buttons)
+        {
+            button.FocusRequested(() => asked = button);
+        }
+
+        Ui(() => Give(Message));
+        Turn();
+
+        keptOut.ShouldBe([true]);
+        asked.ShouldBe(host.Buttons[_harness.Dialogs.Current!.CancelButton]);
+        Ui(() => _harness.Dialogs.Cancel());
+        keptOut.ShouldBe([true, false]);
+    }
+
+    /// <summary>
+    /// Infosec L-3: what the user goes on typing as the shell ends was for the shell. A dialog's field would take it, and Enter would save it as the token; the button that says no does
+    /// nothing with it, and Enter is not taken for a yes for a moment.
+    /// </summary>
+    [Fact]
+    public async Task What_is_typed_on_as_a_shell_ends_under_a_dialog_is_not_the_fields()
+    {
+        ShellTerminal terminal = await PlacedAsync();
+        KeyboardFocus.IsInPlatform = view => ReferenceEquals(_keys, view);
+        DialogHost host = _harness.Ui.Run(() => ((IVisualTreeElement)_page).GetVisualTreeDescendants().OfType<DialogHost>().Single());
+        DialogRequest request = new(
+            "Add a token", [], [], [new DialogButton("Cancel", DialogButtonKind.Ghost), new DialogButton("Save", DialogButtonKind.Filled)], 0, 0, Field: new DialogField("Token", IsPassword: true, SubmitButton: 1));
+        Task<DialogAnswer> asked = null!;
+        Ui(() => asked = _harness.Dialogs.AskAsync(request));
+        Turn();
+        _harness.Time.Advance(CardPointerGuard.Length);
+        VisualElement? given = null;
+        host.Buttons[0].FocusRequested(() => given = host.Buttons[0]);
+        host.Field!.FocusRequested(() => given = host.Field);
+
+        // The platform draws the view no more, and it had the keys.
+        _keys = null;
+        Ui(() => terminal.Attach(null));
+        Turn();
+
+        (given, _harness.Dialogs.FieldFocused, _harness.Dialogs.FocusIndex).ShouldBe((host.Buttons[0], false, 0));
+        _harness.Ui.Run(() => _harness.Dialogs.Press(1)).ShouldBeFalse();
+        asked.IsCompleted.ShouldBeFalse();
+        Ui(() => _harness.Dialogs.Cancel());
+    }
+
+    /// <summary>A press in the field, on the checkbox or on a finding comes for the dialog: the keyboard stays there, and is not handed to the no as when the shell ends.</summary>
+    [Theory]
+    [InlineData("field")]
+    [InlineData("checkbox")]
+    [InlineData("finding")]
+    public async Task A_press_on_a_stop_of_a_dialog_takes_the_keys_from_the_shell(string on)
+    {
+        _ = await PlacedAsync();
+        List<bool> keptOut = [];
+        KeyboardFocus.IsInPlatform = view => ReferenceEquals(_keys, view);
+        KeyboardFocus.KeepOutInPlatform = (_, isOut) => keptOut.Add(isOut);
+        DialogHost host = _harness.Ui.Run(() => ((IVisualTreeElement)_page).GetVisualTreeDescendants().OfType<DialogHost>().Single());
+        DialogRequest request = new(
+            "Add a token", [], [], [new DialogButton("Cancel", DialogButtonKind.Ghost), new DialogButton("Save", DialogButtonKind.Filled)], 0, 0,
+            Check: new DialogCheck("Remember it", "On this computer.", IsChecked: false),
+            Findings: [new DialogFinding(DialogFindingMark.Warn, 1, "one", ["a"])],
+            Field: new DialogField("Token", IsPassword: true, SubmitButton: 1));
+        Task<DialogAnswer> asked = null!;
+        Ui(() => asked = _harness.Dialogs.AskAsync(request));
+        Turn();
+        _harness.Time.Advance(CardPointerGuard.Length);
+        Selecting.ShownPlace dialog = new(_harness, host, () => host.TextSurface, 900, 600);
+        dialog.Settle();
+        ContentButton[] others = [.. ((IVisualTreeElement)host).GetVisualTreeDescendants().OfType<ContentButton>().Where(button => button.IsVisible)];
+        VisualElement stop = on switch { "field" => host.Field!, "checkbox" => others[^1], _ => others[0] };
+        bool wasGivenToTheNo = false;
+        host.Buttons[0].FocusRequested(() => wasGivenToTheNo = true);
+
+        dialog.Press(dialog.MiddleOf(stop));
+        ShellTerminal.Typing.ShouldBeNull("before what was pressed gets the keyboard");
+        Ui(() => Give(stop));
+        Turn();
+
+        (wasGivenToTheNo, keptOut.Count).ShouldBe((false, 1));
+        Ui(() => _harness.Keyboard.Press(new KeyChord(KeyModifiers.None, KeyNames.Enter)));
+        (asked.IsCompleted, _harness.Dialogs.IsChecked, _harness.Dialogs.OpenFindings.Count).ShouldBe(on switch
+        {
+            "field" => (true, false, 0),
+            "checkbox" => (false, true, 0),
+            _ => (false, false, 1),
+        });
+        Ui(() => _harness.Dialogs.Cancel());
+    }
+
+    /// <summary>The shell that had the keys is gone, and its bar with it: they go to the message, and not to whatever the platform finds, which the next key would press.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task After_a_dialog_the_keys_of_a_shell_that_is_gone_go_to_its_bar_or_the_message(bool hasBar)
+    {
+        ShellTerminal terminal = await PlacedAsync();
+        Ui(() => _ = _harness.Dialogs.ShowAsync(ShellDialogs.StillRunning("sudo") with { IsAskedFor = false }));
+        Turn();
+        _keys = null;
+        Ui(() => terminal.SetKeys(false));
+
+        // The platform says yes to a hidden bar too, and then gives the keys to something else.
+        Ui(() => Pane("LeftPane").IsVisible = hasBar);
+
+        Ui(() => _harness.Dialogs.Cancel());
+
+        _keys.ShouldBe(hasBar ? Pane("LeftPane").Bar : Message);
     }
 
     /// <summary>The question had the keys: when it closes, they are where it put them back, and the shell gets them from there.</summary>

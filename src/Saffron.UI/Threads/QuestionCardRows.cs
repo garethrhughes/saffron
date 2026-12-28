@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Threads;
 
@@ -32,6 +33,14 @@ public sealed record QuestionButton(string Word, string Label, QuestionButtonLoo
 /// </summary>
 public abstract partial class QuestionCardRow : TranscriptRow
 {
+    internal override bool HasText => true;
+
+    internal override bool IsTextFixed => false;
+
+    internal override RowText TextAt(double width) => CardTexts.Of(this, width);
+
+    internal override bool Follows(TextRow before) => before is QuestionCardRow card && card.GetType() == GetType() && card.RequestSeq == RequestSeq;
+
     private readonly Func<QuestionCardRow, string, Task> _answer;
     private CardPointerGuard _guard;
 
@@ -53,6 +62,12 @@ public abstract partial class QuestionCardRow : TranscriptRow
 
     /// <summary>Said while a part of what the card asks to allow was never in view; null for a card that allows nothing a repository or an agent wrote.</summary>
     public virtual string? OutOfView => null;
+
+    /// <summary>What the card says of it, over its buttons; null when all of it was in view.</summary>
+    internal string? HeldSentence => Sight.IsHeld ? OutOfView : null;
+
+    /// <summary>The view was told that <see cref="Sight"/> changed: what the card says did too. The sight outlives the row, so the row doesn't listen to it.</summary>
+    internal void TellSight() => OnPropertyChanged(nameof(HeldSentence));
 
     /// <summary>What <see cref="Sight"/> is of.</summary>
     internal static string ContentOf(GateCard card) => string.Join('\0', card.Commands.Select(command => $"{command.Name}\0{command.Line}\0{command.Origin}\0{command.ShadowedBy}"));
@@ -243,7 +258,14 @@ public sealed partial class RoundsCardRow : QuestionCardRow
 }
 
 /// <summary>A command to accept (DQ-237): its name and line as Core drew them safe, and why it isn't used when another of its name is.</summary>
-public sealed record CommandToAcceptRow(string Name, string Line, string? Note);
+public sealed record CommandToAcceptRow(string Name, string Line, string? Note)
+{
+    /// <inheritdoc cref="CommandToAccept.MayHoldCodes"/>
+    public bool MayHoldCodes { get; init; } = true;
+
+    /// <summary>Its name alone: a log or an exception must never hold a command.</summary>
+    public override string ToString() => nameof(CommandToAcceptRow);
+}
 
 /// <summary>The commands to accept that came from one place.</summary>
 public sealed record CommandGroup(string Source, IReadOnlyList<CommandToAcceptRow> Commands);
@@ -266,7 +288,7 @@ public sealed class GateCardRow : QuestionCardRow
             Fields = [];
             Groups = [.. card.Commands.GroupBy(command => command.Origin).Select(group => new CommandGroup(
                 RunSentences.CommandSource(group.Key),
-                [.. group.Select(command => new CommandToAcceptRow(command.Name, command.Line, command.ShadowedBy is ProjectCommandOrigin by ? RunSentences.ShadowedNote(by) : null))]))];
+                [.. group.Select(command => new CommandToAcceptRow(command.Name, command.Line, command.ShadowedBy is ProjectCommandOrigin by ? RunSentences.ShadowedNote(by) : null) { MayHoldCodes = command.MayHoldCodes })]))];
             SetButtons([(GateAnswers.Accept, RunSentences.AcceptCommands, QuestionButtonLook.Raised), (GateAnswers.NotNow, RunSentences.NotNow, QuestionButtonLook.Ghost)]);
             return;
         }

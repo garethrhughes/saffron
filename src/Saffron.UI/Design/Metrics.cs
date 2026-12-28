@@ -1671,6 +1671,9 @@ public static class Metrics
         public const double FileRowGap = 8;
         public const double FileMarkWidth = 12;
 
+        /// <summary>The path's letters (Mono12): the row cuts it to what fits.</summary>
+        public const double FilePathSize = 12;
+
         /// <summary>A row is its 12px text at the inherited 1.45 line height and its padding: 27.4.</summary>
         public const double FileRowHeight = (12 * 1.45) + (2 * FileRowPaddingVertical);
 
