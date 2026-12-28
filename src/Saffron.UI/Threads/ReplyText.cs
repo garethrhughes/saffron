@@ -139,11 +139,11 @@ internal static class ReplyText
                 continue;
             }
 
-            string title = link.Title is null ? string.Empty : $" \"{link.Title}\"";
             bool hasAddress = text == link.Address || text.EndsWith($"({link.Address})", StringComparison.Ordinal);
-            if (title.Length > 0 || !hasAddress)
+            string[] beside = [.. hasAddress ? Array.Empty<string>() : [link.Address], .. link.Title is { } title ? [$"\"{title}\""] : Array.Empty<string>()];
+            if (beside.Length > 0)
             {
-                shown.Add(new TextSpan($" ({link.Address}{title})", SpanStyle.Quiet));
+                shown.Add(new TextSpan($" ({string.Join(' ', beside)})", SpanStyle.Quiet));
             }
 
             text = string.Empty;

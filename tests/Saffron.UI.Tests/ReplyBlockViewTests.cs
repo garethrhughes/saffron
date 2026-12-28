@@ -62,6 +62,8 @@ public sealed class ReplyBlockViewTests : IDisposable
 
         TextOf(TextIn(Shown(new TextBlock(TextBlockKind.Paragraph, [new TextSpan("Image: ", SpanStyle.Quiet), new TextSpan("a cat (https://example.test/a)", Link: image)]))))
             .ShouldBe("Image: a cat (https://example.test/a)");
+        TextOf(TextIn(Shown(new TextBlock(TextBlockKind.Paragraph, [new TextSpan("Image: ", SpanStyle.Quiet), new TextSpan("a cat (https://example.test/a)", Link: Link)]))))
+            .ShouldBe("Image: a cat (https://example.test/a) (\"T\")", "its title is still told");
     }
 
     /// <summary>DQ-361, DQ-364, DQ-366: border-color can hardly be seen in flexoki; the lines between a table's rows keep it.</summary>

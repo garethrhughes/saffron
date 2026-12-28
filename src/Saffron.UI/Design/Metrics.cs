@@ -2230,8 +2230,12 @@ public static class Metrics
     {
         public const double Width = 600;
 
+        /// <summary>Only where nothing less leaves the buttons in the window: the smallest window has 64 on each side of it.</summary>
+        public const double WidestWidth = 832;
+
         /// <summary>ReplyMarkdown, DQ-370: the parts are 12 apart with the buttons among them; a caption beside its words has 84 and 10 after it.</summary>
         public const double Gap = 12;
+        public const double TightGap = 10;
         public const double CaptionWidth = 84;
         public const double CaptionColumnGap = 10;
 
@@ -2259,6 +2263,9 @@ public static class Metrics
         public const double TextGap = 2;
 
         public static readonly Thickness AddressPadding = new(AddressPaddingHorizontal, AddressPaddingVertical);
+
+        /// <summary>How the dialog is laid out, the sheet's way first: the next is for when the address has less room than its least, as in the smallest window.</summary>
+        public static readonly IReadOnlyList<(double Width, double Gap, double AddressLeast)> Fits = [(Width, Gap, AddressLeast), (Width, TightGap, TextLeast), (WidestWidth, TightGap, TextLeast)];
     }
 
     /// <summary>The dialog before a sign-in opens the browser (feature 0043; ConnectionsUse, DQ-380): 520 wide, with its details in a framed area of their own.</summary>

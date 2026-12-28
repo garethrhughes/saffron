@@ -27,6 +27,7 @@ public sealed class ReplyLinkDialogTests : IDisposable
 
     private readonly Harness _harness = new();
     private readonly DialogHost _host;
+    private LaidOut.Letters? _letters;
 
     public ReplyLinkDialogTests()
     {
@@ -47,10 +48,14 @@ public sealed class ReplyLinkDialogTests : IDisposable
     private void LayOut(double width = Metrics.MinimumWindow.Width, double height = Metrics.MinimumWindow.Height)
     {
         ManualDispatch.Pump();
-        LaidOut.Attach(_host);
-        _ = ((IView)_host).Measure(width, height);
-        ((IView)_host).Arrange(new Rect(0, 0, width, height));
-        ManualDispatch.Pump();
+        LaidOut.Attach(_host, letters: _letters);
+        // Twice, as a platform does when the first tells the dialog its room and it takes another size for it.
+        for (int pass = 0; pass < 2; pass++)
+        {
+            _ = ((IView)_host).Measure(width, height);
+            ((IView)_host).Arrange(new Rect(0, 0, width, height));
+            ManualDispatch.Pump();
+        }
     }
 
     private void Wait() => _harness.Time.Advance(CardPointerGuard.Length);
@@ -142,6 +147,130 @@ public sealed class ReplyLinkDialogTests : IDisposable
         box.Frame.Top.ShouldBeGreaterThanOrEqualTo(0);
         box.Frame.Bottom.ShouldBeLessThanOrEqualTo(Metrics.MinimumWindow.Height);
         ((IView)box).Measure(double.PositiveInfinity, double.PositiveInfinity).Height.ShouldBeLessThanOrEqualTo(Metrics.MinimumWindow.Height);
+    }
+
+    // Geist Mono at 13 as GTK draws it: the widest letters the dialog has, on its highest lines.
+    private static readonly LaidOut.Letters Drawn = new(_ => 7.8, 19.5);
+
+    // 249 characters, all of them needed to know the site.
+    private static readonly string LongestHost = string.Join('.', Enumerable.Repeat("xn--" + new string('m', 43), 5)) + ".test.local";
+
+    public static TheoryData<TextLink, string> LongLinks => new()
+    {
+        {
+            new TextLink("http://" + LongestHost + ":8443/" + new string('p', 1500), LongestHost, string.Concat(Enumerable.Repeat("m\u00fcnchen", 28)), "A title the agent wrote")
+            {
+                Port = 8443, IsLocal = true, OtherHost = "github.com",
+            },
+            "github.com/example/adapters"
+        },
+        {
+            new TextLink("http://" + new string('h', 253) + ":65535/" + new string('p', 1500), new string('h', 253), new string('r', 253), new string('t', 5000))
+            {
+                Port = 65535, IsLocal = true, OtherHost = new string('o', 253),
+            },
+            new string('x', 5000)
+        },
+    };
+
+    /// <summary>
+    /// G-S15, AC-4: whatever the link, the site, its other reading, every warning, why it wasn't opened and the buttons are in the smallest window. Only the address scrolls.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(LongLinks))]
+    public void The_longest_link_leaves_everything_in_the_smallest_window(TextLink link, string text)
+    {
+        LongestHost.Length.ShouldBeInRange(249, 253);
+        _letters = Drawn;
+        _ = Press(link, text);
+        AllIsInTheWindow(link, isFailed: false);
+        _harness.Dialogs.Choose(ReplyLinkSentences.CancelButton);
+
+        _ = _harness.Dialogs.ShowAsync(ReplyLinkSentences.DialogFor(link, text, failed: true));
+        LayOut();
+        AllIsInTheWindow(link, isFailed: true);
+    }
+
+    /// <summary>What was given up for room comes back with it.</summary>
+    [Fact]
+    public void A_larger_window_gives_the_sheets_layout_back()
+    {
+        _letters = Drawn;
+        (TextLink link, string text) = LongLinks.Last().Data;
+        _ = Press(link, text);
+        Border dialog = ((IVisualTreeElement)_host).GetVisualTreeDescendants().OfType<Border>().First();
+        double Gap() => ((VerticalStackLayout)dialog.Content!).Spacing;
+        double narrow = dialog.Width;
+        (narrow > Metrics.LinkDialog.Width, Gap()).ShouldBe((true, Metrics.LinkDialog.TightGap));
+
+        LayOut(1440, 1400);
+        (dialog.Width, Gap()).ShouldBe((Metrics.LinkDialog.Width, Metrics.LinkDialog.Gap));
+        _host.AddressArea!.HeightRequest.ShouldBeGreaterThanOrEqualTo(Metrics.LinkDialog.AddressLeast);
+
+        LayOut();
+        dialog.Width.ShouldBe(narrow);
+        AllIsInTheWindow(link, isFailed: false);
+    }
+
+    private void AllIsInTheWindow(TextLink link, bool isFailed)
+    {
+        Rect window = new(0, 0, Metrics.MinimumWindow.Width, Metrics.MinimumWindow.Height);
+        List<View> parts = [.. _host.Buttons, .. Labels().Where(label => TextOf(label) != link.Address)];
+        string[] said = [.. parts.OfType<Label>().Select(TextOf)];
+        foreach (string? words in (string?[])[link.Site, link.ReadableHost, ReplyLinkSentences.Local, ReplyLinkSentences.NotEncrypted, ReplyLinkSentences.WhatTheSiteGets, isFailed ? ReplyLinkSentences.NotOpened : null])
+        {
+            if (words is not null)
+            {
+                said.ShouldContain(words);
+            }
+        }
+
+        said.ShouldContain(words => words.StartsWith(ReplyLinkSentences.OtherHost, StringComparison.Ordinal));
+        parts.Add(_host.AddressArea!);
+        foreach (View part in parts)
+        {
+            string name = part is Label label ? TextOf(label)[..Math.Min(20, TextOf(label).Length)] : part.GetType().Name;
+            Rect box = BoxOf(part);
+            window.Contains(box).ShouldBeTrue($"{name} is at {box}");
+            if (part is Label { LineBreakMode: not LineBreakMode.TailTruncation } words)
+            {
+                // All of its lines, not only the top of it.
+                ((IView)words).Measure(words.Width, double.PositiveInfinity).Height.ShouldBeLessThanOrEqualTo(words.Height + 0.01, name);
+            }
+        }
+
+        _host.AddressArea!.HeightRequest.ShouldBeGreaterThanOrEqualTo(Metrics.LinkDialog.TextLeast);
+        View dialog = ((IVisualTreeElement)_host).GetVisualTreeDescendants().OfType<Border>().First();
+        ((IView)dialog).Measure(double.PositiveInfinity, double.PositiveInfinity).Height.ShouldBeLessThanOrEqualTo(Metrics.MinimumWindow.Height);
+    }
+
+    private Rect BoxOf(VisualElement part)
+    {
+        Rect box = part.Frame;
+        for (Element? at = part.Parent; at is VisualElement parent && !ReferenceEquals(parent, _host); at = parent.Parent)
+        {
+            box = box.Offset(parent.Frame.X, parent.Frame.Y);
+        }
+
+        return box;
+    }
+
+    /// <summary>Whatever kind of site it is, it is drawn the same, and only words tell more of it: no mark or colour says that one is safe (infosec, round G).</summary>
+    [Fact]
+    public void Every_site_is_drawn_alike_and_with_no_mark()
+    {
+        foreach (TextLink link in (TextLink[])[Plain with { Host = "github.com" }, Plain with { Host = "xn--mnchen-3ya.example" }, Plain with { IsEncrypted = false }])
+        {
+            _ = Press(link);
+            Label site = Labels().Single(label => TextOf(label) == link.Site);
+            site.Resources = new ResourceDictionary { ["Color.TitleInk"] = Colors.Olive, [TextStyles.LinkSite] = new Style(typeof(Label)) { Setters = { new Setter { Property = Label.FontSizeProperty, Value = 41.0 } } } };
+            site.TextColor.ShouldBe(Colors.Olive);
+            site.FontSize.ShouldBe(41);
+            site.FontAttributes.ShouldBe(FontAttributes.None);
+            ((Layout)site.Parent).Children.ShouldAllBe(part => part is Label);
+            _harness.Dialogs.Choose(ReplyLinkSentences.CancelButton);
+            ManualDispatch.Pump();
+        }
     }
 
     [Fact]
@@ -462,7 +591,7 @@ public sealed class ReplyLinkDialogTests : IDisposable
     [Fact]
     public void The_keys_scroll_a_long_address()
     {
-        _ = Press(Plain with { Address = "https://docs.example.com/" + new string('a', 2000) });
+        _ = Press(Plain with { Address = "https://docs.example.com/" + new string('a', 2400) });
         ScrollView area = _host.AddressArea.ShouldNotBeNull();
         double most = area.ContentSize.Height - area.Height;
         double page = area.HeightRequest - Metrics.LinkDialog.AddressPageKeeps;

@@ -462,7 +462,6 @@ public sealed class DialogHost : ContentView
         // No edge (DQ-370). A thickness of 0 alone still draws one of 1 on GTK.
         area.RemoveDynamicResource(Border.StrokeProperty);
         (area.Stroke, area.StrokeThickness) = (null, 0);
-        _addressLeast = Metrics.LinkDialog.AddressLeast;
         VerticalStackLayout address = Named("Address", area);
         address.Add(_addressCount);
         _parts.Add(address);
@@ -641,6 +640,19 @@ public sealed class DialogHost : ContentView
             if (RoomAt(Metrics.Dialog.WideWidth - frame) < _addressLeast)
             {
                 _box.WidthRequest = Metrics.LinkDialog.Width;
+            }
+        }
+
+        if (Presenter?.Current?.Link is not null)
+        {
+            // The longest hosts with all there is to warn of are higher than the smallest window: the parts stand closer, and then the dialog is wider. No word goes.
+            foreach ((double width, double gap, double least) in Metrics.LinkDialog.Fits)
+            {
+                (_box.WidthRequest, _parts.Spacing, _addressLeast) = (width, gap, least);
+                if (RoomAt(width - frame) >= least)
+                {
+                    break;
+                }
             }
         }
 

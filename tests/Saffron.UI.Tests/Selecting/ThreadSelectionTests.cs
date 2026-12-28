@@ -301,6 +301,38 @@ public sealed class ThreadSelectionTests
     }
 
     [Fact]
+    public void A_table_the_clipboard_refuses_does_not_say_it_was_copied()
+    {
+        AgentBlockRow table = Paragraph(1, "a");
+        using SelectionBench bench = new(table);
+        bench.Clipboard.Throws = true;
+
+        bench.Selection.CopyTable(table, Canary);
+
+        table.IsCopied.ShouldBeFalse();
+        bench.Said.ShouldBe([SelectionSentences.NotCopied]);
+        bench.Failures.ShouldBe([nameof(InvalidOperationException)]);
+    }
+
+    /// <summary>The end of the first copy was on its way to the UI thread when the same table was copied again: the second has its own time.</summary>
+    [Fact]
+    public void A_table_copied_again_keeps_saying_so_when_the_first_ends()
+    {
+        AgentBlockRow table = Paragraph(1, "a");
+        using SelectionBench bench = new(table);
+        bench.Selection.CopyTable(table, "source");
+        using (bench.Ui.Hold())
+        {
+            bench.Time.Advance(ThreadSelection.CopiedStays);
+            bench.Selection.CopyTable(table, "source");
+        }
+
+        table.IsCopied.ShouldBeTrue();
+        bench.Time.Advance(ThreadSelection.CopiedStays);
+        table.IsCopied.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Nothing_that_names_itself_holds_what_is_selected()
     {
         AgentBlockRow row = Paragraph(1, Canary);

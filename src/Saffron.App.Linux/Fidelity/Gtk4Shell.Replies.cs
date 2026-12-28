@@ -35,10 +35,10 @@ public sealed partial class Gtk4Shell
         }
         else
         {
-            string words = fixture == Fixtures.ReplyLinkFailed ? Fixtures.SheetLink : Fixtures.SheetWarnedLink;
+            string words = Fixtures.LinkOf(fixture);
             AgentBlockRow row = thread.Rows.Rows.OfType<AgentBlockRow>().First(row => LinkIn(row, words) is not null);
             row.OpenLink?.Invoke(LinkIn(row, words)!, words);
-            if (fixture == Fixtures.ReplyLinkFailed)
+            if (Fixtures.OpensNoBrowser(fixture))
             {
                 TaskCompletionSource again = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 void OnChanged(object? sender, PropertyChangedEventArgs args)

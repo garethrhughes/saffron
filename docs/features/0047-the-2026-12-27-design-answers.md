@@ -13,7 +13,7 @@
 | D, commands, the sandbox and the network | [DELTA-2026-12-27-commands-answers](../design/DELTA-2026-12-27-commands-answers.md) | DQ-226 to DQ-234, DQ-237 to DQ-239, DQ-241, DQ-242, DQ-270, DQ-272 to DQ-276, DQ-282, DQ-286 | Built 2026-12-28; code review BLOCK (one Blocker, five Majors) and infosec REQUIRES CHANGES (documents), both of 1d30af1d, fixed; both again: infosec APPROVED WITH COMMENTS, code review of the last change BLOCK (one Major: a dead folder held up every project's review rule), fixed in e6e936ef: see "Round D: as built" below |
 | E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Built 2026-12-28; code review PASS WITH COMMENTS, infosec APPROVED (499b2b46) |
 | F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of c892495e: see "As built" below |
-| G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Built 2026-12-28, not yet reviewed: see "Round G: as built" below |
+| G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Built 2026-12-28; infosec APPROVED WITH COMMENTS, code review BLOCK: both fixed, not yet re-checked. See "Round G: as built" below |
 | H, what building the answers brought up | [DELTA-2026-12-28-build-questions](../design/DELTA-2026-12-28-build-questions.md) | DQ-412 to DQ-485 | Queued, arrived 2026-12-28: starts when rounds D and G and feature 0048 part 3 are merged |
 | Tool rows | [DELTA-2026-12-27-tool-rows](../design/DELTA-2026-12-27-tool-rows.md) | none: a fault from the owner's screenshot | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, their points fixed: see "As built" below |
 
@@ -577,13 +577,13 @@ Made before its code, 2026-12-28 (D-S30).
 
 G-S18, 2026-12-28, before it was built.
 
-| # | Answer | Why |
-|---|---|---|
-| 1 | No | "Image:" and a link's site are drawn from what Core already parsed. Neither is stored or logged, and "Copied" says nothing of what was copied |
-| 2 | No | The site is shown to the user alone, in the window; a table's copy goes to the user's own clipboard at their keys, as before |
-| 3 | No | Nothing is kept: a site goes with its tooltip |
-| 4 | No | Nothing is looked up or fetched while a link is drawn, hovered or focused, or while its dialog is open. What opening a page sends is as it was ([PIA 0008](../privacy/0008-links-in-replies.md)) |
-| 5 | No | Nothing is derived |
+| # | Question | Answer | Why |
+|---|---|---|---|
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | "Image:" and a link's site are drawn from what Core already parsed. Neither is stored or logged, and "Copied" says nothing of what was copied |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | The site is shown to the user alone, in the window; a table's copy goes to the user's own clipboard at their keys, as before |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | Nothing is kept: a site goes with its tooltip |
+| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | Nothing is looked up or fetched while a link is drawn, hovered or focused, or while its dialog is open. What opening a page sends is as it was ([PIA 0008](../privacy/0008-links-in-replies.md)) |
+| 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is derived |
 
 **Result:** No PIA. PIA 0008 still says what opening a link sends; round G changes none of it.
 
@@ -612,14 +612,20 @@ G-S18, 2026-12-28, before it was built.
 - **Found by the app runs, not by the unit tests:** "Copied" was never drawn on a live table, as nothing had it given its place, and the address box still had an edge, as GTK draws one for a thickness of 0. Both are fixed.
 - **The dialog is 1.75 px higher than the sheet's** (324.25 for 322.5). GTK makes a line of text a whole number of pixels; the two lines of the sentence, the site and the warning add up. Each is within 1 px. The guards `ReplyLink*`,
   `ReplySite*`, `ReplyCopied*` and `ReplySheet*` hold what was measured; the sheet's own boxes are used for widths and sizes.
-- **Kept, though the frame leaves it out:** an image's address (ADR 0084, point 4), and in the dialog the lines about encryption and the local network and "Reads as".
+- **Where there is no room for the sheet's dialog** (a site of 250 characters with everything to warn of, at 960 by 640), its parts stand 10 apart and the address has 48 at least; where that still isn't enough, the dialog is
+  832 wide instead of 600. The site, its other reading, each warning, why it wasn't opened and the buttons are in the window for the longest link there can be; only the address scrolls. A larger window gives the sheet's layout back.
+  `ReplyLinkDialogTests` and the guards `ReplyLinkFull*` hold it.
+- **The sheet's reply as a fixture is what Core makes of its Markdown**: `ReplySheetTests` compares the two, styles and links included.
+- **A site has no mark of being safe**: a known host, one in another script and one that isn't encrypted are drawn alike, in the tooltip and in the dialog.
+- **A button that moves under a resting pointer** has its tooltip after another wait. Only a link's doesn't come back by itself, as nothing says that the pointer left a part of a text.
+- **Kept, though the frame leaves it out:** an image's address, in the link with its words (ADR 0084, point 4), and in the dialog the lines about encryption and the local network and "Reads as".
 - **Seen with a real pointer** on a private display (no script is kept for it): the site under each link, nothing at once on the next link, nothing beside one, gone after a scroll and back on the next move, gone at a press, and
   Return right after the press cancels the dialog. No address was opened.
 
 For the designer:
 
 - **DQ-514.** The site in Open this link? is drawn at 600 in the first dialog and at 400 in the second. Built is 600 in both. Which is meant?
-- **DQ-515.** The sheet leaves out an image's address in brackets; ADR 0084 (point 4) keeps it on the screen, so it is built, in `text-secondary`. Is that right as drawn, or should it have a quieter place?
+- **DQ-515.** The sheet leaves out an image's address in brackets; ADR 0084 (point 4) keeps it on the screen. Built, it follows the image's words inside the link, so it has the link's colour and line and opens with it. Is that right as drawn, or should it be quieter or stand elsewhere?
 - **DQ-516.** An image inside a link has no "Image:", as the outer link is what is pressed. Should its words say that it was an image?
 - **DQ-517.** A site stands under its link's first line. Where a link wraps over two lines, it then lies over the second. Should it stand under the last line instead?
 - **DQ-518.** "Copied" stands at the right end of the row, inside the focus ring. A narrow table ends far to the left of it. Should it stand at the table's own right edge, where it can cover a header's word?

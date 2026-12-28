@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Microsoft.Maui.Controls;
 using Saffron.Platform.Linux.Corrections;
 using Saffron.Platform.Linux.Tests.Notifications;
+using Saffron.Testing;
 using Shouldly;
 using Xunit;
 
@@ -12,7 +13,7 @@ namespace Saffron.Platform.Linux.Tests;
 /// selection's ink over a tag's by itself; this holds it, as the style sheet and the front matter's tags both name a colour.
 /// </summary>
 [Collection(nameof(GLibMainContext))]
-public sealed partial class EditorSelectionInkTests
+public sealed partial class EditorSelectionInkTests : IDisposable
 {
     private static readonly Gtk4Colour Red = new(1, 0, 0, 1);
 
@@ -20,28 +21,47 @@ public sealed partial class EditorSelectionInkTests
     private const string Text = "---\nMMMM:\nMMMM:\n---";
 
     private readonly Gtk.TextView _view;
+    private readonly Gtk.CssProvider _style;
+    private (int Red, int Green, int Blue) _ink;
 
     public EditorSelectionInkTests()
     {
         Assert.SkipUnless(GtkLibrary.HasDisplay, "GTK has no display here.");
+        _style = Gtk.CssProvider.New();
         _view = Gtk.TextView.New();
-        _view.AddCssClass("ink-test");
-        Gtk.CssProvider style = Gtk.CssProvider.New();
-        style.LoadFromString("textview.ink-test > text > selection { background: none; color: #0000ff; }");
-        Gtk.StyleContext.AddProviderForDisplay(Gdk.Display.GetDefault()!, style, Gtk.Constants.STYLE_PROVIDER_PRIORITY_USER);
         _view.GetBuffer().SetText(Text, -1);
         new EditorHasNoSyntaxColour.Colouring(_view, new Editor(), _ => new Gtk4FrontMatterColours(Red, Red)).Apply();
     }
 
-    [Fact]
-    public void Coloured_text_that_is_selected_has_the_ink_of_a_selection_and_gets_its_own_back()
+    public void Dispose()
     {
+        // Not reached where the constructor skips.
+        Gtk.StyleContext.RemoveProviderForDisplay(Gdk.Display.GetDefault()!, _style);
+    }
+
+    public static TheoryData<string> Themes => [.. DesignTokensCss.ThemeNames];
+
+    /// <summary>The app's own style sheet, with the ink that <c>Gtk4Shell.Selection</c> takes from the theme: title-ink, as SelectionInkPlacementTests holds.</summary>
+    private void Draw(string theme)
+    {
+        string ink = DesignTokensCss.Read()[theme]["title-ink"];
+        _ink = (Convert.ToInt32(ink[1..3], 16), Convert.ToInt32(ink[3..5], 16), Convert.ToInt32(ink[5..7], 16));
+        _style.LoadFromString(Gtk4Stylesheet.Build(new Gtk4StylesheetSpec([], ink, 2, 3, 0.5, 0, ink, Selection: new Gtk4SelectionStyle("#808080", 0.1, ink)))
+            + "textview, textview > text { background: none; color: #00ff00; }");
+        Gtk.StyleContext.AddProviderForDisplay(Gdk.Display.GetDefault()!, _style, Gtk.Constants.STYLE_PROVIDER_PRIORITY_USER);
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void Coloured_text_that_is_selected_has_the_ink_of_a_selection_and_gets_its_own_back(string theme)
+    {
+        Draw(theme);
         (int all, int none) = Count();
         (all > 20, none).ShouldBe((true, 0));
 
         Select(0, Text.Length);
-        (int red, int blue) = Count();
-        (red, blue > 20).ShouldBe((0, true));
+        (int red, int inked) = Count();
+        (red, inked > 20).ShouldBe((0, true));
 
         Select(0, 9);
         (int rest, int some) = Count();
@@ -59,9 +79,10 @@ public sealed partial class EditorSelectionInkTests
         buffer.SelectRange(start, end);
     }
 
-    private (int Red, int Blue) Count()
+    private (int Red, int Inked) Count()
     {
         Gtk.Window window = Gtk.Window.New();
+        window.AddCssClass(Gtk4Stylesheet.WindowClass);
         Gtk.Fixed holder = Gtk.Fixed.New();
         _view.SetSizeRequest(200, 120);
         _view.SetCursorVisible(false);
@@ -82,15 +103,15 @@ public sealed partial class EditorSelectionInkTests
             byte[] pixels = new byte[stride * texture.GetHeight()];
             Download(texture, pixels, stride);
             renderer.Unrealize();
-            (int red, int blue) = (0, 0);
+            (int red, int inked) = (0, 0);
             for (int at = 0; at < pixels.Length; at += 4)
             {
-                (int b, int g, int r) = (pixels[at], pixels[at + 1], pixels[at + 2]);
+                (int b, int g, int r, int a) = (pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]);
                 red += r > 150 && g < 60 && b < 60 ? 1 : 0;
-                blue += b > 150 && r < 60 && g < 60 ? 1 : 0;
+                inked += a > 200 && Math.Abs(r - _ink.Red) < 40 && Math.Abs(g - _ink.Green) < 40 && Math.Abs(b - _ink.Blue) < 40 ? 1 : 0;
             }
 
-            return (red, blue);
+            return (red, inked);
         }
         finally
         {

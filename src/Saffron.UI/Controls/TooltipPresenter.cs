@@ -17,8 +17,8 @@ public sealed record TooltipContent(VisualElement Anchor, string Text, string Ke
 /// <summary>
 /// The window's one tooltip (DQ-92, frame Details): after 600 ms of hover, at once on keyboard focus; gone on leave, on
 /// losing focus, on Esc and on click. A second control takes it over. Esc is listened for only while a tooltip shows, and
-/// is left to the window (it may also close a panel). When its control moves, scrolled or by what comes above it, one the pointer
-/// brought goes, for the pointer is over something else; one the keyboard brought goes with its control. UI thread only.
+/// is left to the window (it may also close a panel). When its control moves, scrolled or by what comes above it, one the keyboard
+/// brought goes with it. One the pointer brought goes, and is waited for again: a control the pointer has left says so. UI thread only.
 /// </summary>
 public sealed class TooltipPresenter(TimeProvider time, IUiDispatcher ui, IKeyboardService keyboard)
 {
@@ -32,6 +32,7 @@ public sealed class TooltipPresenter(TimeProvider time, IUiDispatcher ui, IKeybo
     private VisualElement? _movedFrom;
     private IDisposable? _escape;
     private bool _byKeyboard;
+    private bool _tellsLeaving;
 
     /// <summary>Raised on the UI thread whenever <see cref="Showing"/> changes.</summary>
     public event Action? Changed;
@@ -40,12 +41,14 @@ public sealed class TooltipPresenter(TimeProvider time, IUiDispatcher ui, IKeybo
     public TooltipContent? Showing { get; private set; }
 
     /// <summary>The pointer came over <paramref name="anchor"/> (<paramref name="over"/>) or left it.</summary>
-    public void PointerOver(VisualElement anchor, bool over)
+    /// <param name="tellsLeaving">False for a part of a text: when it moves from under a pointer that is still, nothing says that the pointer isn't on it.</param>
+    public void PointerOver(VisualElement anchor, bool over, bool tellsLeaving = true)
     {
         CancelPending();
         _movedFrom = null;
         if (over)
         {
+            _tellsLeaving = tellsLeaving;
             _awaited.Follow(anchor, OnAwaitedChanged);
             ITimer? pending = null;
             pending = time.CreateTimer(_ => ui.Post(() => ShowAfterHover(anchor, pending)), null, TimeSpan.FromMilliseconds(HoverDelayMilliseconds), Timeout.InfiniteTimeSpan);
@@ -227,8 +230,8 @@ public sealed class TooltipPresenter(TimeProvider time, IUiDispatcher ui, IKeybo
                 return;
             }
 
-            _movedFrom = anchor;
             Hide();
+            Moved(anchor);
             return;
         }
 
@@ -250,11 +253,22 @@ public sealed class TooltipPresenter(TimeProvider time, IUiDispatcher ui, IKeybo
 
     private void OnAwaitedChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
-        if (IsMove(args.PropertyName))
+        if (IsMove(args.PropertyName) && _awaited.Anchor is { } anchor)
         {
-            _movedFrom = _awaited.Anchor;
-            CancelPending();
+            Moved(anchor);
         }
+    }
+
+    private void Moved(VisualElement anchor)
+    {
+        if (_tellsLeaving)
+        {
+            PointerOver(anchor, true);
+            return;
+        }
+
+        CancelPending();
+        _movedFrom = anchor;
     }
 
     private static bool IsMove(string? property) => property is nameof(ScrollView.ScrollX) or nameof(ScrollView.ScrollY) or nameof(VisualElement.X) or nameof(VisualElement.Y);

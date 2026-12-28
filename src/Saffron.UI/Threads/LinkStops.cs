@@ -108,7 +108,7 @@ internal sealed class LinkStops : Layout
         _over = part;
         if (part >= 0)
         {
-            tips.PointerOver(_stops[part], true);
+            tips.PointerOver(_stops[part], true, tellsLeaving: false);
         }
     }
 

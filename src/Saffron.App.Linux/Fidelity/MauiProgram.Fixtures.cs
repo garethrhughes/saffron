@@ -82,7 +82,7 @@ public static partial class MauiProgram
             return;
         }
 
-        services.AddSingleton<IReplyLinkOpener>(new WrittenLinks(Path.Combine(paths.DataDirectory, OpenedLinksFile), opens: name != Fixtures.ReplyLinkFailed));
+        services.AddSingleton<IReplyLinkOpener>(new WrittenLinks(Path.Combine(paths.DataDirectory, OpenedLinksFile), opens: !Fixtures.OpensNoBrowser(name)));
         if (name is EngineFixture or EngineRuntimeMissingFixture or EngineConnectionsFixture)
         {
             AddScriptedEngine(services, paths, runtimeMissing: name == EngineRuntimeMissingFixture, connections: name == EngineConnectionsFixture);

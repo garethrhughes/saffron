@@ -23,6 +23,7 @@ public sealed class ReplyLinkSiteTests : IDisposable
 
     private readonly Harness _harness = new();
     private readonly TooltipPresenter _tips;
+    private readonly TooltipLayer _layer = new();
     private readonly List<TextLink> _pressed = [];
 
     // Held: a view knows its parent only as long as something else keeps it.
@@ -36,6 +37,8 @@ public sealed class ReplyLinkSiteTests : IDisposable
 
     public void Dispose()
     {
+        // A layer follows whichever presenter there is, also another test's.
+        _layer.Handler = null;
         Tooltip.Presenter = null;
         KeyboardStop.Reset();
         _harness.Dispose();
@@ -208,8 +211,12 @@ public sealed class ReplyLinkSiteTests : IDisposable
         Point(TextIn(view), 4);
         _harness.Time.Advance(Hover);
 
+        // A button the pointer was on before says only now that it left.
+        _tips.PointerOver(new ContentButton(), false);
         Scroll(10);
         Shown.ShouldBeNull();
+        _harness.Time.Advance(Hover);
+        Shown.ShouldBeNull("nothing says that the pointer is still on the link");
 
         Point(TextIn(view), 4);
         _harness.Time.Advance(Hover);
@@ -236,15 +243,41 @@ public sealed class ReplyLinkSiteTests : IDisposable
     {
         ReplyBlockView view = Show(TwoLinks);
         ScrollView list = new() { Content = (View)view.Parent };
-        _held.Add(list);
-        LaidOut.Attach(list);
-        _ = ((IView)list).Measure(Width, 100);
-        ((IView)list).Arrange(new Rect(0, 0, Width, 100));
-        ContentButton stop = StopsIn(view)[0];
-        TooltipLayer.IsInView(stop).ShouldBeTrue();
+        Grid window = [list, _layer];
+        _held.Add(window);
+        LaidOut.Attach(window);
+        _ = ((IView)window).Measure(Width, 100);
+        ((IView)window).Arrange(new Rect(0, 0, Width, 100));
+        StopsIn(view)[0].KeyboardFocusVisible = true;
+        _layer.Surface.IsVisible.ShouldBeTrue();
 
         ((IScrollViewController)list).SetScrolledPosition(0, 400);
-        TooltipLayer.IsInView(stop).ShouldBeFalse();
+        (Shown, _layer.Surface.IsVisible).ShouldBe(("one.example", false));
+
+        ((IScrollViewController)list).SetScrolledPosition(0, 0);
+        _layer.Surface.IsVisible.ShouldBeTrue("it is back in view");
+    }
+
+    /// <summary>A site says where a link leads and never that it is safe: a known host, one in another script and one that isn't encrypted are drawn alike (infosec, round G).</summary>
+    [Fact]
+    public void Every_site_is_drawn_alike_and_with_no_mark()
+    {
+        TextLink[] links = [One with { Host = "github.com" }, Two, One with { Address = "http://one.example/a", IsEncrypted = false }];
+        ReplyBlockView view = Show(new TextBlock(TextBlockKind.Paragraph, [.. links.Select(link => new TextSpan("a link ", Link: link))]));
+        ((Grid)view.Parent).Children.Remove(view);
+        Grid window = [view, _layer];
+        _held.Add(window);
+        LaidOut.Attach(window);
+        Label? first = null;
+        for (int index = 0; index < links.Length; index++)
+        {
+            StopsIn(view)[index].KeyboardFocusVisible = true;
+            Element[] drawn = [.. ((IVisualTreeElement)_layer.Surface).GetVisualTreeDescendants().OfType<VisualElement>().Where(part => part.IsVisible && part is Label or Microsoft.Maui.Controls.Shapes.Path or Image)];
+            Label site = drawn.ShouldHaveSingleItem().ShouldBeOfType<Label>();
+            site.Text.ShouldBe(links[index].Site);
+            site.ShouldBeSameAs(first ??= site, "one label, with one style, for every site");
+            (site.FormattedText, site.TextDecorations, site.FontAttributes).ShouldBe((null, TextDecorations.None, FontAttributes.None));
+        }
     }
 
     /// <summary>What streams above or into the thread can move the row with nothing scrolled.</summary>
@@ -311,16 +344,15 @@ public sealed class ReplyLinkSiteTests : IDisposable
         string host = string.Join('.', Enumerable.Repeat(new string('a', 63), 3)) + "." + new string('b', 53) + ".evil.ex";
         host.Length.ShouldBe(253);
         ReplyBlockView view = Show(new TextBlock(TextBlockKind.Paragraph, [new TextSpan("x", Link: new TextLink($"https://{host}:65535/", host) { Port = 65535 })]));
-        TooltipLayer layer = new();
         ((Grid)view.Parent).Children.Remove(view);
-        Grid window = [view, layer];
+        Grid window = [view, _layer];
         _held.Add(window);
         LaidOut.Attach(window);
         StopsIn(view)[0].KeyboardFocusVisible = true;
         _ = ((IView)window).Measure(Metrics.MinimumWindow.Width, Metrics.MinimumWindow.Height);
         ((IView)window).Arrange(new Rect(0, 0, Metrics.MinimumWindow.Width, Metrics.MinimumWindow.Height));
 
-        Label site = ((IVisualTreeElement)layer).GetVisualTreeDescendants().OfType<Label>().Single(label => label.IsVisible);
+        Label site = ((IVisualTreeElement)_layer).GetVisualTreeDescendants().OfType<Label>().Single(label => label.IsVisible);
         (site.Text, site.LineBreakMode).ShouldBe((host + ":65535", LineBreakMode.CharacterWrap));
         site.WidthRequest.ShouldBeLessThanOrEqualTo(Metrics.Tooltip.MaxWidth);
         double lines = Math.Ceiling(site.Text.Length / Math.Floor(site.WidthRequest / LaidOut.CharacterWidth));
@@ -328,8 +360,5 @@ public sealed class ReplyLinkSiteTests : IDisposable
 
         view.BindingContext = null;
         site.Text.ShouldBeEmpty("nothing of a reply stays in what isn't shown");
-
-        // It follows whichever presenter there is, also another test's.
-        layer.Handler = null;
     }
 }
