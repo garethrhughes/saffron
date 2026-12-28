@@ -148,11 +148,15 @@ public sealed class PromptTests
 
     /// <summary>The user leaves less or vim, and presses Return at the empty prompt: fish 4 says of an empty line only that its prompt is back, whatever was typed into the program.</summary>
     [Theory]
-    [InlineData("bash", "less")]
-    [InlineData("bash", "vim")]
-    [InlineData("fish", "less")]
-    [InlineData("fish", "vim")]
-    public async Task After_a_program_that_was_typed_into_an_empty_return_is_enough(string which, string program)
+    [InlineData("bash", "less", false)]
+    [InlineData("bash", "vim", false)]
+    [InlineData("fish", "less", false)]
+    [InlineData("fish", "vim", false)]
+    [InlineData("bash", "less", true)]
+    [InlineData("bash", "vim", true)]
+    [InlineData("fish", "less", true)]
+    [InlineData("fish", "vim", true)]
+    public async Task After_a_program_that_was_typed_into_an_empty_return_is_enough(string which, string program, bool isHasty)
     {
         await using RealShell shell = new(which);
         await shell.Place(null, Token);
@@ -168,19 +172,23 @@ public sealed class PromptTests
             shell.Enter(":q!");
         }
 
-        ShellPlaceOutcome outcome = ShellPlaceOutcome.NotAtPrompt;
-        for (int returns = 0; returns < 5 && outcome != ShellPlaceOutcome.Passed; returns++)
+        await PromptIsDrawn(2);
+        (await shell.PlaceNow(null, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+        if (isHasty)
         {
-            // Nothing says when a shell rests: a Return may be pressed just before, and then the next one is the user's first at the empty prompt.
-            int prompts = 2 + returns;
-            await shell.Until(frame => !frame.IsAlternate && TerminalHarness.Text(frame).Split(RealShell.Prompt.TrimEnd()).Length - 1 == prompts, Token);
-            (await shell.PlaceNow(null, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
-            shell.Enter(string.Empty);
-            outcome = await shell.Place(T, Token);
+            // Pressed while the shell still reads what it was sent, a Return isn't known to be alone on the line: it doesn't count, and does no harm to the next one.
+            await shell.Return(rests: false, Token);
+            await PromptIsDrawn(3);
+            (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
         }
 
-        outcome.ShouldBe(ShellPlaceOutcome.Passed);
+        await shell.Return(rests: true, Token);
+
+        (await shell.Place(T, Token)).ShouldBe(ShellPlaceOutcome.Passed);
         shell.HasRun.ShouldBeFalse();
+
+        Task PromptIsDrawn(int count) => shell.Until(
+            frame => !frame.IsAlternate && TerminalHarness.Text(frame).Split(RealShell.Prompt.TrimEnd()).Length - 1 == count && frame.Cursor?.Column == RealShell.Prompt.Length, Token);
     }
 
     /// <summary>In the shells themselves: a letter typed ahead in a program stands on the prompt after it. It is a line of the user's, and stays one until it has run.</summary>
