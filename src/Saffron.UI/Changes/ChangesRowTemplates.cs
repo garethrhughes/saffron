@@ -237,7 +237,7 @@ public sealed class ChangedFileRowTemplate : IVirtualRowTemplate
 
     private static SelectableLabel Cell(string style, string inkRole, LineBreakMode cut = LineBreakMode.TailTruncation)
     {
-        SelectableLabel label = new() { IsPartOfSelection = true, StyleClass = [ControlClasses.NoStop], VerticalOptions = LayoutOptions.Center, LineBreakMode = cut };
+        SelectableLabel label = new() { StyleClass = [ControlClasses.NoStop], VerticalOptions = LayoutOptions.Center, LineBreakMode = cut };
         label.SetDynamicResource(VisualElement.StyleProperty, style);
         label.SetDynamicResource(Label.TextColorProperty, inkRole);
         return label;

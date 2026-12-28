@@ -142,7 +142,7 @@ public sealed partial class TranscriptRowTemplate
             heading.Add(mark, 0, 0);
             heading.Add(title, 1, 0);
 
-            _commandBox = OutsideText(Drawn(CardTexts.Command, new SelectableLabel { LineBreakMode = LineBreakMode.CharacterWrap, IsPartOfSelection = true, StyleClass = [ControlClasses.NoHyphens] }));
+            _commandBox = OutsideText(Drawn(CardTexts.Command, new SelectableLabel { LineBreakMode = LineBreakMode.CharacterWrap, StyleClass = [ControlClasses.NoHyphens] }));
             // Infosec L-1: a run step's source, in the rule line's caption style, under the command (PLACEHOLDER, DQ-187).
             SelectableLabel source = Part(CardTexts.Source, Said(TextStyles.CaptionWrap, "Color.TextSecondary"));
             DesignId.SetId(source, CardSourceId);

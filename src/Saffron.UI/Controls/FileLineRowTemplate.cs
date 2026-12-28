@@ -55,7 +55,7 @@ public sealed class FileLineRowTemplate : IVirtualRowTemplate
 
     private sealed class RowView : LineView
     {
-        private readonly SelectableLabel _text = new() { IsPartOfSelection = true, LineBreakMode = LineBreakMode.CharacterWrap };
+        private readonly SelectableLabel _text = new() { LineBreakMode = LineBreakMode.CharacterWrap };
 
         public RowView()
         {

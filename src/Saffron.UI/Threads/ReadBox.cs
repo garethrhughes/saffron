@@ -19,7 +19,6 @@ namespace Saffron.UI.Threads;
 internal sealed class ReadBox : Border, IHoldsStops, ISelectionBox
 {
     /// <summary>The most lines of a text that can be selected by GTK's label itself: with more, the window hangs for seconds when it is.</summary>
-    private const int SelectableLines = 2_000;
 
     private readonly SelectableLabel _heading;
     private readonly ContentButton _copy;
@@ -34,7 +33,7 @@ internal sealed class ReadBox : Border, IHoldsStops, ISelectionBox
     private MarkedText _shown = MarkedText.Empty;
     private Action<string>? _copyText;
     private double _asked = -1;
-    private readonly int? _part;
+    private readonly int _part;
 
     private readonly double _mostHeight = Metrics.ReadBox.MostHeight;
 
@@ -47,13 +46,12 @@ internal sealed class ReadBox : Border, IHoldsStops, ISelectionBox
         ((VerticalStackLayout)Content!).Children.Take(2).Cast<View>().ToList().ForEach(over => over.IsVisible = false);
     }
 
-    /// <param name="part">Its place among the parts of its row's text, when it is part of the thread's selection; null where it selects by itself.</param>
-    /// <param name="hasHeading">The heading is a text of the row too, the one before.</param>
-    public ReadBox(string designId, int? part = null, bool hasHeading = false)
+    /// <param name="part">Its place among the parts of its row's text.</param>
+    public ReadBox(string designId, int part)
     {
         _part = part;
-        _heading = new SelectableLabel { IsPartOfSelection = hasHeading, VerticalOptions = LayoutOptions.Center, StyleClass = [ControlClasses.NoStop, ControlClasses.NoSelection] };
-        _text = new SelectableLabel { LineBreakMode = LineBreakMode.CharacterWrap, IsPartOfSelection = part is not null };
+        _heading = new SelectableLabel { VerticalOptions = LayoutOptions.Center, StyleClass = [ControlClasses.NoStop] };
+        _text = new SelectableLabel { LineBreakMode = LineBreakMode.CharacterWrap };
         StrokeThickness = Metrics.ReadBox.Border;
         StrokeShape = new RoundRectangle { CornerRadius = Metrics.ReadBox.Radius };
         this.SetDynamicResource(StrokeProperty, "Color.BorderColor");
@@ -113,9 +111,9 @@ internal sealed class ReadBox : Border, IHoldsStops, ISelectionBox
     /// <summary>What its text is drawn in.</summary>
     public SelectableLabel Body => _text;
 
-    public IEnumerable<PartLabel> Texts => _part is { } part && _shown.Text.Length > 0 ? [new PartLabel(part, _text, _shown.Text.Length)] : [];
+    public IEnumerable<PartLabel> Texts => _shown.Text.Length > 0 ? [new PartLabel(_part, _text, _shown.Text.Length)] : [];
 
-    (int First, int Last) ISelectionBox.Parts => (_part ?? 0, _part ?? 0);
+    (int First, int Last) ISelectionBox.Parts => (_part, _part);
 
     bool ISelectionBox.ScrollBy(double x, double y)
     {
@@ -150,8 +148,7 @@ internal sealed class ReadBox : Border, IHoldsStops, ISelectionBox
         }
 
         _shown = text;
-        _text.StyleClass = _part is null && ApprovalCardRow.Lines(text.Text) > SelectableLines
-            ? [ControlClasses.NoHyphens, ControlClasses.NoStop, ControlClasses.NoSelection] : [ControlClasses.NoHyphens, ControlClasses.NoStop];
+        _text.StyleClass = [ControlClasses.NoHyphens, ControlClasses.NoStop];
         Fill(_text, text);
 
         // Another text is read from its beginning.

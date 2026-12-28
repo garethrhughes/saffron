@@ -16,6 +16,8 @@ internal readonly record struct SelectedRow(RowText Text, RowSelection Selection
 
     /// <summary>A reply's blocks with no text that are between it and the row before: rules.</summary>
     public IReadOnlyList<ReplyBlock> Passed { get; init; } = [];
+
+    public override string ToString() => nameof(SelectedRow);
 }
 
 /// <summary>A closed block and the reply it is of.</summary>

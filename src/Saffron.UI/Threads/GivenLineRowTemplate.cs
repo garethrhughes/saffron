@@ -24,7 +24,7 @@ public sealed class GivenLineRowTemplate : IVirtualRowTemplate
     private sealed class RowView : LineView
     {
         // Tab stops at it, as it did: the list is no stop itself.
-        private readonly SelectableLabel _text = new() { IsPartOfSelection = true, LineBreakMode = LineBreakMode.CharacterWrap };
+        private readonly SelectableLabel _text = new() { LineBreakMode = LineBreakMode.CharacterWrap };
 
         public RowView()
         {

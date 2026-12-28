@@ -120,9 +120,10 @@ public sealed class ReplyLinkDialogTests : IDisposable
         _ = Press(Plain with { Title = new string('t', 5000) }, "a\nb\n" + new string('x', 5000));
 
         string text = Texts().Single(text => text.StartsWith("a b xxx", StringComparison.Ordinal));
-        text.Length.ShouldBe(ReplyLinkSentences.LongestWords);
         text.ShouldEndWith("…");
-        Texts().Single(title => title.StartsWith("ttt", StringComparison.Ordinal)).Length.ShouldBe(ReplyLinkSentences.LongestWords);
+        Texts().Single(title => title.StartsWith("ttt", StringComparison.Ordinal)).ShouldEndWith("…");
+        DialogLink link = _harness.Dialogs.Current!.Link!;
+        (link.Text!.Length, link.Title!.Length).ShouldBe((ReplyLinkSentences.LongestWords, ReplyLinkSentences.LongestWords));
     }
 
     [Fact]

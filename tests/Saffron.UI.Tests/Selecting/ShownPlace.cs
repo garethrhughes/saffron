@@ -138,6 +138,15 @@ internal sealed class ShownPlace(Harness harness, View view, Func<TextSurface> s
         return used;
     }
 
+    /// <summary>Copy as Markdown: what of the selection goes as text and what as a block of code (AC-26).</summary>
+    public async Task<string> MarkdownAsync(ThreadSelection selection)
+    {
+        int before = harness.Copied.Count;
+        Do(() => _ = selection.CopyAsync(false, new MarkdownDouble()));
+        await harness.Ui.Until(() => harness.Copied.Count > before);
+        return harness.Copied[^1];
+    }
+
     /// <summary>Ctrl+C, and what it put on the clipboard.</summary>
     public async Task<string> CopyAsync()
     {

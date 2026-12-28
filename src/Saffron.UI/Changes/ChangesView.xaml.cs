@@ -96,7 +96,7 @@ public sealed partial class ChangesView : ContentView
 
     private static SelectableLabel InSelection(SelectableLabel label)
     {
-        (label.IsPartOfSelection, label.StyleClass) = (true, [ControlClasses.NoStop]);
+        label.StyleClass = [ControlClasses.NoStop];
         return label;
     }
 

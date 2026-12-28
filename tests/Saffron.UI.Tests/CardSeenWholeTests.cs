@@ -1324,7 +1324,7 @@ public sealed class CardSeenWholeTests : IDisposable
         List<double> asked = [];
         double before = _harness.Ui.Run(() =>
         {
-            ReadBox box = new("div:box");
+            ReadBox box = new("div:box", 0);
             ((IScrollViewController)box.Pane).ScrollToRequested += (_, args) => asked.Add(args.ScrollY);
             Show("a line");
             LaidOut.Attach(box);

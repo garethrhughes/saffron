@@ -55,15 +55,14 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>The design id of a command row's "open in terminal" (feature 0044, AC-7).</summary>
     public const string OpenInTerminalId = "button:open in terminal";
 
-    private static SelectableLabel ToolText(string colourRole, LineBreakMode lineBreak, bool inThread, string style = TextStyles.ToolRow)
+    private static SelectableLabel ToolText(string colourRole, LineBreakMode lineBreak, string style = TextStyles.ToolRow)
     {
         // No stop: the row is, or its button. In a stage's detail it isn't selectable, as before feature 0048.
         SelectableLabel label = new()
         {
             LineBreakMode = lineBreak,
             VerticalOptions = LayoutOptions.Center,
-            IsPartOfSelection = inThread,
-            StyleClass = inThread ? [ControlClasses.NoStop] : [ControlClasses.NoStop, ControlClasses.NoSelection],
+            StyleClass = [ControlClasses.NoStop],
         };
         label.SetDynamicResource(VisualElement.StyleProperty, style);
         label.SetDynamicResource(Label.TextColorProperty, colourRole);
@@ -89,7 +88,6 @@ public sealed partial class TranscriptRowTemplate
         private Grid? _terminalFace;
         private readonly HorizontalStackLayout _outcome;
         private readonly Border _outputBox;
-        private readonly bool _inThread;
         private readonly VirtualList _output = new()
         {
             FixedRowHeight = Metrics.ToolBox.TailLineHeight,
@@ -130,19 +128,18 @@ public sealed partial class TranscriptRowTemplate
         private ReadBox? _result;
         private ToolCallRow? _row;
 
-        public ToolRowView(bool opens, bool inThread)
+        public ToolRowView(bool opens)
         {
-            _inThread = inThread;
-            _name = ToolText("Color.Ok", LineBreakMode.TailTruncation, inThread);
-            _target = ToolText("Color.TextPrimary", LineBreakMode.HeadTruncation, inThread);
-            _network = ToolText("Color.TextSecondary", LineBreakMode.NoWrap, inThread, TextStyles.ToolStatus);
-            _status = ToolText("Color.TextSecondary", LineBreakMode.NoWrap, inThread, TextStyles.ToolStatus);
-            _tail = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, inThread, TextStyles.ToolTail);
-            _tail2 = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, inThread, TextStyles.ToolTail);
-            _source = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, inThread, TextStyles.ToolTail);
-            _reached = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, inThread, TextStyles.ToolTail);
-            _refused = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, inThread, TextStyles.ToolTail);
-            _output.RowTemplate = inThread ? OutputLineRowTemplate.InThread : OutputLineRowTemplate.Instance;
+            _name = ToolText("Color.Ok", LineBreakMode.TailTruncation);
+            _target = ToolText("Color.TextPrimary", LineBreakMode.HeadTruncation);
+            _network = ToolText("Color.TextSecondary", LineBreakMode.NoWrap, TextStyles.ToolStatus);
+            _status = ToolText("Color.TextSecondary", LineBreakMode.NoWrap, TextStyles.ToolStatus);
+            _tail = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, TextStyles.ToolTail);
+            _tail2 = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, TextStyles.ToolTail);
+            _source = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, TextStyles.ToolTail);
+            _reached = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, TextStyles.ToolTail);
+            _refused = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, TextStyles.ToolTail);
+            _output.RowTemplate = OutputLineRowTemplate.Instance;
             _output.RowsPlaced += DrawLines;
             // A named element of its own (AC-24): on GTK the platform layer makes it a group so the name is read.
             AutomationProperties.SetIsInAccessibleTree(this, true);
@@ -570,8 +567,8 @@ public sealed partial class TranscriptRowTemplate
                     return;
                 }
 
-                (_input, _result) = (new ReadBox(ToolInputId, _inThread ? CallTexts.Input : null), new ReadBox(ToolResultId, _inThread ? CallTexts.Result : null));
-                _allowedBy = new SelectableLabel { TextType = TextType.Text, IsPartOfSelection = _inThread, StyleClass = _inThread ? [ControlClasses.NoStop] : [ControlClasses.NoStop, ControlClasses.NoSelection] };
+                (_input, _result) = (new ReadBox(ToolInputId, CallTexts.Input), new ReadBox(ToolResultId, CallTexts.Result));
+                _allowedBy = new SelectableLabel { TextType = TextType.Text, StyleClass = [ControlClasses.NoStop] };
                 _allowedBy.SetDynamicResource(StyleProperty, TextStyles.CaptionLoose);
                 _allowedBy.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
                 DesignId.SetId(_allowedBy, ToolAllowedById);

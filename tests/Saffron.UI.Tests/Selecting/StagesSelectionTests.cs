@@ -67,7 +67,29 @@ public sealed class StagesSelectionTests : IAsyncLifetime
         _shown.Settle();
     }
 
+    private ThreadSelection SelectionOf(StageTab tab) => _harness.Ui.Run(() => _thread.Stages.Detail!.PlaceOf(tab)!.Selection);
+
     private bool IsSelected(StageTab tab) => _harness.Ui.Run(() => _thread.Stages.Detail!.PlaceOf(tab)!.Selection.Exists);
+
+    /// <summary>AC-26: what the step returned and what it was given are code, the words around them aren't.</summary>
+    [Fact]
+    public async Task As_Markdown_what_came_from_the_agent_is_in_blocks_of_code()
+    {
+        _shown.Press(_shown.PointOf("changes_requested"));
+        _shown.Release();
+        _shown.Key(KeyModifiers.Primary, "A").ShouldBeTrue();
+        string[] result = (await _shown.MarkdownAsync(SelectionOf(StageTab.Result))).Split('|');
+
+        result.ShouldContain("lines:" + _thread.Stages.Detail!.Json);
+        result.ShouldContain(part => part.StartsWith("lines:", StringComparison.Ordinal) && part.Contains("changes_requested", StringComparison.Ordinal));
+        result.ShouldContain(part => part.StartsWith("text:", StringComparison.Ordinal) && part.Contains("WHAT HAPPENED NEXT", StringComparison.Ordinal));
+
+        Show(StageTab.Given);
+        _shown.Press(_shown.PointOf("first line"));
+        _shown.Release();
+        _shown.Key(KeyModifiers.Primary, "A").ShouldBeTrue();
+        (await _shown.MarkdownAsync(SelectionOf(StageTab.Given))).ShouldEndWith("|lines:## plan\nfirst line\n\n  last line");
+    }
 
     [Fact]
     public async Task All_of_the_result_is_copied_as_it_is_drawn_and_nothing_of_the_header_or_the_list()

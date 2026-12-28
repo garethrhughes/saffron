@@ -101,6 +101,17 @@ public sealed class ChangesSelectionTests : IDisposable
     }
 
     [Fact]
+    public async Task As_Markdown_the_lines_of_a_diff_are_one_block_of_code()
+    {
+        await ReadAsync();
+
+        _panel.Drag(_panel.PointOf("keep") with { X = 0 }, _panel.PointOf("later", 5));
+
+        (await _panel.MarkdownAsync(Selection)).ShouldBe("lines:  keep\ngone\ncameU+200Bhere\n\n\u4E2D later");
+        _harness.Ui.Run(() => Selection.Notice).ShouldContain(SelectionSentences.TextHoldsCodes);
+    }
+
+    [Fact]
     public async Task A_copy_with_no_tag_in_it_says_nothing_of_codes()
     {
         await ReadAsync();

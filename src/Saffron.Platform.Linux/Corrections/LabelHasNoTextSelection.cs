@@ -8,22 +8,17 @@ using Saffron.Contracts.Windowing;
 namespace Saffron.Platform.Linux.Corrections;
 
 /// <summary>
-/// MAUI's <c>Label</c> has no text selection on any platform; GTK's label does. The head registers this
-/// handler for the UI's selectable label type, and it turns native selection on. Not a backend bug: it stays
-/// until MAUI has a selectable label. GTK selects a selectable label's whole text when Tab reaches it, and the time and memory that takes
-/// grow with the square of its lines (2026-12-23, GTK 4.22: 2,000 lines 0.6 s and 0.1 GB; 8,000 lines 3.6 s and 1.9 GB, at each stop and
-/// frame), so a label in the style class <c>no-selection</c> is not selectable, and no stop. One in the class <c>no-stop</c> (a cell of a reply's
-/// table, feature 0041) is selectable and no stop either: it can take the focus, which copying needs, only from a press on it until the focus leaves.
-/// A label whose text is part of a thread's selection (feature 0048) is of another type, <see cref="SelectionEndsWithItsLabel"/>: never selectable by itself, and a stop
-/// that Tab comes to unless it is in the class <c>no-stop</c>.
+/// MAUI's <c>Label</c> has no text selection on any platform; GTK's label does, but it writes what is selected to the primary selection by itself, whatever it is, and knows of
+/// no other label (feature 0048, AC-25). So all text of Saffron's that can be selected is part of a selection of its place, and its label is of another type,
+/// <see cref="SelectionEndsWithItsLabel"/>: never selectable by itself, and a stop that Tab comes to unless it is in the class <c>no-stop</c>. The head registers this handler for
+/// the UI's selectable label type. Not a backend bug: it stays until MAUI has a selectable label.
+/// A label that isn't such a part, of which the UI has none, is GTK's own: selectable, and one in the class <c>no-stop</c> takes the focus, which copying needs, only from a
+/// press on it until the focus leaves.
 /// The backend also aligns a label's text as one block, so the lines of a wrapped one stay at the left of it: each line follows the alignment here.
 /// </summary>
 public sealed class SelectableLabelHandler : LabelHandler
 {
-    /// <summary>Saffron.UI's <c>ControlClasses.NoSelection</c>; this project does not see Saffron.UI.</summary>
-    public const string NoSelectionClass = "no-selection";
-
-    /// <summary>Saffron.UI's <c>ControlClasses.NoStop</c>.</summary>
+    /// <summary>Saffron.UI's <c>ControlClasses.NoStop</c>; this project does not see Saffron.UI.</summary>
     public const string NoStopClass = "no-stop";
 
     // A key of its own: the mapper runs it when the handler is given its view, and never for a property.
@@ -170,7 +165,7 @@ public sealed class SelectableLabelHandler : LabelHandler
     {
         if (handler is SelectableLabelHandler)
         {
-            handler.PlatformView?.SetSelectable(!IsPart(label) && (label is not Label { StyleClass: { } classes } || !classes.Contains(NoSelectionClass)));
+            handler.PlatformView?.SetSelectable(!IsPart(label));
         }
     });
 

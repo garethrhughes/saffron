@@ -8,7 +8,7 @@ namespace Saffron.UI.Threads;
 public sealed partial class TranscriptRowTemplate
 {
     /// <summary>A label of a row that says something: it draws what of it is selected, and Tab passes it by, as it did before its text could be.</summary>
-    private static SelectableLabel Said() => new() { IsPartOfSelection = true, StyleClass = [ControlClasses.NoStop] };
+    private static SelectableLabel Said() => new() { StyleClass = [ControlClasses.NoStop] };
 
     private static SelectableLabel Said(string style, string colourRole)
     {

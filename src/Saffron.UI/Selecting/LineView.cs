@@ -16,7 +16,7 @@ public abstract class LineView : ContentView, IDrawsSelection
     /// <summary>A label that is part of the selection of its place, and that Tab passes by.</summary>
     /// <param name="alsoClass">Another class of its own.</param>
     protected static SelectableLabel Said(string? alsoClass = null) =>
-        new() { IsPartOfSelection = true, StyleClass = alsoClass is null ? [ControlClasses.NoStop] : [ControlClasses.NoStop, alsoClass] };
+        new() { StyleClass = alsoClass is null ? [ControlClasses.NoStop] : [ControlClasses.NoStop, alsoClass] };
 
     /// <summary>The row that is shown now, and what of it each label draws.</summary>
     private protected void Shows(TextRow? row, params IReadOnlyList<PartLabel> texts)

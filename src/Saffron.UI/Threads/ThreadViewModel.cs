@@ -57,6 +57,9 @@ public sealed record ThreadServices(
     /// <summary>Writes a copy as Markdown (feature 0048, AC-4c); null: it isn't offered.</summary>
     public IReplyMarkdown? Markdown { get; init; }
 
+    /// <summary>What selecting text needs of these, also outside of a thread: in a dialog (feature 0048).</summary>
+    public Selecting.SelectionServices Selecting => new(Ui, Time, Clipboard, PrimarySelection, Markdown, Failed);
+
     /// <summary>Told the type's name of an exception that ends in the thread's view, for the log. Never the exception: its message may hold what the thread says.</summary>
     public Action<string>? Failed { get; init; }
 

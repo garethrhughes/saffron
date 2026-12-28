@@ -159,17 +159,6 @@ public sealed class DrawnTextTests : IDisposable
         ((IDrawsSelection)view).Texts.ShouldAllBe(label => label.Label.SelectedPart == null);
     }
 
-    /// <summary>Until part 3 of the feature, the rows of a stage's detail select by themselves.</summary>
-    [Fact]
-    public void A_stages_detail_keeps_its_own_labels()
-    {
-        TranscriptRow row = Makers["linked"]();
-        View view = TranscriptRowTemplate.Details.Create(TranscriptRowTemplate.Details.KeyOf(row));
-        view.BindingContext = row;
-
-        ((IDrawsSelection)view).Texts.ShouldAllBe(label => !label.Label.IsPartOfSelection);
-    }
-
     private static View Laid(TranscriptRow row, double width)
     {
         View view = TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(row));

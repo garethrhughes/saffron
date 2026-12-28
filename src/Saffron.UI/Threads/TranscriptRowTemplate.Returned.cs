@@ -70,7 +70,7 @@ public sealed partial class TranscriptRowTemplate
 
             // DQ-100: one colour, Saffron's own 2-space pretty-printing; a long string breaks anywhere it must, so the block
             // never scrolls or cuts.
-            _json = Drawn(ReturnedTexts.JsonPart, Text(TextStyles.Code, "Color.TextPrimary", inThread: true));
+            _json = Drawn(ReturnedTexts.JsonPart, Text(TextStyles.Code, "Color.TextPrimary"));
             _json.LineBreakMode = LineBreakMode.CharacterWrap;
             _jsonBox = new ContentView { Padding = Metrics.ReturnedBlock.JsonPadding, Content = _json, IsVisible = false };
             Border box = new()
@@ -153,7 +153,7 @@ public sealed partial class TranscriptRowTemplate
         public static Grid FieldView(ReturnedFieldRow field, List<SelectableLabel> texts)
         {
             // A name longer than its column wraps: cut, a part of what a card asks about would never be shown (infosec M-4 over feature 0044).
-            SelectableLabel name = Added(new SelectableLabel { IsPartOfSelection = true, StyleClass = [ControlClasses.NoHyphens, ControlClasses.NoStop] }, texts);
+            SelectableLabel name = Added(new SelectableLabel { StyleClass = [ControlClasses.NoHyphens, ControlClasses.NoStop] }, texts);
             (name.Text, name.LineBreakMode, name.Margin) = (field.Name, LineBreakMode.CharacterWrap, new Thickness(0, Metrics.ReturnedBlock.NameTop, 0, 0));
             name.SetDynamicResource(StyleProperty, TextStyles.Mono12Wrap);
             name.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
@@ -178,7 +178,7 @@ public sealed partial class TranscriptRowTemplate
         {
             if (field.Placeholder is { } placeholder)
             {
-                Label shown = Added(Text(TextStyles.ReturnedValue, "Color.TextSecondary", inThread: true), texts);
+                Label shown = Added(Text(TextStyles.ReturnedValue, "Color.TextSecondary"), texts);
                 shown.Text = placeholder;
                 return shown;
             }
@@ -230,7 +230,7 @@ public sealed partial class TranscriptRowTemplate
 
         private static SelectableLabel Line(string style, string text, List<SelectableLabel> texts)
         {
-            SelectableLabel label = Added(Text(style, "Color.TextPrimary", inThread: true), texts);
+            SelectableLabel label = Added(Text(style, "Color.TextPrimary"), texts);
             label.LineBreakMode = LineBreakMode.CharacterWrap;
             label.Text = text;
             return label;
@@ -239,7 +239,7 @@ public sealed partial class TranscriptRowTemplate
         /// <summary>A one_of value: its meaning's mark, 7 before the word in Geist Mono 12.5, both in the meaning's ink.</summary>
         private static HorizontalStackLayout StatusView(ReturnedFieldRow field, List<SelectableLabel> texts)
         {
-            SelectableLabel word = Added(Text(TextStyles.ReturnedMono, field.ColourRole, inThread: true), texts);
+            SelectableLabel word = Added(Text(TextStyles.ReturnedMono, field.ColourRole), texts);
             word.Text = field.Lines.Count > 0 ? field.Lines[0] : string.Empty;
             word.VerticalOptions = LayoutOptions.Center;
             HorizontalStackLayout value = new() { Spacing = Metrics.ReturnedBlock.MarkGap, HorizontalOptions = LayoutOptions.Start };
@@ -258,7 +258,7 @@ public sealed partial class TranscriptRowTemplate
         /// <summary>One object: "severity: high · file: src/a.ts", the names and dots secondary, a literal value in Geist Mono 12.5.</summary>
         private static SelectableLabel ObjectLine(IReadOnlyList<ReturnedPair> pairs, List<SelectableLabel> texts)
         {
-            SelectableLabel label = Added(Text(TextStyles.ReturnedValue, "Color.TextPrimary", inThread: true), texts);
+            SelectableLabel label = Added(Text(TextStyles.ReturnedValue, "Color.TextPrimary"), texts);
             FormattedString line = new();
             for (int index = 0; index < pairs.Count; index++)
             {

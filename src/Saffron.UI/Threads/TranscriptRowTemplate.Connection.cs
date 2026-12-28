@@ -67,11 +67,11 @@ public sealed partial class TranscriptRowTemplate
     {
         private readonly MarkedLine _cutOff;
         private readonly MarkedLine _changed;
-        private readonly ReadBox _description = new(CardDescriptionId, CardTexts.Description, hasHeading: true);
-        private readonly ReadBox _takes = new(CardTakesId, CardTexts.Takes, hasHeading: true);
-        private readonly SelectableLabel _plainInput = new() { LineBreakMode = LineBreakMode.CharacterWrap, IsPartOfSelection = true, StyleClass = [ControlClasses.NoHyphens] };
+        private readonly ReadBox _description = new(CardDescriptionId, CardTexts.Description);
+        private readonly ReadBox _takes = new(CardTakesId, CardTexts.Takes);
+        private readonly SelectableLabel _plainInput = new() { LineBreakMode = LineBreakMode.CharacterWrap, StyleClass = [ControlClasses.NoHyphens] };
         private readonly Border _plainInputBox;
-        private readonly ReadBox _input = new(CardInputId, CardTexts.Input, hasHeading: true);
+        private readonly ReadBox _input = new(CardInputId, CardTexts.Input);
         private readonly MarkedLine _inputLength;
         private readonly MarkedLine _serverLength;
         private ApprovalCardRow? _row;
@@ -122,7 +122,7 @@ public sealed partial class TranscriptRowTemplate
 
             MarkedLine Warning(string id, int text)
             {
-                MarkedLine line = new(drawn(text, new SelectableLabel { IsPartOfSelection = true, StyleClass = [ControlClasses.NoHyphens, ControlClasses.NoStop] })) { IsVisible = false };
+                MarkedLine line = new(drawn(text, new SelectableLabel { StyleClass = [ControlClasses.NoHyphens, ControlClasses.NoStop] })) { IsVisible = false };
                 DesignId.SetId(line, id);
                 return line;
             }

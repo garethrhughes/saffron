@@ -20,12 +20,8 @@ internal sealed class TextSurface
 
     public TextSurface(View root, IReadOnlyList<TextArea> areas)
     {
-        (Root, Areas) = (root, areas);
-        foreach (TextArea area in areas)
-        {
-            area.Surface = this;
-        }
-
+        Root = root;
+        Show(areas);
         root.PropertyChanged += OnAroundChanged;
         FollowAround();
     }
@@ -36,7 +32,7 @@ internal sealed class TextSurface
     public View Root { get; }
 
     /// <summary>In the order they are read.</summary>
-    public IReadOnlyList<TextArea> Areas { get; }
+    public IReadOnlyList<TextArea> Areas { get; private set; } = [];
 
     public IEnumerable<VirtualList> Lists => Areas.OfType<ListArea>().Select(static area => area.List);
 
@@ -56,6 +52,16 @@ internal sealed class TextSurface
             }
 
             return Root.Height > 0;
+        }
+    }
+
+    /// <summary>Something else is shown here, as another dialog: other areas, while no place is followed.</summary>
+    public void Show(IReadOnlyList<TextArea> areas)
+    {
+        Areas = areas;
+        foreach (TextArea area in areas)
+        {
+            area.Surface = this;
         }
     }
 

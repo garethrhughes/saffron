@@ -338,6 +338,27 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
     // A pointer press that doesn't count is giving its button the keyboard: until the focus is back, that is no choice of the user's.
     private bool _focusGoesBack;
 
+    // Text of the dialog is being selected, or the menu of it is open: nothing but Cancel is answered (feature 0048, AC-22).
+    private bool _isHeld;
+
+    /// <summary>The menu of the dialog's text is open: the keys are its own. Set by the host.</summary>
+    internal Func<bool>? HasMenu { get; set; }
+
+    internal IKeyboardService Keyboard => keyboard;
+
+    /// <summary>
+    /// A selection is being made in the dialog, or its menu is open; and that it isn't any more, or that one was made or let go of at once. Then the wait before any answer but
+    /// Cancel begins anew, for the pointer and for Enter: the press that ended it was for the text.
+    /// </summary>
+    internal void Hold(bool on)
+    {
+        _isHeld = on;
+        if (!on)
+        {
+            _guard.Restart();
+        }
+    }
+
     /// <summary>
     /// A scroll key was pressed while a file, a link or details show (review of 4c stream D, Major 3): the host moves the file's list, the address or the details. The keys
     /// are the diff's: Page Up, Page Down, Home, End and the arrows.
@@ -478,6 +499,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
         _guard = new CardPointerGuard(time ?? TimeProvider.System, keyboard);
         _press = null;
         _focusGoesBack = false;
+        _isHeld = false;
         OpenFindings = new HashSet<int>(Enumerable.Range(0, request.FindingRows.Count).Where(index => request.FindingRows[index].IsOpen));
         FocusedFinding = -1;
         CheckFocused = false;
@@ -648,7 +670,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
             return true;
         }
 
-        bool counts = _guard.AcceptsPointerPress() && (isPointer || !keyboard.IsRepeat);
+        bool counts = !_isHeld && _guard.AcceptsPointerPress() && (isPointer || !keyboard.IsRepeat);
         _press = (index, counts);
         _focusGoesBack = isPointer && !counts;
         return !_focusGoesBack;
@@ -666,7 +688,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
         if (Waits(index))
         {
             // Where the platform doesn't tell of a press's beginning, its end is all there is.
-            bool counts = _press is { } press && press.Button == index ? press.Counts : _guard.AcceptsPointerPress();
+            bool counts = _press is { } press && press.Button == index ? press.Counts : !_isHeld && _guard.AcceptsPointerPress();
             _press = null;
             if (!counts)
             {
@@ -732,7 +754,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
 
     private bool Take(Action action)
     {
-        if (Current is null)
+        if (Current is null || HasMenu?.Invoke() == true)
         {
             return false;
         }
