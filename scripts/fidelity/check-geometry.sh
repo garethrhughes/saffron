@@ -430,6 +430,12 @@ for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agen
       continue
     fi
 
+    # At 960 the open list's shadow reaches the Send button, one step darker in each theme.
+    if [ "$FRAME" = "AnswersListMinimum" ]; then
+      echo "$FRAME $THEME colours: not sampled (the open list's shadow lies on the sampled Send button; AnswersList samples the colours)"
+      continue
+    fi
+
     if [ "$FRAME" = "WsDoneMinimum" ] || [ "$FRAME" = "HeldDraftMinimum" ] || [ "$FRAME" = "WsDoneWarningsMinimum" ] || [ "$FRAME" = "WsDoneWarningsPushMinimum" ] || [ "$FRAME" = "WsDoneWarningsStopMinimum" ] || [ "$FRAME" = "WsDoneWarningsStopFullMinimum" ] \
         || [ "$FRAME" = "WsDonePullRequestMinimum" ] || [ "$FRAME" = "WsDonePullRequestOpenMinimum" ] || [ "$FRAME" = "WsDonePullRequestFullMinimum" ] || [ "$FRAME" = "WsDoneRuleMinimum" ] || [ "$FRAME" = "WsDoneHooksMinimum" ]; then
       echo "$FRAME $THEME colours: not sampled (the panel over the thread lies on the composer's sampled points; WsDone samples them)"
