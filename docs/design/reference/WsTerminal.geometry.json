@@ -299,17 +299,17 @@
    "tag": "button",
    "label": "Shell 1",
    "x": 316,
-   "y": 513.5,
+   "y": 514,
    "w": 87.5,
-   "h": 25.5
+   "h": 24
   },
   {
    "tag": "button",
    "label": "npm run dev",
    "x": 407.5,
-   "y": 513.5,
+   "y": 514,
    "w": 128,
-   "h": 25.5
+   "h": 24
   },
   {
    "tag": "span",
@@ -331,9 +331,9 @@
    "tag": "button",
    "label": "npm test -- providers",
    "x": 539.5,
-   "y": 513.5,
+   "y": 514,
    "w": 203,
-   "h": 25.5
+   "h": 24
   },
   {
    "tag": "svg",
@@ -355,33 +355,33 @@
    "tag": "button",
    "label": "New shell",
    "x": 747,
-   "y": 512,
+   "y": 514,
    "w": 24,
-   "h": 28.5
+   "h": 24
   },
   {
    "tag": "button",
    "label": "Split",
    "x": 1278.5,
-   "y": 513.5,
+   "y": 514,
    "w": 45,
-   "h": 25.5
+   "h": 24
   },
   {
    "tag": "button",
    "label": "Maximise",
    "x": 1328,
-   "y": 513.5,
+   "y": 514,
    "w": 72.5,
-   "h": 25.5
+   "h": 24
   },
   {
    "tag": "button",
    "label": "Close terminal",
    "x": 1404,
-   "y": 512.5,
+   "y": 514,
    "w": 24,
-   "h": 27
+   "h": 24
   },
   {
    "tag": "pre",
