@@ -1,0 +1,35 @@
+{
+  "frame": "The warning before a model that isn't tested (no frame)",
+  "title": "The warning before a model that isn't tested at 1440 by 900, written from the build of feature 0046, step 3.",
+  "viewport": {
+    "w": 1440,
+    "h": 900
+  },
+  "units": "CSS px at 1x, origin top left",
+  "elements": [
+    {
+      "tag": "div",
+      "label": "dialog",
+      "x": 500,
+      "y": 347.625,
+      "w": 440,
+      "h": 204
+    },
+    {
+      "tag": "button",
+      "label": "dialog Cancel",
+      "x": 731,
+      "y": 500.375,
+      "w": 69,
+      "h": 33
+    },
+    {
+      "tag": "button",
+      "label": "dialog Use it anyway",
+      "x": 808,
+      "y": 500.375,
+      "w": 111,
+      "h": 33
+    }
+  ]
+}

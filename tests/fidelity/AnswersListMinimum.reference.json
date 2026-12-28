@@ -1,0 +1,43 @@
+{
+  "frame": "The permission chip's list, on with a model that isn't tested (no frame)",
+  "title": "The permission chip's list, on with a model that isn't tested at 960 by 640, written from the build of feature 0046, step 3.",
+  "viewport": {
+    "w": 960,
+    "h": 640
+  },
+  "units": "CSS px at 1x, origin top left",
+  "elements": [
+    {
+      "tag": "button",
+      "label": "Answered for you · not tested",
+      "x": 531,
+      "y": 583.8,
+      "w": 201,
+      "h": 27
+    },
+    {
+      "tag": "div",
+      "label": "popover-rows",
+      "x": 535,
+      "y": 317.6,
+      "w": 330,
+      "h": 254
+    },
+    {
+      "tag": "div",
+      "label": "option-Ask me each time",
+      "x": 535,
+      "y": 317.6,
+      "w": 330,
+      "h": 32
+    },
+    {
+      "tag": "div",
+      "label": "option-Answer for me",
+      "x": 535,
+      "y": 351.45,
+      "w": 330,
+      "h": 67
+    }
+  ]
+}

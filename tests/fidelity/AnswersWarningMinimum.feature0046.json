@@ -1,0 +1,15 @@
+{
+  "frame": "The warning before a model that isn't tested (no frame)",
+  "note": "Feature 0046, step 3, on the answers-warning fixture: a REGRESSION GUARD written from the build, since no frame draws it (DQ-525 to DQ-532).",
+  "elements": [
+    {
+      "id": "div:dialog"
+    },
+    {
+      "id": "button:dialog Cancel"
+    },
+    {
+      "id": "button:dialog Use it anyway"
+    }
+  ]
+}

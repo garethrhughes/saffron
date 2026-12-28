@@ -228,7 +228,7 @@ public sealed partial class Popover : ContentView
             return;
         }
 
-        PopoverPosition position = PopoverPosition.Compute(box, new Size(Width, Height), Side, Metrics.Popover.AnchorGap);
+        PopoverPosition position = PopoverPosition.Compute(box, new Size(Width, Height), Side, Metrics.Popover.AnchorGap, List?.Width ?? 0);
         Surface.VerticalOptions = position.Vertical;
         Surface.Margin = position.Margin;
     }

@@ -1,0 +1,75 @@
+{
+  "frame": "A card that is the user's all the same: why, the model's words and what was refused before it (no frame)",
+  "title": "A card that is the user's all the same: why, the model's words and what was refused before it at 1440 by 900, written from the build of feature 0046, step 3.",
+  "viewport": {
+    "w": 1440,
+    "h": 900
+  },
+  "units": "CSS px at 1x, origin top left",
+  "elements": [
+    {
+      "tag": "button",
+      "label": "Asks you · model changed",
+      "x": 531,
+      "y": 843.8,
+      "w": 182,
+      "h": 27
+    },
+    {
+      "tag": "span",
+      "label": "card-answer",
+      "x": 343,
+      "y": 389.3,
+      "w": 1058,
+      "h": 18
+    },
+    {
+      "tag": "span",
+      "label": "card-reason",
+      "x": 343,
+      "y": 328.3,
+      "w": 1058,
+      "h": 23
+    },
+    {
+      "tag": "span",
+      "label": "card-answer-reason",
+      "x": 343,
+      "y": 411.3,
+      "w": 1058,
+      "h": 18
+    },
+    {
+      "tag": "div",
+      "label": "card-refusals",
+      "x": 343,
+      "y": 455.3,
+      "w": 1058,
+      "h": 76
+    },
+    {
+      "tag": "button",
+      "label": "Allow once",
+      "x": 343,
+      "y": 541.3,
+      "w": 93,
+      "h": 32
+    },
+    {
+      "tag": "button",
+      "label": "Always allow this exact command",
+      "x": 444,
+      "y": 541.3,
+      "w": 231,
+      "h": 32
+    },
+    {
+      "tag": "button",
+      "label": "Deny",
+      "x": 683,
+      "y": 541.3,
+      "w": 58,
+      "h": 32
+    }
+  ]
+}

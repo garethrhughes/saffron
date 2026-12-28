@@ -7,7 +7,7 @@
 
 ## What changes
 
-In a thread where the user switches it on, each command that would have asked them is sent, with their own messages in the thread, to the model set for approvals at the thread's provider. It allows the command, refuses it or passes it to the user. The question, the call and the engine that uses them are built (2026-12-28), but a user has no way to turn it on until step 3.
+In a thread where the user switches it on, each command that would have asked them is sent, with their own messages in the thread, to the model set for approvals at the thread's provider. It allows the command, refuses it or passes it to the user. The question, the call and the engine that uses them are built (2026-12-28), and so is the page with the switch and the setting (2026-12-29).
 
 This part holds for every provider. What differs is in one section per provider, at the end. **A provider without a section here can't be offered the switch.**
 

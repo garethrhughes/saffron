@@ -1,0 +1,51 @@
+{
+  "frame": "Settings, Providers: which model answers, its list open (no frame)",
+  "title": "Settings, Providers: which model answers, its list open at 960 by 640, written from the build of feature 0046, step 3.",
+  "viewport": {
+    "w": 960,
+    "h": 640
+  },
+  "units": "CSS px at 1x, origin top left",
+  "elements": [
+    {
+      "tag": "span",
+      "label": "answers-standing",
+      "x": 345,
+      "y": 388.45,
+      "w": 410,
+      "h": 18
+    },
+    {
+      "tag": "button",
+      "label": "answers-model",
+      "x": 767,
+      "y": 363.275,
+      "w": 152,
+      "h": 27
+    },
+    {
+      "tag": "div",
+      "label": "popover-rows",
+      "x": 583,
+      "y": 400.775,
+      "w": 330,
+      "h": 116
+    },
+    {
+      "tag": "div",
+      "label": "option-claude-sonnet-5-6",
+      "x": 583,
+      "y": 400.775,
+      "w": 330,
+      "h": 49
+    },
+    {
+      "tag": "div",
+      "label": "option-claude-haiku-5-5",
+      "x": 583,
+      "y": 451.175,
+      "w": 330,
+      "h": 66
+    }
+  ]
+}

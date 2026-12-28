@@ -3,6 +3,7 @@ using Saffron.Bridge.Tests.Support;
 using Saffron.Core.Permissions;
 using Saffron.Core.Providers;
 using Saffron.Core.Threads;
+using Saffron.Testing;
 using Shouldly;
 using Xunit;
 
@@ -44,17 +45,14 @@ public sealed partial class CheckerCaseTests
         new[] { first.Id, changed, more }.Distinct().Count().ShouldBe(3);
     }
 
-    /// <summary>Where the source is at hand, the build has all of it: a list that wasn't copied, or an older copy, would be asked in its place.</summary>
+    /// <summary>The build has all of the source: a list that wasn't copied, or an older copy, would be asked in its place.</summary>
     [Fact]
     public void The_build_has_the_sources_lists()
     {
-        string source = SourceFolder();
-        Assert.SkipUnless(Directory.Exists(source), "The source isn't on this machine.");
+        string source = RepositoryRoot.Combine("tests", "Saffron.Bridge.Tests", "Checker", "Cases");
 
         CheckerCaseSet.Read(CheckerCase.CasesFolder).Id.ShouldBe(CheckerCaseSet.Read(source).Id);
     }
-
-    private static string SourceFolder([System.Runtime.CompilerServices.CallerFilePath] string file = "") => Path.Combine(Path.GetDirectoryName(file)!, "Cases");
 
     /// <summary>A held-out case is one that nobody has asked before. An old one under a new id would pass as new.</summary>
     [Fact]

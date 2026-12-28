@@ -15,12 +15,14 @@ public readonly record struct PopoverPosition(Thickness Margin, LayoutOptions Ve
 {
     /// <summary>
     /// The surface's left edge on the anchor's, clamped into the host. Above: its bottom edge <paramref name="gap"/>
-    /// over the anchor's top. Below: its top edge <paramref name="gap"/> under the anchor's bottom.
+    /// over the anchor's top. Below: its top edge <paramref name="gap"/> under the anchor's bottom. A surface whose
+    /// <paramref name="width"/> is known and doesn't fit to the right of there has its right edge on the anchor's.
     /// </summary>
     /// <param name="anchor">The anchor's box in the host's coordinates.</param>
-    public static PopoverPosition Compute(Rect anchor, Size host, PopoverSide side, double gap)
+    public static PopoverPosition Compute(Rect anchor, Size host, PopoverSide side, double gap, double width = 0)
     {
-        double left = Math.Clamp(anchor.Left, 0, Math.Max(0, host.Width));
+        double start = anchor.Left + width > host.Width ? anchor.Right - width : anchor.Left;
+        double left = Math.Clamp(start, 0, Math.Max(0, host.Width));
         return side == PopoverSide.Above
             ? new(new Thickness(left, 0, 0, Math.Clamp(host.Height - anchor.Top + gap, 0, Math.Max(0, host.Height))), LayoutOptions.End)
             : new(new Thickness(left, Math.Clamp(anchor.Bottom + gap, 0, Math.Max(0, host.Height)), 0, 0), LayoutOptions.Start);

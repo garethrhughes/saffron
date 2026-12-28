@@ -1,0 +1,43 @@
+{
+  "frame": "A command allowed for the user with its sites and output, one refused and one being judged (no frame)",
+  "title": "A command allowed for the user with its sites and output, one refused and one being judged at 1440 by 900, written from the build of feature 0046, step 3.",
+  "viewport": {
+    "w": 1440,
+    "h": 900
+  },
+  "units": "CSS px at 1x, origin top left",
+  "elements": [
+    {
+      "tag": "button",
+      "label": "Answered for you",
+      "x": 531,
+      "y": 843.8,
+      "w": 135,
+      "h": 27
+    },
+    {
+      "tag": "div",
+      "label": "tool-answer-sites",
+      "x": 395,
+      "y": 233,
+      "w": 1006,
+      "h": 19
+    },
+    {
+      "tag": "span",
+      "label": "tool-network",
+      "x": 1300,
+      "y": 192.75,
+      "w": 60,
+      "h": 16
+    },
+    {
+      "tag": "box",
+      "label": "tool-tail-rule",
+      "x": 395,
+      "y": 256,
+      "w": 2,
+      "h": 34
+    }
+  ]
+}

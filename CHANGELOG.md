@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Let a model answer approvals for you.** In a thread's permission chip, Answer for me sends commands that would ask you to a model you choose in Settings, Providers. Each row says what was allowed or refused, and why. Off in every new thread; it can be wrong. Some requests still come to you.
 - **Your project's commands in Settings.** Settings, Projects shows each project's build, test and other commands and lets you use your own, withdraw an acceptance and choose where new threads start. Settings, Sandbox has the registries and folders. A refused command says why and what to do.
 - **A stopped loop is easier to read.** What a blocked agent said comes first on its card, in a box of its own. A skipped step says why. The agent menu says why a workflow can't be chosen, also one that could never start, such as one with no agent step.
 - **A menu for a thread's text.** Right-click, the Menu key or Shift+F10 on a reply, message or command offers Copy, Copy as Markdown, Copy command, Copy output and Select all. Copy command gives the whole command, also when the row cuts it. Saffron says when a copy is more than you saw.
