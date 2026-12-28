@@ -715,6 +715,56 @@ Made before its code, 2026-12-29.
 
 **Result:** an addition to PIA [0006](../privacy/0006-thread-titles-in-notifications.md), not yet confirmed by the owner. The part is built last in the round, and doesn't ship before the answer.
 
+### Round H: as built, the terminal, selecting and copying, loops and stages
+
+2026-12-29. The other four parts have their own section. Nothing changed for DQ-451, 453 to 457, 459, 461, 469 to 477 and 480 to 483: the app drew them already.
+
+| What | Where | Held by |
+|---|---|---|
+| A shell's oldest lines are gone (DQ-452) | `ShellTabItem.SaysCut`; the heading has the folder and the state | `ShellPageTests`, `ShellsViewModelTests` |
+| Escape in the shell's menu (H-S11 to H-S15) | `ShellsViewModel`, `TerminalDrawer`; `TerminalTyping.Released`: an input method hears nothing of the release of a key that was pressed elsewhere | `ShellPageTests`, `TerminalInputTests`, `check-shell-page.sh` |
+| "> " before a copied quote (DQ-460) | `PlainText`, `RowTexts` | `PlainTextTests` |
+| The notice (DQ-463 to DQ-465) | `CopyNotice`, `SelectionSentences` | `ThreadSelectionTests`, `WholeThreadTests` |
+| One height in a line (DQ-466) | `SelectableLabel.InItsLine`, `SelectionEndsWithItsLabel` | `SelectedLabelTests`, `check-text-selection.sh` in the pixels |
+| Shift with an arrow begins (H-S21, H-S22) | `ThreadSelector.Begins`, `HoldByKeys` | `ThreadSelectorTests`, `CardSelectionTests`, `check-text-selection.sh` |
+| Tab after a press (DQ-468) | `ThreadSelector.OnTab`, `TabBeginsAtTheFirstStop` | `TabFromAPressTests`, `check-text-selection.sh` |
+| The headline's words and triangle (H-S23, H-S24; DQ-485) | `StagesProjection.HeadlineWarns`, `SkipReasons` | `StagesProjectionTests` |
+| "What it said" (H-S16 to H-S18) | `QuestionCardView.FitWhatItSaid`, `ReadBox.MostHeight` | `WhatItSaidTests`, `check-said-box.sh` |
+| The agent's own word (H-S25, H-S26) | `StepWords`, a pure function of the thread's copy of the workflow and of what the step returned | `StepWordsTests`, `WorkflowBlocksRunTests`, `LoopEscapeTests`, `StepHeaderRowTests` |
+
+**What infosec had not verified:**
+
+- **A held Escape after the focus moves (H-S14).** With real keys on X11 (KWin), an Escape held 1.5 s after it closed the menu gives the shell nothing: not its press, a repeat or its release. A new Escape after it arrives. Only
+  the release could have reached an input method, which is told of it no more. On Wayland it is held by the unit tests alone, and no run had an input method of its own (GTK's simple one).
+- **The room that the rest of the card takes (H-S17)**, from the title to the buttons, without what the box has. With it the title, the sentence and every button are in view in each:
+
+| Window | The thread's view | The rest | The box |
+|---|---|---|---|
+| 960x640 | 429 | 148 | 188 |
+| 1440x799 | 588 | 126 | 188 |
+| 1440x800 | 589 | 126 | 320 |
+| 1440x900 | 689 | 126 | 320 |
+| 1440x900, the drawer open | 457 | 126 | 285 |
+
+**Decided on the way:**
+
+- **Where the delta and infosec differ, infosec's is built.** Not the first `one_of` field is the word, but one that the workflow reads; "gave no answer" is said only for a step that completed.
+- **"Blocked" is drawn for the reserved field `blocked` too** (ADR 0069), which every agent has and which ends the loop, not only for a value `blocked`: it is the same outcome in the loop's card. Its reason is never on the header.
+- **Only the step's own share of a condition decides on `ok`**: with `all: [reviewer.verdict == "approved", check.exit_code == 0]` an approval is an approval, also when the check of that round failed. So the word never waits for a later step, nor changes with it.
+- **"Handed off" beside a word.** The word takes its place; the check mark stands only before one in `ok`.
+- **A fault of feature 0048, fixed:** Shift+Down on a paragraph's last line could stay on that line, as GTK's label has a few pixels under it.
+- **Part of a quote** that is selected by itself has no "> "; all of a quoted paragraph has it.
+- **DQ-468 isn't applied in a dialog**, which has its own round of stops.
+- **Older frames that this changes:** `RoundsBlockedLong` (its box is 320 for 188). The words of a step's header, of the headline and of the notice change in the frames that show them, `WorkflowRows`, `Main`, `RunView`, `StagesDetails`
+  and `ThreadStates`, only where an agent gives such a value; the fixtures that measure those have none.
+
+For the designer:
+
+- Which mark stands before an agent's word that isn't an approval? Built is none; the check is `ok`'s alone.
+- An agent whose own value is "failed" has "Handed off" or "Done", as "Failed" is Saffron's to say. Should its word be shown in another way?
+- Should a part of a quote that is copied by itself have "> " before it?
+- Should Tab go on from a pressed text in a dialog too?
+
 ## Tool rows: one box for each run
 
 A fault in what is built, from the owner's screenshot of 2026-12-27: consecutive calls are drawn with lines and gaps between them.
