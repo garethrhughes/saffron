@@ -1040,12 +1040,15 @@ internal sealed partial class ThreadEngine
 
     /// <summary>The <c>step_finished</c> of the step that ran, with its id when it is a workflow step.</summary>
     private static StepFinishedPayload WithStep(ThreadEntry entry, StepFinishedPayload payload) =>
-        (entry.Workflow?.Current ?? entry.Workflow?.AtGateAgain) is WorkflowBlock step ? payload with { Step = step.Id } : payload;
+        (entry.Workflow?.Current ?? entry.Workflow?.AtGateAgain) is WorkflowBlock step ? payload with { Step = step.Id, Found = step.Id == Projects.CommandFinder.StepId ? entry.Workflow?.Header?.Search?.Found : null } : payload;
 
     /// <summary>A started step's header row (section 6), when <paramref name="stored"/> begins a workflow step.</summary>
     private static StepHeaderItem? NewHeader(StoredEvent stored) =>
         ReadPayload(stored.PayloadJson, EventJson.Default.StepStartedPayload) is { Begins: true, Step: string step, Path: [int at, ..] } started
             ? new StepHeaderItem(stored.Seq, started.Number ?? at + 1, step, started.Agent, started.Model, Round: started.Round, Loop: LoopName(started.Frames))
+            {
+                Search = step == Projects.CommandFinder.StepId ? new CommandSearch(Found: null) : null,
+            }
             : null;
 
     /// <summary>
@@ -1098,6 +1101,7 @@ internal sealed partial class ThreadEngine
         bool handedOff = false;
         bool another = false;
         LoopEndReason? loopEnd = null;
+        int? found = null;
         long after = started.Seq;
         while (!another)
         {
@@ -1138,7 +1142,7 @@ internal sealed partial class ThreadEngine
                 }
                 else if (ReadPayload(stored.PayloadJson, EventJson.Default.StepFinishedPayload) is { } finished && finished.Step == header.Step)
                 {
-                    (last, handedOff) = (finished.Outcome, false);
+                    (last, handedOff, found) = (finished.Outcome, false, finished.Found);
                 }
             }
 
@@ -1153,6 +1157,7 @@ internal sealed partial class ThreadEngine
         return header with
         {
             LoopEnd = loopEnd,
+            Search = header.Search is null ? null : new CommandSearch(found),
             Outcome = last switch
             {
                 StepOutcomes.Completed => handedOff ? StepOutcome.HandedOff : StepOutcome.Done,
@@ -1280,7 +1285,7 @@ internal sealed partial class ThreadEngine
                 entry.CommandDirectory = null;
                 entry.CommandResults.Clear();
                 entry.DeniedTails.Clear();
-                entry.SandboxTails.Clear();
+                entry.SaffronSays.Clear();
                 // Feature 0016: a run or report step is sent nothing; Saffron runs it as the turn goes on.
                 text = workflow.ToSend();
                 StoredEvent started = NewEvent(entry, EventKinds.StepStarted, StepStartedJson(entry, runId, given: workflow.Running is null ? null : text.Length), nextStep);

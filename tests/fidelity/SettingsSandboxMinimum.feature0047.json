@@ -1,0 +1,105 @@
+{
+  "frame": "Settings, Sandbox at 960 by 640 (no frame)",
+  "note": "Feature 0047, round D: a REGRESSION GUARD written from the build after its render was looked at, not a designer frame. What lies below the window's foot is in the list too, as the page scrolls.",
+  "elements": [
+    {
+      "id": "header:top-bar"
+    },
+    {
+      "id": "button:Toggle side panel"
+    },
+    {
+      "id": "button:Search threads, agents and commands"
+    },
+    {
+      "id": "div:Window controls"
+    },
+    {
+      "id": "button:Minimise"
+    },
+    {
+      "id": "button:Maximise"
+    },
+    {
+      "id": "button:Close"
+    },
+    {
+      "id": "nav:Destinations"
+    },
+    {
+      "id": "button:New thread"
+    },
+    {
+      "id": "button:Workspace"
+    },
+    {
+      "id": "button:Workflows"
+    },
+    {
+      "id": "button:Agents and skills"
+    },
+    {
+      "id": "button:Run history"
+    },
+    {
+      "id": "button:Settings"
+    },
+    {
+      "id": "aside:Settings sections"
+    },
+    {
+      "id": "header:sandbox"
+    },
+    {
+      "id": "h1:Sandbox"
+    },
+    {
+      "id": "section:Package registries"
+    },
+    {
+      "id": "h2:Package registries"
+    },
+    {
+      "id": "button:Let commands reach package registries"
+    },
+    {
+      "id": "button:Remove registry.npmjs.org"
+    },
+    {
+      "id": "button:Remove api.nuget.org"
+    },
+    {
+      "id": "button:Remove pypi.org"
+    },
+    {
+      "id": "button:Remove *.pythonhosted.org"
+    },
+    {
+      "id": "button:Remove proxy.golang.org"
+    },
+    {
+      "id": "input:A registry to add"
+    },
+    {
+      "id": "button:Add registry"
+    },
+    {
+      "id": "section:Folders commands can read"
+    },
+    {
+      "id": "h2:Folders commands can read"
+    },
+    {
+      "id": "button:Remove ~/.dotnet"
+    },
+    {
+      "id": "button:Remove ~/.nvm"
+    },
+    {
+      "id": "input:A folder to add"
+    },
+    {
+      "id": "button:Add folder"
+    }
+  ]
+}

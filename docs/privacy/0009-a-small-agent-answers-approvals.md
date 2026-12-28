@@ -76,9 +76,9 @@ legal review needed
 ## Residual risk and decision
 
 - **Residual risk:** R-100, R-080, R-013.
-- **Decision:** stop
-- **Conditions:** nothing reaches a user until Gareth Hughes has decided, with R-100. The live run passed on 2026-12-28 (AC-20). The two tests owed above must pass before release
-- **Decided by:** pending, Gareth Hughes
+- **Decision:** proceed with conditions
+- **Conditions:** the live run passed on 2026-12-28 (AC-20). The two tests owed above must pass before release, and steps 2 and 3 their own reviews
+- **Decided by:** Gareth Hughes, 2026-12-28 ("Yes to all 3"), with R-100
 
 ## Review
 

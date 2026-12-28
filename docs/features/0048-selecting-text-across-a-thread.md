@@ -1,7 +1,7 @@
 # 0048 — Selecting and copying text across a thread
 
 **Date:** 2026-12-27
-**Status:** Part 1 is built and reviewed (2026-12-27, at 7a22b0e2: code review PASS WITH COMMENTS, infosec APPROVED; the comments are taken up with part 2). Part 2, the menu, is built and reviewed (2026-12-28, at e6551ae3: code review PASS WITH COMMENTS, infosec REQUIRES CHANGES with 1 Medium and 3 Low; all fixed, and re-checked at 6b2ebc56: infosec APPROVED, code review PASS WITH COMMENTS). Part 3 is being built in two steps: a, the cards, dividers, headers and returned blocks, is built (2026-12-28, at e96db821: infosec APPROVED WITH COMMENTS, code review BLOCK with 3 Major and 4 smaller, all fixed after it); b, the Changes panel, files, a stage's detail and dialogs, is built (2026-12-28, at cb6a5b65 and 720a33dd) and waits for its reviews. Part 3 doesn't ship before the owner has accepted its words in PIA 0001. Built after round A of feature 0047 and its tool rows, as both change the same rows. Infosec's design review, 2026-12-27: REQUIRES CHANGES (1 High, 5 Medium, 2 Low), all taken into the criteria below.
+**Status:** Part 1 is built and reviewed (2026-12-27, at 7a22b0e2: code review PASS WITH COMMENTS, infosec APPROVED; the comments are taken up with part 2). Part 2, the menu, is built and reviewed (2026-12-28, at e6551ae3: code review PASS WITH COMMENTS, infosec REQUIRES CHANGES with 1 Medium and 3 Low; all fixed, and re-checked at 6b2ebc56: infosec APPROVED, code review PASS WITH COMMENTS). Part 3 is being built in two steps: a, the cards, dividers, headers and returned blocks, is built (2026-12-28, at e96db821: infosec APPROVED WITH COMMENTS, code review BLOCK with 3 Major and 4 smaller, all fixed after it); b, the Changes panel, files, a stage's detail and dialogs, is built and reviewed (2026-12-28, at cb6a5b65 and 720a33dd; at 537a90c4 code review PASS WITH COMMENTS, both Majors and all Minors closed; infosec's re-check APPROVED WITH COMMENTS, all code findings closed); what came after 537a90c4, the dialogs' focus and the merge with round D of feature 0047, waits for its review. The owner accepted part 3's words in PIA 0001 (2026-12-28: "Yes to all 3"). Built after round A of feature 0047 and its tool rows, as both change the same rows. Infosec's design review, 2026-12-27: REQUIRES CHANGES (1 High, 5 Medium, 2 Low), all taken into the criteria below.
 **Asked for by the owner** (Gareth Hughes, 2026-12-27, to the designer): "ideally all text should be highlightable but currently only one row at a time"
 **Specification:** [DELTA-2026-12-27-text-selection](../design/DELTA-2026-12-27-text-selection.md) and its answer sheet `docs/design/TextSelection.dc.html`. It replaces feature 0041's known limit that one cell or one block is selected at a time.
 
@@ -355,9 +355,10 @@ on the merge.
   is joined to the one before. A dialog has no list of views to walk: a text that nobody gave to `DialogWords` is in no copy, which is how a field, its value, the findings and the buttons stay out.
 - **Cut in the content.** `DrawnCells` (Geist Mono) and `DrawnLetters` (Geist) reckon what fits, never less than is drawn, and the "…" is part of the text.
 - **Nothing selects by itself.** `SelectableLabel` has no switch for it any more, and GTK's own selection is off for each. One that is given to no place can't be selected at all.
-- **One copy in the window.** The last one that was asked for wins, whichever place it is of. One that is still being made when its place is hidden, switched or closed is dropped.
+- **One copy in the window.** The last one that was asked for wins, whichever place it is of. One that is still being made when its place is hidden, closed or switched is dropped; switched means another tab or another thread, as a copy that was asked for before another file is opened in Changes still comes.
 - **A large copy doesn't hang the app.** GTK 4.22.4 waited for itself for ever once another program read a large text from the app's clipboard, over X11 (from some 256 KB) and Wayland. GTK's own fields still do. The text is there as bytes now, for the clipboard, the primary selection and the terminal (`ClipboardWriting.cs`, `ClipboardWritingTests`; seen with 20,000 lines in the drive).
-- **A dialog isn't answered.** Its presenter is told while a button is down or its text menu is open; until 400 ms after that only Cancel answers, by pointer or key. `FocusIndex` stays where it was.
+- **A dialog isn't answered.** Its presenter is told while a button is down or its text menu is open; until 400 ms after that only Cancel answers, by pointer or key. Selecting leaves the keyboard where it was.
+- **The button with the ring answers.** GTK moves the keyboard by itself, with an arrow or a press, and tells nobody: a dialog answered Enter with the button it had last given it to, so that after Tab and Left the ring was on Cancel and Enter pushed. The dialog now asks what has the keyboard before a key, a press or its menu is dealt with, and a press of an answer that is dragged off gives the keyboard back. Older than this feature, and in every dialog with more than one button. A card has no such memory: Enter and Space on its buttons are GTK's own.
 - **The menu** in all of these places and on cards has Copy, Copy as Markdown and Select all, on a selection only. A right-click on a card or a panel with nothing selected opens nothing.
 
 **Where each criterion is held** (`tests/Saffron.UI.Tests/Selecting` unless named)
@@ -375,11 +376,20 @@ on the merge.
 | AC-19 | `ChangesSelectionTests.One_place_of_the_window_...`, `Another_file_or_a_closed_panel_lets_go_...`, `A_copy_still_being_made_is_dropped_as_the_panel_is_hidden`, `An_older_copy_of_one_place_never_takes_the_place_of_a_newer_one_of_another` (AC-4e), `StagesSelectionTests.Another_tab_or_the_way_back_...`, `DialogSelectionTests.One_place_of_the_window_...`, `A_new_dialog_has_nothing_of_the_one_before` |
 | AC-20, 6a | `CardSelectionTests.Under_a_dialog_copy_and_Escape_are_not_the_threads`, `StagesSelectionTests.The_tab_that_shows_has_the_keys_...`, `DialogSelectionTests.Escape_lets_go_of_the_selection_and_the_next_press_cancels` |
 | AC-21 | `DialogSelectionTests.What_is_typed_in_a_field_is_in_no_copy`, `A_press_on_the_field_is_the_fields`, `OwnSelectionGuardTests.No_page_of_Settings_has_a_selection` (an imported value shown with Show stands on such a page) |
-| AC-22 | `DialogSelectionTests.A_press_on_a_button_a_finding_or_the_checkbox_selects_nothing`, `Selecting_moves_no_focus_...`, `Nothing_but_Cancel_is_answered_while_a_selection_is_made_nor_for_a_moment_after`, `A_press_that_lets_go_of_a_selection_begins_the_wait_again`, `Cancel_is_answered_at_any_time` |
+| AC-22 | `DialogSelectionTests.A_press_on_a_button_a_finding_or_the_checkbox_selects_nothing`, `Selecting_moves_no_focus_...`, `Nothing_but_Cancel_is_answered_while_a_selection_is_made_nor_for_a_moment_after`, `A_press_that_lets_go_of_a_selection_begins_the_wait_again`, `Cancel_is_answered_at_any_time`; `DialogKeysTests` (UI) and the drive: Enter and Space answer with the button that has the keyboard |
 | AC-23 | `DialogSelectionTests.A_links_address_is_copied_as_it_is_opened_...`, `A_text_to_read_is_copied_line_for_line_...`, `A_file_is_copied_with_its_name_...`, `FileLineRowTests` |
 | AC-24 | `ChangesSelectionTests.A_drag_over_the_diff_...`, `A_copy_with_no_tag_...`, `A_press_or_a_drag_that_begins_on_a_files_row_selects_nothing`, `StagesSelectionTests` |
 | AC-25, 8a | `OwnSelectionGuardTests` (no label selects by itself; its one named file is the handler that turns it off; no record prints text, a dialog's and a file's by a canary in each), `SaidTextTests.Nothing_that_names_itself_...`, `ChangesSelectionTests.No_name_of_a_row_holds_its_text`, `SaidRowsTests.No_text_is_in_a_name` |
 | AC-26 | `SaidTextTests.As_Markdown_...`, and the `As_Markdown_...` test of `ChangesSelectionTests`, `StagesSelectionTests` and `DialogSelectionTests` for what is code and what is text; `MarkdownWriterTests` (Core) for the fences, the escapes and reading it back |
+
+**Checked** at 9addcb95 (2026-12-28), before the merge with round D: the UI tests (5,269), those of Platform.Linux and Architecture, none failed; the drive in the thread, the cards, Changes, Stages, a file and dialogs at 1440x900 and 960x640 in the three themes. All of it held but one: at 960x640 a stage's values have no room to be drawn, with and without this feature (issue #100). Measured there:
+
+| What | The UI thread away |
+|---|---|
+| Ctrl+A in 4,998 items (223 ms until it is said) | 18 ms |
+| Their copy (81 ms) | 13 ms |
+| Ctrl+A and copy of a diff of 20,000 lines | 55 to 86 ms |
+| A drag over a command with 5,000 lines of output | 22 to 273 ms, the highest early in a busy run |
 
 The eight places where the code would have gone wrong, each with a test that was red first:
 
@@ -404,7 +414,7 @@ The eight places where the code would have gone wrong, each with a test that was
 
 **Known limits**
 
-- Selecting tells each selected row that it is, on the UI thread: Ctrl+A in a file of 100,000 lines, about the most that Saffron reads, takes 18 to 41 ms there and the copy 6 to 20 ms (a debug build on a busy machine, without a window; one Ctrl+A of six took 126 ms). The texts are put together off it. A selection held as a range instead would change every row and view that draws one, and how a selection follows rows that come and go: not done.
+- Selecting tells each selected row that it is, on the UI thread: Ctrl+A in a file of 100,000 lines, about the most that Saffron reads, takes 18 to 41 ms there and the copy 6 to 20 ms (a debug build on a busy machine, without a window; one Ctrl+A of six took 126 ms). The code review measured 32 to 78 ms for Ctrl+A in a release build (12 runs, busy machine) and 60 to 260 ms in a debug build. The texts are put together off it. A selection held as a range instead would change every row and view that draws one, and how a selection follows rows that come and go: not done.
 - Another file in the Changes panel lets go of the selection, but a copy asked for before it still comes.
 - A text that is reckoned to be too long for its line is cut up to about 3% earlier than GTK would have.
 - A stage's conversation has replies and commands too, but its menu has the selection's entries alone: no Copy reply and no Copy command there.
@@ -433,4 +443,4 @@ The eight places where the code would have gone wrong, each with a test that was
 | 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | No call is added |
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is derived |
 
-**Result:** one Yes (Q2), covered by [PIA 0001](../privacy/0001-architecture-plan.md), brought up to date with this feature and accepted by the owner, 2026-12-27 and 2026-12-28. Part 3 (2026-12-28) stays a Yes on Q2: its words are in PIA 0001 and wait for the owner's answer, which part 3 needs before it ships.
+**Result:** one Yes (Q2), covered by [PIA 0001](../privacy/0001-architecture-plan.md), brought up to date with this feature and accepted by the owner, 2026-12-27 and 2026-12-28. Part 3 (2026-12-28) stays a Yes on Q2: its words are in PIA 0001, accepted by the owner, 2026-12-28 ("Yes to all 3").

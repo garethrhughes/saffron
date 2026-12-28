@@ -19,11 +19,11 @@ public sealed class SaidTextTests
     [InlineData("command of a workflow", """
         Build with review wants to run a command
 
+        test · From this project's .saffron/commands.yml
+
         npm install
 
         Starts in src/app
-
-        From this project's .saffron/commands.yml (test).
 
         Because it
         needs it.
@@ -47,6 +47,64 @@ public sealed class SaidTextTests
         What the tool takes, as the server gives it
         {
         """)]
+    [InlineData("network of a workflow that reaches sockets", """
+        The agent wants to run a command
+
+        test · From this project's .saffron/commands.yml
+
+        npm install
+
+        Starts in src/app
+
+        This command asks for the network.
+
+        The agent says: I need
+        the list.
+
+        With the network it can reach:
+
+        • the internet
+        • your local network
+        • services on this computer, which may let it act as you
+        • abstract sockets on this computer, such as the display's, which may let it act as you
+
+        The folders the sandbox hides stay hidden.
+
+        Every command asks first in this thread.
+        """)]
+    [InlineData("gate of commands", """
+        Accept this project's commands?
+
+        Accepted commands are listed to this project's agents and can be allowed for a thread.
+
+        From this project's .saffron/commands.yml
+        build  dotnet build
+
+        Named by an agent
+        test  npm test
+          --all
+          Not used while this project's .saffron/commands.yml sets this name.
+
+        Not now leaves
+        """)]
+    [InlineData("gate of a check with its line", """
+        The check fails before any change.
+
+        Saffron ran it before the first step, so what fails here was already failing.
+
+        check · Detected by Saffron
+
+        npm test \u{202E}
+
+        Its last lines
+        And 5 earlier lines.
+        one failed
+
+        2 passed
+
+        The workflow
+        """)]
+    [InlineData("search that found none", "SAFFRON  Find this project's commands  Nothing found\nNo build or test command was found. The workflow goes on without a check.")]
     [InlineData("step", "STEP 2 · ROUND 2  developer  opus  Done  · loop stopped: no change")]
     [InlineData("commit", "Committed a1b2c3d  Fix it  main  14:41")]
     [InlineData("retried with a note", "Retried  14:32\nTry the\nother one")]
@@ -65,6 +123,8 @@ public sealed class SaidTextTests
     [InlineData("takes")]
     [InlineData("blocked")]
     [InlineData("accepted line")]
+    [InlineData("check's line")]
+    [InlineData("check's output")]
     [InlineData("output")]
     [InlineData("output on a card")]
     [InlineData("json")]
@@ -87,6 +147,8 @@ public sealed class SaidTextTests
                 Kind = GateCardKind.ProjectCommands,
                 Commands = [new CommandToAccept("test", code, ProjectCommandOrigin.Repository)],
             }),
+            "check's line" => Question(Check(50) with { CheckLine = code }),
+            "check's output" => Question(Check(50) with { Shown = [Output(code)] }),
             "output" => new ReturnedRow(new ReturnedItem(50, [Output(code)]) { MayHoldCodes = false }),
             "output on a card" => Question(Gate(50) with { Shown = [Output(code)] }),
             "json" => AsJson(new ReturnedItem(50, [Output("none") with { MayHoldCodes = false }], "{\n  \"output\": \"" + code + "\"\n}")),

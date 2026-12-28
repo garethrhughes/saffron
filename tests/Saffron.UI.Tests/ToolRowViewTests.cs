@@ -211,7 +211,7 @@ public sealed class ToolRowViewTests
 
         row.ToggleCommand.Execute(null);
 
-        SemanticProperties.GetDescription(Tree(view).OfType<VirtualList>().Single()).ShouldBe("Why dotnet test was not run");
+        SemanticProperties.GetDescription(Tree(view).OfType<Label>().Single(label => DesignId.GetId(label) == TranscriptRowTemplate.ToolReasonId)).ShouldBe("Why dotnet test was not run: why\nwho\nwhat to do");
     }
 
     [Fact]
@@ -447,9 +447,9 @@ public sealed class ToolRowViewTests
         ToolCallRow row = new(item, GroupPosition.Only, openInTerminal: (_, _) => { });
         View view = Bound(row);
 
-        double[] drops = [.. Tree(view).OfType<Label>().Where(label => label.Text == RunSentences.NetworkLabel || label.Text == row.StatusText || label.Text == ToolCallRow.TerminalText).Select(Drop)];
+        double[] drops = [.. Tree(view).OfType<Label>().Where(label => label.Text == row.StatusText || label.Text == ToolCallRow.TerminalText).Select(Drop)];
 
-        drops.ShouldBe([Metrics.ToolBox.StatusDrop, Metrics.ToolBox.StatusDrop, Metrics.ToolBox.StatusDrop]);
+        drops.ShouldBe([Metrics.ToolBox.StatusDrop, Metrics.ToolBox.StatusDrop]);
 
         double Drop(Element label)
         {

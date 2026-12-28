@@ -393,7 +393,16 @@ public enum ToolOutcome { Succeeded, Failed, Denied }
 /// <param name="CallId">The runtime's own id for the call; opaque to Core.</param>
 /// <param name="Target">What the row shows: a path relative to the working directory, a pattern, or the input's first line; at most 200 characters.</param>
 /// <param name="InputJson">The call's whole input as the runtime gave it.</param>
-public sealed record ToolCallStarted(string CallId, string Name, ToolEffect Effect, string Target, string InputJson, ToolVerdict Verdict) : ProviderEvent;
+public sealed record ToolCallStarted(string CallId, string Name, ToolEffect Effect, string Target, string InputJson, ToolVerdict Verdict) : ProviderEvent
+{
+    /// <summary>For a search with a filter, where that is in <paramref name="Target"/>; null for any other call.</summary>
+    public SearchFilter? Filter { get; init; }
+}
+
+/// <summary>Where in a search's target its filter is (feature 0047, DQ-276).</summary>
+/// <param name="At">Where " in " before it begins.</param>
+/// <param name="Added">How many characters at the target's end the adapter put there itself, to leave git folders out (ADR 0081); 0 for none.</param>
+public sealed record SearchFilter(int At, int Added);
 
 /// <param name="Text">The result's text blocks joined. Non-text blocks are counted in OmittedBlocks and not kept (D-8).</param>
 /// <param name="ExitCode">Always null from an adapter whose ReportsExitCodes is false.</param>
@@ -552,12 +561,20 @@ public interface IProvider
     /// its first-line title.
     /// </summary>
     Task<TitleReply?> TitleAsync(TitleRequest request, ITurnHost host, CancellationToken cancellationToken) => Task.FromResult<TitleReply?>(null);
+
+    /// <summary>
+    /// Asks a model of <see cref="CheckRequest.Size"/> whether one command may run, for the user (feature 0046, AC-9; ADR 0086, point 4): a call held as
+    /// <see cref="TitleAsync"/>'s is, with <see cref="CheckRequest.Instructions"/> as the whole of its system prompt. It knows nothing of
+    /// an earlier one. A failure, a tool call, a second message and an answer that is too long are each a reply with a code, never an
+    /// exception; Core sets the time it may take by cancelling. Null: the provider has no such operation, and the user is asked.
+    /// </summary>
+    Task<CheckReply?> CheckAsync(CheckRequest request, ITurnHost host, CancellationToken cancellationToken) => Task.FromResult<CheckReply?>(null);
 }
 
-/// <summary>A title call (feature 0029, ADR 0070): Saffron's fixed instructions and the task, fenced, with what a turn needs to start.</summary>
-public sealed record TitleRequest
+/// <summary>A call, of the small model unless it says otherwise, that keeps nothing (features 0029 and 0046): one message, with what a turn needs to start.</summary>
+public abstract record SmallCallRequest
 {
-    /// <summary>The whole message: the instructions and the task, cut and fenced as data by Core. Never logged.</summary>
+    /// <summary>The whole message, with what others wrote cut and fenced as data by Core. Never logged.</summary>
     public required string Message { get; init; }
 
     /// <summary>A folder of Saffron's own for this call alone, not yet made: never a project's. Core removes it afterwards.</summary>
@@ -576,6 +593,60 @@ public sealed record TitleRequest
     public bool RuntimeUntestedAllowed { get; init; }
 
     public TurnTimeouts Timeouts { get; init; } = TurnTimeouts.Default;
+
+    /// <summary>Its name alone: a log must never hold the message.</summary>
+    public sealed override string ToString() => GetType().Name;
+}
+
+/// <summary>A title call (feature 0029, ADR 0070): the message is Saffron's fixed instructions and the task, fenced.</summary>
+public sealed record TitleRequest : SmallCallRequest;
+
+/// <summary>How large a model a call asks for, in no provider's words; the adapter maps it to one of its own. A larger one may take longer, and more of the allowance.</summary>
+public enum ModelSize
+{
+    /// <summary>The smallest and fastest.</summary>
+    Small,
+
+    Medium,
+
+    Large,
+}
+
+/// <summary>One question to the checker (feature 0046, AC-7): the message is Core's question.</summary>
+public sealed record CheckRequest : SmallCallRequest
+{
+    /// <summary>How large a model answers. Only the adapter knows its name (AC-9).</summary>
+    public ModelSize Size { get; init; }
+
+    /// <summary>The call's system prompt: Saffron's own fixed words, and nothing of the user's or an agent's, since a process's arguments can be read by the user's other programs.</summary>
+    public required string Instructions { get; init; }
+
+    /// <summary>
+    /// Told the whole of the model's text so far, whenever more of it comes, and an empty one when its message ended without any; null for nobody. It is
+    /// told of words that no reply will hold, since a call that fails, breaks the rules or is stopped has no answer: never act on them. Never logged.
+    /// </summary>
+    public Action<string>? TextCame { get; init; }
+}
+
+/// <summary>What the checker's call came back with (feature 0046): the one message, raw, which Core reads strictly; or a short machine code saying why there is none.</summary>
+/// <param name="Text">The answer as the model gave it; null when there is none.</param>
+/// <param name="FailureCode">Null when the call completed; otherwise a code. Never provider prose.</param>
+public sealed record CheckReply(string? Text, string? FailureCode = null)
+{
+    /// <summary>For a call the provider ended, the kind of its failure: <see cref="RunErrorKind.UsageLimit"/> for a used-up allowance.</summary>
+    public RunErrorKind? FailureKind { get; init; }
+
+    /// <summary>For a used-up allowance, when the provider says it is there again; null when it didn't say, and then it may be a short limit on requests.</summary>
+    public DateTimeOffset? AllowanceReturnsAt { get; init; }
+
+    /// <summary>The model the runtime says it used, not the alias it was asked for; null when it didn't say.</summary>
+    public string? Model { get; init; }
+
+    /// <summary>What the call used; null when it ended before the runtime said.</summary>
+    public TurnUsage? Usage { get; init; }
+
+    /// <summary>Its code alone: a log must never hold the answer.</summary>
+    public override string ToString() => $"{nameof(CheckReply)} {FailureCode ?? "answered"}";
 }
 
 /// <summary>What a title call came back with: the model's answer, raw, which Core cleans as data; or, with no answer, a short machine code saying why.</summary>

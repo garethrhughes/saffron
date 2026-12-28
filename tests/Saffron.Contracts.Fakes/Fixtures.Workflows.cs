@@ -39,7 +39,7 @@ public static partial class Fixtures
     /// <summary>A gate that waits for the user's sign-off (feature 0016, section 5; ThreadCards, DQ-10): the sign-off card.</summary>
     public const string GateWaiting = "gate-waiting";
 
-    /// <summary>Feature 0034, AC-7 (DQ-237 provisional): a thread held at its start by the card asking to accept the project's commands.</summary>
+    /// <summary>Feature 0034, AC-7 (DQ-237): a thread held at its start by the card asking to accept the project's commands.</summary>
     public const string CommandsCard = "commands-card";
 
     /// <summary>Main's task run as two steps: the architect handed off, then the developer's step, the last, is done.</summary>

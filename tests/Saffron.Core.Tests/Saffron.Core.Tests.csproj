@@ -12,6 +12,10 @@
     <None Include="Workflows/TestOutputs/*.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Feature 0047, D-S25: every refusal as the agent read it before the user's row had words of its own. -->
+    <EmbeddedResource Include="Commands/AgentIsTold.txt" LogicalName="AgentIsTold.txt" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Saffron.Core\Saffron.Core.csproj" />
     <ProjectReference Include="..\..\src\Saffron.Yaml\Saffron.Yaml.csproj" />
     <!-- Review of 4a16e1f, item 5: the provider settings tests run against a real SQLite file (AGENTS.md, ADR 0014). -->

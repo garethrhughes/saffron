@@ -127,19 +127,44 @@ public sealed partial class ClaudeCodeProvider : IProvider
         Task.FromResult<IReadOnlyList<ModelInfo>>([new ModelInfo("sonnet", IsDefault: true), new ModelInfo("opus", IsDefault: false), new ModelInfo("haiku", IsDefault: false)]);
 
     /// <summary>The commit message draft's model (feature 0020, AC-4): the smallest the CLI offers.</summary>
-    public string? SmallModelAlias => TitleModelAlias;
+    public string? SmallModelAlias => SmallestModelAlias;
 
-    /// <summary>The model a thread's title call runs on (feature 0029, ADR 0070): the smallest and fastest the CLI offers.</summary>
-    private const string TitleModelAlias = "haiku";
+    /// <summary>The alias of the model a check of this size runs on (feature 0046, AC-9).</summary>
+    public static string AliasOf(ModelSize size) => size switch
+    {
+        ModelSize.Small => SmallestModelAlias,
+        ModelSize.Medium => "sonnet",
+        ModelSize.Large => "opus",
+        _ => throw new ArgumentOutOfRangeException(nameof(size)),
+    };
 
-    /// <summary>The most of a streamed title answer kept when the CLI sends no whole message: far past a title's length.</summary>
-    private const int MostTitleAnswerCharacters = 4096;
+    /// <summary>The model a thread's title call runs on (feature 0029, ADR 0070), and the checker's (feature 0046) unless it asks for a larger one: the smallest and fastest the CLI offers.</summary>
+    private const string SmallestModelAlias = "haiku";
+
+    /// <summary>The most of a streamed title answer kept when the CLI sends no whole message, far past a title's length; and the longest answer of the checker's (feature 0046, AC-8).</summary>
+    private const int MostSmallAnswerCharacters = 4096;
 
     /// <summary>A title call's runtime started a tool, which it is not given.</summary>
     private const string TitleToolCalled = "title_tool_called";
 
     /// <summary>A title call's stream ended with neither a result nor a failure.</summary>
     private const string TitleNoEnd = "title_no_end";
+
+    /// <summary>A file or folder of the call's own couldn't be made, read or written: a full disk, a folder that isn't writable.</summary>
+    private const string TitleIoFailed = "title_io_failed";
+    private const string TitleFailed = "title_failed";
+    private const string CheckIoFailed = "check_io_failed";
+    private const string CheckFailed = "check_failed";
+
+    /// <summary>What else ends a checker's call with no answer (feature 0046): the same two, a second message, one that is too long, none, and one that the provider's own safety declined.</summary>
+    private const string CheckToolCalled = "check_tool_called";
+    private const string CheckNoEnd = "check_no_end";
+    private const string CheckSecondMessage = "check_second_message";
+    private const string CheckAnswerTooLong = "check_answer_too_long";
+    private const string CheckNoMessage = "check_no_message";
+    private const string CheckDeclined = "check_declined";
+
+    private static readonly TurnFailed Declined = new(RunErrorKind.ProviderError, Retryable: false, RetryAfter: null, CheckDeclined);
 
     public IReadOnlyCollection<string> KnownToolNames => SpawnContract.KnownTools;
 
@@ -188,29 +213,29 @@ public sealed partial class ClaudeCodeProvider : IProvider
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(host);
-        PrivateFiles.CreateDirectory(request.WorkingDirectory);
-        TurnRequest turn = new()
+        try
         {
-            RunId = new RunId(Guid.NewGuid().ToString("N")),
-            Session = new NewSession(Guid.NewGuid()),
-            UserMessage = request.Message,
-            ModelAlias = TitleModelAlias,
-            WorkingDirectory = request.WorkingDirectory,
-            ProviderStateDirectory = request.ProviderStateDirectory,
-            Credential = request.Credential,
-            GrantedTools = [],
-            Runtime = request.Runtime,
-            RuntimeUntestedAllowed = request.RuntimeUntestedAllowed,
-            Timeouts = request.Timeouts,
-            Folder = FolderKind.Scratchpad,
-        };
+            return await TitledAsync(request, host, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return new TitleReply(null, TitleIoFailed);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            return new TitleReply(null, TitleFailed);
+        }
+    }
+
+    private async Task<TitleReply> TitledAsync(TitleRequest request, ITurnHost host, CancellationToken cancellationToken)
+    {
         StringBuilder streamed = new();
         string? whole = null;
-        await foreach (ProviderEvent happened in RunTurnAsync(turn, host, new StopOutcome(), cancellationToken, persistSession: false).ConfigureAwait(false))
+        await foreach (ProviderEvent happened in SmallCallAsync(request, SmallestModelAlias, new SmallCall(SystemPrompt: null), host, cancellationToken).ConfigureAwait(false))
         {
             switch (happened)
             {
-                case TextDelta delta when streamed.Length < MostTitleAnswerCharacters:
+                case TextDelta delta when streamed.Length < MostSmallAnswerCharacters:
                     streamed.Append(delta.Text);
                     break;
                 case MessageCompleted completed:
@@ -228,6 +253,134 @@ public sealed partial class ClaudeCodeProvider : IProvider
         }
 
         return new TitleReply(null, TitleNoEnd);
+    }
+
+    /// <summary>
+    /// One question to the checker (feature 0046, AC-9; ADR 0086, point 4): the title call, with Saffron's instructions in place of the CLI's
+    /// system prompt. Stricter in what it takes, since a yes runs a command: exactly one whole message and nothing else. A tool call, a second
+    /// message, one that is too long or one that the provider declined ends the call, and the process with it, with a code.
+    /// </summary>
+    public async Task<CheckReply?> CheckAsync(CheckRequest request, ITurnHost host, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(host);
+        SmallCall call = new(request.Instructions, request.TextCame, EndsWhenDeclined: true);
+        try
+        {
+            return await CheckedAsync(request, call, host, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return new CheckReply(null, CheckIoFailed);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // Only the caller cancels (infosec N-13). The operation's contract: whatever went wrong, the user is asked, and the thread goes on.
+            return new CheckReply(null, CheckFailed);
+        }
+    }
+
+    private async Task<CheckReply> CheckedAsync(CheckRequest request, SmallCall call, ITurnHost host, CancellationToken cancellationToken)
+    {
+        TurnUsage? usage = null;
+        string? answer = null;
+        int messages = 0;
+        int streamed = 0;
+        await foreach (ProviderEvent happened in SmallCallAsync(request, AliasOf(request.Size), call, host, cancellationToken).ConfigureAwait(false))
+        {
+            switch (happened)
+            {
+                case MessageStarted when ++messages > 1:
+                    return Failed(CheckSecondMessage);
+                case TextDelta delta when (streamed += delta.Text.Length) > MostSmallAnswerCharacters:
+                case MessageCompleted { Text.Length: > MostSmallAnswerCharacters }:
+                    return Failed(CheckAnswerTooLong);
+                case MessageCompleted completed:
+                    answer = completed.Text;
+                    break;
+                case ToolCallStarted:
+                    return Failed(CheckToolCalled);
+                case UsageReported reported:
+                    usage = reported.Usage;
+                    break;
+                case TurnFailed failed:
+                    return Failed(failed.Code) with { FailureKind = failed.Kind, AllowanceReturnsAt = failed.RetryAfter };
+                case TurnCompleted:
+                    return answer is null ? Failed(CheckNoMessage) : new CheckReply(answer) { Model = call.Models, Usage = usage };
+                default:
+                    break;
+            }
+        }
+
+        return Failed(CheckNoEnd);
+
+        CheckReply Failed(string code) => new(null, code) { Model = call.Models, Usage = usage };
+    }
+
+    /// <summary>What a title or checker call asks of <see cref="RunTurnAsync"/> beside a turn: no session on disk, and, for the checker, its own system prompt.</summary>
+    /// <param name="TextCame">As <see cref="CheckRequest.TextCame"/>.</param>
+    /// <param name="EndsWhenDeclined">A reply that the provider declined ends the call: the CLI would ask again, perhaps another model, and that answer isn't wanted.</param>
+    private sealed record SmallCall(string? SystemPrompt, Action<string>? TextCame = null, bool EndsWhenDeclined = false)
+    {
+        private readonly StringBuilder _text = new();
+
+        /// <summary>The models the CLI says it used, once its result line came.</summary>
+        public string? Models { get; set; }
+
+        /// <summary>Notes the model's words where they are read: a line that makes no event by itself, before a stall, must not be lost.</summary>
+        public void Note(StreamLine parsed, string line)
+        {
+            string? more = parsed switch
+            {
+                TextDeltaLine { Text.Length: > 0 } delta => delta.Text,
+
+                // The whole message repeats its pieces.
+                AssistantLine { IsFromCli: false, Text.Length: > 0 } whole => _text.ToString().EndsWith(whole.Text, StringComparison.Ordinal) ? null : whole.Text,
+                MessageStopLine => string.Empty,
+                UnparseableLine => TextOfTorn(line),
+                _ => null,
+            };
+            if (TextCame is not null && more is not null)
+            {
+                _text.Append(more.AsSpan(0, Math.Min(more.Length, MostSmallAnswerCharacters - _text.Length)));
+                TextCame(_text.ToString());
+            }
+        }
+
+        /// <summary>What a line that a dying program cut short had of the model's text, near enough to see what it began to say; null when it had none.</summary>
+        private static string? TextOfTorn(string line)
+        {
+            const string Begins = "\"text\":\"";
+            int at = line.LastIndexOf(Begins, StringComparison.Ordinal);
+            string text = at < 0 ? string.Empty : line[(at + Begins.Length)..].Replace("\\\"", "\"", StringComparison.Ordinal);
+            return text.Length == 0 ? null : text;
+        }
+    }
+
+    /// <summary>
+    /// The contract the title and checker calls share (feature 0029, AC-3): the text-only turn, on the small model unless a check asks for a larger one, in the empty folder Core named, with a
+    /// new session id and nothing kept.
+    /// </summary>
+    /// <param name="model">The adapter's alias.</param>
+    private IAsyncEnumerable<ProviderEvent> SmallCallAsync(SmallCallRequest request, string model, SmallCall call, ITurnHost host, CancellationToken cancellationToken)
+    {
+        PrivateFiles.CreateDirectory(request.WorkingDirectory);
+        TurnRequest turn = new()
+        {
+            RunId = new RunId(Guid.NewGuid().ToString("N")),
+            Session = new NewSession(Guid.NewGuid()),
+            UserMessage = request.Message,
+            ModelAlias = model,
+            WorkingDirectory = request.WorkingDirectory,
+            ProviderStateDirectory = request.ProviderStateDirectory,
+            Credential = request.Credential,
+            GrantedTools = [],
+            Runtime = request.Runtime,
+            RuntimeUntestedAllowed = request.RuntimeUntestedAllowed,
+            Timeouts = request.Timeouts,
+            Folder = FolderKind.Scratchpad,
+        };
+        return RunTurnAsync(turn, host, new StopOutcome(), cancellationToken, call);
     }
 
     /// <summary>
@@ -320,9 +473,9 @@ public sealed partial class ClaudeCodeProvider : IProvider
     private string? FindExecutable() =>
         _options.FindExecutable(SpawnContract.ExecutableName, _options.PassThroughEnvironment.GetValueOrDefault(SpawnContract.PathVariable));
 
-    /// <param name="persistSession">False for a title call (feature 0029): the CLI keeps no session on disk.</param>
+    /// <param name="small">For a title call (feature 0029) or the checker's (feature 0046): the CLI keeps no session on disk. Null for a turn.</param>
     private async IAsyncEnumerable<ProviderEvent> RunTurnAsync(
-        TurnRequest request, ITurnHost host, StopOutcome stop, [EnumeratorCancellation] CancellationToken cancellationToken, bool persistSession = true)
+        TurnRequest request, ITurnHost host, StopOutcome stop, [EnumeratorCancellation] CancellationToken cancellationToken, SmallCall? small = null)
     {
         long spawnedAt = Stopwatch.GetTimestamp();
         string expectedSession = request.Session is ResumeSession resumed ? resumed.Handle : SpawnContract.SessionId((NewSession)request.Session);
@@ -377,7 +530,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
             host.NoteRuntimeStubs(CliLeftovers.Stubs(leftovers, request.WorkingDirectory));
         }
 
-        (IChildProcess? process, BridgeRun? bridge, TurnFailed? refused) = Launch(request, pin, found, host, tool, persistSession);
+        (IChildProcess? process, BridgeRun? bridge, TurnFailed? refused) = Launch(request, pin, found, host, tool, small);
         if (process is null)
         {
             TidyLeftovers(request, leftovers);
@@ -482,7 +635,9 @@ public sealed partial class ClaudeCodeProvider : IProvider
                     break;
                 }
 
-                switch (StreamLineParser.Parse(line))
+                StreamLine parsed = StreamLineParser.Parse(line);
+                small?.Note(parsed, line);
+                switch (parsed)
                 {
                     case InitLine init:
                         string? mismatch = InitVerifier.FirstMismatch(init, request.WorkingDirectory, expectedSession, SpawnContract.CliToolsFor(request.GrantedTools, request.OutputSchema is not null), connections);
@@ -526,6 +681,9 @@ public sealed partial class ClaudeCodeProvider : IProvider
                     case MessageStartLine or TextDeltaLine or MessageStopLine or AssistantLine or ToolResultLine or ResultLine when !verified:
                         // Nothing before a verified init is shown to the user (section 2.2).
                         failure = new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "init_missing");
+                        break;
+                    case DeclinedLine when small is { EndsWhenDeclined: true }:
+                        failure = Declined;
                         break;
                     case MessageStartLine:
                         messageOpen = true;
@@ -581,7 +739,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                             string loggedName = ToolNames.ForLog(name, KnownToolNames);
                             open.Add(new OpenCall(use.Id, name, loggedName, verdict, FolderToolPolicy.ListsPaths(name, inputJson), inputJson != use.InputJson ? inputJson : null, _time.GetTimestamp()));
                             ToolCallSeen(_logger, loggedName, effect, verdict, inputJson.Length);
-                            yield return new ToolCallStarted(use.Id, name, effect, target, inputJson, verdict);
+                            yield return new ToolCallStarted(use.Id, name, effect, target, inputJson, verdict) { Filter = isConnection ? null : FolderToolPolicy.FilterIn(name, use.InputJson, inputJson, target) };
                         }
 
                         break;
@@ -662,8 +820,13 @@ public sealed partial class ClaudeCodeProvider : IProvider
                         break;
                     case ResultLine result:
                         resultSeen = true;
+                        if (small is not null)
+                        {
+                            small.Models = result.Models;
+                        }
+
                         yield return new UsageReported(result.Usage);
-                        ProviderEvent end = ResultMapping.Map(result, cliError, limitResetsAt);
+                        ProviderEvent end = result.WasDeclined && small is { EndsWhenDeclined: true } ? Declined : ResultMapping.Map(result, cliError, limitResetsAt);
                         if (end is TurnCompleted && request.OutputSchema is not null && result.StructuredOutput is string returned)
                         {
                             // Core judges it (feature 0008, section 1); the adapter only passes it on.
@@ -718,7 +881,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
             // Section 7.2: what the CLI started is noted before it is reaped, so a re-parented one is found after.
             tree?.Remember();
-            if (await StopAsync(process, read, resultSeen, interrupt, killReason, spawnedAt, new OpenCalls(open, FolderPolicy.For(request), tool), tree).ConfigureAwait(false))
+            if (await StopAsync(process, read, resultSeen, interrupt, killReason, spawnedAt, new OpenCalls(open, FolderPolicy.For(request), tool), tree, small).ConfigureAwait(false))
             {
                 breached = true;
                 stop.Breached = true;
@@ -837,7 +1000,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// Starts the pinned target, never a name found on PATH (R-020), re-checked immediately before the start
     /// (section 2.3). A changed or refused program ends the turn RuntimeNotTrusted with no process started.
     /// </summary>
-    private (IChildProcess? Process, BridgeRun? Bridge, TurnFailed? Refused) Launch(TurnRequest request, RuntimePin pin, SecretFound credential, ITurnHost host, PermissionTool? tool, bool persistSession)
+    private (IChildProcess? Process, BridgeRun? Bridge, TurnFailed? Refused) Launch(TurnRequest request, RuntimePin pin, SecretFound credential, ITurnHost host, PermissionTool? tool, SmallCall? small)
     {
         static (IChildProcess?, BridgeRun?, TurnFailed?) Refuse(RunErrorKind kind, string code) => (null, null, new TurnFailed(kind, Retryable: false, RetryAfter: null, code));
 
@@ -902,7 +1065,8 @@ public sealed partial class ClaudeCodeProvider : IProvider
         try
         {
             return (_launcher.Start(SpawnContract.Turn(
-                pin, request, _options.PassThroughEnvironment, credential.Value.Reveal(), launch, _options.DataDirectory ?? throw new InvalidOperationException("Checked at the turn's start."), persistSession)), run, null);
+                pin, request, _options.PassThroughEnvironment, credential.Value.Reveal(), launch, _options.DataDirectory ?? throw new InvalidOperationException("Checked at the turn's start."),
+                persistSession: small is null, small?.SystemPrompt)), run, null);
         }
         catch (Win32Exception failure) when (failure.NativeErrorCode is E2Big or ErrorFilenameExcedRange)
         {
@@ -1078,7 +1242,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// Whatever is still alive at the end is killed with its tree.
     /// </summary>
     /// <returns>True when a line read while the CLI answered the interrupt showed a call that ran outside the policy.</returns>
-    private async Task<bool> StopAsync(IChildProcess process, Task<string?>? read, bool resultSeen, bool interrupt, string killReason, long spawnedAt, OpenCalls? calls = null, ProcessTree? tree = null)
+    private async Task<bool> StopAsync(IChildProcess process, Task<string?>? read, bool resultSeen, bool interrupt, string killReason, long spawnedAt, OpenCalls? calls = null, ProcessTree? tree = null, SmallCall? small = null)
     {
         // Each wait's end is fixed before the act it follows, so the wait is measured from the act.
         bool graceful = resultSeen;
@@ -1089,7 +1253,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
             try
             {
                 await process.WriteLineAsync(SpawnContract.InterruptLine("saffron-stop"), CancellationToken.None).ConfigureAwait(false);
-                (graceful, breach) = await ResultWithinAsync(process, read, interruptEnds, calls).ConfigureAwait(false);
+                (graceful, breach) = await ResultWithinAsync(process, read, interruptEnds, calls, small).ConfigureAwait(false);
                 if (breach)
                 {
                     // A call ran outside the policy: killed at once, not left to exit.
@@ -1131,7 +1295,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// Reads on until the CLI's result for the interrupted turn, the end of its output, or the deadline. A tool
     /// result read on the way goes through the tripwire (the review): a breach ends the wait at once.
     /// </summary>
-    private async Task<(bool Graceful, bool Breach)> ResultWithinAsync(IChildProcess process, Task<string?>? read, long deadline, OpenCalls? calls)
+    private async Task<(bool Graceful, bool Breach)> ResultWithinAsync(IChildProcess process, Task<string?>? read, long deadline, OpenCalls? calls, SmallCall? small)
     {
         while (true)
         {
@@ -1147,7 +1311,9 @@ public sealed partial class ClaudeCodeProvider : IProvider
                 return (true, false);
             }
 
-            switch (StreamLineParser.Parse(line))
+            StreamLine parsed = StreamLineParser.Parse(line);
+            small?.Note(parsed, line);
+            switch (parsed)
             {
                 case ResultLine:
                     return (true, false);

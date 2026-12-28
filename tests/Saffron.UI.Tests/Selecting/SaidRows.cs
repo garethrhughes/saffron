@@ -37,6 +37,15 @@ internal static class SaidRows
             MoreWaiting = 2,
         }),
         ["network"] = () => Approval(Command(50) with { Offer = ApprovalOfferKind.Network, Reason = "I need the list." }),
+        ["network with nothing to say"] = () => Approval(Command(50) with { Offer = ApprovalOfferKind.Network }),
+        ["network of a workflow that reaches sockets"] = () => Approval(Command(50) with
+        {
+            Offer = ApprovalOfferKind.Network,
+            ReachesAbstractSockets = true,
+            Reason = "I need\nthe list.",
+            Source = new RunCommandSource("test", AgentOrigin.Project),
+            StartFolder = "src/app",
+        }),
         ["connection"] = () => Approval(Connection(50)),
         ["connection with much to read"] = () => Approval(MuchToRead(50)),
         ["connection that describes nothing"] = () => Approval(MuchToRead(50) with { Connection = MuchToRead(50).Connection! with { Description = "", DescriptionMarks = [], Takes = null } }),
@@ -44,6 +53,8 @@ internal static class SaidRows
         ["gate that opens files"] = () => Question(Gate(50), opens: true),
         ["gate of commands"] = () => Question(Commands(50)),
         ["gate of a check"] = () => Question(Gate(50) with { Kind = GateCardKind.CheckFailsBefore, CheckOrigin = ProjectCommandOrigin.Detected }),
+        ["gate of a check with its line"] = () => Question(Check(50)),
+        ["gate of a check that said nothing"] = () => Question(Check(50) with { Shown = [] }),
         ["rounds"] = () => Question(new RoundsCard(50, 3, "reviewer")),
         ["blocked"] = () => Blocked(),
         ["failure"] = () => new FailureCardRow(new FailureCard(RunErrorKind.OutputInvalid, CanRetry: true, null, 3), "The reply didn't match.\nThree calls finished.", () => Task.CompletedTask, () => Task.CompletedTask, new CommunityToolkit.Mvvm.Input.RelayCommand(() => { })),
@@ -67,6 +78,10 @@ internal static class SaidRows
         ["long running step"] = () => new StepHeaderRow(new StepHeaderItem(1, 1, "build", "agent-" + string.Concat(Enumerable.Repeat("wmw", 20)), string.Empty)) { IsRunning = true },
         ["failed step"] = () => new StepHeaderRow(new StepHeaderItem(1, 2, "build", "developer", string.Empty, StepOutcome.Failed)),
         ["running step"] = () => new StepHeaderRow(new StepHeaderItem(1, 1, "build", "developer", "opus")) { IsRunning = true },
+        ["search"] = () => new StepHeaderRow(Search(null)) { IsRunning = true },
+        ["search that found some"] = () => new StepHeaderRow(Search(2)),
+        ["search that found none"] = () => new StepHeaderRow(Search(0)),
+        ["search that found no check"] = () => new StepHeaderRow(Search(1) with { Outcome = StepOutcome.Failed }),
         ["returned"] = () => new ReturnedRow(new ReturnedItem(1, Fields, "{\n  \"a\": 1\n}")),
         ["returned that opens files"] = () => new ReturnedRow(new ReturnedItem(1, Fields, "{}"), openPath: _ => { }),
         ["returned as JSON"] = () =>
@@ -105,6 +120,15 @@ internal static class SaidRows
         Kind = GateCardKind.ProjectCommands,
         Commands = [new CommandToAccept("build", "dotnet build", ProjectCommandOrigin.Repository), new CommandToAccept("test", "npm test\n--all", ProjectCommandOrigin.Agent) { ShadowedBy = ProjectCommandOrigin.Repository }],
     };
+
+    public static GateCard Check(long seq) => new(seq, "test", [new ReturnedField("tail", ReturnedValueKind.List, ["one failed", "", "2 passed"], Note: "And 5 earlier lines.")], [GateAnswers.Accept])
+    {
+        Kind = GateCardKind.CheckFailsBefore,
+        CheckOrigin = ProjectCommandOrigin.Detected,
+        CheckLine = "npm test \\u{202E}",
+    };
+
+    private static StepHeaderItem Search(int? found) => new(1, 0, "commands", "command-finder", "haiku", found is null ? StepOutcome.None : StepOutcome.Done) { Search = new CommandSearch(found) };
 
     public static ApprovalCardRow Approval(ApprovalCard card) => new(card, (_, _) => Task.CompletedTask, new TestKeyboard());
 

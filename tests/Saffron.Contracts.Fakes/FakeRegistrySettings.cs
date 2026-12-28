@@ -3,8 +3,8 @@ using Saffron.Contracts.Sandbox;
 namespace Saffron.Contracts.Fakes;
 
 /// <summary>
-/// The package registries list for the fixtures (feature 0025): on, with two entries, so the Providers page draws the
-/// placeholder card (DQ-234). The switch, Remove and Add change it in memory.
+/// The package registries list for the fixtures (feature 0025; Settings, Sandbox): on, with two entries of Saffron's own until <see cref="Set"/> gives others.
+/// The switch, Remove and Add change it in memory.
 /// </summary>
 public sealed class FakeRegistrySettings : IRegistrySettings
 {
@@ -12,6 +12,17 @@ public sealed class FakeRegistrySettings : IRegistrySettings
     private readonly List<string> _entries = ["registry.npmjs.org", "api.nuget.org"];
     private bool _on = true;
     private bool _changed;
+
+    /// <summary>The user's own list, as one that has changed Saffron's.</summary>
+    public void Set(params string[] entries)
+    {
+        lock (_gate)
+        {
+            _changed = true;
+            _entries.Clear();
+            _entries.AddRange(entries);
+        }
+    }
 
     public Task<RegistrySettingsList> ReadAsync(CancellationToken cancellationToken) => Task.FromResult(List());
 

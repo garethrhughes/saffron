@@ -66,19 +66,31 @@ internal static class CardTexts
     public const int Why = 17;
     public const int AcceptGives = 18;
     public const int ThreadGives = 19;
-    public const int Command = 20;
-    public const int StartFolder = 21;
-    public const int Source = 22;
+    public const int Source = 20;
+    public const int Command = 21;
+    public const int StartFolder = 22;
     public const int Lead = 23;
     public const int Reason = 24;
-    public const int Rule = 25;
-    public const int Allowance = 26;
-    public const int SaidLabel = 27;
-    public const int Said = 28;
-    public const int Body = 29;
+    public const int ReachesLead = 25;
 
-    /// <summary>The first of the shown fields' (<see cref="ReturnedTexts"/>); what is under them has its places after all there can be.</summary>
-    public const int Fields = 32;
+    /// <summary>The first of what the network reaches, and the first place after them.</summary>
+    public const int Reaches = 26;
+    public const int ReachesEnd = 40;
+    public const int Rule = 41;
+    public const int Allowance = 42;
+    public const int SaidLabel = 43;
+    public const int Said = 44;
+    public const int Body = 45;
+    public const int CheckSource = 46;
+    public const int CheckLine = 47;
+    public const int LastLinesTitle = 48;
+    public const int LastLines = 49;
+
+    /// <summary>The first of the shown fields' (<see cref="ReturnedTexts"/>), or of the commands to accept (<see cref="CommandTexts"/>); what is under them has its places after all there can be.</summary>
+    public const int Fields = 64;
+
+    // The dot before each thing the network reaches, which is drawn as a shape.
+    private const string Point = "\u2022 ";
 
     private const int UnderFields = ReturnedTexts.Most;
     public const int Hint = UnderFields;
@@ -101,13 +113,20 @@ internal static class CardTexts
             }
             else
             {
-                parts.Add(new RowPart(Command, row.Command, "\n\n") { IsLiteral = true, HasLines = true, IsCode = true, MayHoldCodes = row.Card.InputMayHoldCodes });
+                parts.AddFromOutside(Source, row.SourceSentence)
+                    .Add(new RowPart(Command, row.Command, "\n\n") { IsLiteral = true, HasLines = true, IsCode = true, MayHoldCodes = row.Card.InputMayHoldCodes });
             }
 
-            return parts.AddFromOutside(StartFolder, row.StartFolderLine)
-                .AddFromOutside(Source, row.SourceSentence)
+            parts.AddFromOutside(StartFolder, row.StartFolderLine)
                 .Add(Lead, row.Lead)
                 .AddFromOutside(Reason, row.Body)
+                .Add(ReachesLead, row.ReachesLead);
+            for (int index = 0; index < row.Reaches.Count; index++)
+            {
+                parts.Add(new RowPart(Reaches + index, row.Reaches[index], (index == 0 ? "\n\n" : "\n") + Point));
+            }
+
+            return parts.Add(ReachesEnd, row.ReachesEnd)
                 .Add(Rule, row.RuleSentence)
                 .Add(Allowance, row.AllowanceSentence)
                 .Add(new RowPart(Held, held ?? string.Empty, "\n\n") { ComesAndGoes = true })
@@ -129,6 +148,11 @@ internal static class CardTexts
             }
 
             parts.Add(Body, row.Body);
+            if (row is GateCardRow { HasCommands: true } gate)
+            {
+                CommandTexts.Add(parts, gate);
+            }
+
             ReturnedTexts.Add(parts, row.Fields, Fields, FieldsRoom(width));
             return parts.Add(Hint, (row as GateCardRow)?.Hint)
                 .Add(new RowPart(Problem, problem ?? string.Empty, "\n\n") { ComesAndGoes = true })
@@ -190,6 +214,44 @@ internal static class CardTexts
                 parts.Add(heading, says).Add(new RowPart(heading + 1, text.Text, "\n") { IsLiteral = true, HasLines = true, IsCode = isCode, MayHoldCodes = true });
             }
         }
+    }
+}
+
+/// <summary>The text of the commands a question's card shows (feature 0047, round D): the check that failed with its last lines, or the ones to accept, by where they came from.</summary>
+internal static class CommandTexts
+{
+    private const string FurtherIn = "  ";
+
+    public static void Add(SaidParts parts, GateCardRow row)
+    {
+        parts.Add(CardTexts.CheckSource, row.CheckSource)
+            .Add(new RowPart(CardTexts.CheckLine, row.CheckLine, "\n\n") { IsLiteral = true, HasLines = true, IsCode = true, MayHoldCodes = true })
+            .Add(CardTexts.LastLinesTitle, row.LastLinesTitle)
+            .Add(new RowPart(CardTexts.LastLines, row.LastLines, "\n") { IsLiteral = true, HasLines = true, IsCode = true, MayHoldCodes = true })
+            .AddAll(ToAccept(row));
+    }
+
+    // One place after the other from CardTexts.Fields: the view makes a label for each, in this order.
+    private static List<RowPart> ToAccept(GateCardRow row)
+    {
+        List<RowPart> all = [];
+        foreach (CommandGroup group in row.Groups)
+        {
+            Next(id => new RowPart(id, group.Source, "\n\n"));
+            foreach (CommandToAcceptRow command in group.Commands)
+            {
+                Next(id => new RowPart(id, command.Name, "\n") { IsLiteral = true, IsCode = true, HasLines = true, MayHoldCodes = command.MayHoldCodes });
+                Next(id => new RowPart(id, command.Line, SaidParts.Beside, FurtherIn) { IsLiteral = true, IsCode = true, HasLines = true, MayHoldCodes = command.MayHoldCodes });
+                if (command.Note is { } note)
+                {
+                    Next(id => new RowPart(id, note, "\n", FurtherIn));
+                }
+            }
+        }
+
+        return all;
+
+        void Next(Func<int, RowPart> part) => all.Add(part(CardTexts.Fields + all.Count));
     }
 }
 
@@ -299,6 +361,9 @@ internal static class DividerTexts
     public const int LoopEnd = 4;
     public const int Working = 5;
 
+    /// <summary>What it means that a search for commands found none.</summary>
+    public const int StepNote = 6;
+
     private const double WordsSize = 12;
     private const double MonoSize = 11;
 
@@ -326,7 +391,7 @@ internal static class DividerTexts
     public static RowText Of(StepHeaderRow row, double width)
     {
         string outcome = row.OutcomeWord, loopEnd = row.HasOutcome ? row.LoopEndText : string.Empty, working = row.ShowsWorking ? RunSentences.Working : string.Empty;
-        string label = row.StepLabel;
+        (string label, string note) = (row.StepLabel, row.Note);
         return new RowText(RowShape.Block, () =>
         {
             double beside = Letters(outcome) + Letters(working) + Metrics.StepHeader.CrossSize + (2 * Metrics.StepHeader.Gap)
@@ -336,7 +401,7 @@ internal static class DividerTexts
             double room = all - Letters(loopEnd);
             string model = width <= 0 ? row.Model : DrawnCells.CutEnd(row.Model, ToolTargets.CharactersThatFit(Math.Max(1, room / 2), MonoSize));
             string agent = width <= 0 ? row.Agent : DrawnLetters.CutEnd(row.Agent, Math.Max(1, room - Cells(model)), AgentSize, isBold: true);
-            return new SaidParts().AddBeside(Words, label).AddBeside(More, agent).AddBeside(Third, model).AddBeside(Outcome, outcome).AddBeside(LoopEnd, loopEnd).AddBeside(Working, working).All;
+            return new SaidParts().AddBeside(Words, label).AddBeside(More, agent).AddBeside(Third, model).AddBeside(Outcome, outcome).AddBeside(LoopEnd, loopEnd).AddBeside(Working, working).AddUnder(StepNote, note).All;
         });
     }
 

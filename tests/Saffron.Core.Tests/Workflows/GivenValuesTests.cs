@@ -63,7 +63,7 @@ public sealed class GivenValuesTests
         GivenValues.PassedOverMark(null, "fixer").ShouldBe(GivenValues.PassedOverOutsideARound);
     }
 
-    // --- Feature 0034, AC-11: in a loop inside a loop the mark gives every round, innermost first (DQ-241, provisional)
+    // --- Feature 0034, AC-11: in a loop inside a loop the mark gives every round, innermost first (DQ-241)
 
     [Fact]
     public void A_step_in_a_loop_inside_a_loop_is_in_both_loops_innermost_first()

@@ -51,32 +51,18 @@ public static partial class CommandAllowances
         ThreadAllowance result = ThreadAllowance.Reading;
         for (int index = 0; index < parts.Count; index++)
         {
-            if (WithoutTimeout(parts[index]) is not { Count: > 0 } words || !IsProgramName(words[0]))
+            if (PartOf(parts[index], systemProgram) is not { } part)
             {
                 return null;
             }
 
-            bool underTimeout = words.Count != parts[index].Count;
-            if (underTimeout && !systemProgram(Timeout))
-            {
-                return null;
-            }
-
-            string program = words[0].Text;
-            IReadOnlyList<ShellWord> arguments = [.. words.Skip(1)];
-            if (arguments.Any(argument => ReachesOutside(argument) || NamesADevice(Tidy(argument.Text)) || NamesAProcessRoot(Tidy(argument.Text))))
-            {
-                return null;
-            }
-
-            if (index == 0 && BuildArguments.Accepts(program, arguments))
+            if (index == 0 && BuildArguments.Accepts(part.Program, part.Arguments))
             {
                 result = ThreadAllowance.BuildsAndTests;
                 continue;
             }
 
-            if (!ReadingPrograms.TryGetValue(program, out Func<IReadOnlyList<ShellWord>, bool>? accepts) || !accepts(arguments)
-                || ((underTimeout || !Builtins.Contains(program)) && !systemProgram(program)))
+            if (!IsReading(part, systemProgram))
             {
                 return null;
             }
@@ -84,6 +70,36 @@ public static partial class CommandAllowances
 
         return result;
     }
+
+    /// <summary>One part of a command as its program and arguments, with a leading <c>timeout</c> taken off.</summary>
+    internal sealed record CommandPart(string Program, IReadOnlyList<ShellWord> Arguments, bool UnderTimeout);
+
+    /// <summary>
+    /// The part, or null when its program isn't a plain name, its <c>timeout</c> isn't the listed form, or an argument reaches outside
+    /// the folder by a glob, a device or another process's view. Shared with <see cref="NetworkCommand"/>.
+    /// </summary>
+    internal static CommandPart? PartOf(IReadOnlyList<ShellWord> part, Func<string, bool> systemProgram)
+    {
+        if (WithoutTimeout(part) is not { Count: > 0 } words || !IsProgramName(words[0]))
+        {
+            return null;
+        }
+
+        bool underTimeout = words.Count != part.Count;
+        if (underTimeout && !systemProgram(Timeout))
+        {
+            return null;
+        }
+
+        IReadOnlyList<ShellWord> arguments = [.. words.Skip(1)];
+        return arguments.Any(argument => ReachesOutside(argument) || NamesADevice(Tidy(argument.Text)) || NamesAProcessRoot(Tidy(argument.Text)))
+            ? null
+            : new CommandPart(words[0].Text, arguments, underTimeout);
+    }
+
+    /// <summary>Whether <paramref name="part"/> is a listed reading program, the system's own or a builtin, in a listed form.</summary>
+    internal static bool IsReading(CommandPart part, Func<string, bool> systemProgram) =>
+        IsReading(part.Program, part.Arguments) && ((!part.UnderTimeout && Builtins.Contains(part.Program)) || systemProgram(part.Program));
 
     /// <summary>Whether <paramref name="program"/> is a listed reading program and <paramref name="arguments"/> a listed form of it, by their text alone (issue #35: the git guard's question, not an allowance).</summary>
     internal static bool IsReading(string program, IReadOnlyList<ShellWord> arguments) =>

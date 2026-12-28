@@ -141,6 +141,9 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
             TextButton(TextButtonKind.SmallGhostDanger, null, palette.Danger, palette),
             TextButton(TextButtonKind.SmallGhost, null, palette.TitleInk, palette, border: Transparent),
             TextButton(TextButtonKind.SmallFilled, Hex(palette.Primary), palette.PrimaryFg, palette, border: Hex(palette.Primary)),
+            TextButton(TextButtonKind.TinyRaised, Hex(palette.SurfaceRaised), palette.TitleInk, palette),
+            TextButton(TextButtonKind.TinyGhost, null, palette.TitleInk, palette, border: Transparent),
+            TextButton(TextButtonKind.TinyFilled, Hex(palette.Primary), palette.PrimaryFg, palette, border: Hex(palette.Primary)),
         ],
         Fields:
         [
@@ -235,10 +238,11 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
     {
         ButtonStateColours colours = ButtonStates.ColoursOf(ButtonStates.KindOf(kind), palette);
         bool small = kind is TextButtonKind.SmallRaised or TextButtonKind.SmallGhostDanger or TextButtonKind.SmallGhost or TextButtonKind.SmallFilled;
+        bool tiny = kind is TextButtonKind.TinyRaised or TextButtonKind.TinyGhost or TextButtonKind.TinyFilled;
         return new Gtk4TextButtonStyle(
             ButtonStates.ClassOf(kind),
-            small ? Metrics.TextButton.SmallPaddingVertical : Metrics.TextButton.PaddingVertical,
-            small ? Metrics.TextButton.SmallPaddingHorizontal : Metrics.TextButton.PaddingHorizontal, Metrics.TextButton.Radius, Metrics.TextButton.Border,
+            tiny ? Metrics.TextButton.TinyPaddingVertical : small ? Metrics.TextButton.SmallPaddingVertical : Metrics.TextButton.PaddingVertical,
+            tiny ? Metrics.TextButton.TinyPaddingHorizontal : small ? Metrics.TextButton.SmallPaddingHorizontal : Metrics.TextButton.PaddingHorizontal, Metrics.TextButton.Radius, Metrics.TextButton.Border,
             BorderHex: border ?? Hex(palette.BorderColor), FillHex: fillHex, InkHex: Hex(ink), LabelLineHeight: Factor(InheritedLineHeight),
             HoverColour: Css(colours.Hover), PressColour: Css(colours.Pressed));
     }

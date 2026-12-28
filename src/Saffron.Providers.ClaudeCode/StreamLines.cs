@@ -43,6 +43,12 @@ public sealed record TextDeltaLine(string Text) : StreamLine;
 public sealed record MessageStopLine : StreamLine;
 
 /// <summary>
+/// The provider's own safety declined the reply (feature 0046): the message's <c>stop_reason</c> is <c>refusal</c>, or the CLI says that it goes over to another
+/// model because of one, or has none to go to. After the first refusal 2.1.355 asks the same model again, and after the next another one.
+/// </summary>
+public sealed record DeclinedLine : StreamLine;
+
+/// <summary>
 /// A whole content block as the CLI records it. <paramref name="Error"/> is the line's <c>error</c> field, which the
 /// CLI sets on a line it wrote itself to describe a failure; <paramref name="IsSynthetic"/> says the CLI wrote the
 /// line (<c>model: "&lt;synthetic&gt;"</c> or <c>is_api_error_message</c>). The text of such a line is the CLI's
@@ -72,7 +78,14 @@ public sealed record RateLimitLine(LimitState State, DateTimeOffset? ResetsAt) :
 
 /// <param name="Text">The <c>result</c> text. Read only to recognise "Not logged in"; never shown or logged.</param>
 /// <param name="StructuredOutput">The <c>structured_output</c> object's raw JSON, on a turn given <c>--json-schema</c> (V3b-1); never logged.</param>
-public sealed record ResultLine(bool IsError, int? ApiErrorStatus, string? Text, TurnUsage Usage, string? StructuredOutput = null) : StreamLine;
+public sealed record ResultLine(bool IsError, int? ApiErrorStatus, string? Text, TurnUsage Usage, string? StructuredOutput = null) : StreamLine
+{
+    /// <summary>The models <c>modelUsage</c> names, joined (feature 0046, AC-21); null when it names none.</summary>
+    public string? Models { get; init; }
+
+    /// <summary>The provider's own safety declined the last reply (<see cref="DeclinedLine"/>), as its <c>stop_reason</c> says.</summary>
+    public bool WasDeclined { get; init; }
+}
 
 /// <summary>A line the adapter has no use for: an unknown type, a status, a control response.</summary>
 public sealed record OtherLine : StreamLine;
@@ -110,6 +123,7 @@ public static class StreamLineParser
             return Text(root, "type") switch
             {
                 "system" when Text(root, "subtype") == "init" => Init(root),
+                "system" when Text(root, "subtype") is "model_refusal_fallback" or "model_refusal_no_fallback" => new DeclinedLine(),
                 "stream_event" => StreamEvent(root),
                 "assistant" => Assistant(root),
                 "user" => User(root),
@@ -212,6 +226,8 @@ public static class StreamLineParser
                 return new MessageStartLine();
             case "message_stop":
                 return new MessageStopLine();
+            case "message_delta" when inner.TryGetProperty("delta", out JsonElement ending) && ending.ValueKind == JsonValueKind.Object && Text(ending, "stop_reason") == "refusal":
+                return new DeclinedLine();
             case "content_block_delta":
                 if (inner.TryGetProperty("delta", out JsonElement delta) && delta.ValueKind == JsonValueKind.Object && Text(delta, "type") == "text_delta")
                 {
@@ -460,7 +476,10 @@ public static class StreamLineParser
             input, output, cacheRead, cacheWrite,
             TimeSpan.FromMilliseconds(Number(root, "duration_ms") ?? 0), TimeSpan.FromMilliseconds(Number(root, "duration_api_ms") ?? 0));
         string? structured = root.TryGetProperty("structured_output", out JsonElement returned) && returned.ValueKind != JsonValueKind.Null ? returned.GetRawText() : null;
-        return new ResultLine(isError.GetBoolean(), (int?)Number(root, "api_error_status"), Text(root, "result"), counts, structured);
+        string models = root.TryGetProperty("modelUsage", out JsonElement used) && used.ValueKind == JsonValueKind.Object
+            ? string.Join(", ", used.EnumerateObject().Select(model => model.Name))
+            : string.Empty;
+        return new ResultLine(isError.GetBoolean(), (int?)Number(root, "api_error_status"), Text(root, "result"), counts, structured) { Models = models.Length > 0 ? models : null, WasDeclined = Text(root, "stop_reason") == "refusal" };
     }
 
     private static string? Text(JsonElement element, string name) =>

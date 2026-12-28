@@ -41,6 +41,10 @@ public sealed partial class TranscriptRowTemplate
         private readonly VerticalStackLayout _saidPart;
         private readonly Border _fieldsBox;
         private readonly VerticalStackLayout _fields = new() { Spacing = 0 };
+        private readonly ContentView _commandsPlace = new() { IsVisible = false };
+        private CommandsPart? _commands;
+        private readonly SelectableLabel _body;
+        private readonly SelectableLabel _hint;
         private readonly StatusMark _mark;
         private readonly WrapRow _buttons;
         private readonly Grid _takenOverLine = new()
@@ -74,8 +78,8 @@ public sealed partial class TranscriptRowTemplate
             heading.Add(mark, 0, 0);
             heading.Add(title, 1, 0);
 
-            SelectableLabel body = Part(CardTexts.Body, Said(TextStyles.ThreadText, "Color.TextPrimary"));
-            DesignId.SetId(body, QuestionBodyId);
+            _body = Part(CardTexts.Body, Said(TextStyles.ThreadText, "Color.TextPrimary"));
+            DesignId.SetId(_body, QuestionBodyId);
 
             Drawn(CardTexts.Said, _said.Body);
             _saidPart = SaidPart(_said, Drawn(CardTexts.SaidLabel, Said(TextStyles.Mono11, "Color.TextSecondary")));
@@ -93,7 +97,7 @@ public sealed partial class TranscriptRowTemplate
             Label problem = Part(CardTexts.Problem, Said(TextStyles.CaptionWrap, "Color.Danger"));
 
             // ThreadCards: where Request changes goes, 12px secondary, under the fields.
-            Label hint = Part(CardTexts.Hint, Said(TextStyles.CaptionWrap, "Color.TextSecondary"));
+            _hint = Part(CardTexts.Hint, Said(TextStyles.CaptionWrap, "Color.TextSecondary"));
 
             _filler = Drawn(CardTexts.Paused, Said(TextStyles.Caption, "Color.TextSecondary"));
             _filler.HorizontalTextAlignment = TextAlignment.End;
@@ -108,14 +112,14 @@ public sealed partial class TranscriptRowTemplate
             _takenOverLine.Add(info, 0, 0);
             _takenOverLine.Add(takenOver, 1, 0);
 
-            View[] questioned = [_saidPart, body, _fieldsBox, hint];
+            View[] questioned = [_saidPart, _body, _commandsPlace, _fieldsBox, _hint];
             _watch = new CardWatch(this, () => questioned, _buttons);
             _card = new StopWithOthers();
             _held = new HeldLine(this, _watch, _card, text => Drawn(CardTexts.Held, text));
             _card.StrokeThickness = Metrics.ApprovalCard.Border;
             _card.StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.Radius };
             _card.Padding = Metrics.ApprovalCard.Padding;
-            _card.Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _saidPart, body, _fieldsBox, hint, problem, _held, _buttons, _takenOverLine } };
+            _card.Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _saidPart, _body, _commandsPlace, _fieldsBox, _hint, problem, _held, _buttons, _takenOverLine } };
             _card.SetDynamicResource(Border.StrokeProperty, "Color.Accent");
             _card.SetDynamicResource(BackgroundColorProperty, "Color.Surface");
             AutomationProperties.SetIsInAccessibleTree(_card, true);
@@ -156,10 +160,19 @@ public sealed partial class TranscriptRowTemplate
             _watch.Follow(row.Sight, holds: row.OutOfView is not null, row.Presses, row.Time, row.Restart);
             SemanticProperties.SetDescription(_card, row.AccessibleName);
             _mark.Margin = row is GateCardRow ? Metrics.QuestionCard.GateMarkMargin : Metrics.ApprovalCard.MarkMargin;
+            _hint.SetDynamicResource(StyleProperty, row is GateCardRow { Card.Kind: GateCardKind.ProjectCommands } ? TextStyles.CaptionLoose : TextStyles.CaptionWrap);
+            List<SelectableLabel> texts = [];
+            _commandsPlace.IsVisible = row is GateCardRow { HasCommands: true };
+            if (row is GateCardRow { HasCommands: true } gate)
+            {
+                _commandsPlace.Content = _commands ??= new CommandsPart(Drawn);
+                _commands.Show(gate, texts);
+            }
+
+            _body.SetDynamicResource(StyleProperty, row is GateCardRow { HasCommands: true } ? TextStyles.BodyLoose : TextStyles.ThreadText);
             MarkedText? said = (row as RoundsCardRow)?.Said;
             _said.Show(string.Empty, said ?? MarkedText.Empty, RunSentences.WhatItSaid, string.Empty, copy: null);
             _saidPart.IsVisible = said is not null;
-            List<SelectableLabel> texts = [];
             for (int index = 0; index < row.Fields.Count; index++)
             {
                 if (index > 0)
@@ -262,34 +275,6 @@ public sealed partial class TranscriptRowTemplate
             };
             drawn.Command = button.Command;
             return (drawn, spinner);
-        }
-
-        /// <summary>
-        /// Approve and Stop (ThreadCards): a 1px clear border (drawn as 1 more padding), padding 6 by 12, 13px medium, on
-        /// <paramref name="fill"/> or none.
-        /// </summary>
-        private static ContentButton BorderlessButton(string text, ActivityIndicator spinner, ButtonVariant variant, string ink, string? fill)
-        {
-            Label label = new() { Text = text, VerticalOptions = LayoutOptions.Center };
-            label.SetDynamicResource(StyleProperty, TextStyles.BodyMedium);
-            label.SetDynamicResource(Label.TextColorProperty, ink);
-            spinner.SetDynamicResource(ActivityIndicator.ColorProperty, ink);
-            Border face = new()
-            {
-                StrokeThickness = 0,
-                StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.RaisedRadius },
-                Padding = Metrics.QuestionCard.BorderedPadding,
-                Content = WithSpinner(spinner, label),
-            };
-            if (fill is not null)
-            {
-                face.SetDynamicResource(BackgroundColorProperty, fill);
-            }
-
-            ContentButton button = new() { Variant = variant, VerticalOptions = LayoutOptions.Center, Content = face };
-            SemanticProperties.SetDescription(button, text);
-            DesignId.SetId(button, $"button:{text}");
-            return button;
         }
 
         private void ShowPending(QuestionCardRow row)

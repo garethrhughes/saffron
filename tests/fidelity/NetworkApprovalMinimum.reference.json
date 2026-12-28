@@ -1,59 +1,75 @@
 {
- "frame": "The network card and a row that had the network at the minimum window (no frame)",
- "title": "The network card and a row that had the network at the minimum window, 960 by 640.",
- "viewport": {
-  "w": 960,
-  "h": 640
- },
- "units": "CSS px at 1x, origin top left",
- "elements": [
-  {
-   "tag": "span",
-   "label": "tool-network",
-   "x": 726,
-   "y": 273.8,
-   "w": 50,
-   "h": 18
+  "frame": "The network card and a row that had the network (no frame)",
+  "title": "The network card and a row that had the network at 960 by 640, written from the build of feature 0047, round D.",
+  "viewport": {
+    "w": 960,
+    "h": 640
   },
-  {
-   "tag": "span",
-   "label": "card-lead",
-   "x": 343,
-   "y": 431.3,
-   "w": 578,
-   "h": 18
-  },
-  {
-   "tag": "span",
-   "label": "card-reason",
-   "x": 343,
-   "y": 460.15,
-   "w": 578,
-   "h": 45
-  },
-  {
-   "tag": "button",
-   "label": "Allow with network",
-   "x": 343,
-   "y": 560.15,
-   "w": 143,
-   "h": 32
-  },
-  {
-   "tag": "button",
-   "label": "Run without network",
-   "x": 494,
-   "y": 560.15,
-   "w": 154,
-   "h": 32
-  },
-  {
-   "tag": "button",
-   "label": "Deny",
-   "x": 656,
-   "y": 560.15,
-   "w": 58,
-   "h": 32
-  }
- ]
+  "units": "CSS px at 1x, origin top left",
+  "elements": [
+    {
+      "tag": "span",
+      "label": "tool-network",
+      "x": 716,
+      "y": 110.75,
+      "w": 60,
+      "h": 16
+    },
+    {
+      "tag": "span",
+      "label": "card-lead",
+      "x": 343,
+      "y": 269.3,
+      "w": 578,
+      "h": 19
+    },
+    {
+      "tag": "span",
+      "label": "card-reason",
+      "x": 355,
+      "y": 298.3,
+      "w": 566,
+      "h": 19
+    },
+    {
+      "tag": "div",
+      "label": "card-reach",
+      "x": 343,
+      "y": 327.3,
+      "w": 578,
+      "h": 130
+    },
+    {
+      "tag": "p",
+      "label": "card-hidden",
+      "x": 343,
+      "y": 437.3,
+      "w": 578,
+      "h": 20
+    },
+    {
+      "tag": "button",
+      "label": "Run without network",
+      "x": 343,
+      "y": 467.3,
+      "w": 154,
+      "h": 32
+    },
+    {
+      "tag": "button",
+      "label": "Allow with network",
+      "x": 505,
+      "y": 467.3,
+      "w": 143,
+      "h": 32
+    },
+    {
+      "tag": "button",
+      "label": "Deny",
+      "x": 656,
+      "y": 467.3,
+      "w": 58,
+      "h": 32
+    }
+  ]
 }

@@ -1,0 +1,123 @@
+{
+  "frame": "Settings, Projects at 960 by 640 (no frame)",
+  "note": "Feature 0047, round D: a REGRESSION GUARD written from the build after its render was looked at, not a designer frame. What lies below the window's foot is in the list too, as the page scrolls.",
+  "elements": [
+    {
+      "id": "header:top-bar"
+    },
+    {
+      "id": "button:Toggle side panel"
+    },
+    {
+      "id": "button:Search threads, agents and commands"
+    },
+    {
+      "id": "div:Window controls"
+    },
+    {
+      "id": "button:Minimise"
+    },
+    {
+      "id": "button:Maximise"
+    },
+    {
+      "id": "button:Close"
+    },
+    {
+      "id": "nav:Destinations"
+    },
+    {
+      "id": "button:New thread"
+    },
+    {
+      "id": "button:Workspace"
+    },
+    {
+      "id": "button:Workflows"
+    },
+    {
+      "id": "button:Agents and skills"
+    },
+    {
+      "id": "button:Run history"
+    },
+    {
+      "id": "button:Settings"
+    },
+    {
+      "id": "aside:Settings sections"
+    },
+    {
+      "id": "header:projects"
+    },
+    {
+      "id": "h1:Projects"
+    },
+    {
+      "id": "section:Projects"
+    },
+    {
+      "id": "h2:Projects"
+    },
+    {
+      "id": "button:Open old-site"
+    },
+    {
+      "id": "button:New threads in old-site: New worktree"
+    },
+    {
+      "id": "button:Remove old-site from Saffron"
+    },
+    {
+      "id": "button:Close saffron"
+    },
+    {
+      "id": "button:New threads in saffron: New worktree"
+    },
+    {
+      "id": "button:Remove saffron from Saffron"
+    },
+    {
+      "id": "button:Change the review rule of saffron"
+    },
+    {
+      "id": "button:Detect again"
+    },
+    {
+      "id": "button:Change your own build command"
+    },
+    {
+      "id": "button:Clear your own build command"
+    },
+    {
+      "id": "button:Use my own test command"
+    },
+    {
+      "id": "input:Your own lint command"
+    },
+    {
+      "id": "button:Cancel your own lint command"
+    },
+    {
+      "id": "button:Save your own lint command"
+    },
+    {
+      "id": "button:Set your own install command"
+    },
+    {
+      "id": "button:Use my own check command"
+    },
+    {
+      "id": "button:Open squirrel-notes"
+    },
+    {
+      "id": "button:New threads in squirrel-notes: New worktree"
+    },
+    {
+      "id": "button:Remove squirrel-notes from Saffron"
+    },
+    {
+      "id": "button:Open folder…"
+    }
+  ]
+}

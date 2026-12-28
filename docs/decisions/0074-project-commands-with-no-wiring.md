@@ -183,12 +183,24 @@ confirmation, with the required-check change, and the two residuals.
 
 8. **For the owner (security exceptions):** infosec reworded R-084. It covers more than `make`: `npm run *`, every `pnpm`
    and `yarn` line, `uv run pytest`, the install lines and the joined `check`. R-085 is added: an accepted file or agent
-   set stays accepted until the project is removed, and nothing withdraws it until the Settings, Projects section (point
-   10) is built. Both are in the [risk register](../risk-register.md).
+   set stays accepted until the project is removed, and nothing withdrew it until the Settings, Projects section
+   (point 10) was built (the amendment of 2026-12-28, point 2). Both are in the [risk register](../risk-register.md).
+
+## Amendment (Settings, Projects, 2026-12-28)
+
+Built with [feature 0047](../features/0047-the-2026-12-27-design-answers.md), round D, accepted on record except where it says otherwise. It builds point 10.
+
+1. **Settings › Projects** shows each project's `build`, `test`, `lint`, `install` and `check`, then its other names, each with the line the next thread would use and its source. The user can set, change
+   and clear their own line, and Detect again. Everything is written to Saffron's store; nothing is written into a repository. A thread that has begun keeps its copy.
+2. **Withdraw acceptance** forgets the accepted hashes of both the repository's file and the agent's set. The next thread asks again; threads that have begun keep their copy, and other projects their acceptance. The owner asked for it on 2026-12-21 with R-085.
+3. **Settings accepts nothing.** The page has no Accept, and "Use my own" starts empty when the shown line is a repository's or an agent's: saving a prefilled one would adopt a line the user had not accepted.
+4. **`check` isn't joined across sources.** A detected `check` holds only the detected stages, and the page says so when the user has a command of their own.
+5. **A line is refused** when it is empty, has a line break, is over 4,096 characters, or has a character that can't be seen; the page says which.
+6. **Where new threads start** is remembered per project in Saffron's store (`workspace.my_checkout.<project>`): New worktree until the user chooses My checkout. Both stay offered in the new-thread form.
 
 ## Parts
 
 - **Feature 0034** builds the engine and the thread side: detection, storage, precedence, the copy, `command-finder`, the
   acceptance card, sources on rows and cards, the Commit panel callout, and the outer round in nested loops' "(from round N
   of …; passed over since)" mark (`GivenValues.PassedOverFormat`; the owner's third item on the issue).
-- **A later feature** builds the Settings, Projects section (point 10) once the designer has answered.
+- **Feature 0047, round D** builds the Settings, Projects section (point 10; the amendment of 2026-12-28).

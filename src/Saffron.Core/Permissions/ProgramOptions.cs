@@ -40,7 +40,9 @@ internal sealed record ProgramOptions(
         Operands(arguments, patternOptions, patternLongOptions) is not null;
 
     /// <summary>The operands when the arguments are covered; null when they are not.</summary>
-    public IReadOnlyList<ShellWord>? Operands(IReadOnlyList<ShellWord> arguments, string patternOptions = "", IReadOnlyList<string>? patternLongOptions = null)
+    /// <param name="given">Feature 0046: told of each option in order, with its dashes and the value it takes (null when it takes none).</param>
+    public IReadOnlyList<ShellWord>? Operands(
+        IReadOnlyList<ShellWord> arguments, string patternOptions = "", IReadOnlyList<string>? patternLongOptions = null, Action<string, ShellWord?>? given = null)
     {
         ArgumentNullException.ThrowIfNull(arguments);
         if ((!GlobSafe && arguments.Any(argument => argument.HasGlob)) || arguments.Any(argument => Refused(argument.Text)))
@@ -80,6 +82,11 @@ internal sealed record ProgramOptions(
                     }
 
                     argument = arguments[index];
+                    given?.Invoke(name, argument);
+                }
+                else
+                {
+                    given?.Invoke(name, equals < 0 ? null : argument with { Text = word[(equals + 1)..] });
                 }
 
                 if (pattern && argument.HasGlob)
@@ -107,6 +114,7 @@ internal sealed record ProgramOptions(
 
                     if (arity == Arity.None)
                     {
+                        given?.Invoke($"-{option}", null);
                         continue;
                     }
 
@@ -120,6 +128,11 @@ internal sealed record ProgramOptions(
                         }
 
                         argument = arguments[index];
+                        given?.Invoke($"-{option}", argument);
+                    }
+                    else
+                    {
+                        given?.Invoke($"-{option}", at + 1 == word.Length ? null : argument with { Text = word[(at + 1)..] });
                     }
 
                     if (pattern && argument.HasGlob)
@@ -364,4 +377,33 @@ internal static class Options
             optional: ["--unified", "--context", "--color"]),
         RefusedShort: "l",
         RefusedLong: ["--paginate"]);
+
+    /// <summary>
+    /// curl 8.18.0 (feature 0046, AC-6): only what fetches and where it is kept. Exact names, as curl has read them since it stopped
+    /// taking abbreviations. What a value may be is <see cref="NetworkCommand"/>'s to say; every option that sends data or a
+    /// file, reads one, or changes the proxy, the address, the resolver, the checks on it or the credentials is absent. Its long form of
+    /// <c>-v</c> is absent too, for the guard that keeps a provider's flags out of Core. Not glob-safe.
+    /// </summary>
+    public static readonly ProgramOptions Curl = new(
+        GlobSafe: false,
+        Short: Shorts(none: "qfsSLIiOv#N", required: "omHAwX"),
+        Long: Longs(
+            none: ["--disable", "--fail", "--fail-with-body", "--silent", "--show-error", "--location", "--head", "--include", "--show-headers",
+                "--remote-name", "--compressed", "--progress-bar", "--no-progress-meter", "--no-buffer", "--create-dirs", "--http1.1",
+                "--tlsv1.2", "--tlsv1.3", "--retry-connrefused", "--retry-all-errors"],
+            required: ["--output", "--output-dir", "--max-time", "--connect-timeout", "--retry", "--retry-delay", "--retry-max-time",
+                "--max-redirs", "--max-filesize", "--header", "--user-agent", "--write-out", "--url", "--request", "--proto", "--proto-redir"]));
+
+    /// <summary>
+    /// GNU Wget 1.25.0 (feature 0046, AC-6), as <see cref="Curl"/>. <c>-n</c> takes the letters that follow it (<c>-nv</c>,
+    /// <c>-nc</c>); which are listed is <see cref="NetworkCommand"/>'s to say. Nothing recursive, and no list of addresses from a file.
+    /// </summary>
+    public static readonly ProgramOptions Wget = new(
+        GlobSafe: false,
+        Short: Shorts(none: "qSc", required: "ntTOPU"),
+        Long: Longs(
+            none: ["--no-config", "--no-netrc", "--no-hsts", "--quiet", "--no-verbose", "--no-clobber", "--server-response", "--spider",
+                "--continue", "--show-progress"],
+            required: ["--tries", "--timeout", "--connect-timeout", "--read-timeout", "--max-redirect", "--output-document",
+                "--directory-prefix", "--user-agent", "--header", "--progress"]));
 }

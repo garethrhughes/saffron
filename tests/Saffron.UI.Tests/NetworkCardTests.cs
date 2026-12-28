@@ -10,16 +10,17 @@ using Xunit;
 namespace Saffron.UI.Tests;
 
 /// <summary>
-/// Feature 0024, AC-3 (DQ-232, PLACEHOLDER words): the card for a command that asks for the network leads with that, in
-/// Saffron's own label, and shows the agent's reason in another (infosec M-1), says once what the network reaches, and offers "Allow with network", "Run without network" and "Deny" in
+/// Feature 0024, AC-3 (DQ-232): the card for a command that asks for the network leads with that, in
+/// Saffron's own label, and shows the agent's reason in another (infosec M-1), lists what the network reaches, and offers "Run without network", "Allow with network" and "Deny" in
 /// that order, with no rule to keep and nothing focused by itself.
 /// </summary>
 public sealed class NetworkCardTests
 {
-    private const string Sentence = "With the network it can reach the internet, your local network and services on this computer, which may let it act as you. The folders the sandbox hides stay hidden.";
+    private static readonly string[] Reaches =
+        ["the internet", "your local network", "services on this computer, which may let it act as you"];
 
-    private static ApprovalCardRow Row(string? reason = "Install the packages", List<ApprovalAnswer>? answers = null, string command = "npm ci") =>
-        new(new ApprovalCard(5, 4, "Bash", ToolKind.Command, command, reason, Sentence, ApprovalOfferKind.Network, OfferLabel: null, 0),
+    private static ApprovalCardRow Row(string? reason = "Install the packages", List<ApprovalAnswer>? answers = null, string command = "npm ci", bool abstractSockets = false, string? startFolder = null, string rule = "") =>
+        new(new ApprovalCard(5, 4, "Bash", ToolKind.Command, command, reason, rule, ApprovalOfferKind.Network, OfferLabel: null, 0) { ReachesAbstractSockets = abstractSockets, StartFolder = startFolder },
             (_, answer) =>
             {
                 answers?.Add(answer);
@@ -42,13 +43,26 @@ public sealed class NetworkCardTests
     [Fact]
     public void The_card_offers_the_three_choices_in_order()
     {
-        Row().ButtonLabels.ShouldBe(["Allow with network", "Run without network", "Deny"]);
+        Row().ButtonLabels.ShouldBe(["Run without network", "Allow with network", "Deny"]);
+    }
+
+    /// <summary>The coordinator's ask for feature 0048, part 3: what the list draws is the row's own named texts, so a copy can take them from there.</summary>
+    [Fact]
+    public void What_the_network_reaches_is_drawn_from_the_rows_own_texts()
+    {
+        ApprovalCardRow row = Row();
+
+        string[] drawn = [.. Tree(Bound(row)).OfType<VerticalStackLayout>().Single(part => Design.DesignId.GetId(part) == TranscriptRowTemplate.ReachId)
+            .GetVisualTreeDescendants().OfType<Label>().Select(label => label.Text)];
+
+        drawn.ShouldBe([row.ReachesLead, .. row.Reaches, row.ReachesEnd]);
+        drawn.ShouldAllBe(text => text.Length > 0);
     }
 
     [Fact]
     public void The_card_draws_the_three_choices_in_order_and_no_other()
     {
-        VisibleButtons(Bound(Row())).ShouldBe(["Allow with network", "Run without network", "Deny"]);
+        VisibleButtons(Bound(Row())).ShouldBe(["Run without network", "Allow with network", "Deny"]);
     }
 
     /// <summary>Infosec M-2 over feature 0047's round A: how long a command is changes none of its buttons.</summary>
@@ -59,7 +73,7 @@ public sealed class NetworkCardTests
         View view = Bound(row);
 
         VisibleButtons(view).ShouldBe(row.ButtonLabels);
-        row.ButtonLabels.ShouldBe(["Allow with network", "Run without network", "Deny"]);
+        row.ButtonLabels.ShouldBe(["Run without network", "Allow with network", "Deny"]);
 
         // A view that was a connection's before.
         View again = Bound(new ApprovalCardRow(
@@ -94,7 +108,7 @@ public sealed class NetworkCardTests
     [Fact]
     public void Saffrons_ask_and_the_agents_words_are_apart()
     {
-        // Infosec round 1, M-1 (DQ-232, PLACEHOLDER): the agent's words can never read as Saffron's own sentence.
+        // Infosec round 1, M-1 (DQ-232): the agent's words can never read as Saffron's own sentence.
         ApprovalCardRow row = Row();
 
         (row.Lead, row.Body).ShouldBe(("This command asks for the network.", "The agent says: Install the packages"));
@@ -113,7 +127,7 @@ public sealed class NetworkCardTests
     {
         IEnumerable<Label> labels = Tree(Bound(Row())).OfType<Label>().Where(label => label.IsVisible);
 
-        (labels.Count(label => label.Text == "This command asks for the network."), labels.Count(label => label.Text == "The agent says: Install the packages"))
+        (labels.Count(label => label.Text == "This command asks for the network."), labels.Count(label => Said(label) == "The agent says: Install the packages"))
             .ShouldBe((1, 1));
     }
 
@@ -136,10 +150,56 @@ public sealed class NetworkCardTests
         (row.HasLead, row.Body).ShouldBe((false, "List it"));
     }
 
+    private static string? Said(Label label) => label.FormattedText is { } words ? string.Concat(words.Spans.Select(span => span.Text)) : label.Text;
+
+    private static IEnumerable<string?> Drawn(View view, string id) => Tree(view).OfType<Label>().Where(label => DesignId.GetId(label) == id).Select(label => label.Text);
+
+    /// <summary>D-S18: none is filled, and Deny is a ghost here.</summary>
     [Fact]
-    public void The_rule_line_says_what_the_network_reaches_once()
+    public void No_choice_is_filled_and_deny_is_a_ghost()
     {
-        Tree(Bound(Row())).OfType<Label>().Count(label => label.Text == Sentence).ShouldBe(1);
+        Tree(Bound(Row())).OfType<ContentButton>().Where(button => button.IsVisible).Select(button => button.Variant)
+            .ShouldBe([ButtonVariant.Raised, ButtonVariant.Raised, ButtonVariant.CardGhost]);
+    }
+
+    /// <summary>D-1, D-S22: a line for each thing, and the last only where Core says so, whatever its sentence says.</summary>
+    [Theory]
+    [InlineData(false, "")]
+    [InlineData(false, "It can also reach abstract sockets.")]
+    [InlineData(true, "")]
+    public void What_the_network_reaches_is_a_list(bool abstractSockets, string rule)
+    {
+        View view = Bound(Row(abstractSockets: abstractSockets, rule: rule));
+
+        Drawn(view, TranscriptRowTemplate.ReachPointId).ShouldBe(
+            abstractSockets ? [.. Reaches, "abstract sockets on this computer, such as the display's, which may let it act as you"] : Reaches);
+        Drawn(view, TranscriptRowTemplate.HiddenFoldersId).ShouldBe(["The folders the sandbox hides stay hidden."]);
+        Tree(view).OfType<Label>().ShouldContain(label => label.Text == "With the network it can reach:");
+    }
+
+    /// <summary>A view that was a network card's before says nothing of it on another's.</summary>
+    [Fact]
+    public void An_ordinary_card_in_the_same_view_has_none_of_it()
+    {
+        View view = Bound(Row());
+
+        view.BindingContext = new ApprovalCardRow(
+            new ApprovalCard(6, 5, "Bash", ToolKind.Command, "ls", "List it", "Every command asks first in this thread.", ApprovalOfferKind.Exact, OfferLabel: null, 0),
+            (_, _) => Task.CompletedTask, new TestKeyboard());
+
+        VisibleButtons(view).ShouldBe(["Allow once", "Always allow this exact command", "Deny"]);
+        ((View)Tree(view).OfType<VisualElement>().Single(element => DesignId.GetId(element) == TranscriptRowTemplate.ReachId).Parent).IsVisible.ShouldBeFalse();
+        Tree(view).OfType<Label>().Single(label => DesignId.GetId(label) == TranscriptRowTemplate.CardReasonId).Text.ShouldBe("List it");
+    }
+
+    /// <summary>What the frame leaves out stays: where it starts, and a note on the last commit's file.</summary>
+    [Fact]
+    public void The_start_folder_and_a_note_on_the_last_commit_stay()
+    {
+        View view = Bound(Row(startFolder: "src/web", rule: "This line is not in the last commit's commands.yml."));
+
+        Drawn(view, TranscriptRowTemplate.CardStartFolderId).ShouldBe([RunSentences.StartsIn("src/web")]);
+        Tree(view).OfType<Label>().ShouldContain(label => label.IsVisible && label.Text == "This line is not in the last commit's commands.yml.");
     }
 
     [Fact]

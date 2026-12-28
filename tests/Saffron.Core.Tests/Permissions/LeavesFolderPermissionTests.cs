@@ -49,11 +49,4 @@ public sealed class LeavesFolderPermissionTests
     {
         PermissionEngine.Evaluate(Command("cd src && ls"), Granted, [], folders: Folders).Outcome.ShouldBe(PermissionOutcome.Ask);
     }
-
-    [Fact]
-    public void Its_row_says_why_in_the_agents_sentence()
-    {
-        PermissionRules.RowTailFor(PermissionEngine.Evaluate(Command("cd .."), Granted, [], folders: Folders))
-            .ShouldBe(PermissionMessages.LeavesWorkingFolder);
-    }
 }

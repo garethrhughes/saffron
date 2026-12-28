@@ -743,13 +743,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         if (result == RemoveProjectResult.RemovedValuesLeft)
         {
             // In the window, as this form goes with the project (feature 0040, AC-23).
-            _services.Ui.Post(() => _ = _services.Dialogs.ShowAsync(new DialogRequest(
-                ConnectionSentences.ValuesLeftTitle,
-                [new DialogRun(ConnectionSentences.ValuesLeftText)],
-                [],
-                [new DialogButton(ConnectionSentences.Close, DialogButtonKind.Ghost)],
-                FocusedButton: 0,
-                CancelButton: 0)));
+            _services.Ui.Post(() => _ = _services.Dialogs.ShowAsync(ConnectionSentences.ValuesLeftDialog()));
         }
     }
 

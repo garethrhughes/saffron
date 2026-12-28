@@ -41,6 +41,8 @@ public sealed partial class TranscriptRowTemplate
 
         protected void DrawnFrom(int first, List<SelectableLabel> labels) => _said.DrawnFrom(first, ReturnedTexts.Most, labels);
 
+        protected void DrawnReaches(IReadOnlyList<SelectableLabel> labels) => _said.DrawnFrom(CardTexts.Reaches, CardTexts.ReachesEnd, labels);
+
         protected void Say(TranscriptRow? row) => _said.Say(row);
 
         // A pooled view that loses its handler stops listening to its row; one that is given one again listens again.

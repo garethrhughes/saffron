@@ -138,17 +138,17 @@
   {
    "tag": "button",
    "label": "open in terminal",
-   "x": 491,
+   "x": 504,
    "y": 1040,
-   "w": 120,
+   "w": 110.5,
    "h": 20
   },
   {
    "tag": "button",
    "label": "open in terminal",
-   "x": 483.5,
+   "x": 497.5,
    "y": 1063,
-   "w": 120,
+   "w": 110.5,
    "h": 20
   },
   {

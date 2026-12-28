@@ -37,6 +37,11 @@ public static class ControlClasses
 
     /// <summary>A small filled text button: Save (ConnectionsAdd).</summary>
     public const string TextSmallFilled = "text-small-filled";
+
+    /// <summary>The settings pages' buttons beside a row (SettingsProjectCommands, SettingsSandbox): 12 px in 4 by 9, raised, ghost and filled.</summary>
+    public const string TextTinyRaised = "text-tiny-raised";
+    public const string TextTinyGhost = "text-tiny-ghost";
+    public const string TextTinyFilled = "text-tiny-filled";
     public const string TextGhost = "text-ghost";
     public const string TextGhostDanger = "text-ghost-danger";
 

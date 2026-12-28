@@ -593,6 +593,10 @@ public static class ConnectionSentences
     public const string ProjectAgentWarning = "The project can rewrite this agent at any time. Every call it makes asks you.";
     public const string ProjectAgentsText = "A project's agent has it. The project can rewrite that agent at any time, so every call it makes asks you, a tool on Allow too.";
 
+    /// <summary>DQ-339: said once a project is off the list and the keychain kept a value of it.</summary>
+    public static Controls.DialogRequest ValuesLeftDialog() => new(
+        ValuesLeftTitle, [new Controls.DialogRun(ValuesLeftText)], [], [new Controls.DialogButton(Close, Controls.DialogButtonKind.Ghost)], FocusedButton: 0, CancelButton: 0);
+
     // DQ-339: a project that was removed, with a value of it left.
     public const string ValuesLeftTitle = "The project was removed";
     public const string ValuesLeftText = "Some of its connections' values are still in your keychain, given to nothing. You can delete them in Settings › Connections, under Left over.";

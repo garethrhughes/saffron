@@ -77,7 +77,7 @@ public sealed class ApprovalCardViewTests
         View view = Bound(new ApprovalCardRow(card, (_, _) => Task.CompletedTask, new TestKeyboard()));
 
         Label source = Tree(view).OfType<Label>().Single(label => DesignId.GetId(label) == TranscriptRowTemplate.CardSourceId);
-        (source.Text, source.IsVisible).ShouldBe(("From this project's .saffron/commands.yml (check).", true));
+        (source.Text, source.IsVisible).ShouldBe(("check · From this project's .saffron/commands.yml", true));
     }
 
     [Fact]
@@ -142,10 +142,23 @@ public sealed class ApprovalCardViewTests
     public void A_command_row_draws_its_two_tail_lines()
     {
         View view = Bound(new ToolCallRow(new ToolCallItem(1, "Bash", ToolKind.Command, "npm test", ToolCallStatus.Succeeded, "12 passing\n0 failing"), GroupPosition.Only));
-        Label[] labels = [.. Tree(view).OfType<Label>().Where(label => label.IsVisible)];
+        Label[] labels = [.. Tree(view).OfType<Label>().Where(IsDrawn)];
 
         labels.Select(label => label.Text).ShouldBe(["Bash", "npm test", "done", "12 passing", "0 failing"]);
         view.HeightRequest.ShouldBe(11 + 20 + 3 + 1 + 17 + 17 + 4 + 11 + 16);
+    }
+
+    private static bool IsDrawn(Element label)
+    {
+        for (Element? at = label; at is VisualElement element; at = at.Parent)
+        {
+            if (!element.IsVisible)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     [Fact]

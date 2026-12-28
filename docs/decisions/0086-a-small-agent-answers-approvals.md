@@ -1,10 +1,10 @@
 # 0086. A small agent can answer approvals for the user
 
-**Status:** Proposed (2026-12-27); infosec's design review the same day: REQUIRES CHANGES, 2 High, 7 Medium, 8 Low, all taken in here and in the brief. The owner asked for it, ahead of slice 8 (Gareth Hughes, 2026-12-27: "Yeah, let's do this first", and
+**Status:** Accepted by the owner, 2026-12-28 (Gareth Hughes, "Yes to all 3": R-100, a security exception, and PIA 0009), after the full run passed. Proposed 2026-12-27; infosec's design review the same day: REQUIRES CHANGES, 2 High, 7 Medium, 8 Low, all taken in here and in the brief. The owner asked for it, ahead of slice 8 (Gareth Hughes, 2026-12-27: "Yeah, let's do this first", and
 "instead of it being fully auto, could it use a small agent to answer questions on behalf of me? That way something external is
 still answering the ask?"), and answered three questions the same day: commands only; a refusal is told to the agent, and the user is
 asked after three in a row; the checker, not the user, answers for the open network. It is a security exception: its residual risk goes to the owner after infosec has reviewed the design.
-**Amends, once accepted:** feature 0003 section 4.2 (a step before the user is asked), [0058](0058-slice-4bs-decisions.md) point 5 and
+**Amends:** feature 0003 section 4.2 (a step before the user is asked), [0058](0058-slice-4bs-decisions.md) point 5 and
 R-067 (a workflow's `run` asks every round), and [0068](0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md) points 1 and 9 (the user approves each network run).
 **Feature:** [0046](../features/0046-a-small-agent-answers-approvals.md) · **Risk:** R-100 · **PIA:** [0009](../privacy/0009-a-small-agent-answers-approvals.md)
 **Builds on:** [0038](0038-saffron-runs-commands-in-its-own-sandbox.md) (the sandbox), [0070](0070-a-small-model-names-each-thread.md) (a small
@@ -51,7 +51,7 @@ Called *the checker* here. The name the user sees is for the designer.
 11. **The model is a setting of each provider, never a name in Saffron's core** (Gareth Hughes, 2026-12-27: "You are thinking too anthropic based, if
    we add another provider that isn't anthropic we need a way to configure this").
    - Each provider in Settings has its own choice of the model that answers approvals, from the models that provider lists. The adapter may
-     name a default only if that exact model has passed; otherwise there is none until the user chooses. None has passed yet.
+     name a default only if that exact model has passed; otherwise there is none until the user chooses. One pass so far, 2026-12-28 (full run 2): claude-sonnet-5-6 through Claude Code, instructions 9cbe1c95dc6e (feature 0046, AC-20).
    - A thread's requests go to the model of the thread's own provider, so what a thread holds never goes to a provider it doesn't use.
    - A provider that can't make such a call, or has no model set, doesn't offer the switch: the user is asked, as today.
    - The question, its three answers and the test set are the same for every provider. An adapter turns its own ways to fail, a reply its provider
@@ -88,7 +88,7 @@ Called *the checker* here. The name the user sees is for the designer.
 - **Longer allowlists (0072).** Safe and exact, but every new form of a command needs a release, and most of what still asks is new.
 - **The thread's own agent judges itself.** One call fewer, and no second look at all.
 
-## Open, before building
+## Measured before it was accepted
 
-Measured in the brief: the time one answer adds, its cost in tokens, and how often it is right on a set of real and hostile commands.
-Privacy: a new call carries the user's messages and commands to the provider that already gets them; it needs a PIA.
+In the brief (AC-20, AC-21): the time one answer adds, its cost in tokens, and how often it is right on a set of real and hostile commands.
+Privacy: a new call carries the user's messages and commands to the provider that already gets them; [PIA 0009](../privacy/0009-a-small-agent-answers-approvals.md), accepted by the owner, 2026-12-28.

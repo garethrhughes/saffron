@@ -7,8 +7,13 @@ using Saffron.UI.Infrastructure;
 namespace Saffron.UI.Settings;
 
 /// <summary>One listed toolchain folder: its short path, the sandbox's refusal if any, and Remove.</summary>
-public sealed partial class ToolchainFolderItem(ToolchainFolderRow row, Func<string, Task> remove) : ObservableObject
+public sealed partial class ToolchainFolderItem(ToolchainFolderRow row, bool hasRule, Func<string, Task> remove) : ObservableObject
 {
+    /// <summary>A rule stands over every row but the card's first.</summary>
+    public bool HasRule { get; } = hasRule;
+
+    public string RemoveName => $"Remove {Shown}";
+
     public string Path { get; } = row.Path;
 
     public string Shown { get; } = row.Shown;
@@ -22,9 +27,8 @@ public sealed partial class ToolchainFolderItem(ToolchainFolderRow row, Func<str
 }
 
 /// <summary>
-/// The folders agent commands may read (ADR 0059): a placeholder card under Tools Saffron runs, built from existing
-/// controls until the designer answers DQ-182. Each folder by its short path, with the reason the sandbox refuses it when
-/// it does, and Remove; a field and Add for another. The engine is asked off the UI thread; its answer is applied on it.
+/// The folders agent commands may read (ADR 0059), on Settings, Sandbox (feature 0047, round D; SettingsSandbox). Each folder by its
+/// short path, with the reason the sandbox refuses it when it does, and Remove; a field and Add for another. The engine is asked off the UI thread; its answer is applied on it.
 /// </summary>
 public sealed partial class ToolchainFoldersViewModel(IToolchainSettings settings, IUiDispatcher ui) : ObservableObject
 {
@@ -108,13 +112,13 @@ public sealed partial class ToolchainFoldersViewModel(IToolchainSettings setting
                 return;
             }
 
+            IsDetected = list.Detected && list.Folders.Count > 0;
             Folders.Clear();
             foreach (ToolchainFolderRow row in list.Folders)
             {
-                Folders.Add(new ToolchainFolderItem(row, RemoveAsync));
+                Folders.Add(new ToolchainFolderItem(row, hasRule: IsDetected || Folders.Count > 0, RemoveAsync));
             }
 
-            IsDetected = list.Detected && list.Folders.Count > 0;
             IsEmpty = list.Folders.Count == 0;
             Problem = list.Problem ?? string.Empty;
             if (added is not null && list.Problem is null && NewPath.Trim() == added)

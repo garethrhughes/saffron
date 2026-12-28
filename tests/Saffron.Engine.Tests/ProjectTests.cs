@@ -251,6 +251,25 @@ public sealed class ProjectTests : IAsyncDisposable
         state.Location.Label.ShouldBe("saffron");
     }
 
+    /// <summary>Feature 0047, round D: what "New threads in" says in Settings is what the form starts from; both stay offered.</summary>
+    [Fact]
+    public async Task New_threads_start_where_the_projects_setting_says()
+    {
+        await _fixture.StartAsync();
+        string folder = Folder("saffron");
+        Repository(folder, currentBranch: "develop");
+        string id = ((ProjectAdded)await Workspace.AddProjectAsync(folder, Token)).ProjectId;
+
+        (await _fixture.Engine.ProjectSettings.SetNewThreadsInAsync(id, WorkspaceKind.Checkout, Token))!.NewThreadsIn.ShouldBe(WorkspaceKind.Checkout);
+
+        NewThreadState state = await TurnTests.FirstAsync(Workspace.ObserveNewThreadAsync(new ProjectSource(id), Token));
+        state.Workspace!.Kinds.ShouldBe([WorkspaceKind.Worktree, WorkspaceKind.Checkout]);
+        (state.Workspace.Default, state.Workspace.DefaultBase).ShouldBe((WorkspaceKind.Checkout, "develop"));
+
+        await _fixture.Engine.ProjectSettings.SetNewThreadsInAsync(id, WorkspaceKind.Worktree, Token);
+        (await TurnTests.FirstAsync(Workspace.ObserveNewThreadAsync(new ProjectSource(id), Token))).Workspace!.Default.ShouldBe(WorkspaceKind.Worktree);
+    }
+
     [Theory]
     [InlineData(null, "main")]
     [InlineData("gone", "main")]

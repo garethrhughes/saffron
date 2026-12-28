@@ -87,6 +87,12 @@ internal static class CallTexts
     public const int Input = 10;
     public const int Result = 11;
 
+    /// <summary>All of what Saffron said of a command it didn't run.</summary>
+    public const int Reason = 12;
+
+    /// <summary>What stands under the box of an opened output, after any line of it, and before <see cref="TextPlace.End"/>.</summary>
+    public const int Foot = int.MaxValue - 1;
+
     /// <summary>The first line of an output that was shown first; the ones before it leave the numbers free, for lines a later text has before these.</summary>
     public const int FirstLine = 1 << 24;
 
@@ -109,7 +115,7 @@ internal static class CallTexts
     public static string NameOf(ToolCallRow row) => DrawnCells.CutEnd(row.ShownTool, Cells(row.NameWidth, Metrics.ToolBox.TargetFontSize));
 
     /// <summary>A path is cut in its middle, and then at its start, so that its file's name stays; a command at its end.</summary>
-    public static string TargetOf(ToolCallRow row, double width) => TargetOf(row.Target, row.Kind, width <= 0 ? 0 : Cells(Math.Max(1, TargetRoom(row, width)), Metrics.ToolBox.TargetFontSize));
+    public static string TargetOf(ToolCallRow row, double width) => TargetOf(row.ShownTarget, IsPath(row), width <= 0 ? 0 : Cells(Math.Max(1, TargetRoom(row, width)), Metrics.ToolBox.TargetFontSize));
 
     public static string TailOf(string line, double width) => DrawnCells.CutEnd(line, Cells(TailRoom(width), Metrics.ToolBox.StatusFontSize));
 
@@ -118,12 +124,14 @@ internal static class CallTexts
     public static RowText Of(ToolCallRow row, double width)
     {
         // What the row says now; the cutting can wait for whoever needs it.
-        (string tool, double nameWidth, string target, ToolKind kind) = (row.ShownTool, row.NameWidth, row.Target, row.Kind);
+        (string tool, double nameWidth, string target, bool isPath) = (row.ShownTool, row.NameWidth, row.ShownTarget, IsPath(row));
         double room = width <= 0 ? 0 : Math.Max(1, TargetRoom(row, width));
         (bool network, string status, IReadOnlyList<string> tail, string source, IReadOnlyList<string> registries) = (row.Network, row.StatusText, row.TailLines, row.SourceLine, row.RegistryLines);
-        OpenedOutput? boxes = row.IsMeasured ? row.Boxes : null;
+        (string whyFirst, string whySecond, string reason) = (row.WhyFirst, row.WhySecond, row.OpenReason ?? string.Empty);
+        OpenedOutput? boxes = row.HasBoxes ? row.Boxes : null;
         string allowedBy = boxes is null ? string.Empty : row.AllowedBy;
-        OutputLine[] lines = row.IsOpen && boxes is null ? [.. row.OutputRows.Rows] : [];
+        OutputLine[] lines = row.ShowsLines ? [.. row.OutputRows.Rows] : [];
+        bool hasFoot = row.HasFoot;
         int first = row.FirstLinePart;
         bool holdsCodes = row.Run is { HoldsCodes: true };
         return new RowText(RowShape.Call, () =>
@@ -131,7 +139,7 @@ internal static class CallTexts
             List<RowPart> parts =
             [
                 Line(Name, DrawnCells.CutEnd(tool, Cells(nameWidth, Metrics.ToolBox.TargetFontSize)), string.Empty),
-                Line(Target, TargetOf(target, kind, Cells(room, Metrics.ToolBox.TargetFontSize)), Beside) with { MayHoldCodes = holdsCodes },
+                Line(Target, TargetOf(target, isPath, Cells(room, Metrics.ToolBox.TargetFontSize)), Beside) with { MayHoldCodes = holdsCodes },
             ];
             if (network)
             {
@@ -140,6 +148,16 @@ internal static class CallTexts
 
             parts.Add(Line(Status, status, Beside));
             parts.AddRange(tail.Select((line, index) => UnderLine(Tail + index, TailOf(line, width))));
+            if (whyFirst.Length > 0)
+            {
+                parts.Add(UnderLine(Tail, whyFirst) with { IsLiteral = false });
+            }
+
+            if (whySecond.Length > 0)
+            {
+                parts.Add(UnderLine(Tail + 1, whySecond) with { IsLiteral = false, MayHoldCodes = true });
+            }
+
             if (source.Length > 0)
             {
                 parts.Add(UnderLine(Source, UnderOf(source, width)));
@@ -157,15 +175,28 @@ internal static class CallTexts
                 parts.Add(UnderLine(Result, result.Text) with { HasLines = true, ComesAndGoes = true });
             }
 
+            if (reason.Length > 0)
+            {
+                parts.Add(UnderLine(Reason, reason) with { IsLiteral = false, HasLines = true, ComesAndGoes = true, MayHoldCodes = true });
+            }
+
             parts.AddRange(lines.Select((line, index) => UnderLine(first + index, line.Text) with { ComesAndGoes = true }));
+            if (hasFoot)
+            {
+                parts.Add(UnderLine(Foot, RunSentences.OutputCut) with { IsLiteral = false, ComesAndGoes = true });
+            }
+
             return parts;
         });
     }
 
-    private static string TargetOf(string target, ToolKind kind, double cells)
+    /// <summary>A file call's target is a path, but for a search's: what was looked for, and where.</summary>
+    public static bool IsPath(ToolCallRow row) => row.Kind == ToolKind.File && row.Search is null;
+
+    private static string TargetOf(string target, bool isPath, double cells)
     {
-        string shown = ToolTargets.Cut(target, kind, (int)cells);
-        return kind == ToolKind.File ? DrawnCells.CutStart(shown, cells) : DrawnCells.CutEnd(shown, cells);
+        string shown = ToolTargets.Cut(target, isPath ? ToolKind.File : ToolKind.Other, (int)cells);
+        return isPath ? DrawnCells.CutStart(shown, cells) : DrawnCells.CutEnd(shown, cells);
     }
 
     private static double Cells(double width, double fontSize) => ToolTargets.CharactersThatFit(Math.Floor(width), fontSize);
