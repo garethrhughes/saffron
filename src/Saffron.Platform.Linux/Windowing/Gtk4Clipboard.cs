@@ -8,6 +8,6 @@ public sealed class Gtk4Clipboard : IClipboardWriter
     public void SetText(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        Gdk.Display.GetDefault()?.GetClipboard().SetText(text);
+        Gdk.Display.GetDefault()?.GetClipboard().Write(text);
     }
 }

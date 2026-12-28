@@ -198,6 +198,79 @@ public static class Metrics
         public static readonly Thickness RowPadding = new(16, 12);
     }
 
+    /// <summary>Settings, Sandbox (SettingsSandbox; feature 0047, round D): General's sections, with rows 12 by 16 for the switch and 8 by 16 for the rest.</summary>
+    public static class SandboxPage
+    {
+        public const double SectionGap = 22;
+        public const double LabelGap = 8;
+        public const double TextGap = 2;
+        public const double RowGap = 12;
+        public const double Rule = 1;
+        public const double FieldHeight = 30;
+
+        /// <summary>A 12 px line of 17.5 in padding 4 and the border.</summary>
+        public const double ButtonHeight = 27.5;
+
+        /// <summary>A registry's name while the switch is off (DELTA-2026-12-27).</summary>
+        public const double OffStrength = 0.5;
+
+        public static readonly Thickness HeadPadding = new(16, 12);
+        public static readonly Thickness RowPadding = new(16, 8);
+    }
+
+    /// <summary>
+    /// Settings, Projects (SettingsProjectCommands; feature 0047, round D). A project's row is 12 by 16; the opened project stands on <c>surface-alt</c> with 12, 16, 6 and
+    /// 46 around it and its blocks 10 apart; a command's row has 8 over and under it, its name 52 wide.
+    /// </summary>
+    public static class ProjectsPage
+    {
+        public const double SectionGap = 22;
+        public const double LabelGap = 8;
+        public const double RowGap = 12;
+        public const double TextGap = 2;
+        public const double LineGap = 1;
+        public const double EditorGap = 4;
+        public const double Rule = 1;
+        public const double ChevronSize = 12;
+        public const double ChevronStroke = 2.4;
+        public const double FolderSize = 15;
+        public const double FolderStroke = 2;
+        public const double PlaceLabelWidth = 110;
+        public const double PlaceGap = 6;
+        public const double PlaceChevronSize = 10;
+        public const double PlaceChevronStroke = 3;
+        public const double ButtonBorder = 1;
+        public const double ButtonRadius = 8;
+
+        /// <summary>The place of a project whose folder is missing can't be chosen.</summary>
+        public const double CannotOpacity = 0.5;
+
+        /// <summary>A 12 px line of 17.4 in padding 4 and the border.</summary>
+        public const double PlaceHeight = 27.5;
+
+        /// <summary>A 12 px line of 15.6 (line height 1.3) in padding 4 and the border.</summary>
+        public const double RemoveHeight = 25.5;
+        public const double OpenedGap = 10;
+        public const double CommandsHeadGap = 8;
+        public const double NameWidth = 52;
+        public const double FieldHeight = 30;
+        public const double OpenFolderIcon = 13;
+        public const double OpenFolderStroke = 2;
+
+        /// <summary>A 13 px line of 16.9 (line height 1.3) in padding 6 and the border.</summary>
+        public const double OpenFolderHeight = 31;
+
+        /// <summary>A control that waits: the frame's 0.5.</summary>
+        public const double OffStrength = 0.5;
+
+        public static readonly Thickness RowPadding = new(16, 12);
+        public static readonly Thickness OpenedPadding = new(46, 12, 16, 6);
+        public static readonly Thickness CommandPadding = new(0, 8);
+        public static readonly Thickness CommandsHeadPadding = new(0, OpenedGap, 0, CommandsHeadGap);
+        public static readonly Thickness SmallButtonPadding = new(9, 0);
+        public static readonly Thickness OpenFolderPadding = new(12, 0);
+    }
+
     /// <summary>
     /// Settings, Connections (Connections; feature 0040). The header is the Providers page's with a button at its right; the list is 320 wide with
     /// its 1 px right border inside; the connection beside it has 20 by 24 around it and its blocks 18 apart.
@@ -1184,15 +1257,38 @@ public static class Metrics
         /// <summary>How far lower the words at a row's right are drawn than in its middle: their smaller type then ends on the command's baseline (DELTA-2026-12-27-tool-rows).</summary>
         public const double StatusDrop = 2;
 
+        /// <summary>A command row's hover, pressed and focus fill.</summary>
+        public const double RowRadius = 6;
+
         /// <summary>
-        /// Feature 0022, AC-3 (no frame yet; DQ-226): a command's opened output under its line and tail, indented to the
-        /// target, a 1px border-color box of radius 6 with 8 inside, its lines the tail's (11.5 at 1.5), at most 320 high
-        /// with its own scroll.
+        /// Feature 0022, AC-3 (CommandRows, DQ-226): a command's opened output under its line and tail, from where the target starts, 4 under them and 6 over what comes next:
+        /// a surface ground, a 1px border-color line, corners of 8, 8 by 12 inside, its lines the tail's (11.5 in 17), at most 320 high with its own scroll. Its foot, in Geist 12
+        /// at 1.6 with 5 by 12 around it, under a line of its own.
         /// </summary>
         public const double OutputMaxHeight = 320;
         public const double OutputBorder = 1;
-        public const double OutputPadding = 8;
-        public const double OutputRadius = 6;
+        public const double OutputPaddingVertical = 8;
+        public const double OutputPaddingHorizontal = 12;
+        public const double OutputRadius = 8;
+        public const double OutputMarginTop = 4;
+        public const double OutputMarginBottom = 6;
+        public const double OutputFootPadding = 5;
+        public const double OutputFootLine = 19.2;
+        public const double OutputFootHeight = OutputBorder + (2 * OutputFootPadding) + OutputFootLine;
+
+        /// <summary>One of the lines under a command Saffron didn't run (CommandRows, DQ-228): Geist 12.5 at 1.5.</summary>
+        public const double WhyLineHeight = 18.75;
+
+        /// <summary>The most characters of the second of them: it can hold a path. All of it is in the opened row.</summary>
+        public const int LongestWhy = 160;
+
+        /// <summary>
+        /// "network" (CommandRows, DQ-231): Geist 11 at 1.5 on surface-raised with 1 by 8 around it, fully rounded. The word is 42.845 wide by its font; a pixel more for how
+        /// the letters are placed.
+        /// </summary>
+        public const double PillPaddingVertical = 1;
+        public const double PillPaddingHorizontal = 8;
+        public const double PillWidth = 44 + (2 * PillPaddingHorizontal);
 
         /// <summary>Between the input and the result of an opened call of a connection's tool.</summary>
         public const double BoxGap = 8;
@@ -1245,6 +1341,12 @@ public static class Metrics
         /// </summary>
         public const double SaidGap = 5;
         public const double SaidMostHeight = 188;
+
+        /// <summary>A command to accept (CommandCards, DQ-237): under a 1px line, padding 6, its name in 58 and its line 10 after that.</summary>
+        public const double CommandRule = 1;
+        public const double CommandNameWidth = 58;
+        public const double CommandGap = 10;
+        public static readonly Thickness CommandPadding = new(0, 6);
 
         /// <summary>
         /// The sign-off card's Approve and Stop: padding 6 by 12 inside a 1px border with no colour, drawn as padding 7 by 13
@@ -1308,6 +1410,14 @@ public static class Metrics
         /// <summary>The frame's diamond is a 7px square with a 2px margin each side: an 11px slot for the mark's 10px box.</summary>
         public const double MarkSideMargin = 2;
         public const double MarkSlot = Marks.Diamond + (2 * MarkSideMargin);
+
+        /// <summary>A network card (CommandCards, DQ-232): the agent's words 10 after a 2px rule; the list of what it reaches 18 in, each after a 5px dot, 3 from the lines around it.</summary>
+        public const double SaidRule = 2;
+        public const double SaidGap = 10;
+        public const double ReachGap = 3;
+        public const double ReachIndent = 18;
+        public const double ReachDot = 5;
+        public static readonly Thickness ReachDotMargin = new(4, 8, 0, 0);
 
         public const double CommandRadius = 8;
         public const double CommandPaddingVertical = 8;
@@ -1381,6 +1491,9 @@ public static class Metrics
         /// <summary>A running step (Main.dc.html line 150): a 7px dot in warn, 5 before "Working" in 12px warn.</summary>
         public const double WorkingDot = 7;
         public const double WorkingGap = 5;
+
+        /// <summary>Under the line, what a search for the project's commands that found none means (CommandRows, DQ-239).</summary>
+        public const double NoteGap = 4;
     }
 
     /// <summary>The Retried divider (States, DQ-33): 8 between its parts, a 12px icon at stroke 2, a 1px rule, the note 4 under it and 20 in.</summary>
@@ -1956,6 +2069,10 @@ public static class Metrics
         public const double SmallPaddingHorizontal = 10;
         public static readonly Thickness SmallPadding = new(SmallPaddingHorizontal, SmallPaddingVertical);
         public const double SmallFontSize = 12;
+
+        /// <summary>A settings row's buttons (SettingsProjectCommands, SettingsSandbox): 12 px in 4 by 9.</summary>
+        public const double TinyPaddingVertical = 4;
+        public const double TinyPaddingHorizontal = 9;
     }
 
     /// <summary>PLACEHOLDER (DQ-9): the minimum window size is not decided.</summary>

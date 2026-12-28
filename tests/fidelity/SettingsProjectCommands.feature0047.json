@@ -1,0 +1,199 @@
+{
+  "frame": "SettingsProjectCommands.dc.html",
+  "note": "Feature 0047, round D. Infosec's sentences are longer than the frame's, and Withdraw acceptance and the note under check are not in it, so what lies under them is judged from an anchor, or by x, width and height. Build's buttons have no height position here: the row is one of those with a sentence of infosec's, and stands 1.3 px further from lint's field than the frame's.",
+  "elements": [
+    {
+      "id": "header:top-bar",
+      "reference": "header:Saffron Search threads, agents and commands⌘KCtr"
+    },
+    {
+      "id": "button:Toggle side panel"
+    },
+    {
+      "id": "button:Search threads, agents and commands"
+    },
+    {
+      "id": "div:Window controls"
+    },
+    {
+      "id": "button:Minimise"
+    },
+    {
+      "id": "button:Maximise"
+    },
+    {
+      "id": "button:Close"
+    },
+    {
+      "id": "nav:Destinations"
+    },
+    {
+      "id": "button:New thread"
+    },
+    {
+      "id": "button:Workspace"
+    },
+    {
+      "id": "button:Workflows"
+    },
+    {
+      "id": "button:Agents and skills"
+    },
+    {
+      "id": "button:Run history"
+    },
+    {
+      "id": "button:Settings"
+    },
+    {
+      "id": "aside:Settings sections"
+    },
+    {
+      "id": "main",
+      "reference": "main:ProjectsFolders Saffron can work in, and where n"
+    },
+    {
+      "id": "header:projects",
+      "reference": "header:ProjectsFolders Saffron can work in, and where n"
+    },
+    {
+      "id": "h1:Projects"
+    },
+    {
+      "id": "section:Projects",
+      "reference": "section:Projectsold-site~/code/old-site · 1 threadMissin",
+      "compare": [
+        "x",
+        "y",
+        "w"
+      ]
+    },
+    {
+      "id": "h2:Projects"
+    },
+    {
+      "id": "button:Open old-site"
+    },
+    {
+      "id": "button:New threads in old-site: New worktree",
+      "reference": "button:New worktree"
+    },
+    {
+      "id": "button:Remove old-site from Saffron",
+      "reference": "button:Remove…"
+    },
+    {
+      "id": "button:Close saffron"
+    },
+    {
+      "id": "button:New threads in saffron: New worktree",
+      "reference": "button:New worktree#2"
+    },
+    {
+      "id": "button:Remove saffron from Saffron",
+      "reference": "button:Remove…#2"
+    },
+    {
+      "id": "button:Change the review rule of saffron",
+      "reference": "button:Change"
+    },
+    {
+      "id": "button:Detect again",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:Change your own build command",
+      "reference": "button:Change#2",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ],
+      "textSized": true
+    },
+    {
+      "id": "button:Clear your own build command",
+      "reference": "button:Clear",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:Use my own test command",
+      "reference": "button:Use my own",
+      "anchor": "input:Your own lint command"
+    },
+    {
+      "id": "input:Your own lint command",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:Cancel your own lint command",
+      "reference": "button:Cancel",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:Save your own lint command",
+      "reference": "button:Save",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:Set your own install command",
+      "reference": "button:Set",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:Use my own check command",
+      "reference": "button:Use my own#2",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:Open squirrel-notes",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:New threads in squirrel-notes: New worktree",
+      "reference": "button:New worktree#3",
+      "anchor": "button:Open squirrel-notes"
+    },
+    {
+      "id": "button:Remove squirrel-notes from Saffron",
+      "reference": "button:Remove…#3",
+      "anchor": "button:Open squirrel-notes"
+    },
+    {
+      "id": "button:Open folder…",
+      "anchor": "button:Open squirrel-notes"
+    }
+  ]
+}

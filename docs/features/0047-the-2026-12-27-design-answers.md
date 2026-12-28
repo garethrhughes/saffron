@@ -10,10 +10,10 @@
 | A, connections | [DELTA-2026-12-27-connections-answers](../design/DELTA-2026-12-27-connections-answers.md) | DQ-289 to DQ-342, DQ-345 to DQ-353, DQ-372 to DQ-390 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of 0bdf1dd2: see "As built" below |
 | B, committing, pushing and pull requests | [DELTA-2026-12-27-commit-answers](../design/DELTA-2026-12-27-commit-answers.md) | DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to DQ-280, DQ-285, DQ-288 | Built 2026-12-27; code review BLOCK (three Majors) and infosec REQUIRES CHANGES (words), both of c4c4ba53, fixed; both again of f9d986f6, 2026-12-28: PASS WITH COMMENTS, APPROVED WITH COMMENTS, infosec's three points fixed: see "Round B: as built" below |
 | C, the terminal | [DELTA-2026-12-27-terminal-answers](../design/DELTA-2026-12-27-terminal-answers.md) | DQ-391 to DQ-411 and the unnumbered items of 0044 and 0045 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, both of 66cef7d1, their points fixed: see "As built" below |
-| D, commands, the sandbox and the network | [DELTA-2026-12-27-commands-answers](../design/DELTA-2026-12-27-commands-answers.md) | DQ-226 to DQ-234, DQ-237 to DQ-239, DQ-241, DQ-242, DQ-270, DQ-272 to DQ-276, DQ-282, DQ-286 | Queued: starts when feature 0048 is merged |
+| D, commands, the sandbox and the network | [DELTA-2026-12-27-commands-answers](../design/DELTA-2026-12-27-commands-answers.md) | DQ-226 to DQ-234, DQ-237 to DQ-239, DQ-241, DQ-242, DQ-270, DQ-272 to DQ-276, DQ-282, DQ-286 | Built 2026-12-28; code review BLOCK (one Blocker, five Majors) and infosec REQUIRES CHANGES (documents), both of 1d30af1d, fixed; both again: infosec APPROVED WITH COMMENTS, code review of the last change BLOCK (one Major: a dead folder held up every project's review rule), fixed in e6e936ef: see "Round D: as built" below |
 | E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Built 2026-12-28; code review PASS WITH COMMENTS, infosec APPROVED (499b2b46) |
 | F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of c892495e: see "As built" below |
-| G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Queued: starts when feature 0048 is merged |
+| G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | In build, 2026-12-28 |
 | H, what building the answers brought up | [DELTA-2026-12-28-build-questions](../design/DELTA-2026-12-28-build-questions.md) | DQ-412 to DQ-485 | Queued, arrived 2026-12-28: starts when rounds D and G and feature 0048 part 3 are merged |
 | Tool rows | [DELTA-2026-12-27-tool-rows](../design/DELTA-2026-12-27-tool-rows.md) | none: a fault from the owner's screenshot | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, their points fixed: see "As built" below |
 
@@ -82,13 +82,12 @@
 
 ### Round B: as built
 
-Built 2026-12-27, its reviews' points fixed 2026-12-28. Every item of the delta is built but the Review rule row in Settings › Projects, which has no page to stand in.
-**Until round D builds that row, the rule can be reached only in a thread that has something to commit.**
+Built 2026-12-27, its reviews' points fixed 2026-12-28. Every item of the delta is built; the Review rule row in Settings › Projects came with its page, in round D.
 
 - [x] The files in their places (B-1).
 - [x] Amendment 8: Commit without hooks, Push without hooks (B-3; delta 2).
 - [x] A refusal in three parts, with Read them again; the worktree refusals: new thread, delete, merged and kept (delta 1, 12).
-- [x] The review rule in rows, Add it / Don't add (delta 3, 4). **Not built:** its row in Settings › Projects.
+- [x] The review rule in rows, Add it / Don't add (delta 3, 4). Its row in Settings › Projects came with round D.
 - [x] The waiting strip, the warnings' strip, the publish stop's strip, the progress in the footer (delta 5, 6, 10).
 - [x] The switches, the pull request's fields, the saved token's line, the token dialog, "This branch" (delta 7, 8, 9, 11).
 - [x] The workflow strip at 46 and WsDone's geometry (delta 13).
@@ -268,7 +267,7 @@ Bring any new pair for them back to infosec.
 - "The source stands once over the list": one card can hold the file **and** an agent's set (`ThreadEngine.CommandsCard.cs`:299-307). So use one source heading per group. The "Not used while…" notes stay.
 
 #### Settings › Sandbox
-- The line under the switch shows while it is on too, so "Off, …" can be read as the current state. **Replace:** "When this is off, commands reach none of them, and a restore needs the network."
+- The line under the switch shows while it is on too, so "Off, …" can be read as the current state. **Replace:** "When this is off, new commands reach none of them, and a restore needs the network. One that is already running keeps them until it ends." (its second sentence is infosec's of 2026-12-28, over 1d30af1d)
 - Footer "A command can't reach anything else.": untrue for a run allowed the network. **Replace:** "Unless you allow a command the network, it can't reach anything else." I also recommend adding, from R-080, that commands can send data to these hosts too.
 - The folders sentence and the page's subtitle: confirmed. The built sentences for defaults, an empty list and an unreadable setting stay.
 
@@ -333,6 +332,87 @@ Bring any new pair for them back to infosec.
 - ADRs 0038, 0059 and 0072 weren't read in full. I judged against the code, the register and AGENTS.md.
 - Where "Output cut at 4 MiB." comes from.
 - Whether every point fits and can be reached at 960x640.
+
+### Round D: privacy screening
+
+Made before its code, 2026-12-28 (D-S30).
+
+| # | Question | Answer | Why |
+|---|---|---|---|
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | Yes | The user can type a command of their own, and it can hold a path with their name. The store has had its row since feature 0034, but nothing could fill it |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | Yes | Agents, and so the provider, are told the user's own line, as ADR 0074 settled. The refused rows add nothing: what the agent is told stays as it is |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | Yes | Two new ways to delete: Clear deletes the user's line, and Withdraw acceptance clears both hashes. Removing the project deletes both, as before |
+| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | No call is added, and no host is added to the default list |
+| 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is derived |
+
+**Result:** PIA [0010](../privacy/0010-your-own-commands-in-settings.md).
+
+### Round D: as built
+
+2026-12-28:
+
+- [x] The delta's twelve changes: rows, cards, output, sources, the finder's rows (D-1).
+- [x] Refusals in two lines, chosen by Core from the reason (D-2, D-6). What the agent is told is byte for byte as it was (D-S25, `AgentIsToldTests`).
+- [x] The network card: a list, no button filled, Run without network first (D-5).
+- [x] Settings › Sandbox; both cards are gone from Providers (D-4).
+- [x] Settings › Projects: place of new threads, review rule, commands, Withdraw acceptance (D-3, D-7).
+
+| Criterion | Test |
+|---|---|
+| D-S1, D-S2, D-S4 to D-S9 | `ProjectCommandSettingsTests` (engine); the page: `ProjectsPageTests` |
+| D-S3 | `CardSeenWholeTests.Nothing_allows_until_every_part_has_been_in_view`, `QuestionCardTests`, `ProjectCommandsTrustTests` |
+| D-S10 | `ProjectsPageTests.A_reviewer_from_the_projects_own_files_is_marked` |
+| D-S11, D-S12 | `RegistrySettingsTests.What_the_three_settings_held_before_the_move_is_what_the_sandbox_page_reads`, `RegistrySettingsTests`, `RegistryHostsTests`, `ToolchainSettingsTests` |
+| D-S13 | `ToolchainFolderTests.A_folder_that_becomes_a_link_into_a_denied_one_after_it_was_added_is_no_longer_bound`, `ToolchainSettingsTests` |
+| D-S14, D-S17 | `SandboxPageTests` |
+| D-S15 | `RegistrySettingsTests.Access_turned_off_while_a_command_waits_applies_to_that_command`, `…Access_turned_on_while_a_command_waits_gets_its_self_test_before_a_proxy`, `RegistryAccessTests.Off_keeps_every_entry_listed_at_half_strength` |
+| D-S16 | `RegistrySettingsTests.An_unreadable_switch_is_off_with_a_problem`, `RegistryAccessTests.A_change_that_could_not_be_saved_says_so_and_keeps_the_list_shown` |
+| D-S18, D-S22 | `NetworkCardTests`, `NetworkCommandTests` |
+| D-S19 to D-S21 | `CardSeenWholeTests.Each_run_button_of_the_network_card_waits_for_every_point_and_stores_its_own_answer`, `…The_network_cards_run_buttons_are_held_until_all_of_it_was_there_for_250_ms`, `…Deny_on_the_network_card_is_never_held_and_denies` |
+| D-S23, D-S26 | `RefusalLinesTests`, `CommandTests.A_command_that_ran_never_has_lines_of_saffrons_whatever_it_prints` |
+| D-S24 | `CommandTests.What_only_the_user_is_told_of_a_refusal_is_in_its_row_and_nowhere_that_leaves_saffron`, `RunStepTests.What_only_the_user_is_told_of_a_refused_run_step_is_not_handed_to_the_next_agent`, `RowWordsPlacementTests`. The approving agent's half is feature 0046's: its request must not hold a row's own lines (`WhyLines`) |
+| D-S25 | `AgentIsToldTests` against `AgentIsTold.txt` |
+| D-S27, D-S28 | `CommandAnswersRowTests` |
+| D-S29 | `QuestionCardTests` |
+| D-S30 | the screening above, PIA 0010, `scripts/__tests__/privacy-screening.test.mjs` |
+
+**Where the words differ from the delta** (infosec's are built): the outside-folder pair; the second line of the two "keeps running out of time" pairs; the `.git` pair without a path; the abstract sockets point; what Not now does; the line under the registries' switch; the registries' sentence, which also says that commands can send data there; the Projects intro; the sentence under the user's own line; `check` shows its real source; one source heading for each group on the accept card. Kept though the frames leave them out: the start folder, the rule line, the allowance line and the last-commit notes.
+
+- **"Use my own" starts empty for a repository's or an agent's line** (ADR 0074, amendment point 3): Save would otherwise make a line the user never accepted their own.
+- **Withdraw acceptance is the last row of the opened project's commands**, shown only while something is accepted. It takes back the file's and the agent's together, for this project only, and says so in infosec's words (C-2). The designer hasn't drawn it.
+- **A reviewer the repository suggests isn't offered on this page.** DQ-201 puts Add it there; D-S2 says that Settings has no Accept. The Commit panel still offers it.
+- **New threads in** sets where the new-thread form starts; both places stay offered there. The setting is Saffron's own, for each project. A form already open on the project follows it.
+- **A project's folder has 5 seconds to answer** (infosec, N-1): a look at a network folder that is gone may never end. The page then says "Couldn't read this project's settings.", or that it couldn't look for commands, what is in Saffron's own store is shown and changed all the same, and the next request goes on.
+  A review rule is read and changed at once; the repository's suggestion is looked for beside it, under the same limit, so one project's folder never holds up another's rule (code review, `ProjectFolderNeverAnswersTests`). A
+  suggestion whose folder didn't answer says so, in the Commit panel, and is never taken for none. The rule a commit is checked against is read from Saffron's store alone, as before.
+- **Remove… asks once**, with DQ-52's words, and Cancel has the focus.
+- **Infosec's open points.** (1) A command already running keeps its registry access after the switch goes off: `RegistryProxy` keeps the list it was made with. The page says so (infosec, C-1). (2) ADRs 0038, 0059 and 0072 weren't read in full here either. (3) "Output cut at 4 MiB." isn't in the code: the row's foot is "The rest of the output wasn't kept.", for the record's cap of 4 MiB or 100,000 lines. (4) At 960x640 the network card's four points and its buttons show together (the render of `NetworkApprovalMinimum`).
+
+**The owner's answer** (Gareth Hughes, 2026-12-28, "1. yes"): a command typed in Settings may be told to the project's agents, and so to their provider ([PIA 0010](../privacy/0010-your-own-commands-in-settings.md)). The lawful basis still needs legal review, and R-085 stays open.
+
+**Geometry** (2026-12-28, three themes): every compared box of SettingsProjectCommands and SettingsSandbox is within 1 px, but the text-sized Change button at 1.5 px in x (3 px are allowed). The rows under a sentence that infosec made longer are judged from an anchor, or by x, width and height. Judged without their height position: on SettingsProjectCommands, Detect again, build's Change and Clear (1.3 px off from lint's field), lint's field, Cancel and Save, install's Set, check's Use my own, and Open squirrel-notes; on SettingsSandbox, the registries' switch, the field for a registry, and the folders' section with its heading. In the full run 9 of the 489 results didn't pass: three from a wrong anchor on SettingsProjectCommands (40 of 40 in each theme after), and six known ones, WorkflowStrip and StagesStrip in each theme. Both pages and the network card have a regression guard at 960x640; `NetworkCard` and `CommandsCard` compare the cards' buttons with CommandCards.
+
+**Lesson:** a page's column is held to 760 by the space at its right, never by a width asked for: the GTK backend measures at the width there is, and a sentence that wraps only at the smaller one lies over what is under it. The first render of both pages showed it.
+
+**Open questions for the designer, DQ-497 to DQ-513** (built as said here):
+
+- **DQ-497.** Withdraw acceptance has no drawing. Built: a last row under the commands, "You accepted commands from this project's file or an agent. Withdraw takes back both, and the next thread asks again. Threads that have begun keep theirs."
+- **DQ-498.** Infosec's sentences are longer than the frames': the switch's and the Commands heading's now take two lines. Shorter ones that say the same?
+- **DQ-499.** `check` shows its real source, and "Joined from the stages Saffron detected. Your own commands above aren't in it." while the user has a line of their own, in place of "Joined from the ones above".
+- **DQ-500.** "Use my own" starts with an empty field for a repository's or an agent's line. Should it say why?
+- **DQ-501.** Does the repository's reviewer suggestion (DQ-201) belong in the project's card, when Settings accepts nothing?
+- **DQ-502.** What does "New threads in" offer for a folder that is no repository, where New worktree isn't possible? Built: both places.
+- **DQ-503.** The words of the Remove… dialog, and of an empty list ("No projects yet. Open a folder to add one.").
+- **DQ-504.** Where does the error of a project's change stand? Built: under its row, in danger.
+- **DQ-505.** Sandbox: where do the defaults, detected and empty sentences stand? Built: in the switch's row, and as the folders' first row.
+- **DQ-506.** The refusals with no drawn pair show Saffron's whole sentence, wrapped. Pairs for them?
+- **DQ-507.** "Saffron couldn't tell what this command does with git, so it didn't run it." is over 74 characters and wraps in the row. A shorter one?
+- **DQ-508.** Does the row of an unknown result get the same two Geist lines as a refusal?
+- **DQ-509.** A row that git's guard refused opens to the text the agent read. Is that right?
+- **DQ-510.** The accept card has two source headings when it holds the file's and an agent's commands. Is that wanted?
+- **DQ-511.** The finder's row: what does it say when commands were found and the required check wasn't? Built: "Found N" counts the named commands without the joined check.
+- **DQ-512.** A search row that is too long is cut at its end. Or in its middle?
+- **DQ-513.** The network card keeps its start folder and last-commit note, which the frame leaves out. Where should they stand?
 
 ## Round E: loops, stages and workflows
 
@@ -539,10 +619,10 @@ A fault in what is built, from the owner's screenshot of 2026-12-27: consecutive
 
 | # | Question | Answer | Why |
 |---|---|---|---|
-| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | It draws what Saffron already shows in another form |
-| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | Copy puts a text on the user's own clipboard, at their press |
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | Yes | Round D only: the user can type a project's command. The rest draws what Saffron already shows in another form |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | Yes | Round D only: agents are told that command, as ADR 0074 settled. Copy puts a text on the user's own clipboard, at their press |
 | 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | Left over shows and deletes what the two lists did |
 | 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | No call is added |
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is derived |
 
-**Result:** No PIA: it changes how Saffron draws and words what it already shows, and each new round is screened again when it is added.
+**Result:** PIA [0010](../privacy/0010-your-own-commands-in-settings.md), for round D, whose own screening is under that round. The rest of the feature changes how Saffron draws and words what it already shows, and each new round is screened again when it is added.

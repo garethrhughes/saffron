@@ -18,34 +18,36 @@ public sealed partial class SettingsSection(string name, IRelayCommand<SettingsS
 }
 
 /// <summary>
-/// Settings (docs/design/Providers.dc.html): six sections, of which Providers (slice 1), General (feature 0037) and
-/// Connections (feature 0040) are built. The others open the "Not in this version yet." page.
+/// Settings (docs/design/Providers.dc.html, SettingsSandbox): seven sections. Appearance and Keyboard are not built and open the
+/// "Not in this version yet." page.
 /// </summary>
 public sealed partial class SettingsViewModel : ObservableObject
 {
     public const string ProvidersSection = "Providers";
     public const string GeneralSection = "General";
     public const string ConnectionsSection = "Connections";
+    public const string SandboxSection = "Sandbox";
+    public const string ProjectsSection = "Projects";
 
     private readonly ProviderDirectory _directory;
 
     /// <param name="git">The Git line's view model; null draws no Git line.</param>
-    /// <param name="toolchains">The toolchain folders commands may read (ADR 0059); null draws no list.</param>
-    /// <param name="registries">The package registries commands may reach (feature 0025); null draws no card.</param>
+    /// <param name="projects">The Projects page (feature 0047, round D); null leaves it not built.</param>
+    /// <param name="sandbox">The Sandbox page: the package registries and folders of commands (feature 0047, round D); null leaves it not built.</param>
     /// <param name="general">The General page (feature 0037, AC-16); null leaves it not built.</param>
     /// <param name="connections">The Connections page (feature 0040); null leaves it not built.</param>
     public SettingsViewModel(
-        ProviderDirectory directory, GitLineViewModel? git = null, ToolchainFoldersViewModel? toolchains = null, RegistryAccessViewModel? registries = null,
-        GeneralSettingsViewModel? general = null, ConnectionsViewModel? connections = null)
+        ProviderDirectory directory, GitLineViewModel? git = null, SandboxSettingsViewModel? sandbox = null,
+        GeneralSettingsViewModel? general = null, ConnectionsViewModel? connections = null, ProjectsSettingsViewModel? projects = null)
     {
         _directory = directory;
         Git = git;
-        Toolchains = toolchains;
-        Registries = registries;
+        Sandbox = sandbox;
         General = general;
         Connections = connections;
+        Projects = projects;
         RelayCommand<SettingsSection> select = new(section => Select(section!.Name));
-        Sections = [.. new[] { GeneralSection, ProvidersSection, ConnectionsSection, "Projects", "Appearance", "Keyboard" }.Select(name => new SettingsSection(name, select))];
+        Sections = [.. new[] { GeneralSection, ProvidersSection, ConnectionsSection, ProjectsSection, "Appearance", "Keyboard", SandboxSection }.Select(name => new SettingsSection(name, select))];
         Select(ProvidersSection);
         _directory.Changed += OnCardsChanged;
         OnCardsChanged();
@@ -69,18 +71,10 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public bool HasGit => Git is not null;
 
-    /// <summary>
-    /// The folders agent commands may read, read-only (ADR 0059): a placeholder under the Git card until the designer
-    /// answers DQ-182; null when the head gives none.
-    /// </summary>
-    public ToolchainFoldersViewModel? Toolchains { get; }
+    /// <summary>The Sandbox page (SettingsSandbox); null when the head gives none.</summary>
+    public SandboxSettingsViewModel? Sandbox { get; }
 
-    public bool HasToolchains => Toolchains is not null;
-
-    /// <summary>The package registries agent commands may reach, and the switch (feature 0025): a placeholder until DQ-234; null when the head gives none.</summary>
-    public RegistryAccessViewModel? Registries { get; }
-
-    public bool HasRegistries => Registries is not null;
+    public bool HasSandbox => Sandbox is not null;
 
     /// <summary>The General page (SettingsGeneral); null when the head gives none.</summary>
     public GeneralSettingsViewModel? General { get; }
@@ -92,11 +86,16 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public bool HasConnections => Connections is not null;
 
+    /// <summary>The Projects page (SettingsProjectCommands); null when the head gives none.</summary>
+    public ProjectsSettingsViewModel? Projects { get; }
+
+    public bool HasProjects => Projects is not null;
+
     /// <summary>The label above Git's card (ProvidersCard), upper case as the frame draws it.</summary>
     public string ToolsTitle { get; } = "TOOLS SAFFRON RUNS";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsProviders), nameof(IsGeneral), nameof(IsConnections), nameof(IsBuilt))]
+    [NotifyPropertyChangedFor(nameof(IsProviders), nameof(IsGeneral), nameof(IsConnections), nameof(IsSandbox), nameof(IsProjects), nameof(IsBuilt))]
     public partial string SelectedSection { get; private set; } = ProvidersSection;
 
     public bool IsProviders => SelectedSection == ProvidersSection;
@@ -105,8 +104,12 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public bool IsConnections => HasConnections && SelectedSection == ConnectionsSection;
 
+    public bool IsSandbox => HasSandbox && SelectedSection == SandboxSection;
+
+    public bool IsProjects => HasProjects && SelectedSection == ProjectsSection;
+
     /// <summary>False for a section that opens the "Not in this version yet." page.</summary>
-    public bool IsBuilt => IsProviders || IsGeneral || IsConnections;
+    public bool IsBuilt => IsProviders || IsGeneral || IsConnections || IsSandbox || IsProjects;
 
     public void Select(string name)
     {
@@ -114,6 +117,20 @@ public sealed partial class SettingsViewModel : ObservableObject
         if (IsGeneral)
         {
             _ = General!.RefreshAsync();
+        }
+
+        if (IsSandbox)
+        {
+            _ = Sandbox!.RefreshAsync();
+        }
+
+        if (IsProjects)
+        {
+            _ = Projects!.RefreshAsync();
+        }
+        else
+        {
+            Projects?.Leave();
         }
 
         if (IsConnections)
@@ -139,11 +156,15 @@ public sealed partial class SettingsViewModel : ObservableObject
             Connections!.Show();
         }
 
-        return IsProviders ? RefreshAsync() : IsGeneral ? General!.RefreshAsync() : Task.CompletedTask;
+        return IsProviders ? RefreshAsync() : IsGeneral ? General!.RefreshAsync() : IsSandbox ? Sandbox!.RefreshAsync() : IsProjects ? Projects!.RefreshAsync() : Task.CompletedTask;
     }
 
-    /// <summary>Settings left the screen: the Connections page follows the engine only while it is on it, and keeps no value typed there.</summary>
-    public void Leave() => Connections?.Hide();
+    /// <summary>Settings left the screen: the Connections page follows the engine only while it is on it, and neither it nor Projects keeps what was typed there.</summary>
+    public void Leave()
+    {
+        Connections?.Hide();
+        Projects?.Leave();
+    }
 
     /// <summary>Providers was opened: look again for each provider's program and keychain, without a prompt.</summary>
     public Task RefreshAsync()
@@ -151,8 +172,6 @@ public sealed partial class SettingsViewModel : ObservableObject
         ProviderId[] providers = [.. Cards.Select(card => card.Id)];
         IProviderSettings settings = _directory.Settings;
         Task git = Git?.RefreshAsync() ?? Task.CompletedTask;
-        Task toolchains = Toolchains?.RefreshAsync() ?? Task.CompletedTask;
-        Task registries = Registries?.RefreshAsync() ?? Task.CompletedTask;
         Task cards = Task.Run(async () =>
         {
             foreach (ProviderId provider in providers)
@@ -160,7 +179,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 await settings.RefreshAsync(provider, mayPrompt: false, CancellationToken.None).ConfigureAwait(false);
             }
         });
-        return Task.WhenAll(cards, git, toolchains, registries);
+        return Task.WhenAll(cards, git);
     }
 
     public void Detach() => _directory.Changed -= OnCardsChanged;

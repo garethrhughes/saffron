@@ -47,6 +47,9 @@ internal sealed partial class WorkspaceService : IWorkspaceService
     private readonly TimeProvider _time;
     private readonly ILogger<WorkspaceService> _logger;
 
+    /// <summary>Which projects' new threads start in the checkout (feature 0047, round D).</summary>
+    private readonly Commits.PushSwitches _myCheckout;
+
     /// <param name="removeWithConnections">Removes a project, as given, with what is kept of its connections (feature 0040, AC-23).</param>
     public WorkspaceService(
         IThreadStore store, ThreadCatalog catalog, ProviderSettingsService settings, ThreadEngine threads, ProjectService projects,
@@ -54,6 +57,7 @@ internal sealed partial class WorkspaceService : IWorkspaceService
         TimeProvider time, ILogger<WorkspaceService> logger)
     {
         _store = store;
+        _myCheckout = new Commits.PushSwitches(store, time, Commits.PushSwitches.MyCheckoutPrefix);
         _catalog = catalog;
         _settings = settings;
         _threads = threads;
@@ -274,8 +278,9 @@ internal sealed partial class WorkspaceService : IWorkspaceService
 
         IReadOnlyList<BaseBranch> bases = await _git.ListBasesAsync(repository, cancellationToken).ConfigureAwait(false);
         string? defaultBase = WorktreeBranches.DefaultBase(repository, bases);
-        WorkspaceOptions options = new([WorkspaceKind.Worktree, WorkspaceKind.Checkout], WorkspaceKind.Worktree, bases, defaultBase, Unavailable: null);
-        return (new ThreadLocation(ThreadLocationKind.Project, name, WorkspaceKind.Worktree, BaseBranch: defaultBase, DisplayPath: display), options);
+        WorkspaceKind first = await _myCheckout.ReadAsync(projectId, cancellationToken).ConfigureAwait(false) ? WorkspaceKind.Checkout : WorkspaceKind.Worktree;
+        WorkspaceOptions options = new([WorkspaceKind.Worktree, WorkspaceKind.Checkout], first, bases, defaultBase, Unavailable: null);
+        return (new ThreadLocation(ThreadLocationKind.Project, name, first, BaseBranch: first == WorkspaceKind.Worktree ? defaultBase : null, DisplayPath: display), options);
     }
 
     private static WorkspaceOptions CheckoutOnly(WorktreeUnavailable reason) => new([WorkspaceKind.Checkout], WorkspaceKind.Checkout, [], DefaultBase: null, reason);

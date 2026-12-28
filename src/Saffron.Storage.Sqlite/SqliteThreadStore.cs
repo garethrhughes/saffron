@@ -1361,6 +1361,9 @@ public sealed partial class SqliteThreadStore : IThreadStore
                     "INSERT INTO project_commands_state (project_id, accepted_agent_sha256) SELECT $a, $b WHERE " + ProjectIsThere + " ON CONFLICT (project_id) DO UPDATE SET accepted_agent_sha256 = excluded.accepted_agent_sha256", // nosemgrep: csharp-sqli (a constant; every value is bound)
                     acceptedAgents.ProjectId, acceptedAgents.Sha256);
                 break;
+            case WithdrawProjectCommandsAcceptance withdrawn:
+                Execute(transaction, "UPDATE project_commands_state SET accepted_file_sha256 = NULL, accepted_agent_sha256 = NULL WHERE project_id = $a", withdrawn.ProjectId);
+                break;
             case RecordCommandFinderRan ran:
                 Execute(
                     transaction,

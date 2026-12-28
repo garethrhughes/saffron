@@ -87,6 +87,8 @@ internal sealed partial class ThreadEngine
         lock (entry.Gate)
         {
             before = entry.CommandSet;
+            // What it named; the check Saffron joins from those is none of its finds.
+            SayFound(entry, found.Commands.Count(command => command.Name != StartingCheck.Command));
             if (found.Commands.Count > 0)
             {
                 bool accepted = string.Equals(ProjectCommandSets.AgentSetSha256(found.Commands), stored.State.AcceptedAgentSha256, StringComparison.Ordinal);
@@ -125,6 +127,11 @@ internal sealed partial class ThreadEngine
             }
 
             StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
+            lock (entry.Gate)
+            {
+                SayFound(entry, null);
+            }
+
             return new FinderEnd(new Failed(RunErrorKind.StorageFailed, Retryable: true, RetryAfter: null, StoreWriteFailedCode));
         }
 
@@ -138,6 +145,15 @@ internal sealed partial class ThreadEngine
             entry.CommandSet = before;
             entry.CommandsAsked = null;
             entry.Workflow!.Commands = before.Lines;
+        }
+    }
+
+    /// <summary>Feature 0047, DQ-239: how many it found, for its header and its <c>step_finished</c>, which the step's end shows and writes. Under the thread's lock.</summary>
+    private static void SayFound(ThreadEntry entry, int? found)
+    {
+        if (entry.Workflow is { Header: { Search: not null } header } workflow)
+        {
+            workflow.Header = header with { Search = new CommandSearch(found) };
         }
     }
 

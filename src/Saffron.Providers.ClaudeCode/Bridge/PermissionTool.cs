@@ -369,9 +369,11 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
             flags |= PermissionFlags.Background;
         }
 
-        return new PermissionRequest(
-            callId, tool, effect, FolderToolPolicy.Target(inputJson, folder.WorkingDirectory), inputJson, FolderToolPolicy.VerdictWhenAsked(tool, inputJson, folder, granted),
-            command, reason, flags);
+        string target = FolderToolPolicy.Target(inputJson, folder.WorkingDirectory);
+        return new PermissionRequest(callId, tool, effect, target, inputJson, FolderToolPolicy.VerdictWhenAsked(tool, inputJson, folder, granted), command, reason, flags)
+        {
+            Filter = FolderToolPolicy.FilterIn(tool, input.GetRawText(), inputJson, target),
+        };
     }
 
     /// <summary>The allow answer the CLI reads: with the input Core decided, when Saffron changed it, which the CLI then runs instead of its own.</summary>

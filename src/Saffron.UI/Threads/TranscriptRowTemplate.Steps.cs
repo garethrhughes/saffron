@@ -18,6 +18,9 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>The design id of a running step's dot.</summary>
     public const string StepWorkingDotId = "box:step-working";
 
+    /// <summary>The design id of what stands under the line when a search for the project's commands found none (CommandRows, DQ-239).</summary>
+    public const string StepNoteId = "p:step-note";
+
     /// <summary>The design id of a step header's rule.</summary>
     public const string StepRuleId = "box:step-rule";
 
@@ -55,6 +58,7 @@ public sealed partial class TranscriptRowTemplate
         private readonly HorizontalStackLayout _running;
         private readonly BoxView _rule;
         private readonly Grid _line;
+        private readonly Label _note = Words(TextStyles.BodyLoose, "Color.TextPrimary");
         private StepHeaderRow? _row;
         private bool _listening;
 
@@ -101,7 +105,8 @@ public sealed partial class TranscriptRowTemplate
             AutomationProperties.SetIsInAccessibleTree(this, true);
             SemanticProperties.SetHeadingLevel(this, SemanticHeadingLevel.Level2);
             Padding = Metrics.Transcript.RowPadding;
-            Content = line;
+            DesignId.SetId(_note, StepNoteId);
+            Content = new VerticalStackLayout { Spacing = Metrics.StepHeader.NoteGap, Children = { line, _note } };
         }
 
         /// <summary>
@@ -158,7 +163,7 @@ public sealed partial class TranscriptRowTemplate
 
         private void OnRowChanged(object? sender, PropertyChangedEventArgs args)
         {
-            if (args.PropertyName is nameof(StepHeaderRow.Outcome) or nameof(StepHeaderRow.LoopEnd) or nameof(StepHeaderRow.IsRunning))
+            if (args.PropertyName is nameof(StepHeaderRow.Outcome) or nameof(StepHeaderRow.Note) or nameof(StepHeaderRow.LoopEnd) or nameof(StepHeaderRow.IsRunning))
             {
                 ShowOutcome();
             }
@@ -172,14 +177,16 @@ public sealed partial class TranscriptRowTemplate
             _said.IsVisible = _row?.HasOutcome == true;
             _running.IsVisible = working;
             Grid.SetColumnSpan(_rule, _said.IsVisible || working ? 1 : 2);
-            _check.IsVisible = !failed;
-            _cross.IsVisible = failed;
+            _check.IsVisible = !failed && _row?.HasMark == true;
+            _cross.IsVisible = failed && _row?.HasMark == true;
+            _note.Text = _row?.Note ?? string.Empty;
+            _note.IsVisible = _note.Text.Length > 0;
             _said.Spacing = failed ? Metrics.StepHeader.CrossGap : Metrics.StepHeader.CheckGap;
             _loopEnd.Margin = new Thickness(Metrics.StepHeader.Gap - _said.Spacing, 0, 0, 0);
             _outcome.Text = _row?.OutcomeWord ?? string.Empty;
             _loopEnd.Text = _row?.LoopEndText ?? string.Empty;
             _loopEnd.IsVisible = _loopEnd.Text.Length > 0;
-            _outcome.SetDynamicResource(Label.TextColorProperty, failed ? "Color.Danger" : "Color.Ok");
+            _outcome.SetDynamicResource(Label.TextColorProperty, _row?.OutcomeColourRole ?? "Color.Ok");
             SemanticProperties.SetDescription(this, _row?.AccessibleName);
             DesignId.SetId(_line, StepLineId(_row));
         }

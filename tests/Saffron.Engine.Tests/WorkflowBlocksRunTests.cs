@@ -611,7 +611,7 @@ public sealed class WorkflowBlocksRunTests : IAsyncDisposable
         _fixture.Provider.Requests[^1].UserMessage.ShouldContain("### findings\n```\n(from round 2 of developer; passed over since)\nfindingscanary in round 2\n```");
     }
 
-    // --- Feature 0034, AC-11: in a loop inside a loop the mark gives both rounds (DQ-241, provisional)
+    // --- Feature 0034, AC-11: in a loop inside a loop the mark gives both rounds (DQ-241)
 
     /// <summary>
     /// The fixer's loop holds the developer's; the critic runs in the developer's round 1 of the fixer's round 1 and is

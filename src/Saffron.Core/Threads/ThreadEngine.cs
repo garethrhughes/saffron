@@ -2076,7 +2076,7 @@ internal sealed partial class ThreadEngine(
         BlobWrite? blob = WriteBlob(entry, call.InputJson);
         string effect = Snake(call.Effect.ToString());
         string target = connection is null ? call.Target : ShownName(connection);
-        ToolCallPayload payload = new(call.CallId, call.Name, effect, target, Snake(call.Verdict.ToString()), call.InputJson.Length, blob is null ? call.InputJson : null, blob?.Truncated ?? false) { Connection = connection?.Connection.Id, Scope = connection is null ? null : ConnectionScope.OfEvent(connection.Connection) };
+        ToolCallPayload payload = new(call.CallId, call.Name, effect, target, Snake(call.Verdict.ToString()), call.InputJson.Length, blob is null ? call.InputJson : null, blob?.Truncated ?? false) { Connection = connection?.Connection.Id, Scope = connection is null ? null : ConnectionScope.OfEvent(connection.Connection), FilterAt = call.Filter?.At, FilterAdded = call.Filter is { Added: > 0 } added ? added.Added : null };
         ToolKind kind = EventProjection.KindOf(payload);
         ValueTask written;
         using (entry.Enter())
@@ -2087,7 +2087,7 @@ internal sealed partial class ThreadEngine(
             }
 
             StoredEvent stored = NewEvent(entry, EventKinds.ToolCall, JsonSerializer.Serialize(payload, EventJson.Default.ToolCallPayload), stepExecutionId, blob?.Hash);
-            OpenToolCall opened = new(call.CallId, stored.Seq, call.Name, kind, target, time.GetTimestamp(), Run: AskedRun(entry, kind, call.InputJson, target));
+            OpenToolCall opened = new(call.CallId, stored.Seq, call.Name, kind, target, time.GetTimestamp(), Run: AskedRun(entry, kind, call.InputJson, target)) { Search = EventProjection.SearchOf(payload) };
             PostOpenRow(entry, opened, opened.Row(ToolCallStatus.Running));
             written = Queue(new WriteCommand([new AppendEvent(stored)], Flush: true, entry.Id));
         }
@@ -2173,7 +2173,7 @@ internal sealed partial class ThreadEngine(
         BlobWrite? blob = WriteBlob(entry, result.Text);
         string outcome = Outcome(result.Outcome);
         string? denied;
-        string? sandboxTail;
+        RowWords? says;
         ToolCallDecision decision;
         bool network;
         FileCheckResult check;
@@ -2181,7 +2181,7 @@ internal sealed partial class ThreadEngine(
         {
             entry.FileChecks.Remove(result.CallId, out check);
             entry.DeniedTails.Remove(result.CallId, out denied);
-            entry.SandboxTails.Remove(result.CallId, out sandboxTail);
+            entry.SaffronSays.Remove(result.CallId, out says);
             entry.Decisions.Remove(result.CallId, out decision);
             network = entry.Networked.Remove(result.CallId);
             if (entry.Refused.Remove(result.CallId) && result.Outcome == ToolOutcome.Denied)
@@ -2192,7 +2192,7 @@ internal sealed partial class ThreadEngine(
 
         // Feature 0003, section 6.4: a command shows its last lines for every outcome; a call the hub denied shows why.
         // Feature 0022, AC-5: a command's tail is drawn from its cleaned output, the lines its live output showed.
-        string? tail = sandboxTail is not null ? sandboxTail
+        string? tail = says is not null ? says.Whole
             : result.Outcome == ToolOutcome.Denied && denied is not null ? denied
             : open.Kind == ToolKind.Command ? Commands.OutputText.TailOf(CleanedEnd(result.Text))
             : open.Kind == ToolKind.Connection ? ConnectionTail(result, made)
@@ -2208,9 +2208,11 @@ internal sealed partial class ThreadEngine(
             registries is null ? null : [.. registries.Refused], registries?.RefusedMore is > 0 ? registries.RefusedMore : null,
             open.Origin is ProjectCommandOrigin origin ? Projects.ProjectCommandSets.OriginName(origin) : null)
         {
+            Name = open.CommandName,
             Check = EventProjection.CheckName(check),
             Ended = open.Run is null ? null : CommandRuns.NameOf(EndOf(result, ran, cutOff is not null, stopped)),
             Folder = folder,
+            Why = says?.Lines is WhyLines why ? why.Second is null ? [why.First] : [why.First, why.Second] : null,
         };
         ValueTask written;
         using (entry.Enter())
@@ -2227,7 +2229,7 @@ internal sealed partial class ThreadEngine(
             entry.CommandResults.Remove(result.CallId);
             entry.FinishedCalls++;
             open = open with { Run = open.Run is CommandRun run ? CommandRuns.Ended(run, payload) : null };
-            Post(entry, new ItemReplaced(open.Row(EventProjection.StatusOf(outcome), tail, decision, network, registries) with { FileCheck = check, CanRunAgain = open.Run is not null && CommandRuns.RanIn(payload) is not null }));
+            Post(entry, new ItemReplaced(open.Row(EventProjection.StatusOf(outcome), tail, decision, network, registries) with { FileCheck = check, Why = says?.Lines, CanRunAgain = open.Run is not null && CommandRuns.RanIn(payload) is not null }));
             List<WriteOp> ops = [new AppendEvent(stored)];
             if (made is not null)
             {
@@ -2276,6 +2278,7 @@ internal sealed partial class ThreadEngine(
                 open.CallId, ToolOutcomes.Interrupted, kept?.Length ?? 0, kept is null ? string.Empty : kept.Output, kept?.Truncated ?? false, OmittedBlocks: 0, tail, kept?.ExitCode, ToolDecisions.Of(decision),
                 Network: network ? true : null, Source: open.Origin is ProjectCommandOrigin origin ? Projects.ProjectCommandSets.OriginName(origin) : null)
             {
+                Name = open.CommandName,
                 Ended = open.Run is null ? null : CommandRuns.NameOf(kept?.State ?? CommandState.NotStarted),
                 Folder = entry.RunningCommands.GetValueOrDefault(open.CallId)?.Folder,
             };
@@ -2431,7 +2434,7 @@ internal sealed partial class ThreadEngine(
                 bool asksAgain = walk is null && !handsOff && end is Completed && entry.Workflow is { Current: null, Gate: not null };
 
                 entry.DeniedTails.Clear();
-                entry.SandboxTails.Clear();
+                entry.SaffronSays.Clear();
                 if (entry.Live is not null)
                 {
                     ops.Add(CloseLive(entry, stepExecutionId, finalText: null, interrupted: end is not Completed));
