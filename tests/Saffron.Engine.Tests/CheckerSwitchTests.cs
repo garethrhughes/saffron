@@ -216,6 +216,36 @@ public sealed class CheckerSwitchTests : IAsyncDisposable
         told.SetResult();
     }
 
+    /// <summary>The page sends every no; one that changes nothing leaves no event, and one behind a write that isn't stored yet is written too.</summary>
+    [Fact]
+    public async Task A_no_where_it_is_off_already_is_not_stored_again()
+    {
+        await _world.StartAsync(on: false);
+        TaskCompletionSource told = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int offs = 0;
+        _store!.HoldWritten = command =>
+        {
+            if (!command.Ops.OfType<TurnCheckerOff>().Any())
+            {
+                return null;
+            }
+
+            offs++;
+            return told.Task;
+        };
+
+        (await Threads.SetCheckerAsync(_world.Thread, choice: null, Token)).ShouldBe(CheckerSwitchResult.Done);
+        offs.ShouldBe(0);
+
+        (await Threads.SetCheckerAsync(_world.Thread, Yes, Token)).ShouldBe(CheckerSwitchResult.Done);
+        Task<CheckerSwitchResult> no = Threads.SetCheckerAsync(_world.Thread, choice: null, Token);
+        Task<CheckerSwitchResult> another = Threads.SetCheckerAsync(_world.Thread, choice: null, Token);
+        offs.ShouldBe(2, "nobody knows yet whether the first is stored");
+        told.SetResult();
+        (await no, await another, await Threads.SetCheckerAsync(_world.Thread, choice: null, Token)).ShouldBe((CheckerSwitchResult.Done, CheckerSwitchResult.Done, CheckerSwitchResult.Done));
+        offs.ShouldBe(2);
+    }
+
     /// <summary>The no can be the first to arrive: the yes it took back is then over before it begins.</summary>
     [Fact]
     public async Task A_yes_that_comes_after_its_own_no_is_not_stored()

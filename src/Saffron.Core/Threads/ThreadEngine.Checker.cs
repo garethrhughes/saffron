@@ -195,6 +195,13 @@ internal sealed partial class ThreadEngine
         using (entry.Enter())
         {
             entry.CheckerOffs++;
+
+            // Off, stored so, and no yes is being saved, which would hold the place. One that is about to be sees the count.
+            if (entry.Checker is null && entry.CheckerOffWrite.IsCompletedSuccessfully && entry.CheckerSwitching.CurrentCount > 0)
+            {
+                return CheckerSwitchResult.Done;
+            }
+
             entry.Checker = null;
             entry.CheckerReported = null;
             Post(entry, new ComposerChanged(Composer(entry)));
@@ -232,7 +239,7 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>Under the thread's lock.</summary>
-    private Task QueueCheckerOff(ThreadEntry entry) =>
+    private Task QueueCheckerOff(ThreadEntry entry) => entry.CheckerOffWrite =
         Queue(new WriteCommand([new AppendEvent(Switched(entry, new CheckerSwitchedPayload(On: false))), new TurnCheckerOff(entry.Id)], Flush: true, entry.Id)).AsTask();
 
     private async Task<CheckerSwitchResult> SayWhetherOffAsync(ThreadEntry entry, Task written)

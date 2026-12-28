@@ -213,12 +213,12 @@ public sealed class AnswersForMeTests : IDisposable
     }
 
     [Fact]
-    public async Task Pressing_what_is_so_already_asks_the_engine_nothing()
+    public async Task A_yes_to_what_answers_already_asks_the_engine_nothing()
     {
-        ComposerViewModel composer = Thread(new CheckerSwitch("Acme", Tested)).Composer;
+        ComposerViewModel composer = Thread(new CheckerSwitch("Acme", Tested) { IsOn = true }).Composer;
         Open(composer);
 
-        await PressAsync(composer, Ask);
+        await PressAsync(composer, Answer);
 
         _harness.World.Threads.CheckerSwitches.ShouldBeEmpty();
     }
@@ -263,6 +263,20 @@ public sealed class AnswersForMeTests : IDisposable
         _harness.World.Threads.CheckerSwitches.ShouldBe([(Id, choice), (Id, null), (Id, choice)]);
         _harness.World.Threads.CheckerSwitchResults.ShouldBe([CheckerSwitchResult.Done, CheckerSwitchResult.TurnedOff, CheckerSwitchResult.Done]);
         composer.IsAllowanceListOpen.ShouldBeFalse("what became of the yes is of no interest any more");
+    }
+
+    /// <summary>What the list shows can be older than the yes that just counted, so a no is always the engine's to weigh.</summary>
+    [Fact]
+    public async Task Off_pressed_before_the_yes_is_drawn_reaches_the_engine()
+    {
+        ComposerViewModel composer = Thread(new CheckerSwitch("Acme", Tested)).Composer;
+        Open(composer);
+        await PressAsync(composer, Answer);
+
+        Open(composer);
+        await PressAsync(composer, Ask);
+
+        _harness.World.Threads.CheckerSwitches.ShouldBe([(Id, new CheckerChoice("model-large-1", Warned: false)), (Id, null)]);
     }
 
     [Fact]

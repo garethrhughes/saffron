@@ -63,7 +63,7 @@ public sealed class CheckerSwitchViewModel(Func<CheckerChoice?, CancellationToke
 
         bool answers = state is { IsOn: true, NeedsYes: false, Now: not null };
         yield return PopoverItem.Option(
-            AnswerSentences.AskMe, new AsyncRelayCommand(() => TurnOffAsync(state, close)), isCurrent: !state.IsOn,
+            AnswerSentences.AskMe, new AsyncRelayCommand(() => TurnOffAsync(close)), isCurrent: !state.IsOn,
             detail: state.OffNotSaved ? AnswerSentences.OffNotSaved : string.Empty, detailIsWarning: true, trailing: state.OffNotSaved ? AnswerSentences.TryAgain : string.Empty);
 
         bool canChoose = state.Now is { Standing: not CheckerStanding.Failed };
@@ -93,15 +93,10 @@ public sealed class CheckerSwitchViewModel(Func<CheckerChoice?, CancellationToke
         yield return PopoverItem.Note(AnswerSentences.Explanation(state.Provider, state.Registries));
     }
 
-    /// <summary>Never held back: it goes to the engine at once, and a yes on its way is taken back.</summary>
-    private async Task TurnOffAsync(CheckerSwitch shown, Action close)
+    /// <summary>Never held back: it goes to the engine at once, and a yes on its way is taken back. Also where the list says that it is off: a yes can have counted since that was drawn.</summary>
+    private async Task TurnOffAsync(Action close)
     {
         close();
-        if (!shown.IsOn && !shown.OffNotSaved && _takeBack is null)
-        {
-            return;
-        }
-
         Task cancelling = _takeBack?.Invoke() ?? Task.CompletedTask;
         _takeBack = null;
 
