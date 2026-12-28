@@ -383,8 +383,8 @@ internal sealed partial class ThreadSelector
 
         if (part.IsOfLine)
         {
-            RowPart last = text.Parts.Last(one => one.IsOfLine);
-            return (At(text.Parts.First(one => one.IsOfLine).Id, 0), At(last.Id, last.Text.Length));
+            (RowPart first, RowPart last) = LineOf(text.Parts, part);
+            return (At(first.Id, 0), At(last.Id, last.Text.Length));
         }
 
         if (!part.HasLines)
@@ -397,6 +397,31 @@ internal sealed partial class ThreadSelector
         return (At(part.Id, on == 0 ? 0 : part.Text.LastIndexOf('\n', on - 1) + 1), At(part.Id, end < 0 ? part.Text.Length : end));
 
         SelectionEnd At(int id, int letter) => new(row, new TextPlace(id, letter));
+    }
+
+    // All of a dialog is one row, with many such lines: only what stands on the pressed one.
+    private static (RowPart First, RowPart Last) LineOf(IReadOnlyList<RowPart> parts, RowPart pressed)
+    {
+        int first = 0;
+        while (parts[first].Id != pressed.Id)
+        {
+            first++;
+        }
+
+        int last = first;
+        while (first > 0 && parts[first - 1].IsOfLine && !Breaks(parts[first]))
+        {
+            first--;
+        }
+
+        while (last < parts.Count - 1 && parts[last + 1].IsOfLine && !Breaks(parts[last + 1]))
+        {
+            last++;
+        }
+
+        return (parts[first], parts[last]);
+
+        static bool Breaks(RowPart part) => part.Before.Contains('\n', StringComparison.Ordinal);
     }
 
     private void PutRowBack()

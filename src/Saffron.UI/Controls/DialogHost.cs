@@ -857,7 +857,7 @@ public sealed class DialogHost : ContentView
             ColumnDefinitions = [new ColumnDefinition(Metrics.LinkDialog.CaptionWidth), new ColumnDefinition(GridLength.Star)],
         };
         // In the order it is read: the caption is said first.
-        named.Add(Loose(Caption(caption, DialogWords.Alone)), 0);
+        named.Add(Loose(Captioned(_said.Say(new SelectableLabel(), new RowPart(0, caption, DialogWords.Alone) { IsOfLine = true }))), 0);
         named.Add(words(), 1);
         return named;
     }

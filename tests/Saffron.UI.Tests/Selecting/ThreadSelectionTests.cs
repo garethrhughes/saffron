@@ -245,8 +245,10 @@ public sealed class ThreadSelectionTests
         bench.Selection.HasNotice.ShouldBeFalse();
     }
 
-    [Fact]
-    public async Task A_copy_still_being_made_does_not_take_the_place_of_a_later_one()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_copy_still_being_made_does_not_take_the_place_of_a_later_one(bool isTable)
     {
         AgentBlockRow row = Paragraph(1, "abc");
         using SelectionBench bench = new(row);
@@ -257,7 +259,14 @@ public sealed class ThreadSelectionTests
             Task queued = bench.Ui.QueuedAsync();
             late = bench.Selection.CopyAsync(false);
             await queued;
-            bench.Selection.CopyInstead("a table");
+            if (isTable)
+            {
+                bench.Selection.CopyTable(row, "a table");
+            }
+            else
+            {
+                bench.Selection.CopyInstead("a table");
+            }
         }
 
         await late;

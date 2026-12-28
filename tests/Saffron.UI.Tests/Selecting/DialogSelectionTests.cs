@@ -197,6 +197,61 @@ public sealed class DialogSelectionTests : IDisposable
         (await _shown.CopyAsync()).ShouldBe(Address);
     }
 
+    /// <summary>All of a dialog is one row: three presses take the line that was pressed, a caption with what stands beside it, and no other of the dialog's lines (review of round G).</summary>
+    [Theory]
+    [InlineData("Site", "Site  xn--mnchen-3ya.example")]
+    [InlineData("xn--mnchen", "Site  xn--mnchen-3ya.example")]
+    [InlineData("Reads as", "Reads as  m\u00FCnchen.example")]
+    [InlineData("Link text", "Link text  the words")]
+    [InlineData("the words", "Link text  the words")]
+    [InlineData("a title", "Title  a title")]
+    [InlineData("A warning", "A warning.")]
+    public async Task Three_presses_take_the_line_of_a_link_that_was_pressed(string pressed, string line)
+    {
+        _ = Ask(new DialogRequest(
+            "Open this link?", [new DialogRun("The agent wrote this link.")], [[new DialogRun("A warning.")]], [new DialogButton("Cancel", DialogButtonKind.Ghost), new DialogButton("Open", DialogButtonKind.Filled)], 0, 0,
+            DialogWidth.Link, Link: new DialogLink(Address, "xn--mnchen-3ya.example", "m\u00FCnchen.example", "the words", "a title", null)));
+
+        (await ThreePressesAsync(pressed)).ShouldBe(line);
+    }
+
+    [Theory]
+    [InlineData("Address", "Address  mcp.example")]
+    [InlineData("account.example", "Signs you in at  account.example")]
+    [InlineData("Client id", "Client id  saffron")]
+    [InlineData("a scope", "a scope")]
+    public async Task Three_presses_take_the_fact_that_was_pressed(string pressed, string line)
+    {
+        _ = Ask(new DialogRequest("Sign in?", [], [], [new DialogButton("Cancel", DialogButtonKind.Ghost), new DialogButton("Open", DialogButtonKind.Filled)], 0, 0, DialogWidth.Wide,
+            Details: new DialogDetails(
+                [
+                    new DialogDetail(DialogDetailKind.Literal, "mcp.example", Label: "Address"),
+                    new DialogDetail(DialogDetailKind.Literal, "account.example", Label: "Signs you in at"),
+                    new DialogDetail(DialogDetailKind.Literal, "saffron", Label: "Client id"),
+                    new DialogDetail(DialogDetailKind.Literal, "a scope"),
+                ],
+                "More below")));
+
+        (await ThreePressesAsync(pressed)).ShouldBe(line);
+    }
+
+    [Theory]
+    [InlineData("one reason", "\u2022 one reason")]
+    [InlineData("another reason", "\u2022 another reason")]
+    public async Task Three_presses_take_the_point_that_was_pressed(string pressed, string line)
+    {
+        _ = Ask(Push);
+
+        (await ThreePressesAsync(pressed)).ShouldBe(line);
+    }
+
+    private async Task<string> ThreePressesAsync(string on)
+    {
+        _shown.Press(_shown.PointOf(on, 1), count: 3);
+        _shown.Release();
+        return await _shown.CopyAsync();
+    }
+
     [Fact]
     public async Task A_text_to_read_is_copied_line_for_line_with_the_codes_it_is_drawn_with()
     {

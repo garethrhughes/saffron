@@ -218,6 +218,8 @@ public sealed class ReplyLinkSiteTests : IDisposable
         _harness.Time.Advance(Hover);
         Shown.ShouldBeNull("nothing says that the pointer is still on the link");
 
+        // Neither is it a hover that begins again for the link, when another control says only now that it was left.
+        _tips.PointerOver(new ContentButton(), false);
         Point(TextIn(view), 4);
         _harness.Time.Advance(Hover);
         Shown.ShouldBe("one.example", "the pointer moved on the link again");
