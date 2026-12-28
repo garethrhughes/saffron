@@ -81,10 +81,10 @@ public sealed class NetworkPermissionTests
             .ShouldBe(PermissionEvaluation.Allow(PermissionBy.ThreadRule, "r1"));
     }
 
+    /// <summary>What the network reaches is a list on the card, drawn from its facts (feature 0047, D-S22; <c>NetworkCardTests</c>), so no sentence repeats it.</summary>
     [Fact]
-    public void The_network_cards_rule_line_says_what_the_network_reaches_and_that_hidden_folders_stay_hidden()
+    public void A_network_card_has_no_rule_line()
     {
-        PermissionRules.SentenceFor(PermissionRules.Network, ApprovalOfferKind.Network).ShouldBe(
-            "With the network it can reach the internet, your local network and services on this computer, which may let it act as you. The folders the sandbox hides stay hidden.");
+        PermissionRules.SentenceFor(PermissionRules.Network, ApprovalOfferKind.Network).ShouldBeEmpty();
     }
 }
