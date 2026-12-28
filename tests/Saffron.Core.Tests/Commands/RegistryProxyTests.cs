@@ -149,6 +149,98 @@ public sealed class RegistryProxyTests : IAsyncLifetime
         return (client, await _network.AcceptedAsync(Token));
     }
 
+    // --- the sites of a command the checker let through (feature 0046, AC-6a)
+
+    private void StartNaming(params string[] hosts) =>
+        _proxy = RegistryProxy.Listen(SocketPath, new RegistryList(["registry.npmjs.org"]), _network, _time, NullLogger.Instance, namedHosts: hosts);
+
+    private async Task<string> StatusForAsync(string host) => StatusOf((await AskAsync($"CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n")).Reply);
+
+    [Fact]
+    public async Task A_named_host_is_reached_beside_the_users_registries_and_no_other_is()
+    {
+        _network.Answers["docs.example.com"] = [Public];
+        _network.Answers["www.docs.example.com"] = [Public];
+        _network.Answers["evil.example.net"] = [Public];
+        StartNaming("docs.example.com");
+
+        (await StatusForAsync("docs.example.com")).ShouldStartWith("HTTP/1.1 200");
+        (await StatusForAsync("registry.npmjs.org")).ShouldStartWith("HTTP/1.1 200");
+
+        // Where a redirect would lead: curl asks the proxy again, and that site was not named.
+        (await StatusForAsync("evil.example.net")).ShouldStartWith("HTTP/1.1 403");
+        (await StatusForAsync("www.docs.example.com")).ShouldStartWith("HTTP/1.1 403");
+    }
+
+    /// <summary>The next run has its own proxy, with nothing left of this one's.</summary>
+    [Fact]
+    public async Task The_same_host_is_refused_in_the_next_run()
+    {
+        _network.Answers["docs.example.com"] = [Public];
+        StartNaming("docs.example.com");
+        (await StatusForAsync("docs.example.com")).ShouldStartWith("HTTP/1.1 200");
+        await _proxy!.DisposeAsync();
+
+        Start("registry.npmjs.org");
+
+        (await StatusForAsync("docs.example.com")).ShouldStartWith("HTTP/1.1 403");
+    }
+
+    /// <summary>This computer and the networks it is directly on, IPv6 included, whose addresses there are often public ones.</summary>
+    [Theory]
+    [InlineData("127.0.0.1")]
+    [InlineData("104.16.0.1", "192.168.1.5")]
+    [InlineData("104.16.0.1", "::1")]
+    [InlineData("198.51.99.7")]
+    [InlineData("198.51.99.200")]
+    [InlineData("::ffff:198.51.99.200")]
+    [InlineData("104.16.0.1", "2a01:4f8:1:2::99")]
+    [InlineData("2a01:4f8:1:2:3:4:5:6")]
+    public async Task A_named_host_that_leads_to_this_computer_or_its_own_network_is_refused(params string[] addresses)
+    {
+        _network.Own.AddRange([IPNetwork.Parse("198.51.99.0/24"), IPNetwork.Parse("2a01:4f8:1:2::/64")]);
+        _network.Answers["docs.example.com"] = [.. addresses.Select(IPAddress.Parse)];
+        StartNaming("docs.example.com");
+
+        (await StatusForAsync("docs.example.com")).ShouldStartWith("HTTP/1.1 403");
+
+        _network.Connected.ShouldBeEmpty();
+    }
+
+    /// <summary>An ordinary run's registries are the user's own list, which can hold one on a network of theirs that has public addresses.</summary>
+    [Fact]
+    public async Task Own_networks_are_refused_only_where_hosts_were_named()
+    {
+        _network.Own.Add(IPNetwork.Parse("104.16.0.0/24"));
+        Start();
+
+        (await StatusForAsync("registry.npmjs.org")).ShouldStartWith("HTTP/1.1 200");
+    }
+
+    /// <summary>The names are kept nowhere: the tally goes into the thread's record.</summary>
+    [Fact]
+    public async Task The_tally_leaves_named_hosts_out()
+    {
+        _network.Answers["docs.example.com"] = [Public];
+        _network.Answers["private.example.com"] = [IPAddress.Loopback];
+        StartNaming("docs.example.com", "private.example.com");
+
+        await StatusForAsync("docs.example.com");
+        await StatusForAsync("private.example.com");
+        await StatusForAsync("evil.example.net");
+        await _proxy!.DisposeAsync();
+
+        (string.Join(' ', _proxy.Tally().Reached), string.Join(' ', _proxy.Tally().Refused)).ShouldBe((string.Empty, "evil.example.net"));
+    }
+
+    [Fact]
+    public void The_systems_own_networks_hold_the_loopback_ones()
+    {
+        IReadOnlyList<IPNetwork> own = new SystemRegistryNetwork().OwnNetworks();
+
+        own.ShouldContain(network => network.Contains(IPAddress.Loopback));
+    }
+
     // --- the socket (AC-2)
 
     [Fact]
@@ -583,6 +675,10 @@ public sealed class RegistryProxyTests : IAsyncLifetime
         public Exception? Throw { get; set; }
 
         public Exception? ThrowOnConnect { get; set; }
+
+        public List<IPNetwork> Own { get; } = [];
+
+        public IReadOnlyList<IPNetwork> OwnNetworks() => Own;
 
         public TaskCompletionSource ConnectStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 

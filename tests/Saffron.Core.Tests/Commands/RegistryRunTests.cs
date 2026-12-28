@@ -102,6 +102,15 @@ public sealed class RegistryRunTests : IDisposable
         File.GetUnixFileMode(Path.Combine(_root, "run")).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 
+    /// <summary>Feature 0046, AC-6a: with the user's registries off, a command the checker let through still has its sites, and the policy keeps them apart from the list.</summary>
+    [Fact]
+    public async Task A_run_with_named_hosts_alone_gets_a_proxy()
+    {
+        await RunAsync(Policy() with { NamedHosts = ["docs.example.com"] });
+
+        (Started.RegistrySocket is not null, Started.Registries.Count, Started.Network).ShouldBe((true, 0, false));
+    }
+
     [Fact]
     public async Task With_registry_access_off_nothing_is_added()
     {
@@ -301,6 +310,8 @@ public sealed class RegistryRunTests : IDisposable
     private sealed class NoNetwork : IRegistryNetwork
     {
         public Task<IReadOnlyList<IPAddress>> ResolveAsync(string host, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<IPAddress>>([]);
+
+        public IReadOnlyList<IPNetwork> OwnNetworks() => [];
 
         public Task<Socket> ConnectAsync(IPAddress address, int port, CancellationToken cancellationToken) => throw new SocketException((int)SocketError.NetworkUnreachable);
     }

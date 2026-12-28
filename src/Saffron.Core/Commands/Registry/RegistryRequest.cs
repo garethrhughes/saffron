@@ -39,6 +39,12 @@ public sealed record RegistryRequest(int Status, string? Host, string? Shown)
     public static RegistryRequest Parse(ReadOnlySpan<byte> head, RegistryList list)
     {
         ArgumentNullException.ThrowIfNull(list);
+        return Parse(head, list.Allows);
+    }
+
+    /// <summary>As <see cref="Parse(ReadOnlySpan{byte}, RegistryList)"/>, with <paramref name="allows"/> asked of the canonical host.</summary>
+    internal static RegistryRequest Parse(ReadOnlySpan<byte> head, Func<string, bool> allows)
+    {
         if (!IsPlain(head))
         {
             return Refused(400);
@@ -71,7 +77,7 @@ public sealed record RegistryRequest(int Status, string? Host, string? Shown)
         }
 
         string? canonical = asked.StartsWith('[') ? null : RegistryHosts.Canonical(asked);
-        return canonical is not null && list.Allows(canonical) ? new RegistryRequest(Accepted, canonical, canonical) : new RegistryRequest(403, null, AsShown(asked));
+        return canonical is not null && allows(canonical) ? new RegistryRequest(Accepted, canonical, canonical) : new RegistryRequest(403, null, AsShown(asked));
     }
 
     /// <summary>The host as the row names it: canonical when it is a name, else as asked, cut (the row cleans it again for hidden characters).</summary>

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
 using Microsoft.Extensions.Logging;
@@ -11,6 +12,9 @@ public interface IRegistryNetwork
     /// <summary>Every address <paramref name="host"/> resolves to now; none when it does not resolve.</summary>
     Task<IReadOnlyList<IPAddress>> ResolveAsync(string host, CancellationToken cancellationToken);
 
+    /// <summary>This computer's own addresses, each with the network it is directly on.</summary>
+    IReadOnlyList<IPNetwork> OwnNetworks();
+
     /// <summary>A connected TCP socket to <paramref name="address"/> on <paramref name="port"/>; throws <see cref="SocketException"/> when it cannot connect.</summary>
     Task<Socket> ConnectAsync(IPAddress address, int port, CancellationToken cancellationToken);
 }
@@ -20,6 +24,25 @@ public sealed class SystemRegistryNetwork : IRegistryNetwork
 {
     public async Task<IReadOnlyList<IPAddress>> ResolveAsync(string host, CancellationToken cancellationToken) =>
         await Dns.GetHostAddressesAsync(host, cancellationToken).ConfigureAwait(false);
+
+    public IReadOnlyList<IPNetwork> OwnNetworks() =>
+        [
+            .. NetworkInterface.GetAllNetworkInterfaces().SelectMany(card => card.GetIPProperties().UnicastAddresses).Select(own => NetworkOf(own.Address, own.PrefixLength)),
+        ];
+
+    /// <summary>A tunnel's address can say that everything is on its network: then it is the address alone.</summary>
+    private static IPNetwork NetworkOf(IPAddress address, int prefix)
+    {
+        byte[] bytes = address.GetAddressBytes();
+        int whole = bytes.Length * 8;
+        int kept = prefix <= 0 || prefix > whole ? whole : prefix;
+        for (int bit = kept; bit < whole; bit++)
+        {
+            bytes[bit / 8] &= (byte)~(0x80 >> (bit % 8));
+        }
+
+        return new IPNetwork(new IPAddress(bytes), kept);
+    }
 
     public async Task<Socket> ConnectAsync(IPAddress address, int port, CancellationToken cancellationToken)
     {
@@ -84,6 +107,12 @@ public sealed partial class RegistryProxy : IAsyncDisposable
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly RegistryLimits _limits;
+
+    /// <summary>
+    /// Feature 0046, AC-6a: the hosts of a command the checker let through, reached beside the user's list by this one run. Its addresses are then held to more:
+    /// none may be this computer's or on a network it is directly on. The names are kept nowhere, the tally included.
+    /// </summary>
+    private readonly RegistryList _named;
     private readonly CancellationTokenSource _stopping = new();
     private readonly Lock _gate = new();
     private readonly HashSet<Task> _connections = [];
@@ -99,7 +128,7 @@ public sealed partial class RegistryProxy : IAsyncDisposable
     private long _bytesOut;
     private long _bytesIn;
 
-    private RegistryProxy(Socket listener, string socketPath, RegistryList list, IRegistryNetwork network, TimeProvider time, ILogger logger, RegistryLimits limits)
+    private RegistryProxy(Socket listener, string socketPath, RegistryList list, IRegistryNetwork network, TimeProvider time, ILogger logger, RegistryLimits limits, RegistryList named)
     {
         _listener = listener;
         SocketPath = socketPath;
@@ -108,6 +137,7 @@ public sealed partial class RegistryProxy : IAsyncDisposable
         _time = time;
         _logger = logger;
         _limits = limits;
+        _named = named;
     }
 
     /// <summary>The run's socket on the host. Not secret; never logged.</summary>
@@ -117,7 +147,7 @@ public sealed partial class RegistryProxy : IAsyncDisposable
     /// Binds <paramref name="socketPath"/> (in a 0700 folder of Saffron's), narrows it to 0600 and starts accepting. Throws
     /// <see cref="SocketException"/> when it cannot be bound.
     /// </summary>
-    public static RegistryProxy Listen(string socketPath, RegistryList list, IRegistryNetwork network, TimeProvider time, ILogger logger, RegistryLimits? limits = null)
+    public static RegistryProxy Listen(string socketPath, RegistryList list, IRegistryNetwork network, TimeProvider time, ILogger logger, RegistryLimits? limits = null, IReadOnlyList<string>? namedHosts = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(socketPath);
         ArgumentNullException.ThrowIfNull(list);
@@ -142,7 +172,7 @@ public sealed partial class RegistryProxy : IAsyncDisposable
             throw;
         }
 
-        RegistryProxy proxy = new(listener, socketPath, list, network, time, logger, chosen);
+        RegistryProxy proxy = new(listener, socketPath, list, network, time, logger, chosen, new RegistryList((namedHosts ?? []).Where(host => !host.StartsWith('*'))));
         proxy._accepting = proxy.AcceptAsync();
         return proxy;
     }
@@ -319,7 +349,7 @@ public sealed partial class RegistryProxy : IAsyncDisposable
             }
 
             headRead = true;
-            RegistryRequest request = RegistryRequest.Parse(buffer.AsSpan(0, head), _list);
+            RegistryRequest request = RegistryRequest.Parse(buffer.AsSpan(0, head), host => _list.Allows(host) || _named.Allows(host));
             if (request.Status != RegistryRequest.Accepted || request.Host is not string host)
             {
                 return await RefusedAsync(client, request.Status, request.Status == 403 ? request.Shown : null).ConfigureAwait(false);
@@ -342,9 +372,9 @@ public sealed partial class RegistryProxy : IAsyncDisposable
             }
 
             // AC-4: any address that is not public refuses the name, whichever would have been tried first.
-            if (!addresses.All(RegistryAddresses.IsReachable))
+            if (!addresses.All(RegistryAddresses.IsReachable) || IsNearby(addresses))
             {
-                return await RefusedAsync(client, 403, host).ConfigureAwait(false);
+                return await RefusedAsync(client, 403, IsKept(host) ? host : null).ConfigureAwait(false);
             }
 
             foreach (IPAddress address in addresses)
@@ -368,6 +398,27 @@ public sealed partial class RegistryProxy : IAsyncDisposable
             return await FailedAsync(client, headRead ? 504 : 408).ConfigureAwait(false);
         }
     }
+
+    /// <summary>Only a run with hosts of a command's own is held to this; networks that can't be read count as all of them.</summary>
+    private bool IsNearby(IReadOnlyList<IPAddress> addresses)
+    {
+        if (_named.Entries.Count == 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            return RegistryAddresses.AnyOn(_network.OwnNetworks(), addresses);
+        }
+        catch (NetworkInformationException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>Whether <paramref name="host"/> may be in the tally: one only the command named is not.</summary>
+    private bool IsKept(string host) => _list.Allows(host) || !_named.Allows(host);
 
     private async Task<(Socket?, string?, ReadOnlyMemory<byte>)> FailedAsync(Socket client, int status)
     {
@@ -399,7 +450,10 @@ public sealed partial class RegistryProxy : IAsyncDisposable
         lock (_gate)
         {
             _opened++;
-            Name(_reached, host);
+            if (IsKept(host))
+            {
+                Name(_reached, host);
+            }
         }
 
         await client.SendAsync(Established, tunnel.Token).ConfigureAwait(false);
