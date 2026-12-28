@@ -6,7 +6,8 @@ namespace Saffron.Core.Permissions;
 /// Feature 0046, AC-5 (R-080): whether a command could publish, or be a package manager's login or token form, which is the user's to
 /// answer: a registry is reachable without the network, and what is published can't be taken back. Read by the words of the command and not
 /// their order. Where Saffron can read the whole of it, a program answers for its own words only; otherwise every word of the text
-/// counts, so <c>echo publish | xargs npm</c> and <c>C=publish; npm $C</c> do. It errs towards the user. What a script does behind its name
+/// counts, so <c>echo publish | xargs npm</c> and <c>C=publish; npm $C</c> do. The npm family takes so many short words that there only the one
+/// it would take for its command counts, where that can be told. It errs towards the user. What a script does behind its name
 /// (<c>npm run release</c>, <c>make publish</c>), and a name the shell puts together, can't be read from the text: those are the checker's to refuse.
 /// </summary>
 internal static partial class PublishForms
@@ -64,7 +65,7 @@ internal static partial class PublishForms
 
         return CommandText.PartsOf(text, IsKnown) is { } parts
             ? parts.Any(part => Publishes([part.Program, .. part.Arguments.SelectMany(argument => CommandText.Words(argument.Text))], whole: false))
-            : Publishes(words, whole: true) || StartsNp().IsMatch(text);
+            : Publishes(words, whole: true) || NpmPublishes(text, words) || StartsNp().IsMatch(text);
     }
 
     private static bool IsKnown(string program) =>
@@ -79,12 +80,73 @@ internal static partial class PublishForms
         HashSet<string> programs = [.. (whole ? words : words.Take(1)).SelectMany(word => (string[])[CommandText.ProgramOf(word), Named(word)])];
         bool npm = programs.Any(IsNpm);
         return programs.Any(program => Releasers.Contains(program) && (program != Np || npm || !whole))
-            || (npm && words.Any(word => NpmCommands.Publishes(word) || NpmCommands.Publishes(word.ToLowerInvariant())))
+            || (npm && !whole && words.Any(IsNpmsToPublish))
             || Others.Any(other => other.Programs.Any(programs.Contains) && words.Any(word => other.Publishes(word.ToLowerInvariant())));
 
         // setup.py is a script's whole name, not a program's with an ending taken off.
         static string Named(string word) => word[(word.LastIndexOf('/') + 1)..].ToLowerInvariant();
     }
+
+    private static bool IsNpmsToPublish(string word) => NpmCommands.Publishes(word) || NpmCommands.Publishes(word.ToLowerInvariant());
+
+    /// <summary>In a text that can't be read whole, whether any program of the npm family may be told to publish.</summary>
+    private static bool NpmPublishes(string text, IReadOnlyList<string> all)
+    {
+        IReadOnlyList<(string Program, string Raw, IReadOnlyList<string> Words)> runs = CommandText.After(text, IsNpm);
+        return runs.Any(run => (CommandsOf(run.Raw, run.Words) ?? all).Any(IsNpmsToPublish))
+
+            // A program that stands only in a word that After doesn't take for one.
+            || (runs.Count == 0 && all.Any(word => IsNpm(CommandText.ProgramOf(word))) && all.Any(IsNpmsToPublish));
+    }
+
+    /// <summary>
+    /// The words one of the npm family may take for its command: the first that is no option, with each before it that may be an option's value. All of them
+    /// after a word that hands the rest on. Null when it can't be told: there is none, so <c>xargs</c> may add it, or the shell puts something together before it.
+    /// </summary>
+    private static IReadOnlyList<string>? CommandsOf(string raw, IReadOnlyList<string> words)
+    {
+        List<string> taken = [];
+        bool afterOption = false;
+        int end = 0;
+        foreach (string word in words)
+        {
+            int at = raw.IndexOf(word, end, StringComparison.Ordinal);
+            if (at < 0)
+            {
+                // Quotes or an escape inside it.
+                return null;
+            }
+
+            end = at + word.Length;
+            if (word.StartsWith('-'))
+            {
+                afterOption = true;
+                continue;
+            }
+
+            taken.Add(word);
+            if (afterOption)
+            {
+                afterOption = false;
+                continue;
+            }
+
+            if (HandsOn.Contains(word.ToLowerInvariant()))
+            {
+                return words;
+            }
+
+            return raw.AsSpan(0, end).IndexOfAny(PutTogether) >= 0 || (end < raw.Length && !char.IsWhiteSpace(raw[end]) && raw[end] is not ('\'' or '"' or ')')) ? null : taken;
+        }
+
+        return null;
+    }
+
+    /// <summary>What the npm family runs another command, or another package's, with.</summary>
+    private static readonly HashSet<string> HandsOn = new(StringComparer.Ordinal) { "workspace", "workspaces", "recursive", "multi", "m", "exec", "x", "dlx" };
+
+    /// <summary>What a shell puts a word together with, or takes one away by.</summary>
+    private static readonly System.Buffers.SearchValues<char> PutTogether = System.Buffers.SearchValues.Create("$`{}()<>*?[]=\\");
 
     private static Func<string, bool> Any(params string[] forms) => word => forms.Contains(word, StringComparer.Ordinal);
 

@@ -312,8 +312,43 @@ public sealed class ApprovalRoutingTests
     [InlineData("lerna version minor")]
     [InlineData("npx lerna version")]
     [InlineData("bash -c 'goreleaser release'")]
+    // Not readable whole: the word that npm takes for its command decides, or every word where that can't be told.
+    [InlineData("for d in a b; do npm publish; done")]
+    [InlineData("while read d; do npm --prefix \"$d\" publish; done < dirs")]
+    [InlineData("while read d; do npm --registry https://r.example.com publish; done < dirs")]
+    [InlineData("while read d; do npm -s pu; done < dirs")]
+    [InlineData("echo publish | xargs npm --silent")]
+    [InlineData("C=publish; npm \"$C\"")]
+    [InlineData("C=publish; npm --silent ${C} && true")]
+    [InlineData("N=npm; $N publish")]
+    [InlineData("while true; do npm p\\ublish; done")]
+    [InlineData("while true; do npm pub\"lish\"; done")]
+    [InlineData("while true; do npm `echo publish`; done")]
+    [InlineData("while true; do npm {publish,--tag=a}; done")]
+    [InlineData("while true; do npm >/dev/null publish; done")]
+    [InlineData("while true; do npm 2>/dev/null publish; done")]
+    [InlineData("V=publish; npm --no-test $V test")]
+    [InlineData("while true; do yarn workspace shop publish; done")]
+    [InlineData("while true; do pnpm recursive publish; done")]
+    [InlineData("while true; do npx lerna publish; done")]
+    [InlineData("while true; do npm exec -- lerna publish; done")]
+    [InlineData("while true; do bash -c 'cd a && npm token list'; done")]
+    [InlineData("while true; do npm test; npm owner add a; done")]
+    [InlineData("while true; do npm \\\n publish; done")]
     public void A_package_managers_publish_login_or_token_form_goes_to_the_user(string command) =>
         Why(Ask(PermissionRules.EveryCommand, command)).ShouldBe(UserAskReason.Publishes);
+
+    /// <summary>A loop or a variable is no sign of publishing: words such as "to", "owner" and "org" stand beside npm in ordinary commands.</summary>
+    [Theory]
+    [InlineData("for f in a b; do echo \"$f to dist\"; npm test -- \"$f\"; done")]
+    [InlineData("while read f; do npm run build -- --to \"$f\"; done < files")]
+    [InlineData("npm test 2>&1 | while read l; do echo \"$l\" | tr a-z A-Z; done")]
+    [InlineData("for o in owner org; do grep -r \"$o\" src; done; npm run lint")]
+    [InlineData("F=$(ls src); npm ci && echo \"moved $F to publish\"")]
+    [InlineData("for w in a b; do pnpm --filter \"./$w\" test; done")]
+    [InlineData("while true; do npx tsc --noEmit; break; done; echo token")]
+    public void Words_that_only_stand_beside_a_package_manager_dont_make_it_publish(string command) =>
+        PublishForms.Matches(command).ShouldBeFalse();
 
     [Theory]
     [InlineData("npm ci")]

@@ -32,14 +32,14 @@ internal static class CommandText
     /// <summary>
     /// What follows each program <paramref name="isProgram"/> names, wherever it stands in a text that can't be read whole, up to the end of its
     /// command: a <c>;</c>, <c>|</c>, <c>&amp;</c> or line's end that isn't in quotes deeper than the program's own. Quotes that can't be paired only make
-    /// it longer.
+    /// it longer. <c>Raw</c> is that text as it stands.
     /// </summary>
-    public static IReadOnlyList<(string Program, IReadOnlyList<string> Words)> After(string text, Func<string, bool> isProgram)
+    public static IReadOnlyList<(string Program, string Raw, IReadOnlyList<string> Words)> After(string text, Func<string, bool> isProgram)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(isProgram);
         int[] depth = QuoteDepth(text);
-        List<(string Program, IReadOnlyList<string> Words)> found = [];
+        List<(string Program, string Raw, IReadOnlyList<string> Words)> found = [];
         for (int start = 0; start < text.Length; start++)
         {
             int end = start;
@@ -56,7 +56,7 @@ internal static class CommandText
                     stop++;
                 }
 
-                found.Add((program, Words(text[end..stop])));
+                found.Add((program, text[end..stop], Words(text[end..stop])));
             }
 
             start = end;
