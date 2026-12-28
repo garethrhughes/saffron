@@ -18,7 +18,7 @@ namespace Saffron.Engine.Tests;
 public sealed class RunStepTests : IAsyncDisposable
 {
     /// <summary>Issue #31: the host socket a refusal is for, which only the user's row names.</summary>
-    private static readonly HostSocketAtFault HeldSocket = new("/opt/thing/s.sock") { Holder = new SocketHolder("python3", 4242, SocketHolderKind.Program) };
+    private static readonly HostSocketAtFault HeldSocket = new("/opt/thing/s.sock") { Holder = new SocketHolder("python3", 1_987_654_321, SocketHolderKind.Program) };
 
     private const string Task = "Make the tests pass";
     private const string Built = """{"summary":"Made it."}""";

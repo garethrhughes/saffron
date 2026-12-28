@@ -15,7 +15,8 @@ namespace Saffron.Engine.Tests;
 public sealed class CommandTests : IAsyncDisposable
 {
     /// <summary>Issue #31: the host socket a refusal is for, which only the user's row names.</summary>
-    private static readonly HostSocketAtFault HeldSocket = new("/opt/thing/s.sock") { Holder = new SocketHolder("python3", 4242, SocketHolderKind.Program) };
+    // Ten digits: a short number stands in a time or an id of the log by chance.
+    private static readonly HostSocketAtFault HeldSocket = new("/opt/thing/s.sock") { Holder = new SocketHolder("python3", 1_987_654_321, SocketHolderKind.Program) };
 
     private readonly EngineFixture _fixture = new();
 
