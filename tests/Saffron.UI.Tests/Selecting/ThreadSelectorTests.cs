@@ -367,8 +367,9 @@ public sealed class ThreadSelectorTests : IDisposable
         thread.List.IsSelecting.ShouldBeFalse();
         if (taken.Length > 0)
         {
-            (await thread.CopyAsync()).ShouldBe(taken);
+            await thread.Selection.Taking;
             thread.Primary.Taken.ShouldBe([taken]);
+            (await thread.CopyAsync()).ShouldBe(taken);
         }
     }
 
