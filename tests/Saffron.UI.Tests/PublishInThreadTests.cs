@@ -108,6 +108,41 @@ public sealed class PublishInThreadTests
         (row.ReasonText, row.MarkName).ShouldBe(("Waiting for you to publish", "Needs you: Waiting for you to publish"));
     }
 
+    /// <summary>DQ-433: the square for a thread the user stopped; one that Saffron stopped, or that is paused, has no mark as before.</summary>
+    [Theory]
+    [InlineData(true, ThreadStateReason.None, StatusMarkKind.StoppedByUser, "Stopped by you")]
+    [InlineData(false, ThreadStateReason.None, StatusMarkKind.None, "")]
+    [InlineData(false, ThreadStateReason.Paused, StatusMarkKind.None, "")]
+    public void The_side_panel_row_of_a_thread_the_user_stopped_has_the_square(bool byUser, ThreadStateReason reason, StatusMarkKind mark, string name)
+    {
+        ThreadRow stopped = new(new ThreadId("stopped"), "Thread stopped", ThreadState.Stopped, reason) { StoppedByUser = byUser };
+        using Harness harness = new(new FakeWorld());
+        using WorkspaceViewModel workspace = new(harness.World.Workspace, harness.Services, harness.Folders);
+        harness.Ui.Post(() => workspace.Apply(new WorkspaceDeltaBatch([new WorkspaceReset(new WorkspaceSnapshot([stopped], [], new ThreadSelected(stopped.Id), [], null))])));
+
+        SidePanelEntry row = harness.Ui.Run(() => workspace.Entries.Single(entry => entry.Thread == stopped.Id));
+
+        (row.Mark, row.HasMark, row.HasMark ? row.MarkName : string.Empty).ShouldBe((mark, byUser, name));
+    }
+
+    /// <summary>DQ-433: and the word in the thread's header, which is no warning and has no dot.</summary>
+    [Theory]
+    [InlineData(true, "Stopped by you")]
+    [InlineData(false, "")]
+    public void The_header_of_a_thread_the_user_stopped_says_so(bool byUser, string word)
+    {
+        using Harness harness = new(new FakeWorld());
+        ThreadHeader header = new(new ThreadId("stopped"), "Thread stopped", new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.Stopped, ThreadStateReason.None, CanPause: false) { StoppedByUser = byUser };
+        harness.World.Threads.AddThread(header, [], new ComposerState(SendBlock.None, []));
+        using ThreadViewModel thread = harness.Ui.Run(() => new ThreadViewModel(harness.Services, header.Id));
+        harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new ThreadReset(new ThreadSnapshot(header, [], 1, HasOlder: false, new ComposerState(SendBlock.None, [])))])));
+
+        harness.Ui.Run(() => (thread.ActivityText, thread.ShowsActivityDot, thread.IsActivityCalm)).ShouldBe((word, false, byUser));
+
+        harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new HeaderChanged(header with { State = ThreadState.Done, StoppedByUser = false })])));
+        harness.Ui.Run(() => (thread.ActivityText, thread.IsActivityCalm)).ShouldBe((string.Empty, false));
+    }
+
     [Fact]
     public void The_side_panel_row_of_another_needs_you_thread_keeps_its_mark_name()
     {

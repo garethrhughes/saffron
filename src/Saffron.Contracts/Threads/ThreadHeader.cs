@@ -83,4 +83,7 @@ public sealed record ThreadHeader(ThreadId Id, string Title, ThreadLocation Loca
     /// opens with the stop's answers (<see cref="Commits.ICommitService"/>) while it is set.
     /// </summary>
     public string? PublishStep { get; init; }
+
+    /// <summary>Stopped by the user's own Stop, not paused and not by Saffron (feature 0047, DQ-433).</summary>
+    public bool StoppedByUser { get; init; }
 }

@@ -117,9 +117,9 @@
                     <ContentView IsVisible="{Binding ShowsActivityText}" VerticalOptions="Center">
                         <Label x:Name="ActivityLabel" Text="{Binding ActivityText}" Style="{StaticResource Text.Caption}"
                                TextColor="{DynamicResource Color.Warn}" VerticalOptions="Center">
-                            <!-- Feature 0037, AC-13 (DQ-264): "Queued" is no warning. -->
+                            <!-- Feature 0037, AC-13 (DQ-264, DQ-433): "Queued" is no warning, nor is "Stopped by you". -->
                             <Label.Triggers>
-                                <DataTrigger TargetType="Label" Binding="{Binding IsQueued}" Value="True">
+                                <DataTrigger TargetType="Label" Binding="{Binding IsActivityCalm}" Value="True">
                                     <Setter Property="TextColor" Value="{DynamicResource Color.TextSecondary}" />
                                 </DataTrigger>
                             </Label.Triggers>

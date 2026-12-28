@@ -68,7 +68,7 @@ public sealed class SidePanelEntry(SidePanelEntryKind kind, string text, IRelayC
 
     /// <summary>
     /// The mark at the row's right. The frames draw Working and Needs you on project threads; a Scratchpad
-    /// row gets the same two and no other (PLACEHOLDER, design question DQ-19).
+    /// row gets the same two (PLACEHOLDER, design question DQ-19). Either has the square of a thread the user stopped (DQ-433).
     /// </summary>
     public StatusMarkKind Mark { get; init; }
 
@@ -78,7 +78,12 @@ public sealed class SidePanelEntry(SidePanelEntryKind kind, string text, IRelayC
     public Thickness MarkMargin => Mark == StatusMarkKind.NeedsYou ? Metrics.SidePanel.DiamondMargin : Metrics.SidePanel.MarkMargin;
 
     /// <summary>The mark's accessible name, as the frames label it.</summary>
-    public string MarkLabel => Mark == StatusMarkKind.NeedsYou ? "Needs you" : "Working";
+    public string MarkLabel => Mark switch
+    {
+        StatusMarkKind.NeedsYou => "Needs you",
+        StatusMarkKind.StoppedByUser => Threads.RunSentences.StoppedByYou,
+        _ => "Working",
+    };
 
     /// <summary>
     /// Why a needs-you thread waits, where Saffron says it in words: "Waiting for you to publish" at a workflow's publish step (feature
@@ -1073,6 +1078,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
         {
             ThreadState.Working => StatusMarkKind.Working,
             ThreadState.NeedsYou => StatusMarkKind.NeedsYou,
+            ThreadState.Stopped when row.StoppedByUser => StatusMarkKind.StoppedByUser,
             _ => StatusMarkKind.None,
         },
         ReasonText = row is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.HeldPublish } ? Commits.CommitSentences.HeldPublish : string.Empty,

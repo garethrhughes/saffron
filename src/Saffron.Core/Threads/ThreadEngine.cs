@@ -553,6 +553,7 @@ internal sealed partial class ThreadEngine(
             || (entry.State is ThreadState.NeedsYou && entry.Reason is not (ThreadStateReason.Gate or ThreadStateReason.RoundsExhausted or ThreadStateReason.HeldPublish)))
     {
         PublishStep = HeldPublishStep(entry)?.StepId,
+        StoppedByUser = entry.StoppedByUser,
     };
 
     private ComposerState Composer(ThreadEntry entry) => new(

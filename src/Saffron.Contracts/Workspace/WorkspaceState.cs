@@ -4,7 +4,11 @@ using Saffron.Contracts.Threads;
 namespace Saffron.Contracts.Workspace;
 
 // ThreadState is written with its namespace here: implicit usings also bring in System.Threading.ThreadState.
-public sealed record ThreadRow(ThreadId Id, string Title, Threads.ThreadState State, ThreadStateReason Reason);
+public sealed record ThreadRow(ThreadId Id, string Title, Threads.ThreadState State, ThreadStateReason Reason)
+{
+    /// <summary>Stopped by the user's own Stop, not paused and not by Saffron (feature 0047, DQ-433).</summary>
+    public bool StoppedByUser { get; init; }
+}
 
 /// <summary>Whether a project's folder is still where it was added (feature 0004, section 2.5).</summary>
 public enum ProjectAvailability { Available, Missing }
