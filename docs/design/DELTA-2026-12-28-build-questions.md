@@ -9,7 +9,7 @@ canvas page **Answers 2026-12-28**. Where a text and a frame disagree, **the fra
    heading and Copy (DQ-421); "allowed once · failed" (DQ-424); "•" for every point (DQ-429).
 2. **Tool rows:** 14 above and under a box (DQ-431); a pattern is cut at its end (DQ-432); a call's lines go while it is open (DQ-462).
 3. **Threads:** the square in the side panel (DQ-433); the empty Done list's words (DQ-434); "Not drafted yet." under the pull request's fields
-   (DQ-437); a notification for a thread that Saffron stopped (DQ-438, the owner's to confirm).
+   (DQ-437); a notification for a thread that Saffron stopped (DQ-438).
 4. **Committing:** two sentences about hooks (DQ-440, DQ-441); "2 earlier commits" (DQ-445).
 5. **The terminal:** lines that were let go are a notice (DQ-452); Escape in the menu gives the keys back to the shell (DQ-458).
 6. **Selecting:** "> " before a quote (DQ-460); "the whole thread" in the notice (DQ-465); one height in a line (DQ-466); Shift with an arrow can begin
@@ -20,7 +20,7 @@ canvas page **Answers 2026-12-28**. Where a text and a frame disagree, **the fra
 **For infosec first:** DQ-438 (what a notification says), DQ-440 and DQ-441 (that the sentences are true), DQ-458 (the keys go back into a shell), DQ-479 (the
 limit that they set).
 
-**For the owner:** DQ-438 changes point 13 of ADR 0077.
+**Confirmed by the owner** (Gareth Hughes, 2026-12-28: "yes it should notify you"): DQ-438. It changes point 13 of ADR 0077, which needs an amendment.
 
 ## Connections
 
@@ -49,7 +49,7 @@ limit that they set).
 - **DQ-435. As built**: two raised buttons, Start now first. `ManyThreads` is corrected.
 - **DQ-436. As built.** That the line goes at the first touch is fine; it says why the box is empty until then.
 - **DQ-437. Change.** "Not drafted yet." under the fields, with no second link: Draft a message starts both.
-- **DQ-438. Change,** for the owner to confirm. None for a thread that the user paused: they did it themselves. One for a thread that Saffron stopped, as it now waits
+- **DQ-438. Change,** confirmed by the owner on 2026-12-28. None for a thread that the user paused: they did it themselves. One for a thread that Saffron stopped, as it now waits
   under Needs you and nothing else says so while the window is out of sight. Its words are "Needs you", so no new one is needed.
 
 ## Committing, pushing and pull requests

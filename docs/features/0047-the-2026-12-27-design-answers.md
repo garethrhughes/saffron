@@ -499,7 +499,7 @@ Queued. The delta's list "What the build has to change" has seven parts: connect
 
 - **H-1.** The changes of the delta, with `BuildAnswers` as its sheet. `WsTerminal` and `RunView` move out of `docs/design/queued/round-h/` with the round's first commit.
 - **H-2.** Infosec first (AC-5): DQ-438 (what a notification says), DQ-440 and DQ-441 (whether the sentences are true), DQ-458 (the keys go back into a shell), DQ-479 (the limit that they set).
-- **H-3.** DQ-438 changes [ADR 0077](../decisions/0077-slice-5d-many-threads.md), point 13. It waits for the owner; the rest of the round doesn't.
+- **H-3.** DQ-438 changes [ADR 0077](../decisions/0077-slice-5d-many-threads.md), point 13. The designer's sheet records the owner's yes (2026-12-28: "yes it should notify you"). The ADR is amended when the round is built, once the owner has said it here too; the rest of the round doesn't wait.
 - **H-4.** DQ-460, DQ-462 and DQ-465 to DQ-468 change what feature 0048 built. Its criteria on cards and dialogs (AC-6, AC-11 to AC-26) hold for them too: a selection that Shift with an arrow begins (DQ-467) never begins on a card's button, never answers and never counts as reading.
 
 ## Tool rows: one box for each run
