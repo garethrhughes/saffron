@@ -214,6 +214,25 @@ public sealed class CheckerHistoryTests
         Next("curl b", network: true).ShouldBeNull();
     }
 
+    /// <summary>Infosec M-2: a yes to the command without the network says nothing of the network.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_yes_without_the_network_doesnt_take_back_the_no_to_it(bool ran)
+    {
+        User(allowed: ran, "curl a", network: false);
+        User(allowed: true, "curl a");
+        Next("curl a", network: true).ShouldBe(CheckerOutcomes.NetworkDeniedByUser);
+        Next("curl a").ShouldBeNull();
+
+        Message();
+        User(allowed: true, "curl b", network: true);
+        Next("curl a", network: true).ShouldBe(CheckerOutcomes.NetworkDeniedByUser);
+
+        User(allowed: true, "curl a", network: true);
+        Next("curl a", network: true).ShouldBeNull();
+    }
+
     [Fact]
     public void Running_one_without_the_network_doesnt_clear_what_the_checker_refused_of_it()
     {

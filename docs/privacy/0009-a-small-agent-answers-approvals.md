@@ -80,7 +80,7 @@ legal review needed
 - **Residual risk:** R-100, R-080, R-013.
 - **Decision:** proceed with conditions
 - **Conditions:** the live run passed on 2026-12-28 (AC-20). The two tests above pass (2026-12-28); steps 2 and 3 must pass their own reviews
-- **Decided by:** Gareth Hughes, 2026-12-28 ("Yes to all 3"), with R-100
+- **Decided by:** Gareth Hughes, 2026-12-28 ("Yes to all 3"), with R-100. The rows above for the outcome code and the digest were added after that yes
 
 ## Review
 

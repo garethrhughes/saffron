@@ -263,6 +263,8 @@ internal sealed partial class ThreadEngine
 
         // 1a (feature 0029). Its title call is stopped and waited for: a late answer then finds the thread deleted.
         await StopNamingAsync(entry).ConfigureAwait(false);
+
+        // Feature 0046, AC-12b: a safeguard. The turn's end has already waited for its check.
         await StopCheckingAsync(entry).ConfigureAwait(false);
 
         // 1b (feature 0005, section 11.1). A snapshot or a diff of the thread that is running is cancelled, and the gate

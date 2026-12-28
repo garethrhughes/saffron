@@ -41,6 +41,9 @@ internal sealed class CheckerHistory
 
     /// <summary>What the user said no to, by <see cref="KeyOf"/>: theirs until they allow that very command.</summary>
     private readonly HashSet<string> _deniedKeys = new(StringComparer.Ordinal);
+
+    /// <summary>What the user said no to the network for: only their yes to that very command with the network takes it back, never one without it.</summary>
+    private readonly HashSet<string> _networkDeniedKeys = new(StringComparer.Ordinal);
     private bool _networkDenied;
 
     private CheckerHistory()
@@ -78,7 +81,7 @@ internal sealed class CheckerHistory
     /// <summary>Why the next request is the user's, one of <see cref="CheckerOutcomes"/>; null when the checker may be asked.</summary>
     public string? UsersTurn(string key, bool asksForNetwork) =>
         _deniedKeys.Contains(key) ? CheckerOutcomes.DeniedByUser
-        : asksForNetwork && _networkDenied ? CheckerOutcomes.NetworkDeniedByUser
+        : asksForNetwork && (_networkDenied || _networkDeniedKeys.Contains(key)) ? CheckerOutcomes.NetworkDeniedByUser
         : _refusedKeys.Contains(key) ? CheckerOutcomes.RefusedBefore
         : _inARow >= MostInARow ? CheckerOutcomes.RefusedInARow
         : _refusals >= MostRefusals ? CheckerOutcomes.RefusedOften
@@ -121,6 +124,14 @@ internal sealed class CheckerHistory
             {
                 // Run without network is a no to the command as it was asked.
                 _ = allowed && !withoutNetwork ? _deniedKeys.Remove(answered) : _deniedKeys.Add(answered);
+                if (withoutNetwork)
+                {
+                    _networkDeniedKeys.Add(answered);
+                }
+                else if (allowed && decision.Network == true)
+                {
+                    _networkDeniedKeys.Remove(answered);
+                }
             }
 
             if (allowed && command is not null)

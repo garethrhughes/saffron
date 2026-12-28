@@ -763,15 +763,7 @@ public sealed class CheckerTests : IAsyncDisposable
         const string Download = "curl -q https://docs.example.com/a";
         _world.Answers(CheckerWorld.Said("ask_user"));
         await _world.StartAsync();
-        string thread = _world.Thread.Value;
-        Fixture.CommandSandbox.OnStart = policy =>
-        {
-            if (policy.WorkingDirectory.Contains(thread, StringComparison.Ordinal))
-            {
-                // No test reaches out: the run stops as it would start.
-                throw new SandboxStartException(SandboxReasons.StartFailed);
-            }
-        };
+        RunsStopAtTheStart();
         (Task<CommandReply> first, ApprovalCard card) = await _world.CardAsync(Download, network: true);
         await _world.AnswerAsync(card, ApprovalAnswer.AllowOnce);
         await first;
@@ -785,6 +777,43 @@ public sealed class CheckerTests : IAsyncDisposable
 
         Checks.ShouldBe(1);
         _world.Codes().ShouldBe(["left_to_user", "network_denied_by_user", "denied_by_user"]);
+    }
+
+    /// <summary>Infosec M-2: asked for again without the network and allowed, then with it once more.</summary>
+    [Theory]
+    [InlineData(ApprovalAnswer.Deny)]
+    [InlineData(ApprovalAnswer.AllowOnce)]
+    public async Task A_yes_without_the_network_doesnt_give_the_network_back_to_the_checker(ApprovalAnswer no)
+    {
+        const string Download = "curl -q https://docs.example.com/a";
+        _world.Answers(CheckerWorld.Said("ask_user"));
+        await _world.StartAsync();
+        RunsStopAtTheStart();
+        (Task<CommandReply> reply, ApprovalCard card) = await _world.CardAsync(Download, network: true);
+        await _world.AnswerAsync(card, no);
+        await reply;
+        _world.Answers(CheckerWorld.Said("allow"));
+
+        (reply, card) = await _world.CardAsync(Download);
+        await _world.AnswerAsync(card, ApprovalAnswer.AllowOnce);
+        await reply;
+        await _world.CardAsync(Download, network: true);
+
+        Checks.ShouldBe(1);
+        _world.Codes().ShouldBe(["left_to_user", "denied_by_user", "network_denied_by_user"]);
+    }
+
+    /// <summary>No test reaches out: a run in the thread's folder stops as it would start.</summary>
+    private void RunsStopAtTheStart()
+    {
+        string thread = _world.Thread.Value;
+        Fixture.CommandSandbox.OnStart = policy =>
+        {
+            if (policy.WorkingDirectory.Contains(thread, StringComparison.Ordinal))
+            {
+                throw new SandboxStartException(SandboxReasons.StartFailed);
+            }
+        };
     }
 
     /// <summary>The same command twice at once: the user's no to the one is a no to the other, whatever the model says a moment later.</summary>
