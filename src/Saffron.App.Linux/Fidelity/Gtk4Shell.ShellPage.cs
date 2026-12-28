@@ -95,6 +95,9 @@ public sealed partial class Gtk4Shell
         private readonly Lock _gate = new();
         private string _typed = string.Empty;
 
+        // What happens as the shell loses the keyboard: the window has gone to the back.
+        private Action? _atBlur;
+
         /// <summary>Saffron is to open a dialog by itself.</summary>
         public event Action<string>? Told;
 
@@ -108,7 +111,15 @@ public sealed partial class Gtk4Shell
             Shells.SetSelectionText(shell, "src/core/session.ts\nsrc/providers/provider.ts");
         }
 
-        public override void SetFocus(ShellId shell, bool focused) => Write(shell, focused ? "focus" : "blur");
+        public override void SetFocus(ShellId shell, bool focused)
+        {
+            Write(shell, focused ? "focus" : "blur");
+            if (!focused && _atBlur is { } act)
+            {
+                _atBlur = null;
+                act();
+            }
+        }
 
         public override void SendText(ShellId shell, string text) => Write(shell, $"text {text}");
 
@@ -183,7 +194,17 @@ public sealed partial class Gtk4Shell
                     world.Threads.Publish(Fixtures.MainThread, new ApprovalChanged(Card: null));
                     break;
                 case "/token":
-                    TokenAsked?.Invoke(answer => Write(shell, FormattableString.Invariant($"answered {answer.Button}")));
+                    AskToken(shell);
+                    break;
+                case "/away":
+                    _atBlur = () => AskToken(shell);
+                    break;
+                case "/awaygone":
+                    _atBlur = () =>
+                    {
+                        AskToken(shell);
+                        NextTurn(() => _ = Shells.CloseAsync(shell, endPrograms: true, CancellationToken.None));
+                    };
                     break;
                 case "/tell":
                     Told?.Invoke("sudo is still running.");
@@ -194,6 +215,8 @@ public sealed partial class Gtk4Shell
 
             Write(shell, "did " + typed);
         }
+
+        private void AskToken(ShellId shell) => TokenAsked?.Invoke(answer => Write(shell, FormattableString.Invariant($"answered {answer.Button}")));
 
         private void Write(ShellId shell, string act)
         {

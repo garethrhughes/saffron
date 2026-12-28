@@ -85,15 +85,80 @@ def press_shell(shell):
     return arrives(f"{shell} focus", since, f"a press in Shell {shell} gives it the keys")
 
 
-def press_field():
+def press_field(beside=False):
     extents = Atspi.Component.get_extents(node_of("Token"), Atspi.CoordType.WINDOW)
-    xinput.click(extents.x + extents.width / 2, extents.y + extents.height / 2)
+    xinput.click(*((extents.x + 40, extents.y - 3) if beside else (extents.x + extents.width / 2, extents.y + extents.height / 2)))
 
 
 # ---- Take over (AC-17), and the way in and out (AC-10) ----
 
 click(TAKE_OVER, "Take over is pressed on the rounds card")
 arrives("1 focus", 0, "a shell opens, and has the keys")
+
+def types_to_nothing():
+    """Return, a text and Return go to nothing (infosec L-5): what is typed in the message after them is all there is in it, and nothing was sent."""
+    time.sleep(0.6)  # GTK moves the keyboard only after it has drawn, and says so to nobody (L-7)
+    before = names()
+    check("nothing has the keyboard a while after the dialog closed", focused() is None, focused())
+    type_text("secret")
+    xinput.key("Return")
+    xinput.key("space")
+    time.sleep(0.6)
+    check("and Return and Space press nothing", names() == before and focused() is None, (focused(), sorted(set(names()) ^ set(before))))
+    node = Atspi.Component.get_extents(node_of(MESSAGE), Atspi.CoordType.WINDOW)
+    xinput.click(node.x + node.width / 2, node.y + node.height / 2)
+    type_text("z")
+    check("a text and a second Return typed on go nowhere: the message has only what is typed in it after a press", wait_for(lambda: message() == "z"), message())
+    check("and nothing was sent", not any("secret" in name for name in names()))
+
+
+def ends():
+    failed = checks.count(False)
+    print(f"all {len(checks)} checks passed" if not failed else f"{failed} of {len(checks)} checks failed")
+    sys.exit(1 if failed else 0)
+
+
+if sys.argv[2:] == ["away"]:
+    # The window is at the back as a dialog opens that nobody asked for (infosec L-6, feature 0048). The user comes back, and types on where they typed.
+    since = len(acts())
+    say(1, "/away")
+    window = xinput.another_window()
+    arrives("1 blur", since, "the window goes to the back")
+    comes("Add a token", "a dialog with a field opens there")
+    check("while the window is still at the back", "1 focus" not in acts()[since:], acts()[since:])
+    since = len(acts())
+    xinput.close_window(window)
+    arrives("1 focus", since, "as the window comes back the shell has the keys again")
+    type_text("ls")
+    xinput.key("Return")
+    arrives("1 key Enter", since, "and gets what is typed on")
+    check("all of it", typed_in(since, 1) == "ls", acts()[since:])
+    check("the dialog still waits", has("Add a token") and not any("answered" in act for act in acts()))
+    time.sleep(0.6)
+    press_field(beside=True)
+    typed = len(acts())
+    type_text("abc")
+    xinput.key("Return")
+    arrives("1 answered 1", since, "a press 3 px over its field takes the keys, and Return saves what is typed there")
+    check("the shell had none of it", not keys_since(typed), acts()[typed:])
+    goes("Add a token", "the dialog closes")
+
+    # The same, and the shell ends before the window comes back.
+    press_shell(1)
+    since = len(acts())
+    say(1, "/awaygone")
+    window = xinput.another_window()
+    comes("Add a token", "the dialog opens at the back again")
+    check("and the shell ends there", wait_for(lambda: shell_view(1) is None) and "1 focus" not in acts()[since:], acts()[since:])
+    since = len(acts())
+    xinput.close_window(window)
+    settles_on("Cancel", "as the window comes back the no has the keyboard")
+    type_text("secret")
+    xinput.key("Return")
+    arrives("1 answered 0", since, "and what is typed on is not the field's: Return answers no")
+    goes("Add a token", "the dialog closes")
+    types_to_nothing()
+    ends()
 
 if sys.argv[2:] == ["last"]:
     # The only shell ends under a dialog, and its bar goes with it. GTK would find the keyboard a place by itself, which the next key presses.
@@ -103,10 +168,8 @@ if sys.argv[2:] == ["last"]:
     settles_on("Cancel", "the shell is gone, and the no has the keyboard")
     xinput.key("Return")
     goes("Add a token", "Return answers no")
-    settles_on(MESSAGE, "and the message has the keyboard then")
-    failed = checks.count(False)
-    print(f"all {len(checks)} checks passed" if not failed else f"{failed} of {len(checks)} checks failed")
-    sys.exit(1 if failed else 0)
+    types_to_nothing()
+    ends()
 
 check("the card waits as it did", has(TAKE_OVER) and has("One more round"), names()[-40:])
 type_text("hi")
@@ -404,6 +467,4 @@ def ended():
 
 
 check("then Saffron ends", wait_for(ended))
-failed = checks.count(False)
-print(f"all {len(checks)} checks passed" if not failed else f"{failed} of {len(checks)} checks failed")
-sys.exit(1 if failed else 0)
+ends()
