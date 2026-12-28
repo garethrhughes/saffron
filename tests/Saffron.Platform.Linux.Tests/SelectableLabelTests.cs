@@ -67,6 +67,24 @@ public sealed class SelectableLabelTests
             .GetDesiredSize(double.PositiveInfinity, double.PositiveInfinity);
     }
 
+    /// <summary>
+    /// A style asks for the height of a line in fractions of a pixel, and what is under a card's title stands by it (CardAfterScroll): GTK measures whole pixels. A title that goes
+    /// on over more lines is as high as they are, or it would be drawn over what is under it.
+    /// </summary>
+    [Fact]
+    public void A_title_that_Tab_passes_by_has_its_styles_height_until_it_takes_more_lines()
+    {
+        const double Line = 20.3;
+        const double Width = 300;
+
+        Desired("Run?").Height.ShouldBe(Line);
+        Desired(string.Concat(Enumerable.Repeat("a long title ", 12))).Height.ShouldBeGreaterThan(2 * 14);
+
+        Size Desired(string text) =>
+            Handler(new Label { Text = text, FontSize = 14, LineBreakMode = LineBreakMode.CharacterWrap, HeightRequest = Line, StyleClass = [SelectableLabelHandler.NoStopClass] })
+                .GetDesiredSize(Width, double.PositiveInfinity);
+    }
+
     [Fact]
     public void The_lines_of_a_label_are_as_high_as_each_wraps()
     {

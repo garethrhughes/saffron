@@ -62,7 +62,7 @@ public sealed class SelectableLabelHandler : LabelHandler
     /// <summary>
     /// GTK measures a label that wraps by first wrapping it as narrow as it can be, a character to a line, and that several times over: half a second for a
     /// long table's cells. A cell is as large as Pango's own layout of it at the width asked for; nobody asks how narrow it could be. One that doesn't wrap is
-    /// measured as any label is: a line of text has the height its style asks for.
+    /// measured as any label is: a line of text has the height its style asks for. So has one that could wrap and is of one line; one of more lines is as high as they are.
     /// </summary>
     public override Size GetDesiredSize(double widthConstraint, double heightConstraint)
     {
@@ -75,9 +75,11 @@ public sealed class SelectableLabelHandler : LabelHandler
         {
             layout.SetWidth(!double.IsInfinity(widthConstraint) ? (int)(widthConstraint * Pango.Constants.SCALE) : -1);
             layout.GetPixelSize(out int width, out int height);
-            return new Size(width, height);
+            return new Size(width, HeightOf(VirtualView.Height, layout.GetLineCount(), height));
         }
     }
+
+    private static double HeightOf(double asked, int lines, double measured) => double.IsNaN(asked) || (lines > 1 && measured > asked) ? measured : asked;
 
     public override void Invoke(string command, object? args)
     {

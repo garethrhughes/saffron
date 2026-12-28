@@ -480,6 +480,7 @@ public sealed partial class TranscriptRowTemplate
     private sealed class CommitRowView : SaidView
     {
         private readonly Grid _note;
+        private readonly SelectableLabel _branch;
 
         public CommitRowView()
         {
@@ -488,6 +489,7 @@ public sealed partial class TranscriptRowTemplate
             SelectableLabel branch = Part(DividerTexts.Third, DividerMono());
             branch.LineBreakMode = LineBreakMode.MiddleTruncation;
             branch.MaximumWidthRequest = Metrics.CommitRow.BranchMostWidth;
+            _branch = branch;
             SelectableLabel marks = Part(DividerTexts.Note, DividerWords("Color.Warn"));
             SelectableLabel time = Part(DividerTexts.Time, DividerMono());
             Microsoft.Maui.Controls.Shapes.Path icon = TranscriptIcon(IconPaths.Check, Metrics.RetriedRow.IconSize, Metrics.RetriedRow.IconStroke, "Color.Ok");
@@ -528,6 +530,7 @@ public sealed partial class TranscriptRowTemplate
             base.OnBindingContextChanged();
             CommitRow? row = BindingContext as CommitRow;
             _note.IsVisible = row is { Marks.Length: > 0 } or { Steps.Length: > 0 };
+            _branch.WidthRequest = row is not null && DividerTexts.IsBranchCut(row) ? Metrics.CommitRow.BranchMostWidth : -1;
             SemanticProperties.SetDescription(this, row?.AccessibleName);
             Say(row);
         }

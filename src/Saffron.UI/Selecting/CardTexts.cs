@@ -408,13 +408,18 @@ internal static class DividerTexts
     /// <summary>"Committed a1b2c3d", the message's first line, the branch and the time; under it the marks and the steps that ran.</summary>
     public static RowText Of(CommitRow row, double width) => new(RowShape.Block, () =>
     {
-        string branch = DrawnCells.CutMiddle(row.Branch, ToolTargets.CharactersThatFit(Metrics.CommitRow.BranchMostWidth, MonoSize));
-        double room = Room(width, gaps: 4) - Letters(row.Committed) - Cells(branch) - Cells(row.Time);
+        string branch = BranchOf(row);
+        double room = Room(width, gaps: 4) - Letters(row.Committed) - (IsBranchCut(row) ? Metrics.CommitRow.BranchMostWidth : Cells(branch)) - Cells(row.Time);
         double under = Room(width, gaps: 1) - (Metrics.RetriedRow.NoteIndent - Metrics.RetriedRow.IconSize) - Letters(row.Marks);
         return new SaidParts()
             .AddBeside(Words, row.Committed).AddBeside(More, CutEnd(row.FirstLine, width, room)).AddBeside(Third, branch, isLiteral: true).AddBeside(Time, row.Time)
             .AddUnder(Note, row.Marks).Add(new RowPart(NoteMore, CutEnd(row.Steps, width, under), row.Marks.Length > 0 ? SaidParts.Beside : "\n")).All;
     });
+
+    /// <summary>A branch that is cut takes all the room a branch may have: whole letters are a little less, and what is beside it would stand by how many they are.</summary>
+    public static bool IsBranchCut(CommitRow row) => BranchOf(row) != row.Branch;
+
+    private static string BranchOf(CommitRow row) => DrawnCells.CutMiddle(row.Branch, ToolTargets.CharactersThatFit(Metrics.CommitRow.BranchMostWidth, MonoSize));
 
     public static RowText Of(PushRow row, double width) => new(RowShape.Block, () => new SaidParts()
         .AddBeside(Words, CutEnd(row.Pushed, width, Room(width, gaps: 3) - Cells(row.Commit) - Cells(row.Time)))

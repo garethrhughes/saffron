@@ -71,6 +71,17 @@ public sealed class SaidRowsTests : IDisposable
         text.Contains(DrawnCells.Cut, StringComparison.Ordinal).ShouldBe(cut is not null);
     }
 
+    /// <summary>A branch that is cut takes all the room a branch may have, and the message's first line what is left (CommitRowLong): whole letters are a little less.</summary>
+    [Theory]
+    [InlineData("long commit", Metrics.CommitRow.BranchMostWidth)]
+    [InlineData("commit", -1)]
+    public void A_branch_that_is_cut_takes_all_its_room(string kind, double room)
+    {
+        SelectableLabel branch = ((IDrawsSelection)Laid(SaidRows.Makers[kind](), 760)).Texts.Single(text => text.Part == DividerTexts.Third).Label;
+
+        branch.WidthRequest.ShouldBe(room);
+    }
+
     /// <summary>An agent's name of the most letters there may be: what is beside it is still on the row, in the narrowest window as well.</summary>
     [Theory]
     [InlineData("long step", 420)]
