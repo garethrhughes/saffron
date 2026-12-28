@@ -24,6 +24,7 @@ internal sealed class CheckerModels(IProvider provider, IThreadStore store, Prov
 
     private volatile IReadOnlyList<ModelInfo> _listed = [];
     private volatile CheckerModelSetting? _set;
+    private int _choices;
 
     public static string KeyFor(string provider) => "approvals.model." + provider;
 
@@ -32,6 +33,9 @@ internal sealed class CheckerModels(IProvider provider, IThreadStore store, Prov
         provider.Checker is null ? null
         : _set is CheckerModelSetting set ? Find(set.Alias)
         : _listed.FirstOrDefault(model => model.IsDefault) is ModelInfo first && Find(first.Alias) is { Standing: CheckerStanding.Passed } passed ? passed : null;
+
+    /// <summary>How often the user set it since Saffron started: what was learnt of a model before the last time says nothing any more.</summary>
+    public int Choices => Volatile.Read(ref _choices);
 
     /// <summary>How the model a reply names stands (<see cref="CheckReply.Model"/>), on the program that gave it.</summary>
     public CheckerStanding StandingOf(string? reported, string? runtimeVersion) =>
@@ -97,6 +101,7 @@ internal sealed class CheckerModels(IProvider provider, IThreadStore store, Prov
                 }
 
                 _set = set;
+                Interlocked.Increment(ref _choices);
             }
 
             return change;

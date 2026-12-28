@@ -457,6 +457,13 @@ public sealed partial class ComposerViewModel : ObservableObject
             if (value is not null)
             {
                 value.ProblemShown += OpenPermissionList;
+                value.SavingEnded += () =>
+                {
+                    if (IsAllowanceListOpen)
+                    {
+                        ShowAllowanceList();
+                    }
+                };
             }
         }
     }
@@ -518,7 +525,6 @@ public sealed partial class ComposerViewModel : ObservableObject
                 }
 
                 CloseAllowanceList();
-                PermissionListEscaped?.Invoke();
                 return true;
             });
         }
@@ -528,9 +534,6 @@ public sealed partial class ComposerViewModel : ObservableObject
 
     /// <summary>Has Escape for as long as the list is open. Set by the owner, which has the keyboard.</summary>
     public Func<Func<bool>, IDisposable>? RegisterEscape { get; init; }
-
-    /// <summary>Escape closed the permission chip's list, so the chip gets the focus back.</summary>
-    public event Action? PermissionListEscaped;
 
     /// <summary>Whether the list may open now; null for always. The new-thread form says no once the thread is starting.</summary>
     public Func<bool>? MayOpenPermissionList { get; init; }

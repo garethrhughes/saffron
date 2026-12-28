@@ -69,6 +69,9 @@ internal sealed class KeyboardPlace
         : ((IVisualTreeElement)_root).GetVisualTreeDescendants().OfType<VisualElement>()
             .FirstOrDefault(view => view.GetType() == _view.GetType() && IsSameRow(view.BindingContext, _row) && Equals(KeyboardFocus.GetShows(view), _shows) && IsShown(view));
 
+    /// <summary>The view that shows it now: the same one, or the one made anew for its row; null when there is none.</summary>
+    public VisualElement? Now => IsStill ? _view : Again();
+
     private bool IsShown(VisualElement view)
     {
         VisualElement at = view;

@@ -40,6 +40,14 @@ public sealed class AnsweredRowsTests
     }
 
     [Fact]
+    public void The_sites_are_besides_the_registries_when_the_run_had_them()
+    {
+        ToolCallRow row = Row(ToolCallStatus.Succeeded, new CheckerNote(CheckerDecision.Allowed, "You asked for it.", "example.test") { Registries = true });
+
+        row.AnswerSites.ShouldBe("Sites it could reach, besides your package registries: example.test");
+    }
+
+    [Fact]
     public void A_refused_command_says_why_once()
     {
         ToolCallRow row = Row(ToolCallStatus.Denied, new CheckerNote(CheckerDecision.Refused, "It deletes files."), "Refused for you: It deletes files.");
@@ -86,16 +94,21 @@ public sealed class AnsweredRowsTests
     [InlineData(CheckerCardReason.LeftToYou, "The model that answers for you left this one to you.")]
     [InlineData(CheckerCardReason.RefusedOften, "Several commands were refused for you, so this one is yours to answer.")]
     [InlineData(CheckerCardReason.AnsweredMany, "Many requests were answered for you since you last answered one, so this one is yours.")]
-    [InlineData(CheckerCardReason.ConfirmModel, "model-2 is set to answer for you now, and you haven't agreed to it in this thread. To let it, press “Asks you · model changed” under the message box.")]
+    [InlineData(CheckerCardReason.ConfirmModel, "model-2 would answer for you now, but needs your yes in this thread first: the model, or what Saffron knows of it, has changed. To let it, press “Asks you · needs your yes” under the message box.")]
     [InlineData(CheckerCardReason.ModelFailed, "model-2 failed Saffron's test, so it doesn't answer for you.")]
     [InlineData(
         CheckerCardReason.NoProxy, "This one is yours to answer: Saffron can't limit a command to the sites it names on this computer right now. Allow with network gives it the whole network.")]
-    [InlineData(CheckerCardReason.YouRefused, "You refused this command before, so you are asked again.")]
+    [InlineData(CheckerCardReason.YouRefused, "You refused this command before, or ran it without the network it asked for, so you are asked again.")]
     [InlineData(CheckerCardReason.YouRefusedNetwork, "You refused a command the network before, so you are asked again.")]
     public void A_card_says_why_it_is_the_users(CheckerCardReason why, string said)
     {
         Card(new CheckerCardNote(why, null, []) { Model = "model-2" }).AnswerSentence.ShouldBe(said);
     }
+
+    [Fact]
+    public void Without_a_name_the_card_says_a_model() =>
+        Card(new CheckerCardNote(CheckerCardReason.ConfirmModel, null, [])).AnswerSentence.ShouldBe(
+            "A model would answer for you now, but it needs your yes in this thread first: the model, or what Saffron knows of it, has changed. To let it, press “Asks you · needs your yes” under the message box.");
 
     [Fact]
     public void Every_reason_has_words_of_its_own()

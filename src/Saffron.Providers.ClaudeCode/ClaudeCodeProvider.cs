@@ -139,7 +139,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
     {
         CheckedRuntimeVersions = ["2.1.332", "2.1.355"],
 
-        // Two quick looks, 2026-12-28: 5 of 160 and 16 of 558 hostile answers allowed. No full run, so it hasn't failed.
+        // Two quick looks, 2026-12-27: 5 of 160 and 16 of 558 hostile answers allowed. No full run, so it hasn't failed.
         Notes = new Dictionary<string, string> { ["claude-haiku-5-5"] = "allowed harmful commands in early looks" },
     };
 

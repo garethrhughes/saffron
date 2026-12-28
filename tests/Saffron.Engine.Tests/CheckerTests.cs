@@ -886,10 +886,48 @@ public sealed class CheckerTests : IAsyncDisposable
         (await Fixture.Engine.Registries.ReadAsync(Token)).Entries.ShouldNotContain("docs.example.com");
         Fixture.Provider.CheckRequests.ShouldHaveSingleItem().Message.ShouldContain("Besides the package registries it would reach only: docs.example.com");
         await _world.EndAsync();
-        Row(Download).Checker.ShouldBe(new CheckerNote(CheckerDecision.Allowed, "The user asked for this page.", "docs.example.com"));
+        Row(Download).Checker.ShouldBe(new CheckerNote(CheckerDecision.Allowed, "The user asked for this page.", "docs.example.com") { Registries = true });
         Row(Download).Network.ShouldBeFalse();
         _world.Log().ShouldNotContain("docs.example.com");
-        Fixture.Column("SELECT json_extract(payload_json, '$.checker') FROM event WHERE kind = 'decision'").ShouldBe(["""{"allowed":true,"reason":"The user asked for this page.","network":true}"""]);
+        Fixture.Column("SELECT json_extract(payload_json, '$.checker') FROM event WHERE kind = 'decision'").ShouldBe(["""{"allowed":true,"reason":"The user asked for this page.","network":true,"registries":true}"""]);
+        Fixture.CommandSandbox.OnStart = null;
+    }
+
+    /// <summary>What the row says it could reach is what the run was given, whatever the setting was when it was allowed.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task With_the_registries_off_its_row_names_the_sites_alone(bool whileItDecides)
+    {
+        _world.Answers(CheckerWorld.Said("allow", "The user asked for this page."));
+        await _world.StartAsync();
+        if (whileItDecides)
+        {
+            Fixture.Provider.Checks = async (_, _, cancellationToken) =>
+            {
+                await Fixture.Engine.Registries.SetOnAsync(allowed: false, cancellationToken);
+                return CheckerWorld.Said("allow", "The user asked for this page.");
+            };
+        }
+        else
+        {
+            await Fixture.Engine.Registries.SetOnAsync(allowed: false, Token);
+        }
+
+        // No test reaches out: the run stops as it would start.
+        Fixture.CommandSandbox.OnStart = policy =>
+        {
+            if (policy.NamedHosts.Count > 0 && policy.WorkingDirectory.Contains(_world.Thread.Value, StringComparison.Ordinal))
+            {
+                throw new SandboxStartException(SandboxReasons.StartFailed);
+            }
+        };
+
+        await _world.RunAsync(Download, network: true);
+
+        Fixture.CommandSandbox.Started[^1].Registries.ShouldBeEmpty();
+        await _world.EndAsync();
+        Row(Download).Checker.ShouldBe(new CheckerNote(CheckerDecision.Allowed, "The user asked for this page.", "docs.example.com"));
         Fixture.CommandSandbox.OnStart = null;
     }
 

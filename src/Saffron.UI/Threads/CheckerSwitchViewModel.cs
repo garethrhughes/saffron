@@ -14,7 +14,14 @@ namespace Saffron.UI.Threads;
 public sealed class CheckerSwitchViewModel(Func<CheckerChoice?, Task<CheckerSwitchResult>> set, Func<DialogRequest, Task<int>> ask)
 {
     private string? _problem;
-    private bool _isBusy;
+
+    // The yes that is on its way, from the press to the engine's answer; an off takes its place.
+    private object? _yes;
+    private int _saving;
+    private Task _lastSave = Task.CompletedTask;
+
+    /// <summary>What the list shows of a save has changed; its owner draws it again if it is open.</summary>
+    public event Action? SavingEnded;
 
     /// <summary>What the list shows has changed: a problem to read. The list's owner opens it.</summary>
     public event Action? ProblemShown;
@@ -29,7 +36,8 @@ public sealed class CheckerSwitchViewModel(Func<CheckerChoice?, Task<CheckerSwit
     {
         not { IsOn: true } => null,
         { Now: null } => AnswerSentences.OnNoModel,
-        { NeedsYes: true } => AnswerSentences.OnModelChanged,
+        { Now.Standing: CheckerStanding.Failed } => AnswerSentences.OnModelFailed,
+        { NeedsYes: true } => AnswerSentences.OnNeedsYes,
         { IsUntested: true } => AnswerSentences.OnUntested,
         _ => AnswerSentences.On,
     };
@@ -55,13 +63,13 @@ public sealed class CheckerSwitchViewModel(Func<CheckerChoice?, Task<CheckerSwit
 
         bool answers = state is { IsOn: true, NeedsYes: false, Now: not null };
         yield return PopoverItem.Option(
-            AnswerSentences.AskMe, Press(() => TurnOffAsync(state, close)), isCurrent: !state.IsOn,
+            AnswerSentences.AskMe, new AsyncRelayCommand(() => TurnOffAsync(state, close)), isCurrent: !state.IsOn,
             detail: state.OffNotSaved ? AnswerSentences.OffNotSaved : string.Empty, detailIsWarning: true, trailing: state.OffNotSaved ? AnswerSentences.TryAgain : string.Empty);
 
         bool canChoose = state.Now is { Standing: not CheckerStanding.Failed };
         string known = state.Now is { } model ? $"{model.Name}. {AnswerSentences.Standing(model)}." : AnswerSentences.NoModel + ".";
         yield return PopoverItem.Option(
-            state.NeedsYes ? AnswerSentences.ConfirmModel : AnswerSentences.AnswerForMe, Press(() => TurnOnAsync(state, close)), isCurrent: answers,
+            state.NeedsYes && canChoose ? AnswerSentences.ConfirmModel : AnswerSentences.AnswerForMe, new AsyncRelayCommand(() => TurnOnAsync(state, close)), isCurrent: answers,
             detail: known, detailIsWarning: state.Now is not { Standing: CheckerStanding.Passed }, isEnabled: canChoose);
         if (!canChoose)
         {
@@ -72,70 +80,94 @@ public sealed class CheckerSwitchViewModel(Func<CheckerChoice?, Task<CheckerSwit
             }));
         }
 
+        if (_saving > 0)
+        {
+            yield return PopoverItem.Note(AnswerSentences.Saving);
+        }
+
         if (_problem is { } problem)
         {
             yield return PopoverItem.Note(problem);
         }
 
-        yield return PopoverItem.Note(AnswerSentences.Explanation(state.Provider));
+        yield return PopoverItem.Note(AnswerSentences.Explanation(state.Provider, state.Registries));
     }
 
-    private AsyncRelayCommand Press(Func<Task> press) => new(async () =>
-    {
-        if (_isBusy)
-        {
-            return;
-        }
-
-        _isBusy = true;
-        try
-        {
-            await press().ConfigureAwait(true);
-        }
-        finally
-        {
-            _isBusy = false;
-        }
-    });
-
+    /// <summary>Never held back: a yes on its way is answered with this no after it.</summary>
     private async Task TurnOffAsync(CheckerSwitch shown, Action close)
     {
         close();
-        if (!shown.IsOn && !shown.OffNotSaved)
+        if (!shown.IsOn && !shown.OffNotSaved && _yes is null)
         {
             return;
         }
 
+        _yes = null;
+
         // The engine's state says that it couldn't be saved, for as long as that is so.
-        Show(await set(null).ConfigureAwait(true) == CheckerSwitchResult.NotSaved, null);
+        Show(await SaveAsync(null).ConfigureAwait(true) == CheckerSwitchResult.NotSaved, null);
     }
 
     private async Task TurnOnAsync(CheckerSwitch shown, Action close)
     {
         close();
-        if (shown is { IsOn: true, NeedsYes: false } || shown.Now is not { Standing: not CheckerStanding.Failed } model)
+        if (_yes is not null || shown is { IsOn: true, NeedsYes: false } || shown.Now is not { Standing: not CheckerStanding.Failed } model)
         {
             return;
         }
 
-        bool warned = false;
-        if (model.Standing == CheckerStanding.Untested)
+        object mine = _yes = new object();
+        CheckerSwitchResult result;
+        try
         {
-            if (await ask(AnswerSentences.Warning(model)).ConfigureAwait(true) != AnswerSentences.UseButton)
+            bool warned = false;
+            if (model.Standing == CheckerStanding.Untested)
+            {
+                if (await ask(AnswerSentences.Warning(model)).ConfigureAwait(true) != AnswerSentences.UseButton || _yes != mine)
+                {
+                    return;
+                }
+
+                warned = true;
+            }
+
+            result = await SaveAsync(new CheckerChoice(model.Name, warned)).ConfigureAwait(true);
+            if (_yes != mine)
             {
                 return;
             }
-
-            warned = true;
+        }
+        finally
+        {
+            _yes = _yes == mine ? null : _yes;
         }
 
-        CheckerSwitchResult result = await set(new CheckerChoice(model.Name, warned)).ConfigureAwait(true);
         Show(result != CheckerSwitchResult.Done, result switch
         {
             CheckerSwitchResult.NotSaved => AnswerSentences.OnNotSaved,
             CheckerSwitchResult.NotOffered => AnswerSentences.NotOffered,
             _ => AnswerSentences.Changed,
         });
+    }
+
+    /// <summary>One after the other, in the order they were pressed: sent side by side, a no could reach the engine before the yes it takes back.</summary>
+    private async Task<CheckerSwitchResult> SaveAsync(CheckerChoice? choice)
+    {
+        Task before = _lastSave;
+        TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _lastSave = ended.Task;
+        _saving++;
+        try
+        {
+            await before.ConfigureAwait(true);
+            return await set(choice).ConfigureAwait(true);
+        }
+        finally
+        {
+            ended.SetResult();
+            _saving--;
+            SavingEnded?.Invoke();
+        }
     }
 
     private void Show(bool failed, string? problem)

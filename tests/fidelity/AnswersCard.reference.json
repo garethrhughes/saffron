@@ -9,10 +9,10 @@
   "elements": [
     {
       "tag": "button",
-      "label": "Asks you · model changed",
+      "label": "Asks you · needs your yes",
       "x": 531,
       "y": 843.8,
-      "w": 182,
+      "w": 180,
       "h": 27
     },
     {

@@ -62,7 +62,6 @@ public sealed partial class ThreadView : ContentView
         if (_thread is not null)
         {
             _thread.Composer.PropertyChanged -= OnComposerChanged;
-            _thread.Composer.PermissionListEscaped -= OnPermissionListEscaped;
             _thread.Dialogs.PropertyChanged -= OnDialogChanged;
             _thread.PropertyChanged -= OnThreadChanged;
             _thread.TextMenu.PropertyChanged -= OnTextMenuChanged;
@@ -86,7 +85,6 @@ public sealed partial class ThreadView : ContentView
         if (_thread is not null)
         {
             _thread.Composer.PropertyChanged += OnComposerChanged;
-            _thread.Composer.PermissionListEscaped += OnPermissionListEscaped;
             _thread.Dialogs.PropertyChanged += OnDialogChanged;
             _thread.PropertyChanged += OnThreadChanged;
             _thread.TextMenu.PropertyChanged += OnTextMenuChanged;
@@ -127,8 +125,6 @@ public sealed partial class ThreadView : ContentView
             AllowancePopover.Anchor = chip;
         }
     }
-
-    private void OnPermissionListEscaped() => Composer.ChipButton(Saffron.Contracts.Threads.ComposerChipIds.Permissions)?.Focus();
 
     protected override void OnSizeAllocated(double width, double height)
     {

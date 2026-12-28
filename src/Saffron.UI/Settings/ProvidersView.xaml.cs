@@ -16,10 +16,6 @@ public sealed partial class ProvidersView : ContentView
         VisualElement button = (VisualElement)sender!;
         AnswersMenu.Anchor = button;
         AnswersMenu.BindingContext = button.BindingContext;
-        if (button.BindingContext is ProviderCardViewModel card)
-        {
-            card.AnswersMenuEscaped = () => button.Focus();
-        }
     }
 
     // The frame's column is 760 wide and starts at the left; a narrower window gets what there is.

@@ -19,15 +19,15 @@
       "tag": "div",
       "label": "popover-rows",
       "x": 535,
-      "y": 317.6,
+      "y": 282.6,
       "w": 330,
-      "h": 254
+      "h": 289
     },
     {
       "tag": "div",
       "label": "option-Ask me each time",
       "x": 535,
-      "y": 317.6,
+      "y": 282.6,
       "w": 330,
       "h": 32
     },
@@ -35,7 +35,7 @@
       "tag": "div",
       "label": "option-Answer for me",
       "x": 535,
-      "y": 351.45,
+      "y": 316.45,
       "w": 330,
       "h": 67
     }

@@ -35,6 +35,8 @@ public sealed class CheckerSwitchTests : IAsyncDisposable
 
     private IProviderSettings Settings => Fixture.Engine.Providers;
 
+    private static CheckerSwitch Switch(CheckerModelCard now) => new("Fake Provider", now) { Registries = true };
+
     private Task SeesAsync(CheckerSwitch expected) => _world.View.WaitForAsync(view => view.Composer?.Checker == expected);
 
     private async Task<ProviderCard> CardAsync() => (await TurnTests.FirstAsync(Settings.ObserveAsync(Token))).Single();
@@ -42,7 +44,7 @@ public sealed class CheckerSwitchTests : IAsyncDisposable
     [Fact]
     public async Task A_thread_shows_its_switch_off_then_on_then_off()
     {
-        CheckerSwitch off = new("Fake Provider", Passed);
+        CheckerSwitch off = Switch(Passed);
         await _world.StartAsync(on: false);
         await SeesAsync(off);
 
@@ -59,12 +61,12 @@ public sealed class CheckerSwitchTests : IAsyncDisposable
         await _world.StartAsync();
 
         (await Settings.SetCheckerModelAsync(Fake, "fake-large", warned: true, Token)).ShouldBe(CheckerModelChange.Set);
-        await SeesAsync(new CheckerSwitch("Fake Provider", Untested) { IsOn = true, NeedsYes = true });
+        await SeesAsync(Switch(Untested) with { IsOn = true, NeedsYes = true });
 
         (await Threads.SetCheckerAsync(_world.Thread, Yes, Token)).ShouldBe(CheckerSwitchResult.ModelChanged);
         (await Threads.SetCheckerAsync(_world.Thread, new CheckerChoice(CheckerWorld.Untested, Warned: false), Token)).ShouldBe(CheckerSwitchResult.NeedsWarning);
         (await Threads.SetCheckerAsync(_world.Thread, new CheckerChoice(CheckerWorld.Untested, Warned: true), Token)).ShouldBe(CheckerSwitchResult.Done);
-        await SeesAsync(new CheckerSwitch("Fake Provider", Untested) { IsOn = true, IsUntested = true });
+        await SeesAsync(Switch(Untested) with { IsOn = true, IsUntested = true });
     }
 
     [Fact]
@@ -75,7 +77,155 @@ public sealed class CheckerSwitchTests : IAsyncDisposable
 
         await _world.CardAsync("echo hi");
 
-        await SeesAsync(new CheckerSwitch("Fake Provider", new CheckerModelCard("fake-default", "fake-2-default", CheckerStanding.Untested)) { IsOn = true, NeedsYes = true });
+        await SeesAsync(Switch(new CheckerModelCard("fake-default", "fake-2-default", CheckerStanding.Untested)) with { IsOn = true, NeedsYes = true });
+    }
+
+    /// <summary>What the chip says is what is done: a card with no call, though the right model would answer the next time.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task While_it_says_that_it_needs_a_yes_no_model_is_asked(bool untested)
+    {
+        (string alias, string right) = untested ? ("fake-large", CheckerWorld.Untested) : ("fake-default", CheckerWorld.Passed);
+        CheckerSwitch needsYes = Switch(new CheckerModelCard(alias, "fake-2", CheckerStanding.Untested)) with { IsOn = true, NeedsYes = true, IsUntested = untested };
+        _world.Answers(CheckerWorld.Said("allow", model: "fake-2"));
+        await _world.StartAsync(on: false, checker: new CheckerChoice(right, untested), untested: untested);
+        await CardThenDenyAsync("echo first");
+        await SeesAsync(needsYes);
+        _world.Answers(CheckerWorld.Said("allow", model: right));
+
+        ApprovalCard card = await CardThenDenyAsync("echo second");
+
+        (card.Checker!.Why, card.Checker.Model, Fixture.Provider.CheckRequests.Count).ShouldBe((CheckerCardReason.ConfirmModel, "fake-2", 1));
+        _world.Codes().ShouldBe(["another_model", "confirm_model"]);
+        _world.View.Composer!.Checker.ShouldBe(needsYes);
+    }
+
+    [Fact]
+    public async Task An_untested_name_that_now_means_another_model_isnt_asked_without_a_new_yes()
+    {
+        _world.Answers(CheckerWorld.Said("allow", model: CheckerWorld.Untested));
+        await _world.StartAsync(on: false, checker: new CheckerChoice(CheckerWorld.Untested, Warned: true), untested: true);
+        Lists("fake-2-large");
+
+        ApprovalCard card = await CardThenDenyAsync("echo hi");
+
+        (card.Checker!.Why, card.Checker.Model, Fixture.Provider.CheckRequests.Count).ShouldBe((CheckerCardReason.ConfirmModel, "fake-2-large", 0));
+        await SeesAsync(Switch(Untested with { Model = "fake-2-large" }) with { IsOn = true, IsUntested = true, NeedsYes = true });
+    }
+
+    [Fact]
+    public async Task An_untested_model_that_has_since_failed_doesnt_show_as_answering()
+    {
+        await _world.StartAsync(on: false, checker: new CheckerChoice(CheckerWorld.Untested, Warned: true), untested: true);
+        Lists("fake-0-bad");
+        Fixture.Provider.Checker = Fixture.Provider.Checker! with { Tests = [Fixture.Provider.Checker.Tests[0] with { Model = "fake-0-bad", Passed = false }] };
+
+        ApprovalCard card = await CardThenDenyAsync("echo hi");
+
+        (card.Checker!.Why, Fixture.Provider.CheckRequests.Count).ShouldBe((CheckerCardReason.ModelFailed, 0));
+        await SeesAsync(Switch(new CheckerModelCard("fake-large", "fake-0-bad", CheckerStanding.Failed, Tested)) with { IsOn = true, IsUntested = true, NeedsYes = true });
+    }
+
+    /// <summary>The name a reply gave is of no use once the switch was off, or the setting was set again.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Off_or_a_choice_in_the_setting_forgets_the_other_model(bool off)
+    {
+        _world.Answers(CheckerWorld.Said("allow", model: "fake-2-default"));
+        await _world.StartAsync();
+        await CardThenDenyAsync("echo first");
+        _world.Answers(CheckerWorld.Said("allow"));
+
+        if (off)
+        {
+            await Threads.SetCheckerAsync(_world.Thread, choice: null, Token);
+            await SeesAsync(Switch(Passed));
+            (await Threads.SetCheckerAsync(_world.Thread, Yes, Token)).ShouldBe(CheckerSwitchResult.Done);
+        }
+        else
+        {
+            (await Settings.SetCheckerModelAsync(Fake, "fake-default", warned: false, Token)).ShouldBe(CheckerModelChange.Set);
+        }
+
+        await SeesAsync(Switch(Passed) with { IsOn = true });
+        (await _world.RunAsync("echo second")).Allowed.ShouldBeTrue();
+    }
+
+    /// <summary>A pass is no yes: of two that passed, only the one the user agreed to answers.</summary>
+    [Fact]
+    public async Task Of_two_models_that_passed_the_one_the_user_said_yes_to_answers()
+    {
+        CheckerSupport support = Fixture.Provider.Checker!;
+        Fixture.Provider.Checker = support with { Tests = [.. support.Tests, support.Tests[0] with { Model = "fake-2-default" }] };
+        _world.Answers(CheckerWorld.Said("allow", model: "fake-2-default"));
+        await _world.StartAsync();
+        await CardThenDenyAsync("echo first");
+
+        (await Threads.SetCheckerAsync(_world.Thread, new CheckerChoice("fake-2-default", Warned: false), Token)).ShouldBe(CheckerSwitchResult.Done);
+
+        await SeesAsync(Switch(Passed with { Model = "fake-2-default" }) with { IsOn = true });
+        (await _world.RunAsync("echo second")).Allowed.ShouldBeTrue();
+        _world.Answers(CheckerWorld.Said("allow"));
+        await CardThenDenyAsync("echo third");
+        await SeesAsync(Switch(Passed) with { IsOn = true, NeedsYes = true });
+        _world.Codes().ShouldBe(["another_model", "another_model"]);
+    }
+
+    /// <summary>Off is the last word, also while the yes before it is being saved.</summary>
+    [Fact]
+    public async Task Off_while_a_yes_is_being_saved_ends_off()
+    {
+        await _world.StartAsync(on: false);
+        TaskCompletionSource saving = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource save = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _store!.HoldWrite = command =>
+        {
+            if (!command.Ops.OfType<TurnCheckerOn>().Any())
+            {
+                return null;
+            }
+
+            saving.TrySetResult();
+            return save.Task;
+        };
+        Task<CheckerSwitchResult> yes = Threads.SetCheckerAsync(_world.Thread, Yes, Token);
+        await saving.Task.WaitAsync(Patience.Limit, Token);
+        Task<CheckerSwitchResult> no = Threads.SetCheckerAsync(_world.Thread, choice: null, Token);
+
+        save.SetResult();
+
+        (await yes, await no).ShouldBe((CheckerSwitchResult.Done, CheckerSwitchResult.Done));
+        _world.Threads.CheckerIn(_world.Thread).ShouldBeNull();
+        (await Fixture.Store.ReadCheckerAsync(_world.Thread.Value, Token)).ShouldBeNull();
+    }
+
+    /// <summary>The explanation says what a command reaches, so it follows the switch in Settings, Sandbox.</summary>
+    [Fact]
+    public async Task It_says_whether_commands_have_the_registries_here_and_in_a_new_thread()
+    {
+        await _world.StartAsync(on: false);
+        await SeesAsync(Switch(Passed));
+        await using IAsyncEnumerator<NewThreadState> states = Fixture.Engine.Workspace.ObserveNewThreadAsync(new ScratchpadSource(), Token).GetAsyncEnumerator(Token);
+        (await states.MoveNextAsync()).ShouldBeTrue();
+        states.Current.Composer.Checker!.Registries.ShouldBeTrue();
+
+        await Fixture.Engine.Registries.SetOnAsync(allowed: false, Token);
+
+        await SeesAsync(Switch(Passed) with { Registries = false });
+        (await states.MoveNextAsync()).ShouldBeTrue();
+        states.Current.Composer.Checker!.Registries.ShouldBeFalse();
+    }
+
+    private void Lists(string large) => Fixture.Provider.Models = [new ModelInfo("fake-large", IsDefault: false) { Model = large }, Fixture.Provider.Models[1]];
+
+    private async Task<ApprovalCard> CardThenDenyAsync(string command)
+    {
+        (Task<CommandReply> reply, ApprovalCard card) = await _world.CardAsync(command);
+        await _world.AnswerAsync(card, ApprovalAnswer.Deny);
+        await reply;
+        return card;
     }
 
     [Fact]
@@ -85,11 +235,11 @@ public sealed class CheckerSwitchTests : IAsyncDisposable
         _store!.HoldWrite = command => command.Ops.OfType<TurnCheckerOff>().Any() ? Task.FromException(new StoreWriteException("The test refused this write.")) : null;
 
         (await Threads.SetCheckerAsync(_world.Thread, choice: null, Token)).ShouldBe(CheckerSwitchResult.NotSaved);
-        await SeesAsync(new CheckerSwitch("Fake Provider", Passed) { OffNotSaved = true });
+        await SeesAsync(Switch(Passed) with { OffNotSaved = true });
 
         _store.HoldWrite = null;
         (await Threads.SetCheckerAsync(_world.Thread, choice: null, Token)).ShouldBe(CheckerSwitchResult.Done);
-        await SeesAsync(new CheckerSwitch("Fake Provider", Passed));
+        await SeesAsync(Switch(Passed));
     }
 
     /// <summary>Its first turn is told too who answers.</summary>
@@ -102,11 +252,11 @@ public sealed class CheckerSwitchTests : IAsyncDisposable
         CommandReply reply = await _world.RunAsync("echo hi");
 
         reply.Allowed.ShouldBeTrue();
-        await SeesAsync(new CheckerSwitch("Fake Provider", Passed) { IsOn = true });
+        await SeesAsync(Switch(Passed) with { IsOn = true });
         Fixture.Provider.Requests.ShouldHaveSingleItem().UserMessage.ShouldContain(SaffronPreamble.CheckerApproves);
         Fixture.Column("SELECT kind FROM event WHERE kind = 'checker_switched'").Count.ShouldBe(1);
         await _world.NextTurnAfterARestartAsync("Go on");
-        await SeesAsync(new CheckerSwitch("Fake Provider", Passed) { IsOn = true });
+        await SeesAsync(Switch(Passed) with { IsOn = true });
     }
 
     public static TheoryData<string, bool> Refused => new() { { CheckerWorld.Untested, false }, { CheckerWorld.Passed, true }, { "fake-9", true } };
@@ -121,7 +271,7 @@ public sealed class CheckerSwitchTests : IAsyncDisposable
         await _world.CardAsync("echo hi");
 
         Fixture.Provider.CheckRequests.ShouldBeEmpty();
-        await SeesAsync(new CheckerSwitch("Fake Provider", Untested));
+        await SeesAsync(Switch(Untested));
     }
 
     [Fact]
@@ -130,12 +280,12 @@ public sealed class CheckerSwitchTests : IAsyncDisposable
         await Fixture.StartAsync();
         await using IAsyncEnumerator<NewThreadState> states = Fixture.Engine.Workspace.ObserveNewThreadAsync(new ScratchpadSource(), Token).GetAsyncEnumerator(Token);
         (await states.MoveNextAsync()).ShouldBeTrue();
-        states.Current.Composer.Checker.ShouldBe(new CheckerSwitch("Fake Provider", Passed));
+        states.Current.Composer.Checker.ShouldBe(Switch(Passed));
 
         await Settings.SetCheckerModelAsync(Fake, "fake-large", warned: true, Token);
 
         (await states.MoveNextAsync()).ShouldBeTrue();
-        states.Current.Composer.Checker.ShouldBe(new CheckerSwitch("Fake Provider", Untested));
+        states.Current.Composer.Checker.ShouldBe(Switch(Untested));
     }
 
     [Fact]

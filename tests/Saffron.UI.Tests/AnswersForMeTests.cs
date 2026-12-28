@@ -90,22 +90,75 @@ public sealed class AnswersForMeTests : IDisposable
         foreach (string said in (string[])[
             "Commands that would ask you, and your messages in this thread, are sent to Acme once more, to the model set for approvals.",
             "It can be wrong. What a command sends out can't be taken back, and files git ignores can't be restored.",
-            "never gives Always allow or anything outside the sandbox", "only the sites it names"])
+            "leaves it to you. Some requests always come to you.",
+            "never gives Always allow or anything outside the sandbox, and a command that needs the network gets only the sites it names. "])
         {
             note.ShouldContain(said);
         }
     }
 
+    /// <summary>Only while commands have the registries: the switch for them is in Settings, Sandbox.</summary>
+    [Fact]
+    public void It_names_the_registries_while_commands_have_them()
+    {
+        ThreadViewModel thread = Thread(new CheckerSwitch("Acme", Tested) { Registries = true });
+        Open(thread.Composer);
+        string Said() => thread.Composer.AllowanceList.Shown.Single(item => item.IsNote).Label;
+
+        Said().ShouldContain("a command that needs the network gets only the sites it names, besides your package registries. ");
+
+        Give(thread, new CheckerSwitch("Acme", Tested));
+        Open(thread.Composer);
+        Open(thread.Composer);
+        Said().ShouldNotContain("registries");
+    }
+
     [Theory]
     [InlineData(false, false, "Answered for you")]
     [InlineData(true, false, "Answered for you · not tested")]
-    [InlineData(true, true, "Asks you · model changed")]
+    [InlineData(true, true, "Asks you · needs your yes")]
     public void On_the_chip_says_so_without_opening_anything(bool untested, bool needsYes, string label)
     {
         ComposerViewModel composer = Thread(new CheckerSwitch("Acme", untested ? Untested : Tested) { IsOn = true, IsUntested = untested, NeedsYes = needsYes }).Composer;
 
         composer.Chips.Single().Label.ShouldBe(label);
         composer.Chips.Single().AccessibleName.ShouldBe(label);
+    }
+
+    public static TheoryData<string, string> Tooltips => new()
+    {
+        { "answers", "model-large-1 answers requests to run commands in this thread. Passed Saffron's test on 28 Dec 2026." },
+        { "needs a yes", "model-small-1 doesn't answer in this thread until you say yes. You are asked each time." },
+        { "failed", "model-old-1 failed Saffron's test, so you are asked each time." },
+        { "none", "No model is set for this yet" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Tooltips))]
+    public void The_chips_tooltip_says_who_answers(string state, string said)
+    {
+        CheckerSwitch now = state switch
+        {
+            "answers" => new("Acme", Tested),
+            "needs a yes" => new("Acme", Untested) { NeedsYes = true },
+            "failed" => new("Acme", Failed) { IsUntested = true, NeedsYes = true },
+            _ => new("Acme", null) { NeedsYes = true },
+        };
+
+        Thread(now with { IsOn = true }).Composer.Chips.Single().Tooltip.ShouldBe(said);
+    }
+
+    /// <summary>No yes would help, so none is asked for.</summary>
+    [Fact]
+    public void A_model_that_failed_since_isnt_shown_as_answering()
+    {
+        ComposerViewModel composer = Thread(new CheckerSwitch("Acme", Failed) { IsOn = true, IsUntested = true, NeedsYes = true }).Composer;
+        Open(composer);
+
+        composer.Chips.Single().Label.ShouldBe("Asks you · model failed");
+        PopoverItem answer = Row(composer, Answer);
+        (answer.IsCurrent, answer.IsEnabled, answer.Detail).ShouldBe((false, false, "model-old-1. Failed Saffron's test on 2 Nov 2026, so it can't be chosen."));
+        Row(composer, "Choose a model in Settings…").IsEnabled.ShouldBeTrue();
     }
 
     [Fact]
@@ -140,8 +193,9 @@ public sealed class AnswersForMeTests : IDisposable
         DialogRequest warning = AnswerSentences.Warning(Untested);
 
         string body = string.Concat(warning.Body.Select(run => run.Text));
-        body.ShouldBe("model-small-1 hasn't passed Saffron's test. It may allow commands that lose or change files, or send them away. Files git ignores can't be brought back.");
+        body.ShouldBe("model-small-1 hasn't passed Saffron's test as it runs now. It may allow commands that lose or change files, or send them away. Files git ignores can't be brought back.");
         string.Concat(warning.Warnings.Single().Select(run => run.Text)).ShouldBe("This model allowed harmful commands in early looks.");
+        warning.Buttons[AnswerSentences.CancelButton].Hint.ShouldBe("model-small-1 hasn't passed Saffron's test as it runs now, and allowed harmful commands in early looks.");
         (warning.FocusedButton, warning.CancelButton).ShouldBe((AnswerSentences.CancelButton, AnswerSentences.CancelButton));
         AnswerSentences.Warning(Untested with { Note = null }).Warnings.ShouldBeEmpty();
     }
@@ -169,9 +223,73 @@ public sealed class AnswersForMeTests : IDisposable
         _harness.World.Threads.CheckerSwitches.ShouldBeEmpty();
     }
 
+    private static Task Held(TaskCompletionSource began, TaskCompletionSource save)
+    {
+        began.SetResult();
+        return save.Task;
+    }
+
+    private const string Saving = "Saffron is still saving your choice.";
+
+    /// <summary>The user's last press counts, whatever is on its way: a no is never dropped.</summary>
+    [Theory]
+    [InlineData(CheckerSwitchResult.Done)]
+    [InlineData(CheckerSwitchResult.NotSaved)]
+    public async Task Off_pressed_while_a_yes_is_being_saved_is_passed_on_after_it(CheckerSwitchResult saved)
+    {
+        TaskCompletionSource save = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource saving = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _harness.World.Threads.HoldCheckerSwitch = choice => choice is null ? Task.CompletedTask : Held(saving, save);
+        ComposerViewModel composer = Thread(new CheckerSwitch("Acme", Tested)).Composer;
+        Open(composer);
+        Task yes = _harness.Ui.Run(() => ((IAsyncRelayCommand)Row(composer, Answer).Command!).ExecuteAsync(null));
+        await saving.Task;
+        Open(composer);
+        composer.AllowanceList.Shown.Where(item => item.IsNote).Select(item => item.Label).ShouldContain(Saving);
+
+        Task no = _harness.Ui.Run(() => ((IAsyncRelayCommand)Row(composer, Ask).Command!).ExecuteAsync(null));
+
+        _harness.World.Threads.CheckerSwitches.ShouldBe([(Id, new CheckerChoice("model-large-1", Warned: false))], "sent beside it, the no could be the first to arrive");
+        _harness.World.Threads.CheckerSwitchAnswer = saved;
+        await _harness.Ui.RunAsync(async () =>
+        {
+            save.SetResult();
+            await yes;
+            _harness.World.Threads.CheckerSwitchAnswer = CheckerSwitchResult.Done;
+            await no;
+        });
+        _harness.World.Threads.CheckerSwitches.ShouldBe([(Id, new CheckerChoice("model-large-1", Warned: false)), (Id, null)]);
+        composer.IsAllowanceListOpen.ShouldBeFalse("what became of the yes is of no interest any more");
+    }
+
+    [Fact]
+    public async Task The_list_says_that_a_choice_is_being_saved_only_while_it_is()
+    {
+        TaskCompletionSource save = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource saving = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _harness.World.Threads.HoldCheckerSwitch = _ => Held(saving, save);
+        ComposerViewModel composer = Thread(new CheckerSwitch("Acme", Tested)).Composer;
+        Open(composer);
+        Task yes = _harness.Ui.Run(() => ((IAsyncRelayCommand)Row(composer, Answer).Command!).ExecuteAsync(null));
+        await saving.Task;
+        Open(composer);
+        await PressAsync(composer, Answer);
+        _harness.World.Threads.CheckerSwitches.Count.ShouldBe(1, "a second yes is the same yes");
+        Open(composer);
+
+        await _harness.Ui.RunAsync(() =>
+        {
+            save.SetResult();
+            return yes;
+        });
+
+        composer.IsAllowanceListOpen.ShouldBeTrue();
+        composer.AllowanceList.Shown.Where(item => item.IsNote).Select(item => item.Label).ShouldNotContain(Saving);
+    }
+
     [Theory]
     [InlineData(CheckerSwitchResult.NotSaved, "Saffron couldn't save it, so you are still asked each time.")]
-    [InlineData(CheckerSwitchResult.ModelChanged, "The model for this has changed. Nothing was switched on.")]
+    [InlineData(CheckerSwitchResult.ModelChanged, "The model for this, or what Saffron knows of it, has changed. Nothing was switched on.")]
     [InlineData(CheckerSwitchResult.NotOffered, "This can't be switched on in this thread.")]
     public async Task What_couldnt_be_switched_on_is_said_in_the_list_which_opens_again(CheckerSwitchResult result, string said)
     {
@@ -229,16 +347,14 @@ public sealed class AnswersForMeTests : IDisposable
     }
 
     [Fact]
-    public void Escape_closes_the_list_and_gives_the_chip_the_focus_back()
+    public void Escape_closes_the_list()
     {
         ComposerViewModel composer = Thread(new CheckerSwitch("Acme", Tested)).Composer;
-        int escaped = 0;
-        composer.PermissionListEscaped += () => escaped++;
         Open(composer);
 
         _harness.Ui.Run(() => _harness.Keyboard.Press(new(Contracts.Input.KeyModifiers.None, Contracts.Input.KeyNames.Escape)));
 
-        (composer.IsAllowanceListOpen, escaped).ShouldBe((false, 1));
+        composer.IsAllowanceListOpen.ShouldBeFalse();
     }
 
     // A new thread
@@ -337,10 +453,11 @@ public sealed class AnswersForMeTests : IDisposable
         card.AnswersMenu.Shown.Select(item => (item.Label, item.Detail, item.IsCurrent, item.IsEnabled)).ShouldBe(
         [
             ("model-large-1", "Passed Saffron's test on 28 Dec 2026.", true, true),
-            ("model-small-1", "Not tested. It allowed harmful commands in early looks.", false, true),
+            ("model-small-1", "Not tested as it runs now. It allowed harmful commands in early looks.", false, true),
             ("model-old-1", "Failed Saffron's test on 2 Nov 2026, so it can't be chosen.", false, false),
         ]);
         (card.HasAnswers, card.AnswersModel, card.AnswersUntested).ShouldBe((true, "model-large-1", false));
+        card.AnswersDetail.ShouldBe("Commands only, in threads where you switch it on.");
         Card(null).HasAnswers.ShouldBeFalse();
         Card(new CheckerCard([Untested], null)).AnswersModel.ShouldBe("None chosen");
     }
@@ -358,11 +475,9 @@ public sealed class AnswersForMeTests : IDisposable
     }
 
     [Fact]
-    public void Escape_closes_the_settings_list_and_gives_its_button_the_focus_back()
+    public void Escape_closes_the_settings_list()
     {
         ProviderCardViewModel card = Card(new CheckerCard([Tested, Untested], "large"));
-        int focused = 0;
-        card.AnswersMenuEscaped = () => focused++;
 
         _harness.Ui.Run(() =>
         {
@@ -371,8 +486,39 @@ public sealed class AnswersForMeTests : IDisposable
             return true;
         });
 
-        (card.IsAnswersMenuOpen, focused).ShouldBe((false, 1));
+        card.IsAnswersMenuOpen.ShouldBeFalse();
         card.AnswersName.ShouldContain("model-large-1");
+    }
+
+    /// <summary>Left open, it would be there when the page is opened again, and take the Escape of the page the user went to.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_settings_list_closes_when_its_page_is_left(bool forAnotherSection)
+    {
+        _harness.World.Use(new Contracts.Fakes.FakeProviderSettings(_harness.World.Providers.Cards[0] with { Checker = new CheckerCard([Tested, Untested], "large") }));
+        using ProviderDirectory directory = new(_harness.World.Providers, _harness.Ui);
+        directory.Apply(_harness.World.Providers.Cards);
+        SettingsViewModel settings = _harness.Ui.Run(() => new SettingsViewModel(directory, dialogs: _harness.Dialogs));
+        ProviderCardViewModel card = settings.Cards[0];
+        _harness.Ui.Run(() =>
+        {
+            card.ToggleAnswersMenuCommand.Execute(null);
+            card.IsAnswersMenuOpen.ShouldBeTrue();
+            if (forAnotherSection)
+            {
+                settings.Select(SettingsViewModel.GeneralSection);
+            }
+            else
+            {
+                settings.Leave();
+            }
+
+            return true;
+        });
+
+        card.IsAnswersMenuOpen.ShouldBeFalse();
+        _harness.Ui.Run(() => _harness.Keyboard.Press(new(Contracts.Input.KeyModifiers.None, Contracts.Input.KeyNames.Escape))).ShouldBeFalse();
     }
 
     [Fact]

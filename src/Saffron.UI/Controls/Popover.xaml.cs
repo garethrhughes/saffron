@@ -12,7 +12,8 @@ namespace Saffron.UI.Controls;
 /// A popover list over its host, beside an anchor (DQ-48, DQ-61). The owner fills a <see cref="PopoverList"/>, sets
 /// <see cref="Anchor"/> and <see cref="IsOpen"/>, and closes it on Escape, on a choice and on <see cref="DismissCommand"/>,
 /// which a click outside the surface runs (the anchor again included, as the surface's scrim covers it). Opening moves
-/// keyboard focus into it: the filter when it has one, otherwise the current choice or the first.
+/// keyboard focus into it: the filter when it has one, otherwise the current choice or the first. Closing gives it back to the
+/// anchor, when it is still in the list.
 /// </summary>
 public sealed partial class Popover : ContentView
 {
@@ -188,15 +189,36 @@ public sealed partial class Popover : ContentView
 
     private void OnIsOpenChanged()
     {
+        // Before it is hidden, when the platform moves the keyboard to what it finds next.
+        bool hadKeyboard = !IsOpen && KeyboardFocus.IsIn(this);
         IsVisible = IsOpen;
         if (!IsOpen)
         {
+            if (hadKeyboard)
+            {
+                GiveKeyboardBack();
+            }
+
+            _keyboardWas = null;
             return;
         }
+
+        _keyboardWas = KeyboardPlace.Around(this);
 
         Reposition();
         QueueScrollHeight(); // after the layout pass that gives the rows their width, not at the fallback width
         Dispatcher.Dispatch(FocusInside);
+    }
+
+    private KeyboardPlace? _keyboardWas;
+
+    /// <summary>To the button the list belongs to; else, where the anchor takes no keyboard or was made anew, to what had it as the list opened.</summary>
+    private void GiveKeyboardBack()
+    {
+        if ((Anchor is ContentButton button && TooltipPresenter.IsShown(button) ? button : _keyboardWas?.Now) is View target)
+        {
+            KeyboardStop.Focus(target);
+        }
     }
 
     private void FocusInside()

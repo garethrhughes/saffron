@@ -141,6 +141,8 @@ public sealed class CheckerModelTests : IAsyncDisposable
     {
         foreach (string answer in (string[])["allow", "deny"])
         {
+            // Once another model is known of, no more is asked until the user's yes.
+            string because = code == "another_model" && answer == "deny" ? "confirm_model" : code;
             _world.Answers(CheckerWorld.Said(answer, model: reported));
             if (_world.View is null)
             {
@@ -151,9 +153,8 @@ public sealed class CheckerModelTests : IAsyncDisposable
             (card.Checker!.Why, card.Checker.Reason, card.Checker.Model).ShouldBe(code == "another_model" ? (CheckerCardReason.ConfirmModel, null, reported) : (CheckerCardReason.ModelNotKnown, null, null));
             await _world.AnswerAsync(card, ApprovalAnswer.Deny);
             await reply;
+            _world.Codes()[^1].ShouldBe(because);
         }
-
-        _world.Codes().ShouldBe([code, code]);
     }
 
     [Theory]

@@ -37,9 +37,12 @@ public sealed record CheckerSwitch(string Provider, CheckerModelCard? Now)
     /// <summary>While on: the user said yes to a model that hasn't passed Saffron's test.</summary>
     public bool IsUntested { get; init; }
 
-    /// <summary>While on: the model they said yes to isn't the one that would answer now, so each request is theirs until they say yes to <see cref="Now"/>.</summary>
+    /// <summary>While on: the model there is now doesn't answer, so each request is the user's: they haven't said yes to it as it is, or it has failed Saffron's test, when no yes helps.</summary>
     public bool NeedsYes { get; init; }
 
     /// <summary>It was turned off, which couldn't be saved: it is on again once Saffron was closed.</summary>
     public bool OffNotSaved { get; init; }
+
+    /// <summary>Commands reach the user's package registries (Settings, Sandbox), so one that needs the network has them besides the sites it names.</summary>
+    public bool Registries { get; init; }
 }

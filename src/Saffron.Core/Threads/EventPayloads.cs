@@ -271,7 +271,8 @@ public sealed record ToolResultPayload(
 /// <param name="Allowed">False when it refused.</param>
 /// <param name="Reason">Its words, cleaned (confidential): never the user's note, never logged.</param>
 /// <param name="Network">True when the command asked for the network. Which hosts is in the command's own text, and isn't stored apart from it.</param>
-public sealed record CheckedPayload(bool Allowed, string Reason, bool? Network = null);
+/// <param name="Registries">With <paramref name="Network"/>: true when the run had the user's package registries besides. A <c>decision</c> holds what was so then, a <c>tool_result</c> what the run was given.</param>
+public sealed record CheckedPayload(bool Allowed, string Reason, bool? Network = null, bool? Registries = null);
 
 /// <summary>A <c>request</c> (feature 0003, section 5.2): written only when the user is asked; its event's <c>ref_seq</c> is the call's seq.</summary>
 /// <param name="Reason">Why the thread needs the user: <c>approval</c>.</param>

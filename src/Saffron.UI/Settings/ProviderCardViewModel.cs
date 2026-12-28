@@ -283,18 +283,15 @@ public sealed partial class ProviderCardViewModel(IProviderSettings settings, Pr
             }
 
             CloseAnswersMenu();
-            AnswersMenuEscaped?.Invoke();
             return true;
         });
     }
 
     private IDisposable? _answersEscape;
 
-    /// <summary>Escape closed the list: the view gives the row's button the focus back.</summary>
-    internal Action? AnswersMenuEscaped { get; set; }
-
+    /// <summary>Also as the page is left: the list and its Escape don't outlast it.</summary>
     [RelayCommand]
-    private void CloseAnswersMenu()
+    internal void CloseAnswersMenu()
     {
         IsAnswersMenuOpen = false;
         AnswersMenu.Clear();

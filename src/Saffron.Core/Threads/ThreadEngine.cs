@@ -234,6 +234,11 @@ internal sealed partial class ThreadEngine(
 
         await ForgetGoneConnectionsAsync(cancellationToken).ConfigureAwait(false);
         settings.Changed += OnSettingsChanged;
+        if (Registries is not null)
+        {
+            Registries.Changed += OnRegistriesChanged;
+        }
+
         Slots.Changed += OnSlotsChanged;
         Slots.Freed += WakeQueue;
         SavedRunSettings.CapChanged += OnCapChanged;
@@ -730,6 +735,13 @@ internal sealed partial class ThreadEngine(
 
         // Not a pass owed: the loop looks at whether the change could let a held queue go (feature 0037, AC-4).
         _queueWakes.Writer.TryWrite(true);
+    }
+
+    /// <summary>What the checker's switch says a command reaches, in each thread and in a new one's form.</summary>
+    private void OnRegistriesChanged()
+    {
+        PostComposers(catalog.All());
+        catalog.WorkingChanged.Publish(true);
     }
 
     private void PostComposers(IEnumerable<ThreadEntry> threads)

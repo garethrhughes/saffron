@@ -118,6 +118,11 @@ public sealed partial class SettingsViewModel : ObservableObject
     public void Select(string name)
     {
         SelectedSection = name;
+        if (!IsProviders)
+        {
+            CloseLists();
+        }
+
         if (IsGeneral)
         {
             _ = General!.RefreshAsync();
@@ -168,6 +173,15 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         Connections?.Hide();
         Projects?.Leave();
+        CloseLists();
+    }
+
+    private void CloseLists()
+    {
+        foreach (ProviderCardViewModel card in Cards)
+        {
+            card.CloseAnswersMenu();
+        }
     }
 
     /// <summary>Providers was opened: look again for each provider's program and keychain, without a prompt.</summary>
@@ -196,6 +210,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             if (!cards.Any(card => card.Id == Cards[index].Id))
             {
+                Cards[index].CloseAnswersMenu();
                 Cards.RemoveAt(index);
             }
         }

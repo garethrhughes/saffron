@@ -1,3 +1,4 @@
+using System.Reflection.PortableExecutable;
 using System.Text.RegularExpressions;
 using Saffron.Testing;
 using Shouldly;
@@ -26,6 +27,69 @@ public sealed partial class CheckerSwitchPlacementTests
         Calls("CheckerThreads").ShouldBe(["Saffron.Core/Hosting/SaffronEngine.cs"]);
         Files(text => ModelsSet().IsMatch(text)).ShouldBe(["Saffron.Core/Providers/ProviderSettingsService.cs"]);
         Files(text => text.Contains("new CheckerChoice(", StringComparison.Ordinal)).ShouldBe(["Saffron.UI/Threads/CheckerSwitchViewModel.cs"]);
+    }
+
+    private const string Choice = "Saffron.Contracts.Threads.CheckerChoice";
+    private const string Service = "Saffron.Contracts.Threads.IThreadService";
+    private const string Engine = "Saffron.Core.Threads.ThreadEngine";
+
+    /// <summary>
+    /// As compiled, where a yes made by <c>new(…)</c> or changed by <c>with</c> has its type's name, as its text has not: one is made in the switch's view model alone, "warned" is never set on
+    /// one that was made, and only the new thread's form starts a thread with one.
+    /// </summary>
+    [Fact]
+    public void In_what_ships_only_the_switch_makes_a_yes_and_only_the_form_starts_a_thread_with_one()
+    {
+        const int withChecker = 7;
+
+        Callers(new CalledMethod(Choice, ".ctor")).ShouldBe(["Saffron.UI.Threads.CheckerSwitchViewModel"]);
+        Callers(new CalledMethod(Choice, "<Clone>$")).ShouldBeEmpty();
+        Callers(new CalledMethod(Choice, "set_Warned")).ShouldBeEmpty();
+        Callers(new CalledMethod(Choice, "set_Model")).ShouldBeEmpty();
+        Callers(new CalledMethod(Service, "StartAsync"), withChecker).ShouldBe(["Saffron.UI.Threads.NewThreadViewModel"]);
+        Callers(new CalledMethod(Engine, "StartAsync"), withChecker).ShouldBeEmpty();
+        Callers(new CalledMethod(Service, "SetCheckerAsync")).ShouldBe(["Saffron.UI.Threads.ThreadViewModel"]);
+        Callers(new CalledMethod(Engine, "SetCheckerAsync")).ShouldBeEmpty();
+    }
+
+    /// <summary>The guard on the guard: the same reading finds a yes that is changed, and an overload by its parameters, where tests have them.</summary>
+    [Fact]
+    public void The_reading_finds_a_changed_yes_and_tells_overloads_apart()
+    {
+        using CompiledTestCode tests = CompiledTestCode.ReadAll();
+        CompiledAssembly own = tests.Assemblies.Single(assembly => assembly.Name == "Saffron.Architecture.Tests");
+        string sample = typeof(Sample).FullName!.Replace('+', '/');
+
+        own.Callers(new CalledMethod(sample, "<Clone>$")).ShouldBe([typeof(CheckerSwitchPlacementTests).FullName]);
+        own.Callers(new CalledMethod(sample, "set_Warned")).ShouldBe([typeof(CheckerSwitchPlacementTests).FullName]);
+        own.Callers(new CalledMethod(sample, ".ctor"), parameters: 2).ShouldBe([typeof(CheckerSwitchPlacementTests).FullName]);
+        own.Callers(new CalledMethod(sample, ".ctor"), parameters: 3).ShouldBeEmpty();
+        Changed().ShouldBe(new Sample("a", Warned: true));
+    }
+
+    private sealed record Sample(string Model, bool Warned);
+
+    private static Sample Changed()
+    {
+        Sample made = new("a", false);
+        return made with { Warned = true };
+    }
+
+    private static string[] Callers(CalledMethod method, int? parameters = null)
+    {
+        List<string> callers = [];
+        foreach (string project in Directory.GetDirectories(RepositoryRoot.Combine("src")))
+        {
+            string[] built = EngineSignalsPlacementTests.BuiltAssemblies(project);
+            built.ShouldNotBeEmpty(project);
+            foreach (string path in built)
+            {
+                using PEReader reader = new(File.OpenRead(path));
+                callers.AddRange(new CompiledAssembly(Path.GetFileName(project), isTestProject: false, reader).Callers(method, parameters));
+            }
+        }
+
+        return [.. callers.Distinct().Order(StringComparer.Ordinal)];
     }
 
     /// <summary>PIA 0009: "A provider without a section here can't be offered the switch."</summary>

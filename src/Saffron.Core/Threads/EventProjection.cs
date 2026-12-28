@@ -599,9 +599,9 @@ public static class EventProjection
     internal static CheckerNote? NoteOf(CheckedPayload? answer, CommandRun? run) =>
         answer is null ? null
         : !answer.Allowed ? new CheckerNote(CheckerDecision.Refused, answer.Reason)
-        : new CheckerNote(
-            CheckerDecision.Allowed, answer.Reason,
-            answer.Network == true && run is { IsWhole: true, HoldsCodes: false } && Permissions.NetworkCommand.Hosts(run.Text, static _ => true) is { } hosts ? string.Join(", ", hosts) : null);
+        : answer.Network == true && run is { IsWhole: true, HoldsCodes: false } && Permissions.NetworkCommand.Hosts(run.Text, static _ => true) is { } hosts
+            ? new CheckerNote(CheckerDecision.Allowed, answer.Reason, string.Join(", ", hosts)) { Registries = answer.Registries == true }
+        : new CheckerNote(CheckerDecision.Allowed, answer.Reason);
 
     private const string LoadsName = "loads";
     private const string DoesNotLoadName = "does_not_load";

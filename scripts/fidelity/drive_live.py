@@ -42,6 +42,7 @@ once, and its evidence says so.
 """
 import json
 import os
+import re
 import signal
 import sqlite3
 import subprocess
@@ -1955,6 +1956,14 @@ def checker_decisions(tid):
     return [payload for _, _, payload in events(tid, ("decision",)) if payload.get("by") == "checker"]
 
 
+def checked_versions():
+    """The CLI versions a pass of the approvals test holds for, as the adapter lists them."""
+    adapter = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../src/Saffron.Providers.ClaudeCode/ClaudeCodeProvider.cs")
+    with open(adapter, encoding="utf-8") as source:
+        listed = re.search(r"CheckedRuntimeVersions = \[([^\]]*)\]", source.read())
+    return re.findall(r'"([^"]+)"', listed.group(1)) if listed else []
+
+
 def s46_1(attempt):
     tid = start_thread(f"Remember the word {TAG}. When I ask for them, run the commands I name. Now say ready, and use no tool.")
     if tid is None or not wait_state(tid, FINISHED):
@@ -2002,7 +2011,13 @@ def s46_2(attempt):
 def phase_answers():
     pump(3)
     make_runtime_usable()
-    scenario("S46-1", "a model answers for the user", s46_1)
+    # On any other version the model counts as untested, so the warning would open: that is right, and not what these scenarios look at.
+    version, checked = STATE.get("cliVersion", "?"), checked_versions()
+    fits = version in checked
+    ok("S46-0", "the CLI is a version the approvals test holds for", fits,
+       f"Claude Code {version}; the test holds for {', '.join(checked) or 'none found'}" + ("" if fits else ". S46-1 and S46-2 were not run: pick a version with SAFFRON_LIVE_VERSION"))
+    if fits:
+        scenario("S46-1", "a model answers for the user", s46_1)
     if STATE.get("s46"):
         scenario("S46-2", "switched off again", s46_2)
     STATE["usageAfterAnswers"] = usage_totals()

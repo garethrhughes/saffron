@@ -281,8 +281,8 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// <summary>One change of <see cref="Checker"/> at a time. Never disposed: no wait handle is ever asked of it.</summary>
     public SemaphoreSlim CheckerSwitching { get; } = new(1, 1);
 
-    /// <summary>The exact model a reply named where another was expected, for the user to confirm; with the alias it was asked by.</summary>
-    public (string Alias, string Model)? CheckerReported { get; set; }
+    /// <summary>The exact model a reply named where another was expected, for the user to confirm; null once the switch was off.</summary>
+    public ReportedModel? CheckerReported { get; set; }
 
     /// <summary>The check under way, or the last one.</summary>
     public CheckCall? Check { get; set; }

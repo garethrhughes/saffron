@@ -370,6 +370,9 @@ public sealed record ToolCallItem(
 /// <param name="Hosts">For an allowed command that asked for the network, the only hosts it could reach beside the user's registries, on one line; null for any other.</param>
 public sealed record CheckerNote(CheckerDecision Decision, string? Reason = null, string? Hosts = null)
 {
+    /// <summary>With <see cref="Hosts"/>: the command had the user's package registries too.</summary>
+    public bool Registries { get; init; }
+
     /// <summary>Its decision alone: a log must never hold the reason.</summary>
     public override string ToString() => $"{nameof(CheckerNote)} {Decision}";
 }

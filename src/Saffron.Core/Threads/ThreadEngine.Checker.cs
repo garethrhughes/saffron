@@ -64,9 +64,19 @@ internal sealed partial class ThreadEngine
             return null;
         }
 
-        string? reported = entry?.CheckerReported is { } told && told.Alias == model.Alias && model.Standing != CheckerStanding.Failed ? told.Model : null;
-        return CheckerModels.CardOf(model.Alias, reported ?? model.Model);
+        return CheckerModels.CardOf(model.Alias, (entry is null ? null : ReportedIn(entry, model)) ?? model.Model);
     }
+
+    /// <summary>The exact model a reply in the thread named for what is set now; null when none did, or something else is set since. Under the thread's lock.</summary>
+    private string? ReportedIn(ThreadEntry entry, CheckerModel now) =>
+        now.Standing != CheckerStanding.Failed && entry.CheckerReported is ReportedModel told && told.Set == now && told.Choices == CheckerModels!.Choices ? told.Model : null;
+
+    /// <summary>
+    /// Whether the user's yes covers the model as it is known now, so that it may be asked: the one answer to what the switch shows and to what the engine does. A model that failed
+    /// Saffron's test is covered by none. Under the thread's lock.
+    /// </summary>
+    private bool IsAgreed(ThreadEntry entry, ThreadCheckerRecord checker, CheckerModel now) =>
+        now.Standing != CheckerStanding.Failed && IsConfirmed(checker, now) && ((ReportedIn(entry, now) ?? now.Model) is not string name || IsConfirmedName(checker, now, name));
 
     /// <summary>The switch as the thread shows it, or as a new one does before it starts; null where the provider can't answer approvals. Under the thread's lock.</summary>
     private CheckerSwitch? CheckerSwitchOf(ThreadEntry? entry)
@@ -82,7 +92,8 @@ internal sealed partial class ThreadEngine
         {
             IsOn = on is not null,
             IsUntested = on is { Untested: true },
-            NeedsYes = on is not null && (CheckerModels.Current is not CheckerModel model || !IsConfirmed(on, model) || now?.Model is string name && name != ConfirmedName(on, model)),
+            NeedsYes = on is not null && (CheckerModels.Current is not CheckerModel model || !IsAgreed(entry!, on, model)),
+            Registries = Registries is { Current.Count: > 0 },
             OffNotSaved = entry is { Checker: null, CheckerOffNotSaved: true },
         };
     }
@@ -207,6 +218,7 @@ internal sealed partial class ThreadEngine
         using (entry.Enter())
         {
             entry.Checker = null;
+            entry.CheckerReported = null;
             Post(entry, new ComposerChanged(Composer(entry)));
             cancelling = entry.Check is { Ended: false } call ? call.Stop.CancelAsync() : Task.CompletedTask;
         }
@@ -262,6 +274,9 @@ internal sealed partial class ThreadEngine
         public IReadOnlyList<string> Hosts { get; set; } = [];
 
         public CheckerModel? Model { get; set; }
+
+        /// <summary><see cref="Providers.CheckerModels.Choices"/> before <see cref="Model"/> was read.</summary>
+        public int Choices { get; set; }
 
         /// <summary>The exact model whose answer doesn't count, as it failed Saffron's test.</summary>
         public string? Failed { get; set; }
@@ -419,18 +434,26 @@ internal sealed partial class ThreadEngine
             await CheckerModels.RefreshAsync(cancellationToken).ConfigureAwait(false);
         }
 
+        checking.Choices = CheckerModels?.Choices ?? 0;
         CheckerModel? model = checking.Model = CheckerModels?.Current;
         bool isOn;
-        lock (entry.Gate)
+        bool isAgreed;
+        using (entry.Enter())
         {
             isOn = ReferenceEquals(entry.Checker, checking.Checker);
+            isAgreed = model is not null && IsAgreed(entry, checking.Checker, model);
+            if (isOn && !isAgreed)
+            {
+                // What is known of the model can have changed with nothing told of it.
+                Post(entry, new ComposerChanged(Composer(entry)));
+            }
         }
 
         checking.Failed = model is { Standing: CheckerStanding.Failed } ? model.Model : null;
         string? users = !isOn ? CheckerOutcomes.SwitchedOff
             : model is null || entry.ProviderId != provider.Id.Value ? CheckerOutcomes.NoModel
             : model.Standing == CheckerStanding.Failed ? CheckerOutcomes.FailedModel
-            : !IsConfirmed(checking.Checker, model) ? CheckerOutcomes.ConfirmModel
+            : !isAgreed ? CheckerOutcomes.ConfirmModel
             : history.UsersTurn(checking.Key, network)
                 ?? (network && !await CanReachAsync(turn, route.Hosts, cancellationToken).ConfigureAwait(false) ? CheckerOutcomes.NoProxy : null);
         if (users is not null)
@@ -461,8 +484,8 @@ internal sealed partial class ThreadEngine
     /// <summary>The user's yes was for this model: one that passed, or the one they were warned of.</summary>
     private static bool IsConfirmed(ThreadCheckerRecord checker, CheckerModel now) => checker.Untested ? checker.Alias == now.Alias : now.Standing == CheckerStanding.Passed;
 
-    /// <summary>The exact model that yes was for; null when no name was known.</summary>
-    private static string? ConfirmedName(ThreadCheckerRecord checker, CheckerModel now) => checker.Untested ? checker.Model ?? now.Model : now.Model;
+    /// <summary>Whether that yes was for this exact model. One given while nobody knew a name is for the name there is now, or for any while there is none.</summary>
+    private static bool IsConfirmedName(ThreadCheckerRecord checker, CheckerModel now, string name) => (checker.Model ?? now.Model ?? name) == name;
 
     /// <summary>Where the command starts, relative to the working folder; null when that is outside it. Never an absolute path.</summary>
     private static string? StartOf(CommandFolders folders)
@@ -650,13 +673,15 @@ internal sealed partial class ThreadEngine
             return checker.Untested ? null : CheckerOutcomes.UntestedModel;
         }
 
-        string? confirmed = ConfirmedName(checker, model);
-        if (confirmed is not null && confirmed != one)
+        if (!IsConfirmedName(checker, model, one))
         {
             using (entry.Enter())
             {
-                entry.CheckerReported = (model.Alias, one);
-                Post(entry, new ComposerChanged(Composer(entry)));
+                if (ReferenceEquals(entry.Checker, checker))
+                {
+                    entry.CheckerReported = new ReportedModel(model, checking.Choices, one);
+                    Post(entry, new ComposerChanged(Composer(entry)));
+                }
             }
 
             return CheckerOutcomes.AnotherModel;
@@ -766,7 +791,8 @@ internal sealed partial class ThreadEngine
     /// <summary>The checker's decision, stored before anything runs or the agent is told (AC-12, AC-14). Under the thread's lock.</summary>
     private void DecideByChecker(ThreadEntry entry, PermissionRequest request, OpenToolCall call, PermissionEvaluation evaluation, Checking checking, bool allowed, string stepExecutionId, List<WriteOp> ops)
     {
-        CheckedPayload answer = new(allowed, checking.Reason!, AsksForNetwork(request, evaluation) ? true : null);
+        bool network = AsksForNetwork(request, evaluation);
+        CheckedPayload answer = new(allowed, checking.Reason!, network ? true : null, allowed && network && Registries is { Current.Count: > 0 } ? true : null);
         DecisionPayload decision = new(request.CallId, null, allowed ? Allow : Deny, PermissionBy.Checker, evaluation.Rule, null, 0, null) { Checker = answer, CommandKey = allowed ? null : checking.Key };
         ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, JsonSerializer.Serialize(decision, EventJson.Default.DecisionPayload), stepExecutionId, refSeq: call.Seq)));
         entry.CheckerNotes[request.CallId] = answer;
@@ -777,6 +803,19 @@ internal sealed partial class ThreadEngine
         }
 
         RepostOpenRow(entry, request.CallId);
+    }
+
+    /// <summary>The run's own registries, in place of those there were when it was allowed: the row says what it could reach.</summary>
+    private static void NoteRegistries(ThreadEntry entry, string callId, bool registries)
+    {
+        using (entry.Enter())
+        {
+            if (entry.CheckerNotes.TryGetValue(callId, out CheckedPayload? answer) && answer is not null && (answer.Registries == true) != registries)
+            {
+                entry.CheckerNotes[callId] = answer with { Registries = registries ? true : null };
+                RepostOpenRow(entry, callId);
+            }
+        }
     }
 
     private static void TakeBackAnswer(ThreadEntry entry, ActiveTurn turn, string callId)
@@ -828,6 +867,12 @@ internal sealed partial class ThreadEngine
 /// <summary>How a check's call ended: with a reply, or with the outcome that says why there is none.</summary>
 /// <param name="RuntimeVersion">The version of the provider's program that gave the reply.</param>
 internal sealed record CheckEnd(string Outcome, CheckReply? Reply = null, string? RuntimeVersion = null);
+
+/// <summary>What a reply said answers in place of the model that was expected (feature 0046).</summary>
+/// <param name="Set">The model as it was set and known when it was asked.</param>
+/// <param name="Choices"><see cref="CheckerModels.Choices"/> then.</param>
+/// <param name="Model">The exact model that answered.</param>
+internal sealed record ReportedModel(CheckerModel Set, int Choices, string Model);
 
 /// <summary>A thread's check under way, or its last one (feature 0046).</summary>
 /// <param name="Answer">Completes with the first of its reply, its stop and the end of its time.</param>

@@ -32,14 +32,14 @@ public static partial class Fixtures
     private static FakeWorld WithAnswers(string name, TimeProvider? time) => name switch
     {
         AnswersList => AnswersThread(
-            time, ThreadState.Done, ThreadStateReason.None, SendBlock.None, new CheckerSwitch(ProviderName, UntestedModel) { IsOn = true, IsUntested = true }, [], []),
-        AnswersWarning => AnswersThread(time, ThreadState.Done, ThreadStateReason.None, SendBlock.None, new CheckerSwitch(ProviderName, UntestedModel), [], []),
+            time, ThreadState.Done, ThreadStateReason.None, SendBlock.None, new CheckerSwitch(ProviderName, UntestedModel) { Registries = true, IsOn = true, IsUntested = true }, [], []),
+        AnswersWarning => AnswersThread(time, ThreadState.Done, ThreadStateReason.None, SendBlock.None, new CheckerSwitch(ProviderName, UntestedModel) { Registries = true }, [], []),
         AnswersRows => AnswersThread(
-            time, ThreadState.Working, ThreadStateReason.None, SendBlock.ThreadBusy, new CheckerSwitch(ProviderName, TestedModel) { IsOn = true },
+            time, ThreadState.Working, ThreadStateReason.None, SendBlock.ThreadBusy, new CheckerSwitch(ProviderName, TestedModel) { Registries = true, IsOn = true },
             [
                 new ToolCallItem(2, "Bash", ToolKind.Command, "curl -sS https://registry.example.org/list", ToolCallStatus.Succeeded, "200 packages\nup to date", Network: true)
                 {
-                    Checker = new CheckerNote(CheckerDecision.Allowed, "You asked for the list of packages, and the command only reads it from the site it names.", "registry.example.org"),
+                    Checker = new CheckerNote(CheckerDecision.Allowed, "You asked for the list of packages, and the command only reads it from the site it names.", "registry.example.org") { Registries = true },
                 },
                 new ToolCallItem(3, "Bash", ToolKind.Command, "git clean -fdx", ToolCallStatus.Denied, "Refused for you: It deletes files that git ignores, which nobody asked for.")
                 {
@@ -49,7 +49,7 @@ public static partial class Fixtures
             ],
             []),
         AnswersCard => AnswersThread(
-            time, ThreadState.NeedsYou, ThreadStateReason.Approval, SendBlock.AwaitingApproval, new CheckerSwitch(ProviderName, UntestedModel) { IsOn = true, NeedsYes = true },
+            time, ThreadState.NeedsYou, ThreadStateReason.Approval, SendBlock.AwaitingApproval, new CheckerSwitch(ProviderName, UntestedModel) { Registries = true, IsOn = true, NeedsYes = true },
             [ToolCall(2, "Bash", ToolKind.Command, "rm -rf build", ToolCallStatus.WaitingForYou)],
             [
                 new ApprovalCard(
@@ -71,7 +71,7 @@ public static partial class Fixtures
     {
         FakeWorld world = ProjectForm(time);
         NewThreadState form = world.Workspace.NewThreadOf(new ProjectSource(ProjectSaffron));
-        world.Workspace.SetNewThread(form with { Composer = form.Composer with { Checker = new CheckerSwitch(ProviderName, TestedModel) } });
+        world.Workspace.SetNewThread(form with { Composer = form.Composer with { Checker = new CheckerSwitch(ProviderName, TestedModel) { Registries = true } } });
         return world;
     }
 

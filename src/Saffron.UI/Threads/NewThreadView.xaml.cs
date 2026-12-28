@@ -21,7 +21,6 @@ public sealed partial class NewThreadView : ContentView
         {
             _form.PropertyChanged -= OnFormChanged;
             _form.Composer.PropertyChanged -= OnComposerChanged;
-            _form.Composer.PermissionListEscaped -= OnPermissionListEscaped;
             _form.MenuClosed -= OnMenuClosed;
         }
 
@@ -30,7 +29,6 @@ public sealed partial class NewThreadView : ContentView
         {
             _form.PropertyChanged += OnFormChanged;
             _form.Composer.PropertyChanged += OnComposerChanged;
-            _form.Composer.PermissionListEscaped += OnPermissionListEscaped;
             _form.MenuClosed += OnMenuClosed;
         }
     }
@@ -51,8 +49,6 @@ public sealed partial class NewThreadView : ContentView
             AllowancePopover.Anchor = chip;
         }
     }
-
-    private void OnPermissionListEscaped() => PermissionChip?.Focus();
 
     private Controls.ContentButton? PermissionChip => ComposerPart.ChipButton(Saffron.Contracts.Threads.ComposerChipIds.Permissions);
 
