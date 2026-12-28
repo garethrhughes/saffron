@@ -56,7 +56,6 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
 
     // What was taken since: a text that was still being put together then isn't what the user has now.
     private int _turn;
-    private int _copies;
 
     // Lines that left it, with the live window of an output.
     private int _textChanges;
@@ -111,8 +110,8 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     /// <summary>Told the type's name of an exception, and nothing else of it: its message may hold what is selected.</summary>
     internal Action<string>? Failed { get; init; }
 
-    /// <summary>The window's places: one of them has a selection (AC-19). Null where there is no other.</summary>
-    internal SelectionPlaces? Places { get; init; }
+    /// <summary>The window's places: one of them has a selection (AC-19), and the copy that was asked for last wins in all of them.</summary>
+    internal SelectionPlaces Places { get; init; } = new();
 
     /// <summary>The most characters that are copied at once.</summary>
     internal int MostCharacters { get; set; } = PlainText.MostCharacters;
@@ -188,7 +187,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     internal void LetOthersGo()
     {
         _isFromAll = false;
-        Places?.Begins(this);
+        Places.Begins(this);
         _primary?.Clear();
     }
 
@@ -240,7 +239,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
             return;
         }
 
-        int copy = ++_copies;
+        int copy = Places.Copies(this);
         ThreadCopy made;
         try
         {
@@ -254,7 +253,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
 
         _ui.Post(() =>
         {
-            if (copy == _copies)
+            if (Places.IsLast(copy))
             {
                 Put(made);
             }
@@ -267,7 +266,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     /// <summary>Copies a text that is at hand: a box's, a table's.</summary>
     internal void CopyInstead(string text)
     {
-        _copies++;
+        _ = Places.Copies(this);
         Put(new ThreadCopy(text));
     }
 
@@ -335,8 +334,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     public void Dispose()
     {
         LetGo();
-        _copies++;
-        Places?.Leaves(this);
+        Places.Leaves(this);
         _noticeEnds?.Dispose();
         _rows.WasReset -= LetGo;
         _rows.Inserted -= OnInserted;

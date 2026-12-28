@@ -54,6 +54,8 @@ public sealed class DialogSelectionTests : IDisposable
     {
         KeyboardFocus.LeaveInPlatform = null;
         KeyboardFocus.IsInTextInPlatform = null;
+        KeyboardFocus.GiveToFieldInPlatform = null;
+        KeyboardFocus.IsInPlatform = null;
         _harness.Ui.Run(() =>
         {
             _harness.Dialogs.Cancel();
@@ -304,6 +306,30 @@ public sealed class DialogSelectionTests : IDisposable
         (await answer).Button.ShouldBe(1);
     }
 
+    /// <summary>A press that lets go of a selection is for the text too: the wait begins anew.</summary>
+    [Fact]
+    public async Task A_press_that_lets_go_of_a_selection_begins_the_wait_again()
+    {
+        Task<DialogAnswer> answer = Ask(Push);
+        _shown.Do(() => _harness.Dialogs.FocusMoved(1));
+        _shown.Drag(_shown.PointOf("one reason"), _shown.PointOf("one reason", 3));
+        Wait();
+
+        _shown.Press(_shown.PointOf("Look at it first."));
+        _shown.Release();
+        IsSelected.ShouldBeFalse();
+        _shown.Key(KeyModifiers.None, KeyNames.Enter).ShouldBeTrue();
+        Click(1);
+        answer.IsCompleted.ShouldBeFalse();
+
+        // One that has nothing to let go of begins none.
+        Wait();
+        _shown.Press(_shown.PointOf("Look at it first."));
+        _shown.Release();
+        Click(1);
+        (await answer).Button.ShouldBe(1);
+    }
+
     [Fact]
     public async Task Cancel_is_answered_at_any_time()
     {
@@ -392,6 +418,28 @@ public sealed class DialogSelectionTests : IDisposable
         Wait();
         Click(1);
         (await answer).Button.ShouldBe(1);
+    }
+
+    /// <summary>A platform selects all of a field it gives the keyboard to, and that would let go of the dialog's selection.</summary>
+    [Fact]
+    public void A_field_gets_the_keyboard_back_with_nothing_selected_in_it()
+    {
+        List<VisualElement> given = [];
+        KeyboardFocus.GiveToFieldInPlatform = field =>
+        {
+            given.Add(field);
+            return true;
+        };
+        _ = Ask(Token);
+        given.Clear();
+        _shown.Drag(_shown.PointOf("GitHub"), _shown.PointOf("keychain"));
+
+        _shown.PressSecond(_shown.PointOf("needs")).ShouldBeTrue();
+        KeyboardFocus.IsInPlatform = static view => view is PopupMenuView;
+        _shown.Key(KeyModifiers.None, "Escape").ShouldBeTrue();
+
+        given.ShouldBe([_host.Field!]);
+        IsSelected.ShouldBeTrue();
     }
 
     [Fact]

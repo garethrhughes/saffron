@@ -208,7 +208,13 @@ internal sealed partial class ThreadSelector
             return TextPress.Selects;
         }
 
+        bool had = selection.Exists;
         selection.LetGo();
+        if (had)
+        {
+            _place.Held?.Invoke(false);
+        }
+
         _row = on.Texts.RowButton is not null && on.Row is ToolCallRow call ? (call, call.IsOpen, hit) : null;
         _began = (hit.End, hit.End);
         return TextPress.MayBecome;

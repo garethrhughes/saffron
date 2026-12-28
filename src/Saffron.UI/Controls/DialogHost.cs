@@ -996,7 +996,10 @@ public sealed class DialogHost : ContentView
 
         if (presenter.FieldFocused && _field is not null)
         {
-            _field.Focus();
+            if (KeyboardFocus.GiveToFieldInPlatform?.Invoke(_field) != true)
+            {
+                _field.Focus();
+            }
         }
         else if (presenter.FocusedFinding >= 0 && presenter.FocusedFinding < _findings.Count)
         {

@@ -23,6 +23,10 @@ internal sealed class SelectionPlaces
 {
     private ThreadSelection? _selection;
 
+    // The copy that was asked for last in the window, and whose it is (AC-4e).
+    private int _copies;
+    private ThreadSelection? _copier;
+
     /// <summary>Where the user pressed last, while it is shown; null: the thread has such keys.</summary>
     public SelectablePlace? Pressed { get; set; }
 
@@ -37,9 +41,29 @@ internal sealed class SelectionPlaces
         }
     }
 
+    /// <summary>A copy is asked for: the number to ask <see cref="IsLast"/> with, once it is made.</summary>
+    public int Copies(ThreadSelection selection)
+    {
+        _copier = selection;
+        return ++_copies;
+    }
+
+    /// <summary>Nobody has asked for another copy since, and the place it is from still shows.</summary>
+    public bool IsLast(int copy) => copy == _copies;
+
+    /// <summary>The place is hidden, or shows something else: a copy that is still being made from it is dropped (AC-19), one of another place isn't.</summary>
+    public void DropCopyOf(ThreadSelection selection)
+    {
+        if (ReferenceEquals(_copier, selection))
+        {
+            _copies++;
+        }
+    }
+
     /// <summary>It is gone, with its place.</summary>
     public void Leaves(ThreadSelection selection)
     {
+        DropCopyOf(selection);
         if (ReferenceEquals(_selection, selection))
         {
             _selection = null;
@@ -49,6 +73,7 @@ internal sealed class SelectionPlaces
     /// <summary>The place isn't shown any more.</summary>
     public void Leaves(SelectablePlace place)
     {
+        DropCopyOf(place.Selection);
         if (ReferenceEquals(Pressed, place))
         {
             Pressed = null;

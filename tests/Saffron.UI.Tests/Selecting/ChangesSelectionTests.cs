@@ -212,6 +212,41 @@ public sealed class ChangesSelectionTests : IDisposable
         }).ShouldBe((true, false));
     }
 
+    /// <summary>AC-19: a copy that is still being put together goes with the place it is from.</summary>
+    [Fact]
+    public async Task A_copy_still_being_made_is_dropped_as_the_panel_is_hidden()
+    {
+        await ReadAsync();
+        _panel.Drag(_panel.PointOf("keep"), _panel.PointOf("gone", 4));
+        TaskCompletionSource<ThreadCopy> made = new();
+        _panel.Do(() => _ = Selection.CopyAsync(() => made.Task));
+
+        _panel.Do(() => _panel.View.IsVisible = false);
+        made.SetResult(new ThreadCopy("the diff"));
+
+        _harness.Ui.Run(() => _harness.Copied.Count).ShouldBe(0);
+    }
+
+    /// <summary>AC-4e: what the user asked for last wins in the whole window, whichever place it is of.</summary>
+    [Fact]
+    public async Task An_older_copy_of_one_place_never_takes_the_place_of_a_newer_one_of_another()
+    {
+        await ReadAsync();
+        TaskCompletionSource<ThreadCopy> made = new();
+        _panel.Do(() => _ = Selection.CopyAsync(() => made.Task));
+        _panel.Do(() => _thread.Selection.CopyInstead("the thread's"));
+
+        made.SetResult(new ThreadCopy("the diff"));
+        _harness.Ui.Run(() => _harness.Copied.ToArray()).ShouldBe(["the thread's"]);
+
+        // And hiding one place drops no copy of another.
+        TaskCompletionSource<ThreadCopy> threads = new();
+        _panel.Do(() => _ = _thread.Selection.CopyAsync(() => threads.Task));
+        _panel.Do(() => _panel.View.IsVisible = false);
+        threads.SetResult(new ThreadCopy("more of it"));
+        _harness.Ui.Run(() => _harness.Copied[^1]).ShouldBe("more of it");
+    }
+
     [Fact]
     public async Task Its_menu_has_nothing_but_what_is_of_the_selection()
     {

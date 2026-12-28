@@ -24,6 +24,12 @@ public static class KeyboardFocus
     /// <summary>Takes the keyboard from what has it and gives it to nothing, so that a key goes to the window. Set once by a head.</summary>
     public static Action? LeaveInPlatform { get; set; }
 
+    /// <summary>
+    /// Gives a field the keyboard and selects nothing in it; false when it doesn't take it. A platform selects all of a field it gives the keyboard to, which lets go of what is
+    /// selected elsewhere in the window (feature 0048). Set once by a head.
+    /// </summary>
+    public static Func<VisualElement, bool>? GiveToFieldInPlatform { get; set; }
+
     /// <summary>What a view that is used for one thing after another shows now, when its <c>BindingContext</c> doesn't say it all: a stop or a text, its link.</summary>
     public static readonly BindableProperty ShowsProperty = BindableProperty.CreateAttached("Shows", typeof(object), typeof(KeyboardFocus), null);
 

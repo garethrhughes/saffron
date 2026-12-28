@@ -58,6 +58,21 @@ public sealed partial class OwnSelectionGuardTests
         printing.ShouldBeEmpty();
     }
 
+    /// <summary>What a dialog and a file are given to say, by a canary in each.</summary>
+    [Fact]
+    public void No_record_of_a_dialogs_words_prints_them()
+    {
+        const string canary = "s3cret";
+        FileLine line = new(canary);
+        object[] all =
+        [
+            line, new FileLineRow(line), new DialogRun(canary), new DialogLink(canary, canary, canary), DialogText.Of(canary), DialogDetail.Fact(canary, canary), DialogDetail.Heading(canary),
+            DialogDetail.Literal(canary, canary), DialogDetail.Warning(canary), new DialogDetails([DialogDetail.Warning(canary)], canary),
+        ];
+
+        all.ShouldAllBe(one => !one.ToString()!.Contains(canary, StringComparison.Ordinal));
+    }
+
     private static bool IsRecordStruct(Type type) => type is { IsValueType: true, Namespace: "Saffron.UI.Selecting" }
         && type.GetMethod("PrintMembers", BindingFlags.NonPublic | BindingFlags.Instance) is not null;
 

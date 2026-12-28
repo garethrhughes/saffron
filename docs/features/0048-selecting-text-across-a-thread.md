@@ -355,6 +355,7 @@ on the merge.
   is joined to the one before. A dialog has no list of views to walk: a text that nobody gave to `DialogWords` is in no copy, which is how a field, its value, the findings and the buttons stay out.
 - **Cut in the content.** `DrawnCells` (Geist Mono) and `DrawnLetters` (Geist) reckon what fits, never less than is drawn, and the "…" is part of the text.
 - **Nothing selects by itself.** `SelectableLabel` has no switch for it any more, and GTK's own selection is off for each. One that is given to no place can't be selected at all.
+- **One copy in the window.** The last one that was asked for wins, whichever place it is of. One that is still being made when its place is hidden, switched or closed is dropped.
 - **A dialog isn't answered.** Its presenter is told while a button is down or its text menu is open; until 400 ms after that only Cancel answers, by pointer or key. `FocusIndex` stays where it was.
 - **The menu** in all of these places and on cards has Copy, Copy as Markdown and Select all, on a selection only. A right-click on a card or a panel with nothing selected opens nothing.
 
@@ -370,13 +371,13 @@ on the merge.
 | AC-16 | `CardSelectionTests.A_card_made_again_for_the_same_request_...`, `A_card_that_says_another_thing_or_is_gone_...`, `Another_request_that_says_the_same_...` |
 | AC-17 | `CardSelectionTests.The_menu_has_the_selections_entries_on_a_card_...`, `Every_kind_of_row_says_whether_it_has_entries_of_its_own`, `ChangesSelectionTests.Its_menu_...`, `DialogSelectionTests.Its_menu_...` |
 | AC-18 | `SaidRowsTests.A_row_gives_each_text_it_draws_...`, `What_does_not_fit_is_cut_in_the_content`, `DrawnLettersTests`, `ChangesSelectionTests.What_is_copied_of_all_of_the_panel_...`, `ReplyLinkDialogTests`; the drives ask each label whether it cuts |
-| AC-19 | `ChangesSelectionTests.One_place_of_the_window_...`, `Another_file_or_a_closed_panel_lets_go_...`, `StagesSelectionTests.Another_tab_or_the_way_back_...`, `DialogSelectionTests.One_place_of_the_window_...`, `A_new_dialog_has_nothing_of_the_one_before` |
+| AC-19 | `ChangesSelectionTests.One_place_of_the_window_...`, `Another_file_or_a_closed_panel_lets_go_...`, `A_copy_still_being_made_is_dropped_as_the_panel_is_hidden`, `An_older_copy_of_one_place_never_takes_the_place_of_a_newer_one_of_another` (AC-4e), `StagesSelectionTests.Another_tab_or_the_way_back_...`, `DialogSelectionTests.One_place_of_the_window_...`, `A_new_dialog_has_nothing_of_the_one_before` |
 | AC-20, 6a | `CardSelectionTests.Under_a_dialog_copy_and_Escape_are_not_the_threads`, `StagesSelectionTests.The_tab_that_shows_has_the_keys_...`, `DialogSelectionTests.Escape_lets_go_of_the_selection_and_the_next_press_cancels` |
 | AC-21 | `DialogSelectionTests.What_is_typed_in_a_field_is_in_no_copy`, `A_press_on_the_field_is_the_fields` |
-| AC-22 | `DialogSelectionTests.A_press_on_a_button_a_finding_or_the_checkbox_selects_nothing`, `Selecting_moves_no_focus_...`, `Nothing_but_Cancel_is_answered_while_a_selection_is_made_nor_for_a_moment_after`, `Cancel_is_answered_at_any_time` |
+| AC-22 | `DialogSelectionTests.A_press_on_a_button_a_finding_or_the_checkbox_selects_nothing`, `Selecting_moves_no_focus_...`, `Nothing_but_Cancel_is_answered_while_a_selection_is_made_nor_for_a_moment_after`, `A_press_that_lets_go_of_a_selection_begins_the_wait_again`, `Cancel_is_answered_at_any_time` |
 | AC-23 | `DialogSelectionTests.A_links_address_is_copied_as_it_is_opened_...`, `A_text_to_read_is_copied_line_for_line_...`, `A_file_is_copied_with_its_name_...`, `FileLineRowTests` |
 | AC-24 | `ChangesSelectionTests.A_drag_over_the_diff_...`, `A_copy_with_no_tag_...`, `A_press_or_a_drag_that_begins_on_a_files_row_selects_nothing`, `StagesSelectionTests` |
-| AC-25, 8a | `OwnSelectionGuardTests` (no label selects by itself; its one named file is the handler that turns it off; no record prints text), `SaidTextTests.Nothing_that_names_itself_...`, `ChangesSelectionTests.No_name_of_a_row_holds_its_text`, `SaidRowsTests.No_text_is_in_a_name` |
+| AC-25, 8a | `OwnSelectionGuardTests` (no label selects by itself; its one named file is the handler that turns it off; no record prints text, a dialog's and a file's by a canary in each), `SaidTextTests.Nothing_that_names_itself_...`, `ChangesSelectionTests.No_name_of_a_row_holds_its_text`, `SaidRowsTests.No_text_is_in_a_name` |
 | AC-26 | `SaidTextTests.As_Markdown_...`, and the `As_Markdown_...` test of `ChangesSelectionTests`, `StagesSelectionTests` and `DialogSelectionTests` for what is code and what is text; `MarkdownWriterTests` (Core) for the fences, the escapes and reading it back |
 
 The eight places where the code would have gone wrong, each with a test that was red first:
@@ -402,6 +403,7 @@ The eight places where the code would have gone wrong, each with a test that was
 
 **Known limits**
 
+- Another file in the Changes panel lets go of the selection, but a copy asked for before it still comes.
 - A text that is reckoned to be too long for its line is cut up to about 3% earlier than GTK would have.
 - A stage's conversation has replies and commands too, but its menu has the selection's entries alone: no Copy reply and no Copy command there.
 

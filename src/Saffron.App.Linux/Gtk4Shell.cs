@@ -350,11 +350,12 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
     // focused side-panel row deletes its thread after asking (DQ-23).
     private void AttachDialogs(Gtk.Window window)
     {
-        DialogHost.CaptureFocus = () => window.GetFocus() is { } widget ? () => FocusScrollsPastWhatIsTall.StayingPut(widget.GrabFocus) : null;
+        DialogHost.CaptureFocus = () => window.GetFocus() is { } widget ? () => FocusScrollsPastWhatIsTall.StayingPut(widget is Gtk.Text text ? text.GrabFocusWithoutSelecting : widget.GrabFocus) : null;
         KeyboardFocus.IsInPlatform = view => view.Handler?.PlatformView is Gtk.Widget widget && window.GetFocus() is { } focused
             && (focused.Handle.DangerousGetHandle() == widget.Handle.DangerousGetHandle() || focused.IsAncestor(widget));
         KeyboardFocus.HolderInPlatform = window.GetFocus;
         KeyboardFocus.LeaveInPlatform = () => window.SetFocus(null);
+        KeyboardFocus.GiveToFieldInPlatform = view => view.Handler?.PlatformView is Gtk.Entry entry && entry.GrabFocusWithoutSelecting();
         KeyboardFocus.IsInTextInPlatform = () => window.GetFocus() is Gtk.Text or Gtk.TextView;
         KeyChord delete = new(KeyModifiers.None, KeyNames.Delete);
         keyboard.Register(delete, () => ContentButton.OfferDelete() || KeyboardStop.Offer(delete));
