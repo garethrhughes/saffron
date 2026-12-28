@@ -7,7 +7,7 @@ using Xunit;
 namespace Saffron.UI.Tests;
 
 /// <summary>
-/// ADR 0059's settings list, a placeholder until the designer answers (DQ-182): the toolchain folders commands may read,
+/// ADR 0059's settings list, on the Sandbox page since feature 0047's round D: the toolchain folders commands may read,
 /// each with its refusal when the sandbox refuses it; remove, and add by path.
 /// </summary>
 public sealed class ToolchainFoldersTests
@@ -94,16 +94,18 @@ public sealed class ToolchainFoldersTests
     }
 
     [Fact]
-    public async Task Opening_settings_reads_the_list()
+    public async Task Opening_the_sandbox_page_reads_the_list()
     {
         using Harness harness = new();
         FakeToolchains settings = new(new ToolchainFolderRow("/home/u/.dotnet", "~/.dotnet", null));
-        SettingsViewModel page = new(harness.Providers, git: null, toolchains: new ToolchainFoldersViewModel(settings, harness.Ui));
+        ToolchainFoldersViewModel folders = new(settings, harness.Ui);
+        SettingsViewModel page = new(harness.Providers, sandbox: new SandboxSettingsViewModel(null, folders));
 
-        await page.RefreshAsync();
+        harness.Ui.Post(() => page.Select(SettingsViewModel.SandboxSection));
+        await harness.Ui.Until(() => folders.Folders.Count > 0);
 
-        page.HasToolchains.ShouldBeTrue();
-        page.Toolchains!.Folders.Select(row => row.Shown).ShouldBe(["~/.dotnet"]);
+        (page.IsSandbox, page.IsBuilt, page.Sandbox!.HasRegistries).ShouldBe((true, true, false));
+        folders.Folders.Select(row => row.Shown).ShouldBe(["~/.dotnet"]);
     }
 
     [Fact]

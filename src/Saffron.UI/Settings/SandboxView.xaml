@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Settings, Sandbox (docs/design/SettingsSandbox.dc.html; feature 0047, round D, DQ-234): the package registries commands may reach, with their
+     switch, and the folders commands may read. Each has a field and Add in its last row, and its sentence under its card. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:s="clr-namespace:Saffron.UI.Settings"
+             x:Class="Saffron.UI.Settings.SandboxView"
+             x:DataType="s:SandboxSettingsViewModel">
+    <ContentView.Resources>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="StrokeThickness" Value="{x:Static d:Metrics+Providers.CardBorder}" />
+            <Setter Property="Stroke" Value="{DynamicResource Color.BorderColor}" />
+            <Setter Property="StrokeShape">
+                <RoundRectangle CornerRadius="{x:Static d:Metrics+Providers.CardRadius}" />
+            </Setter>
+        </Style>
+    </ContentView.Resources>
+
+    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="0">
+        <VerticalStackLayout Grid.Row="0" d:DesignId.Id="header:sandbox" Padding="{x:Static d:Metrics+Providers.HeaderPadding}"
+                             Spacing="{x:Static d:Metrics+Providers.HeaderGap}">
+            <Label x:Name="Title" d:DesignId.Id="h1:Sandbox" Text="{Binding Title}" Style="{StaticResource Text.PageTitle}"
+                   TextColor="{DynamicResource Color.TitleInk}" HorizontalOptions="Start" SemanticProperties.HeadingLevel="Level1" />
+            <Label Text="{Binding Subtitle}" Style="{StaticResource Text.Body}" TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Start" />
+        </VerticalStackLayout>
+        <BoxView Grid.Row="1" HeightRequest="{x:Static d:Metrics+Providers.CardBorder}" Color="{DynamicResource Color.BorderColor}" />
+
+        <ScrollView Grid.Row="2">
+            <VerticalStackLayout x:Name="Sections" Padding="{x:Static d:Metrics+Providers.ContentPadding}" HorizontalOptions="Start"
+                                 Spacing="{x:Static d:Metrics+SandboxPage.SectionGap}">
+                <Grid IsVisible="{Binding HasRegistries}">
+                    <VerticalStackLayout BindingContext="{Binding Registries}" x:DataType="s:RegistryAccessViewModel" Spacing="{x:Static d:Metrics+SandboxPage.LabelGap}"
+                                         d:DesignId.Id="section:Package registries">
+                        <Label d:DesignId.Id="h2:Package registries" Text="{Binding Title}" Style="{StaticResource Text.GroupLabel}"
+                               TextColor="{DynamicResource Color.TextSecondary}" SemanticProperties.HeadingLevel="Level2" />
+                        <Border Style="{StaticResource Card}">
+                            <VerticalStackLayout Spacing="0">
+                            <Grid Padding="{x:Static d:Metrics+SandboxPage.HeadPadding}" ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+SandboxPage.RowGap}">
+                                <VerticalStackLayout Spacing="{x:Static d:Metrics+SandboxPage.TextGap}" VerticalOptions="Center">
+                                    <Label Text="{Binding SwitchName}" Style="{StaticResource Text.BodyMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+                                    <Label Text="{Binding SwitchDetail}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
+                                    <Label Text="{Binding DefaultsText}" IsVisible="{Binding IsDefaults}" Style="{StaticResource Text.CaptionWrap}"
+                                           TextColor="{DynamicResource Color.TextSecondary}" />
+                                    <Label Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" Style="{StaticResource Text.CaptionWrap}"
+                                           TextColor="{DynamicResource Color.TextSecondary}" />
+                                </VerticalStackLayout>
+                                <c:ContentButton Grid.Column="1" Variant="Switch" d:DesignId.Id="button:Let commands reach package registries" VerticalOptions="Center"
+                                                 Command="{Binding ToggleCommand}" SemanticProperties.Description="{Binding SwitchName}"
+                                                 SemanticProperties.Hint="{Binding StateText}">
+                                <Border StrokeThickness="0" WidthRequest="{x:Static d:Metrics+Skills.SwitchWidth}"
+                                        HeightRequest="{x:Static d:Metrics+Skills.SwitchHeight}" Padding="{x:Static d:Metrics+Skills.SwitchPadding}"
+                                        BackgroundColor="{DynamicResource Color.SurfaceRaised}">
+                                    <Border.StrokeShape>
+                                        <RoundRectangle CornerRadius="{x:Static d:Metrics+Skills.SwitchRadius}" />
+                                    </Border.StrokeShape>
+                                    <Border.Triggers>
+                                        <DataTrigger TargetType="Border" Binding="{Binding IsOn}" Value="True">
+                                            <Setter Property="BackgroundColor" Value="{DynamicResource Color.Primary}" />
+                                        </DataTrigger>
+                                    </Border.Triggers>
+                                    <Border StrokeThickness="0" WidthRequest="{x:Static d:Metrics+Skills.SwitchThumb}"
+                                            HeightRequest="{x:Static d:Metrics+Skills.SwitchThumb}" HorizontalOptions="Start"
+                                            BackgroundColor="{DynamicResource Color.SwitchThumb}">
+                                        <Border.StrokeShape>
+                                            <RoundRectangle CornerRadius="{x:Static d:Metrics+Skills.SwitchThumbRadius}" />
+                                        </Border.StrokeShape>
+                                        <Border.Triggers>
+                                            <DataTrigger TargetType="Border" Binding="{Binding IsOn}" Value="True">
+                                                <Setter Property="HorizontalOptions" Value="End" />
+                                            </DataTrigger>
+                                        </Border.Triggers>
+                                    </Border>
+                                </Border>
+                                </c:ContentButton>
+                            </Grid>
+                            <VerticalStackLayout Spacing="0" BindableLayout.ItemsSource="{Binding Entries}">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="s:RegistryEntryItem">
+                                        <VerticalStackLayout Spacing="0">
+                                            <BoxView HeightRequest="{x:Static d:Metrics+SandboxPage.Rule}" Color="{DynamicResource Color.BorderLight}" />
+                                            <Grid Padding="{x:Static d:Metrics+SandboxPage.RowPadding}" ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+SandboxPage.RowGap}">
+                                                <Label Text="{Binding Entry}" Opacity="{Binding Strength}" Style="{StaticResource Text.Mono12Wrap}"
+                                                       TextColor="{DynamicResource Color.TitleInk}" LineBreakMode="CharacterWrap" VerticalOptions="Center" />
+                                                <Button Grid.Column="1" Text="Remove" d:DesignId.Id="{Binding RemoveName, StringFormat='button:{0}'}" Command="{Binding RemoveCommand}"
+                                                        VerticalOptions="Center" Style="{StaticResource Control.SmallTextButton}"
+                                                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextTinyGhost}" SemanticProperties.Description="{Binding RemoveName}" />
+                                            </Grid>
+                                        </VerticalStackLayout>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+                            <VerticalStackLayout Spacing="0">
+                                <BoxView HeightRequest="{x:Static d:Metrics+SandboxPage.Rule}" Color="{DynamicResource Color.BorderLight}" />
+                                <VerticalStackLayout Padding="{x:Static d:Metrics+SandboxPage.RowPadding}" Spacing="{x:Static d:Metrics+SandboxPage.TextGap}">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+SandboxPage.RowGap}">
+                                        <!-- The height is on a layout: the backend's entry reports its natural size whatever is asked of it. -->
+                                        <Grid d:DesignId.Id="input:A registry to add" HeightRequest="{x:Static d:Metrics+SandboxPage.FieldHeight}" VerticalOptions="Center">
+                                            <Entry Text="{Binding NewEntry, Mode=TwoWay}" Placeholder="{Binding FieldHint}" ReturnCommand="{Binding AddCommand}"
+                                                   Style="{StaticResource Control.Field}" TextColor="{DynamicResource Color.TitleInk}" IsSpellCheckEnabled="False"
+                                                   IsTextPredictionEnabled="False" c:ControlClasses.Class="{x:Static c:ControlClasses.RuleField}"
+                                                   SemanticProperties.Description="A registry to add" />
+                                        </Grid>
+                                        <Button Grid.Column="1" d:DesignId.Id="button:Add registry" Text="Add" Command="{Binding AddCommand}" VerticalOptions="Center"
+                                                Style="{StaticResource Control.SmallTextButton}" c:ControlClasses.Class="{x:Static c:ControlClasses.TextTinyRaised}"
+                                                SemanticProperties.Description="Add registry" />
+                                    </Grid>
+                                    <Label Text="{Binding Problem}" IsVisible="{Binding HasProblem}" Style="{StaticResource Text.CaptionWrap}"
+                                           TextColor="{DynamicResource Color.Danger}" />
+                                </VerticalStackLayout>
+                            </VerticalStackLayout>
+                            </VerticalStackLayout>
+                        </Border>
+                        <Label Text="{Binding Sentence}" Style="{StaticResource Text.CaptionLoose}" TextColor="{DynamicResource Color.TextSecondary}" />
+                    </VerticalStackLayout>
+                </Grid>
+
+                <Grid IsVisible="{Binding HasFolders}">
+                    <VerticalStackLayout BindingContext="{Binding Folders}" x:DataType="s:ToolchainFoldersViewModel" Spacing="{x:Static d:Metrics+SandboxPage.LabelGap}"
+                                         d:DesignId.Id="section:Folders commands can read">
+                        <Label d:DesignId.Id="h2:Folders commands can read" Text="{Binding Title}" Style="{StaticResource Text.GroupLabel}"
+                               TextColor="{DynamicResource Color.TextSecondary}" SemanticProperties.HeadingLevel="Level2" />
+                        <Border Style="{StaticResource Card}">
+                            <VerticalStackLayout Spacing="0">
+                            <Label Text="{Binding DetectedText}" IsVisible="{Binding IsDetected}" Padding="{x:Static d:Metrics+SandboxPage.RowPadding}"
+                                   Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
+                            <Label Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" Padding="{x:Static d:Metrics+SandboxPage.RowPadding}"
+                                   Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
+                            <VerticalStackLayout Spacing="0" BindableLayout.ItemsSource="{Binding Folders}">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="s:ToolchainFolderItem">
+                                        <VerticalStackLayout Spacing="0">
+                                            <BoxView HeightRequest="{x:Static d:Metrics+SandboxPage.Rule}" Color="{DynamicResource Color.BorderLight}" IsVisible="{Binding HasRule}" />
+                                            <Grid Padding="{x:Static d:Metrics+SandboxPage.RowPadding}" ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+SandboxPage.RowGap}">
+                                                <VerticalStackLayout Spacing="{x:Static d:Metrics+SandboxPage.TextGap}" VerticalOptions="Center">
+                                                    <Label Text="{Binding Shown}" Style="{StaticResource Text.Mono12Wrap}" TextColor="{DynamicResource Color.TitleInk}"
+                                                           LineBreakMode="CharacterWrap" />
+                                                    <Label Text="{Binding Refusal}" IsVisible="{Binding HasRefusal}" Style="{StaticResource Text.CaptionWrap}"
+                                                           TextColor="{DynamicResource Color.Danger}" />
+                                                </VerticalStackLayout>
+                                                <Button Grid.Column="1" Text="Remove" d:DesignId.Id="{Binding RemoveName, StringFormat='button:{0}'}" Command="{Binding RemoveCommand}"
+                                                        VerticalOptions="Center" Style="{StaticResource Control.SmallTextButton}"
+                                                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextTinyGhost}" SemanticProperties.Description="{Binding RemoveName}" />
+                                            </Grid>
+                                        </VerticalStackLayout>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+                            <VerticalStackLayout Spacing="0">
+                                <BoxView HeightRequest="{x:Static d:Metrics+SandboxPage.Rule}" Color="{DynamicResource Color.BorderLight}" />
+                                <VerticalStackLayout Padding="{x:Static d:Metrics+SandboxPage.RowPadding}" Spacing="{x:Static d:Metrics+SandboxPage.TextGap}">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+SandboxPage.RowGap}">
+                                        <!-- The height is on a layout: the backend's entry reports its natural size whatever is asked of it. -->
+                                        <Grid d:DesignId.Id="input:A folder to add" HeightRequest="{x:Static d:Metrics+SandboxPage.FieldHeight}" VerticalOptions="Center">
+                                            <Entry Text="{Binding NewPath, Mode=TwoWay}" Placeholder="{Binding FieldHint}" ReturnCommand="{Binding AddCommand}"
+                                                   Style="{StaticResource Control.Field}" TextColor="{DynamicResource Color.TitleInk}" IsSpellCheckEnabled="False"
+                                                   IsTextPredictionEnabled="False" c:ControlClasses.Class="{x:Static c:ControlClasses.RuleField}"
+                                                   SemanticProperties.Description="A folder to add" />
+                                        </Grid>
+                                        <Button Grid.Column="1" d:DesignId.Id="button:Add folder" Text="Add" Command="{Binding AddCommand}" VerticalOptions="Center"
+                                                Style="{StaticResource Control.SmallTextButton}" c:ControlClasses.Class="{x:Static c:ControlClasses.TextTinyRaised}"
+                                                SemanticProperties.Description="Add folder" />
+                                    </Grid>
+                                    <Label Text="{Binding Problem}" IsVisible="{Binding HasProblem}" Style="{StaticResource Text.CaptionWrap}"
+                                           TextColor="{DynamicResource Color.Danger}" />
+                                </VerticalStackLayout>
+                            </VerticalStackLayout>
+                            </VerticalStackLayout>
+                        </Border>
+                        <Label Text="{Binding Sentence}" Style="{StaticResource Text.CaptionLoose}" TextColor="{DynamicResource Color.TextSecondary}" />
+                    </VerticalStackLayout>
+                </Grid>
+            </VerticalStackLayout>
+        </ScrollView>
+    </Grid>
+</ContentView>

@@ -198,6 +198,23 @@ public static class Metrics
         public static readonly Thickness RowPadding = new(16, 12);
     }
 
+    /// <summary>Settings, Sandbox (SettingsSandbox; feature 0047, round D): General's sections, with rows 12 by 16 for the switch and 8 by 16 for the rest.</summary>
+    public static class SandboxPage
+    {
+        public const double SectionGap = 22;
+        public const double LabelGap = 8;
+        public const double TextGap = 2;
+        public const double RowGap = 12;
+        public const double Rule = 1;
+        public const double FieldHeight = 30;
+
+        /// <summary>A registry's name while the switch is off (DELTA-2026-12-27).</summary>
+        public const double OffStrength = 0.5;
+
+        public static readonly Thickness HeadPadding = new(16, 12);
+        public static readonly Thickness RowPadding = new(16, 8);
+    }
+
     /// <summary>
     /// Settings, Connections (Connections; feature 0040). The header is the Providers page's with a button at its right; the list is 320 wide with
     /// its 1 px right border inside; the connection beside it has 20 by 24 around it and its blocks 18 apart.
@@ -1996,6 +2013,10 @@ public static class Metrics
         public const double SmallPaddingHorizontal = 10;
         public static readonly Thickness SmallPadding = new(SmallPaddingHorizontal, SmallPaddingVertical);
         public const double SmallFontSize = 12;
+
+        /// <summary>A settings row's buttons (SettingsProjectCommands, SettingsSandbox): 12 px in 4 by 9.</summary>
+        public const double TinyPaddingVertical = 4;
+        public const double TinyPaddingHorizontal = 9;
     }
 
     /// <summary>PLACEHOLDER (DQ-9): the minimum window size is not decided.</summary>

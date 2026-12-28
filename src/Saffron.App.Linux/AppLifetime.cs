@@ -148,8 +148,9 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
             new SettingsViewModel(
                 providers,
                 new GitLineViewModel(services.GetRequiredService<IProviderSettings>(), ui, TimeProvider.System),
-                services.GetService<Saffron.Contracts.Sandbox.IToolchainSettings>() is { } toolchains ? new ToolchainFoldersViewModel(toolchains, ui) : null,
-                services.GetService<Saffron.Contracts.Sandbox.IRegistrySettings>() is { } registries ? new RegistryAccessViewModel(registries, ui) : null,
+                new SandboxSettingsViewModel(
+                    services.GetService<Saffron.Contracts.Sandbox.IRegistrySettings>() is { } registries ? new RegistryAccessViewModel(registries, ui) : null,
+                    services.GetService<Saffron.Contracts.Sandbox.IToolchainSettings>() is { } toolchains ? new ToolchainFoldersViewModel(toolchains, ui) : null),
                 services.GetService<IRunSettings>() is { } running ? new GeneralSettingsViewModel(running, ui) : null,
                 services.GetService<Saffron.Contracts.Connections.IConnectionSettings>() is { } connections
                     ? new ConnectionsViewModel(new ConnectionsServices(connections, services.GetRequiredService<Saffron.Contracts.Connections.IProjectConnections>(), threads.Threads, threads.Dialogs, threads.Keyboard, ui, services.GetService<IFileOpener>())

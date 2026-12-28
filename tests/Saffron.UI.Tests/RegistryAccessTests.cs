@@ -7,7 +7,7 @@ using Xunit;
 namespace Saffron.UI.Tests;
 
 /// <summary>
-/// Feature 0025, AC-1, a placeholder until the designer answers (DQ-234): the switch "Let commands reach package registries",
+/// Feature 0025, AC-1, as the Sandbox page has it (feature 0047, round D; DQ-234): the switch "Let commands reach package registries",
 /// on by default, and the editable list; remove, add by name with the reason an entry is refused, and the switch turned off and
 /// on. The engine is asked off the UI thread; its answer is applied on it.
 /// </summary>
@@ -22,8 +22,8 @@ public sealed class RegistryAccessTests
 
         await registries.RefreshAsync();
 
-        (registries.IsOn, registries.ToggleText, registries.IsDefaults, string.Join(",", registries.Entries.Select(item => item.Entry)))
-            .ShouldBe((true, "Turn off", true, "registry.npmjs.org,pypi.org"));
+        (registries.IsOn, registries.IsDefaults, string.Join(",", registries.Entries.Select(item => item.Entry)))
+            .ShouldBe((true, true, "registry.npmjs.org,pypi.org"));
     }
 
     [Fact]
@@ -32,7 +32,7 @@ public sealed class RegistryAccessTests
         RegistryAccessViewModel registries = Make(new FakeRegistries("pypi.org"));
         await registries.RefreshAsync();
 
-        registries.ToggleDescription.ShouldBe("Let commands reach package registries: on. Turn off");
+        (registries.SwitchName, registries.StateText).ShouldBe(("Let commands reach package registries", "On"));
     }
 
     [Fact]
@@ -44,8 +44,30 @@ public sealed class RegistryAccessTests
 
         await registries.ToggleCommand.ExecuteAsync(null);
 
-        (settings.SetTo, registries.IsOn, registries.ToggleText, registries.StateText)
-            .ShouldBe((false, false, "Turn on", "Off: commands reach none of them, and a restore needs the network."));
+        (settings.SetTo, registries.IsOn, registries.StateText).ShouldBe((false, false, "Off"));
+    }
+
+    /// <summary>Feature 0047, D-S15: off keeps the hosts, at half strength.</summary>
+    [Fact]
+    public async Task Off_keeps_every_entry_listed_at_half_strength()
+    {
+        RegistryAccessViewModel registries = Make(new FakeRegistries("registry.npmjs.org", "pypi.org"));
+        await registries.RefreshAsync();
+
+        await registries.ToggleCommand.ExecuteAsync(null);
+
+        registries.Entries.Select(item => (item.Entry, item.Strength)).ShouldBe([("registry.npmjs.org", 0.5), ("pypi.org", 0.5)]);
+    }
+
+    /// <summary>Feature 0047, round D, infosec's words: the line says what off means and never the state; the sentence is true of a run allowed the network too.</summary>
+    [Fact]
+    public void Its_sentences_are_the_confirmed_ones()
+    {
+        RegistryAccessViewModel registries = Make(new FakeRegistries());
+
+        registries.SwitchDetail.ShouldBe("When this is off, commands reach none of them, and a restore needs the network.");
+        registries.Sentence.ShouldBe(
+            "Agent commands and workflow checks can download packages from these hosts over HTTPS, through Saffron's own proxy, without asking for the network, and can send data to them too. Unless you allow a command the network, it can't reach anything else. An entry is a host name, or *. and a name for its subdomains.");
     }
 
     [Fact]
@@ -116,7 +138,7 @@ public sealed class RegistryAccessTests
 
         await registries.ToggleCommand.ExecuteAsync(null);
 
-        (registries.Problem, registries.IsOn, registries.Entries.Count).ShouldBe(("Couldn't save the change.", true, 1));
+        (registries.Problem, registries.IsOn, registries.StateText, registries.Entries.Single().Strength).ShouldBe(("Couldn't save the change.", true, "On", 1d));
     }
 
     private sealed class FakeRegistries(params string[] entries) : IRegistrySettings
