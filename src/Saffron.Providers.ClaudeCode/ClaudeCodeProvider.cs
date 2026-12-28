@@ -581,7 +581,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                             string loggedName = ToolNames.ForLog(name, KnownToolNames);
                             open.Add(new OpenCall(use.Id, name, loggedName, verdict, FolderToolPolicy.ListsPaths(name, inputJson), inputJson != use.InputJson ? inputJson : null, _time.GetTimestamp()));
                             ToolCallSeen(_logger, loggedName, effect, verdict, inputJson.Length);
-                            yield return new ToolCallStarted(use.Id, name, effect, target, inputJson, verdict);
+                            yield return new ToolCallStarted(use.Id, name, effect, target, inputJson, verdict) { Filter = isConnection ? null : FolderToolPolicy.FilterIn(name, use.InputJson, inputJson, target) };
                         }
 
                         break;

@@ -543,7 +543,17 @@ internal sealed partial class ThreadEngine
                     if (!allowed)
                     {
                         // DQ-58: every no that is not the user's is a fixed rule's, and its row says refused.
-                        entry.DeniedTails[request.CallId] = PermissionRules.RowTailFor(evaluation);
+                        entry.DeniedTails[request.CallId] = evaluation.Message!;
+                        if (evaluation.Rule != PermissionRules.SandboxUnavailable)
+                        {
+                            // Its own lines, over any the sandbox's check left: that is not what refused it.
+                            _ = entry.SaffronSays.Remove(request.CallId);
+                            if (Commands.RefusalLines.ForRule(evaluation.Rule) is WhyLines lines)
+                            {
+                                entry.SaffronSays[request.CallId] = new RowWords(evaluation.Message!, lines);
+                            }
+                        }
+
                         entry.Refused.Add(request.CallId);
                     }
                     else if (evaluation.By == PermissionBy.ThreadAllowance)
@@ -642,8 +652,8 @@ internal sealed partial class ThreadEngine
             // Once its turn is over the thread's state and rows are the end's, or the next turn's: a gate can be asking by now.
             if (entry.Turn == turn)
             {
-                entry.DeniedTails[refused.CallId] = PermissionMessages.RequestNotSaved;
-                PostWaitingRow(entry, refused.CallSeq, ToolCallStatus.Denied, PermissionMessages.RequestNotSaved);
+                entry.SaffronSays[refused.CallId] = new RowWords(PermissionMessages.RequestNotSaved, Commands.RefusalLines.RequestNotSaved);
+                PostWaitingRow(entry, refused.CallSeq, ToolCallStatus.Denied, PermissionMessages.RequestNotSaved, why: Commands.RefusalLines.RequestNotSaved);
                 List<WriteOp> ops = [];
                 row = BackToWorkingIfNoneWait(entry, ops);
                 PostCard(entry);
@@ -976,10 +986,12 @@ internal sealed partial class ThreadEngine
         {
             Connection = connection?.Id,
             Scope = connection is null ? null : ConnectionScope.OfEvent(connection),
+            FilterAt = request.Filter?.At,
+            FilterAdded = request.Filter is { Added: > 0 } filter ? filter.Added : null,
         };
         ToolKind kind = EventProjection.KindOf(payload);
         StoredEvent stored = NewEvent(entry, EventKinds.ToolCall, JsonSerializer.Serialize(payload, EventJson.Default.ToolCallPayload), stepExecutionId, blob?.Hash);
-        OpenToolCall call = new(request.CallId, stored.Seq, request.Tool, kind, request.Target, time.GetTimestamp(), origin, AskedRun(entry, kind, request.InputJson, request.Target));
+        OpenToolCall call = new(request.CallId, stored.Seq, request.Tool, kind, request.Target, time.GetTimestamp(), origin, AskedRun(entry, kind, request.InputJson, request.Target)) { Search = EventProjection.SearchOf(payload) };
         PostOpenRow(entry, call, call.Row(ToolCallStatus.Running));
         ops.Add(new AppendEvent(stored));
         string loggedTool = ToolNames.ForLog(request.Tool, provider.KnownToolNames);
@@ -1015,11 +1027,11 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>The row of a waiting (or just answered) call. Called under the thread's lock.</summary>
-    private static void PostWaitingRow(ThreadEntry entry, long callSeq, ToolCallStatus status, string? tail, ToolCallDecision decision = ToolCallDecision.None, bool network = false)
+    private static void PostWaitingRow(ThreadEntry entry, long callSeq, ToolCallStatus status, string? tail, ToolCallDecision decision = ToolCallDecision.None, bool network = false, WhyLines? why = null)
     {
         if (entry.OpenCalls.Values.FirstOrDefault(call => call.Seq == callSeq) is OpenToolCall open)
         {
-            PostOpenRow(entry, open, open.Row(status, tail, decision, network));
+            PostOpenRow(entry, open, open.Row(status, tail, decision, network) with { Why = why });
         }
     }
 

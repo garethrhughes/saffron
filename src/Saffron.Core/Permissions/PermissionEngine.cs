@@ -201,30 +201,6 @@ public static class PermissionRules
         Network => NetworkSentence,
         _ => SentenceFor(offer),
     };
-
-    /// <summary>
-    /// The row's last line for a refusal (DQ-58): Saffron's own sentence for the git guard's commit or push and for a git
-    /// command it could not read, never what the agent is told (delta 2026-12-07, Transcript); otherwise what the agent was told.
-    /// </summary>
-    public static string RowTailFor(PermissionEvaluation evaluation)
-    {
-        ArgumentNullException.ThrowIfNull(evaluation);
-        return evaluation.Rule switch
-        {
-            GitPublish => GitPublishTail,
-            GitUnsure => GitUnsureTail,
-            _ => evaluation.Message!,
-        };
-    }
-
-    /// <summary>The git guard's tail on a refused row (States).</summary>
-    public const string GitPublishTail = "Saffron makes commits and pushes itself. Agents can't.";
-
-    /// <summary>
-    /// The git guard's tail on a row it refused because it could not tell what the command does with git (review 0001,
-    /// design answers m-3; DQ-134, as built).
-    /// </summary>
-    public const string GitUnsureTail = "Saffron couldn't tell what this command does with git, so it didn't run it.";
 }
 
 /// <summary>What the agent is told when a call is denied (D-24): Core's plain sentences, which the adapter only wraps.</summary>

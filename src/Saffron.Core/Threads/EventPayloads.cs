@@ -208,6 +208,12 @@ public sealed record ToolCallPayload(string CallId, string Tool, string Effect, 
 
     /// <summary>Feature 0040, AC-22: for a project's connection, whose it is (<c>ConnectionScope.Of</c>). Without it the connection is the user's.</summary>
     public string? Scope { get; init; }
+
+    /// <summary>Feature 0047, DQ-276: for a search with a filter, where it begins in <paramref name="Target"/>; left out for any other call, and on every call written before it.</summary>
+    public int? FilterAt { get; init; }
+
+    /// <summary>How many characters at the target's end Saffron added to leave git folders out; left out when none.</summary>
+    public int? FilterAdded { get; init; }
 }
 
 /// <summary>Feature 0034, AC-7: one line the acceptance card showed, in its request (review round 2, Major 1).</summary>
@@ -241,6 +247,12 @@ public sealed record ToolResultPayload(
     /// written before it. A path of the user's (confidential).
     /// </summary>
     public string? Folder { get; init; }
+
+    /// <summary>
+    /// Feature 0047: the one or two lines Saffron says under the row (<see cref="WhyLines"/>); left out when it says none, and on every result written before it. The
+    /// second can hold a path of the user's (confidential). Like <c>Tail</c> it is the user's only: nothing that builds a prompt reads either (D-S24).
+    /// </summary>
+    public string[]? Why { get; init; }
 }
 
 /// <summary>A <c>request</c> (feature 0003, section 5.2): written only when the user is asked; its event's <c>ref_seq</c> is the call's seq.</summary>

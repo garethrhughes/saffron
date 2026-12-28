@@ -694,6 +694,38 @@ public static class FolderToolPolicy
         }
     }
 
+    /// <summary>A Grep's filter as <see cref="Target"/> has it: " in " and the globs; empty without one.</summary>
+    private static string FilterShown(JsonElement root) => Text(root, "glob") is string glob && !string.IsNullOrWhiteSpace(glob)
+        ? " in " + (glob.EndsWith(LeaveOutGitFolders, StringComparison.Ordinal) && NamesFileTypes(glob) ? glob[..^LeaveOutGitFolders.Length] : glob)
+        : string.Empty;
+
+    /// <summary>
+    /// Where <paramref name="target"/> has a Grep's filter, and how much of its end <see cref="Narrowed"/> put there (feature 0047, DQ-276). That comes from the two inputs,
+    /// never from how the filter reads: an agent can write the same. Null for any other call, and for a filter too long to be shown whole.
+    /// </summary>
+    /// <param name="given">The call's input as the agent gave it.</param>
+    /// <param name="narrowed">What <see cref="Narrowed"/> made of it.</param>
+    public static SearchFilter? FilterIn(string name, string given, string narrowed, string target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        if (name != "Grep")
+        {
+            return null;
+        }
+
+        try
+        {
+            using JsonDocument input = Parse(narrowed);
+            string filter = FilterShown(input.RootElement);
+            return filter.Length == 0 || !target.EndsWith(filter, StringComparison.Ordinal) ? null
+                : new SearchFilter(target.Length - filter.Length, given != narrowed && filter.EndsWith(LeaveOutGitFolders, StringComparison.Ordinal) ? LeaveOutGitFolders.Length : 0);
+        }
+        catch (Exception failure) when (failure is JsonException or ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     private static string Shortened(string target) => target.Length > TargetLength ? target[..TargetLength] : target;
 
     private static string TargetOf(string inputJson, string workingDirectory)
@@ -709,9 +741,7 @@ public static class FolderToolPolicy
         {
             // A Grep's filter too: it says what was searched (ADR 0081). A long pattern is what is cut, not the filter.
             // After file types only, what Saffron added changes nothing, and is left out.
-            string filter = Text(root, "glob") is string glob && !string.IsNullOrWhiteSpace(glob)
-                ? " in " + (glob.EndsWith(LeaveOutGitFolders, StringComparison.Ordinal) && NamesFileTypes(glob) ? glob[..^LeaveOutGitFolders.Length] : glob)
-                : string.Empty;
+            string filter = FilterShown(root);
             int room = TargetLength - filter.Length;
             target = (filter.Length > 0 && pattern.Length > room ? pattern[..Math.Max(0, room - 1)] + "…" : pattern) + filter;
         }

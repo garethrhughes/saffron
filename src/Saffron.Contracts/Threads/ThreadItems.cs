@@ -322,6 +322,34 @@ public sealed record ToolCallItem(
     /// other. Its changes arrive as the row's do, with <see cref="ItemReplaced"/>.
     /// </summary>
     public CommandRun? Run { get; init; }
+
+    /// <summary>
+    /// Feature 0047, round D: what Saffron itself says under the row, in place of <see cref="Tail"/>: why it didn't run the call, or that it couldn't read how a command
+    /// ended (<see cref="CommandState.Unknown"/>). Null for any other row: words from a command's output are never here (D-S23).
+    /// </summary>
+    public WhyLines? Why { get; init; }
+
+    /// <summary>Feature 0047, DQ-276: for a search with a filter, its two parts as they are drawn; null for any other call.</summary>
+    public SearchShown? Search { get; init; }
+}
+
+/// <summary>A search's target as its row draws it; <see cref="ToolCallItem.Target"/> has the filter as it was sent. On one line, cleaned, as that is.</summary>
+/// <param name="Pattern">What was searched for.</param>
+/// <param name="Filter">" in " and the filter the agent gave.</param>
+/// <param name="LeavesGitOut">
+/// Saffron had the search leave git folders out, by the adapter's own record that it changed the filter. Never because the agent's own filter reads so (infosec, round D).
+/// </param>
+public sealed record SearchShown(string Pattern, string Filter, bool LeavesGitOut);
+
+/// <summary>
+/// The lines under a row, in Saffron's words, chosen from a reason's code (feature 0047; delta 2026-12-27, commands, item 1): what is in the way, then what to do. The user's
+/// only: the second can hold a path or a process, so nothing that is sent to a provider may read them (D-S24).
+/// </summary>
+/// <param name="Second">Null when there is nothing to do about it, or nothing has been written for the reason.</param>
+public sealed record WhyLines(string First, string? Second = null)
+{
+    /// <summary>Its name alone: a log or an exception must never hold a path.</summary>
+    public override string ToString() => nameof(WhyLines);
 }
 
 /// <summary>Where a call of a connection's tool was broken off (feature 0039, AC-18; feature 0047, item 7).</summary>
