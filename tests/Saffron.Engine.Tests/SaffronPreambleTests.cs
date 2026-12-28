@@ -224,6 +224,23 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
             + "reason in description; the user approves each time. Prefer one restore with the network, then build and test without it.");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Where_the_checker_answers_the_preamble_doesnt_say_that_the_user_approves_each_time(bool keeps)
+    {
+        // Feature 0046, AC-14a. Off, it is as it was, byte for byte.
+        PreambleContext off = new([], null) { KeepsRepositories = keeps };
+        string was = SaffronPreamble.For(null, off);
+        string now = SaffronPreamble.For(null, off with { CheckerAnswers = true });
+
+        was.ShouldContain("with your reason in description; the user approves each time. Prefer one restore");
+        now.ShouldBe(was.Replace(SaffronPreamble.UserApproves, SaffronPreamble.CheckerApproves, StringComparison.Ordinal));
+        now.ShouldNotContain("the user approves each time");
+        now.ShouldContain("curl -q or wget --no-config --no-netrc");
+        now.ShouldContain("do not try to reach the same end another way");
+    }
+
     [Fact]
     public void The_sandbox_paragraph_says_the_users_registries_are_usually_reachable_through_the_proxy_already_set()
     {

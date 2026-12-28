@@ -575,6 +575,7 @@ public static class EventProjection
                 Run = call.Run is CommandRun run ? CommandRuns.Ended(run, payload) : null,
                 CanRunAgain = call.Kind == ToolKind.Command && CommandRuns.RanIn(payload) is not null,
                 CallEnd = call.Kind == ToolKind.Connection ? ThreadEngine.CallEndOf(tail) : ConnectionCallEnd.None,
+                Checker = NoteOf(payload.Checker, call.Run),
                 FileCheck = payload.Check switch { LoadsName => FileCheckResult.Loads, DoesNotLoadName => FileCheckResult.DoesNotLoad, _ => FileCheckResult.None },
             };
         }
@@ -583,6 +584,17 @@ public static class EventProjection
             return call;
         }
     }
+
+    /// <summary>
+    /// What the row says of the checker's answer (feature 0046, AC-13). The hosts of an allowed network command are read from its text again, as they are stored nowhere else;
+    /// a text that isn't there whole names none.
+    /// </summary>
+    internal static CheckerNote? NoteOf(CheckedPayload? answer, CommandRun? run) =>
+        answer is null ? null
+        : !answer.Allowed ? new CheckerNote(CheckerDecision.Refused, answer.Reason)
+        : new CheckerNote(
+            CheckerDecision.Allowed, answer.Reason,
+            answer.Network == true && run is { IsWhole: true, HoldsCodes: false } && Permissions.NetworkCommand.Hosts(run.Text, static _ => true) is { } hosts ? string.Join(", ", hosts) : null);
 
     private const string LoadsName = "loads";
     private const string DoesNotLoadName = "does_not_load";
@@ -705,6 +717,16 @@ public static class EventProjection
                     // Feature 0031, AC-7: the allowance's name only.
                     AllowancePayload allowance = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.AllowancePayload)!;
                     fields.Add(new EventLogField("allowance", allowance.Allowance));
+                    break;
+                case EventKinds.CheckerSwitched:
+                    CheckerSwitchedPayload switched = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.CheckerSwitchedPayload)!;
+                    fields.Add(Flag("on", switched.On));
+                    if (switched.Model is string by)
+                    {
+                        fields.Add(new EventLogField("model", by));
+                        fields.Add(Flag("untested", switched.Untested == true));
+                    }
+
                     break;
                 case EventKinds.Decision:
                     // Never the note or a rule's words.

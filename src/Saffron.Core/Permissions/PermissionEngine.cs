@@ -18,6 +18,9 @@ public static class PermissionBy
     /// <summary>Feature 0039: the user set the connection's tool to Allow in their file.</summary>
     public const string ConnectionSwitch = "connection_switch";
     public const string User = "user";
+
+    /// <summary>Feature 0046, AC-12: the model that answers approvals for the user.</summary>
+    public const string Checker = "checker";
     public const string Stopped = "stopped";
     public const string Expired = "expired";
     public const string AppClosed = "app_closed";
@@ -266,6 +269,13 @@ public static class PermissionMessages
     /// <summary>Feature 0039 (provisional): a second request with the id of a call already decided.</summary>
     public const string ConnectionCallRepeated = "Saffron has already had this call. Nothing was sent again.";
 
+    /// <summary>Feature 0046, AC-14 (provisional): what the agent is told. The reason is a model's words, on one line.</summary>
+    public static string CheckerRefused(string reason) =>
+        "Saffron's checker refused this, not the user: " + reason + "\nDon't try to reach the same end another way. Go on with the rest of the task, and say in your reply what was refused.";
+
+    /// <summary>Feature 0046, AC-13 (provisional): the refused command's row.</summary>
+    public static string CheckerRefusedRow(string reason) => "Refused for you: " + reason;
+
     /// <summary>The user's deny, with their note when one was typed.</summary>
     public static string UserDenied(string? note) => string.IsNullOrWhiteSpace(note) ? Denied : Denied + " Their note: " + note;
 }
@@ -433,7 +443,7 @@ public static class PermissionEngine
     }
 
     /// <summary>Whether <paramref name="command"/> holds <paramref name="folder"/> as a path: followed by its end, a separator or a character no name has.</summary>
-    private static bool Names(string command, string folder)
+    internal static bool Names(string command, string folder)
     {
         string trimmed = folder.TrimEnd('/');
         for (int at = command.IndexOf(trimmed, StringComparison.Ordinal); at >= 0; at = command.IndexOf(trimmed, at + 1, StringComparison.Ordinal))

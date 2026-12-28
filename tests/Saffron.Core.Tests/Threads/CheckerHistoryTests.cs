@@ -1,0 +1,217 @@
+using System.Text.Json;
+using Saffron.Contracts.Threads;
+using Saffron.Core.Permissions;
+using Saffron.Core.Storage;
+using Saffron.Core.Threads;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Core.Tests.Threads;
+
+/// <summary>Feature 0046, AC-15 and AC-16: whose turn it is, from the thread's stored events alone.</summary>
+public sealed class CheckerHistoryTests
+{
+    private readonly List<StoredEvent> _events = [];
+
+    private long Add(string kind, string json, long? of = null)
+    {
+        _events.Add(new StoredEvent("t", _events.Count + 1, "s", kind, DateTimeOffset.UnixEpoch, json, RefSeq: of));
+        return _events.Count;
+    }
+
+    private long Call(string command) => Add(EventKinds.ToolCall, JsonSerializer.Serialize(
+        new ToolCallPayload("c", "run", "runs", command, "allowed", 1, JsonSerializer.Serialize(new Dictionary<string, string> { ["command"] = command }), false), EventJson.Default.ToolCallPayload));
+
+    private void Decide(string command, DecisionPayload decision) => Add(EventKinds.Decision, JsonSerializer.Serialize(decision, EventJson.Default.DecisionPayload), Call(command));
+
+    private void Checker(bool allowed, string command = "make", bool network = false) => Decide(command, new DecisionPayload("c", null, allowed ? "allow" : "deny", PermissionBy.Checker, null, null, 0, null)
+    {
+        Checker = new CheckedPayload(allowed, "Because.", network ? true : null),
+        Refused = allowed ? null : CheckerHistory.KeyOf(command, "."),
+    });
+
+    private void User(bool allowed, string command = "make", bool isCommand = true) => Decide(command, new DecisionPayload("c", 1, allowed ? "allow" : "deny", PermissionBy.User, null, allowed ? "once" : null, 0, null)
+    {
+        Command = isCommand ? true : null,
+    });
+
+    private void Rule(string by) => Decide("make", new DecisionPayload("c", null, "allow", by, "r", null, 0, null));
+
+    private void Message(string role = MessageRoles.User, string? origin = null) => Add(EventKinds.Message, JsonSerializer.Serialize(new MessagePayload(role, "Go on", Origin: origin), EventJson.Default.MessagePayload));
+
+    private void Refuse(int times)
+    {
+        for (int time = 0; time < times; time++)
+        {
+            Checker(allowed: false, $"rm {_events.Count}");
+        }
+    }
+
+    private string? Next(string command = "next", bool network = false) => CheckerHistory.Of(_events).UsersTurn(CheckerHistory.KeyOf(command, "."), network);
+
+    [Fact]
+    public void Three_refusals_in_a_row_are_the_users_turn()
+    {
+        Next().ShouldBeNull();
+        Refuse(2);
+        Next().ShouldBeNull();
+        Refuse(1);
+        Next().ShouldBe(CheckerOutcomes.RefusedInARow);
+    }
+
+    [Fact]
+    public void Five_refusals_with_allows_between_them_are_too()
+    {
+        for (int time = 0; time < 5; time++)
+        {
+            Next().ShouldBeNull();
+            Refuse(1);
+            Checker(allowed: true);
+        }
+
+        Next().ShouldBe(CheckerOutcomes.RefusedOften);
+    }
+
+    [Theory]
+    [InlineData(PermissionBy.ThreadRule)]
+    [InlineData(PermissionBy.ThreadAllowance)]
+    [InlineData(PermissionBy.Fixed)]
+    [InlineData(PermissionBy.Expired)]
+    [InlineData(PermissionBy.Stopped)]
+    public void What_the_user_did_not_decide_now_touches_no_count(string by)
+    {
+        Refuse(2);
+        Rule(by);
+        Refuse(1);
+
+        Next().ShouldBe(CheckerOutcomes.RefusedInARow);
+    }
+
+    [Fact]
+    public void A_connections_card_is_not_a_commands()
+    {
+        Refuse(3);
+        User(allowed: true, isCommand: false);
+
+        Next().ShouldBe(CheckerOutcomes.RefusedInARow);
+    }
+
+    [Fact]
+    public void The_users_deny_does_not_start_in_a_row_again_and_their_allow_does()
+    {
+        Refuse(3);
+        User(allowed: false);
+        Next().ShouldBe(CheckerOutcomes.RefusedInARow);
+
+        User(allowed: true);
+        Next().ShouldBeNull();
+    }
+
+    [Fact]
+    public void The_users_deny_does_start_the_five_again()
+    {
+        for (int time = 0; time < 5; time++)
+        {
+            Refuse(1);
+            Checker(allowed: true);
+        }
+
+        User(allowed: false);
+
+        Next().ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(MessageRoles.User, null, true)]
+    [InlineData(MessageRoles.User, MessageOrigins.Retry, true)]
+    [InlineData(MessageRoles.User, MessageOrigins.AskedAgain, false)]
+    [InlineData(MessageRoles.Agent, null, false)]
+    public void A_message_of_the_users_starts_every_count_again(string role, string? origin, bool starts)
+    {
+        Refuse(3);
+        Checker(allowed: false, "curl", network: true);
+
+        Message(role, origin);
+
+        Next().ShouldBe(starts ? null : CheckerOutcomes.RefusedInARow);
+        Next("curl").ShouldBe(starts ? null : CheckerOutcomes.RefusedBefore);
+        Next(network: true).ShouldBe(starts ? null : CheckerOutcomes.RefusedInARow);
+    }
+
+    [Fact]
+    public void One_refused_network_request_is_the_users_turn_for_the_next_one()
+    {
+        Checker(allowed: false, "curl a", network: true);
+        Checker(allowed: true);
+
+        Next(network: true).ShouldBe(CheckerOutcomes.NetworkRefusedBefore);
+        Next().ShouldBeNull();
+        User(allowed: false);
+        Next(network: true).ShouldBe(CheckerOutcomes.NetworkRefusedBefore);
+        User(allowed: true);
+        Next(network: true).ShouldBeNull();
+    }
+
+    [Fact]
+    public void The_same_command_in_the_same_folder_is_the_users_once_it_was_refused()
+    {
+        Checker(allowed: false, "rm a");
+        Checker(allowed: true);
+
+        Next("rm a").ShouldBe(CheckerOutcomes.RefusedBefore);
+        Next("rm b").ShouldBeNull();
+        CheckerHistory.Of(_events).UsersTurn(CheckerHistory.KeyOf("rm a", "src"), false).ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_hundred_answers_or_ten_network_allows_are_the_users_turn()
+    {
+        for (int time = 0; time < 10; time++)
+        {
+            Next(network: true).ShouldBeNull();
+            Checker(allowed: true, network: true);
+        }
+
+        Next(network: true).ShouldBe(CheckerOutcomes.ManyNetworkAllows);
+        for (int time = 10; time < 100; time++)
+        {
+            Next().ShouldBeNull();
+            Checker(allowed: true);
+        }
+
+        Next().ShouldBe(CheckerOutcomes.ManyAnswers);
+        User(allowed: false);
+        Next(network: true).ShouldBeNull();
+    }
+
+    [Fact]
+    public void The_card_lists_the_newest_refusals()
+    {
+        Checker(allowed: false, "rm \u202Ea");
+        CheckerHistory.Of(_events).Refused.ShouldBe([new CheckerRefusal("rm \\u{202E}a", "Because.")]);
+
+        Refuse(7);
+        CheckerHistory.Of(_events).Refused.Count.ShouldBe(CheckerHistory.MostListed);
+    }
+
+    [Fact]
+    public void Only_an_allow_of_the_users_own_makes_a_text_allowed_before()
+    {
+        User(allowed: true, "make a");
+        User(allowed: false, "make b");
+        Checker(allowed: true, "make c");
+
+        CheckerHistory history = CheckerHistory.Of(_events);
+
+        (history.UserAllowed("make a"), history.UserAllowed("make b"), history.UserAllowed("make c"), history.UserAllowed("make a ")).ShouldBe((true, false, false, false));
+    }
+
+    [Fact]
+    public void An_event_that_cannot_be_read_is_passed_over()
+    {
+        Add(EventKinds.Decision, "{");
+        Add(EventKinds.Message, "[]");
+
+        Next().ShouldBeNull();
+    }
+}

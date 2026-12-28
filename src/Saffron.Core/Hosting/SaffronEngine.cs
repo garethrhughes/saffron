@@ -215,6 +215,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     private readonly IThreadStore _store;
     private readonly EngineLifecycle _lifecycle = new();
     private readonly ProviderSettingsService _settings;
+    private readonly CheckerModels _checkerModels;
     private readonly ThreadEngine _threads;
     private readonly WorkspaceService _workspace;
     private readonly Projects.ProjectService _projects;
@@ -260,6 +261,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         {
             Signals = options.Signals,
         };
+        _checkerModels = new CheckerModels(provider, store, _settings, time);
         BlobStore blobs = new(options.Paths, loggers.CreateLogger<BlobStore>());
         IFileIdentityReader files = options.Files ?? new NoFileIdentityReader();
         _projects = new Projects.ProjectService(
@@ -324,6 +326,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             NewSplitter = options.NewSplitter,
             Slots = new RunSlots(() => _runSettings.RunningCap),
             SavedRunSettings = _runSettings,
+            CheckerModels = _checkerModels,
             Files = files,
             RunStepTimeout = options.RunStepTimeout,
             Toolchains = _toolchains,
@@ -416,6 +419,12 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
 
     /// <summary>What the shells ask of the threads; for the tests.</summary>
     internal Saffron.Core.Shells.IShellThreads ShellThreads => _threads;
+
+    /// <summary>Feature 0046: the engine's part of the checker. Nothing in the app reaches either yet; its pages are build step 3.</summary>
+    internal ThreadEngine CheckerThreads => _threads;
+
+    /// <inheritdoc cref="CheckerThreads"/>
+    internal CheckerModels CheckerModels => _checkerModels;
 
     /// <summary>What a shell shows, and what the user gives it (feature 0045).</summary>
     public Contracts.Shells.IShellScreens ShellScreens => _shells;
@@ -560,6 +569,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         await LoadConnectionsAsync(cancellationToken).ConfigureAwait(false);
         _registryRoutes?.SweepStale();
         await _settings.InitializeAsync(cancellationToken).ConfigureAwait(false);
+        await _checkerModels.LoadAsync(cancellationToken).ConfigureAwait(false);
 
         await _projects.LoadAsync(cancellationToken).ConfigureAwait(false);
         await _projectConnections.LoadAsync(await _connectionsFile.ReadAsync(cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);

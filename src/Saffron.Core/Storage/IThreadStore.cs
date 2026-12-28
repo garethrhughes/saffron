@@ -81,6 +81,18 @@ public sealed record GiveThreadAllowance(string ThreadId, Contracts.Threads.Thre
 /// <summary>Feature 0031, AC-6: the user withdrew <paramref name="Allowance"/>; nothing happens when the thread did not hold it.</summary>
 public sealed record WithdrawThreadAllowance(string ThreadId, Contracts.Threads.ThreadAllowance Allowance) : WriteOp;
 
+/// <summary>The model the user turned a thread's checker on with (feature 0046, AC-1; ADR 0086, point 11).</summary>
+/// <param name="Alias">As the provider lists it.</param>
+/// <param name="Model">The exact model their yes was for, where it is known.</param>
+/// <param name="Untested">They turned it on after the warning that it hasn't passed Saffron's test.</param>
+public sealed record ThreadCheckerRecord(string Alias, string? Model, bool Untested);
+
+/// <summary>The user turned the thread's checker on, or confirmed another model for it. Only their own press writes it.</summary>
+public sealed record TurnCheckerOn(string ThreadId, ThreadCheckerRecord Checker, DateTimeOffset At) : WriteOp;
+
+/// <summary>The user turned it off; nothing happens when it wasn't on.</summary>
+public sealed record TurnCheckerOff(string ThreadId) : WriteOp;
+
 /// <summary>A connection's tool by the user's name for the connection and the server's for the tool (feature 0039). The second is a server's text: never logged.</summary>
 public sealed record ConnectionToolKey(ConnectionRef Connection, string Tool)
 {
@@ -451,6 +463,9 @@ public interface IThreadStore : IAsyncDisposable
 
     /// <summary>The allowances a thread holds (feature 0031, AC-6), in the order they were given; a name this build does not know is left out.</summary>
     Task<IReadOnlyList<Contracts.Threads.ThreadAllowance>> ReadAllowancesAsync(string threadId, CancellationToken cancellationToken);
+
+    /// <summary>What the user turned the thread's checker on with (feature 0046, AC-1); null when it is off.</summary>
+    Task<ThreadCheckerRecord?> ReadCheckerAsync(string threadId, CancellationToken cancellationToken);
 
     /// <summary>What is kept of connections' tools (feature 0039, AC-10).</summary>
     Task<IReadOnlyList<KeptConnectionDefinition>> ReadConnectionDefinitionsAsync(CancellationToken cancellationToken);

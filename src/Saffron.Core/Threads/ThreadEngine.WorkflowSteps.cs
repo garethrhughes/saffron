@@ -105,7 +105,8 @@ internal sealed partial class ThreadEngine
                     Origin = run.ProjectCommand is string sourced && entry.CommandSet.Find(sourced) is Projects.ProjectCommand copied
                         ? Projects.ProjectCommandSets.OriginOf(copied.Source)
                         : ProjectCommandOrigin.Repository,
-                });
+                },
+                workflow.From is AgentOrigin.EveryProject or AgentOrigin.BuiltIn or AgentOrigin.Saffron ? Permissions.WorkflowOwner.UserOrSaffron : Permissions.WorkflowOwner.Project);
         }
 
         SandboxPolicy? policy = CommandPolicyFor(entry, folder.WorkingDirectory, folder.Kind, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree, folder.CommonDirectory, folder.ReferencesElsewhere);

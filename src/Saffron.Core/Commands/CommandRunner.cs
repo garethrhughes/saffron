@@ -662,6 +662,9 @@ public sealed partial class CommandRunner
     /// <summary>The run's proxy closed, with every tunnel, and its socket removed; nothing without one.</summary>
     private static ValueTask Closed(RegistryProxy? proxy) => proxy?.DisposeAsync() ?? ValueTask.CompletedTask;
 
+    /// <summary>Whether a run under <paramref name="policy"/> gets a proxy of its own, as <see cref="WithRegistry"/> decides it; asked before the checker is (feature 0046, AC-6a).</summary>
+    internal bool CanGiveProxy(SandboxPolicy policy) => policy.WantsProxy && Registries is not null && _sandbox is not null && _sandbox.RegistryRefusal(policy) is null && RegistriesUnproven() is null;
+
     /// <summary>
     /// Feature 0025, AC-2, AC-8 and AC-9: <paramref name="policy"/> with its own proxy's socket and the proxy variables, when it has
     /// registry access, no network, and the sandbox can forward; otherwise as it is, with no proxy. A proxy that cannot be made

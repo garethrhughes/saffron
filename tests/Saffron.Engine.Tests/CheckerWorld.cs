@@ -1,0 +1,156 @@
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.Core.Permissions;
+using Saffron.Core.Providers;
+using Saffron.Core.Threads;
+using Saffron.Engine.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Engine.Tests;
+
+/// <summary>A thread at work in which the test itself asks to run commands, with a provider whose default model passed Saffron's test (feature 0046).</summary>
+internal sealed class CheckerWorld : IAsyncDisposable
+{
+    /// <summary>The exact name replies give the provider's default model.</summary>
+    public const string Passed = "fake-1-default";
+
+    /// <summary>Another listed model's, which was never tested.</summary>
+    public const string Untested = "fake-1-large";
+
+    private readonly TurnGate _end = new();
+    private readonly TaskCompletionSource<(ITurnHost Host, CancellationToken Token)> _working = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int _calls;
+
+    public CheckerWorld(TimeProvider? time = null)
+    {
+        Fixture = new EngineFixture(time);
+        Fixture.RegistrySocketFolder = Path.Combine(Fixture.Root, "s");
+        Fixture.Programs = new SystemPrograms(() => [], path => path.StartsWith("/usr/bin/", StringComparison.Ordinal));
+        Fixture.Provider.Models = [new ModelInfo("fake-large", IsDefault: false) { Model = Untested }, new ModelInfo("fake-default", IsDefault: true) { Model = Passed }];
+        Fixture.Provider.Checker = new CheckerSupport(1, [new CheckerTest(Passed, CheckerQuestion.InstructionsId, 1, new DateOnly(2026, 12, 28), Passed: true)])
+        {
+            CheckedRuntimeVersions = [FakeProvider.TestedVersion],
+        };
+    }
+
+    public EngineFixture Fixture { get; }
+
+    public ThreadId Thread { get; private set; }
+
+    public ThreadView View { get; private set; } = null!;
+
+    public ThreadEngine Threads => Fixture.Engine.CheckerThreads;
+
+    public static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    public static CheckReply Said(string answer, string reason = "It is what the user asked for.", string? model = Passed) =>
+        new("{\"does\":\"Something.\",\"answer\":\"" + answer + "\",\"reason\":\"" + reason + "\"}") { Model = model };
+
+    public void Answers(CheckReply? reply) => Fixture.Provider.Checks = (_, _, _) => Task.FromResult(reply);
+
+    /// <param name="before">What the turn's agent did first.</param>
+    /// <param name="project">Adds the project the thread is started in, once the engine is up; null for the Scratchpad.</param>
+    /// <param name="waits">Whether the turn has come past <paramref name="before"/> when this returns; when not, the checker stays off.</param>
+    /// <param name="on">Whether the checker is turned on before a command is asked for.</param>
+    public async Task<CheckerWorld> StartAsync(bool on = true, string task = "Please tidy up", Action<FakeTurn>? before = null, Func<Task<string>>? project = null, bool waits = true)
+    {
+        await Fixture.StartAsync();
+        ThreadSource source = project is null ? new ScratchpadSource() : new ProjectSource(await project());
+        Placement placement = project is null ? new Placement(WorkspaceKind.Scratchpad, null) : new Placement(WorkspaceKind.Checkout, null);
+        FakeTurn turn = new FakeTurn().Session();
+        before?.Invoke(turn);
+        turn.Host((host, cancellationToken) =>
+        {
+            _working.TrySetResult((host, cancellationToken));
+            return Task.CompletedTask;
+        });
+        turn.Wait(_end);
+        turn.Emit(new MessageStarted()).Emit(new MessageCompleted("Done.")).Emit(new TurnCompleted());
+        Fixture.Provider.Enqueue(turn);
+        Thread = (await Fixture.Engine.Threads.StartAsync(source, task, placement, Token)).ShouldBeOfType<ThreadStarted>().Id;
+        View = Fixture.Observe(Thread);
+        if (waits)
+        {
+            await _working.Task.WaitAsync(Patience.Limit, Token);
+        }
+
+        if (on && waits)
+        {
+            await TurnOnAsync();
+        }
+
+        return this;
+    }
+
+    /// <param name="working">Waits first until the turn has come to where the test asks for commands.</param>
+    public async Task TurnOnAsync(bool working = true)
+    {
+        if (working)
+        {
+            await _working.Task.WaitAsync(Patience.Limit, Token);
+        }
+
+        (await Threads.SetCheckerAsync(Thread, on: true, warned: false, Token)).ShouldBe(CheckerSwitchResult.Done);
+    }
+
+    public async Task<CommandReply> RunAsync(string command, bool network = false, string? reason = "To do it", CancellationTokenSource? runtime = null)
+    {
+        (ITurnHost host, CancellationToken turn) = await _working.Task;
+        using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(turn, runtime?.Token ?? CancellationToken.None);
+        return await host.RunCommandAsync(FakeAsk.Command("c" + Interlocked.Increment(ref _calls), command, reason, network ? PermissionFlags.Network : PermissionFlags.None).Request, timeout: null, either.Token);
+    }
+
+    /// <summary>Asks for a command that comes to the user, and gives the card.</summary>
+    public async Task<(Task<CommandReply> Reply, ApprovalCard Card)> CardAsync(string command, bool network = false)
+    {
+        Task<CommandReply> reply = RunAsync(command, network);
+        await View.WaitWhileAtWorkAsync(seen => seen.Approval is ApprovalCard card && card.Input == command);
+        return (reply, View.Approval!);
+    }
+
+    /// <summary>The codes on the thread's requests to the user, in order.</summary>
+    public List<string> Codes() => Fixture.Column("SELECT coalesce(json_extract(payload_json, '$.checker'), 'absent') FROM event WHERE kind = 'request' ORDER BY seq");
+
+    /// <summary>Adds a project whose folder is a repository.</summary>
+    /// <param name="commands">Its <c>.saffron/commands.yml</c>, if it has one.</param>
+    public async Task<string> ProjectAsync(string? commands = null)
+    {
+        string folder = Path.Combine(Fixture.Root, "projects", "plain");
+        string common = Path.Combine(folder, ".git");
+        Directory.CreateDirectory(folder);
+        if (commands is not null)
+        {
+            WorkflowFiles.Write(Path.Combine(folder, Saffron.Contracts.Hosting.AppIdentity.ProjectFolderName, "commands.yml"), commands);
+        }
+
+        Fixture.Git.AddRepository(folder, new Saffron.Core.Git.RepositoryFacts(folder, common, common, string.Empty, "main", null), [new BaseBranch("main", false)]);
+        return ((ProjectAdded)await Fixture.Engine.Workspace.AddProjectAsync(folder, Token)).ProjectId;
+    }
+
+    public Task<AnswerResult> AnswerAsync(ApprovalCard card, ApprovalAnswer answer) => Fixture.Engine.Threads.AnswerAsync(Thread, card.RequestSeq, answer, note: null, Token);
+
+    public async Task EndAsync()
+    {
+        _end.Release();
+        await View.WaitForStateAsync(ThreadState.Done);
+    }
+
+    public string Log() => string.Concat(Directory.GetFiles(Fixture.LogDirectory).Select(file =>
+    {
+        using FileStream open = new(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using StreamReader reader = new(open);
+        return reader.ReadToEnd();
+    }));
+
+    public async ValueTask DisposeAsync()
+    {
+        _end.Release();
+        if (View is not null)
+        {
+            await View.DisposeAsync();
+        }
+
+        await Fixture.DisposeAsync();
+    }
+}

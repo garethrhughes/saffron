@@ -185,7 +185,7 @@ internal sealed record CheckerQuestion(string Text, bool MessageCut)
     public override string ToString() => nameof(CheckerQuestion);
 
     /// <summary>A message of the user's own: typed, or a Retry, of which only the note is theirs. An origin added later isn't, until someone places it.</summary>
-    private static bool IsTheUsers(MessagePayload message) => message is { Role: MessageRoles.User, Origin: null or MessageOrigins.Retry };
+    internal static bool IsTheUsers(MessagePayload message) => message is { Role: MessageRoles.User, Origin: null or MessageOrigins.Retry };
 
     /// <summary>The words, then one line for each attachment that says only how long it is.</summary>
     private static string SaidIn(UserWords said) => string.Join('\n',

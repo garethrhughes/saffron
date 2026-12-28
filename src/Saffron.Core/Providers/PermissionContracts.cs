@@ -33,6 +33,12 @@ public abstract record PermissionDecision;
 
 public sealed record PermissionAllowed : PermissionDecision
 {
+    /// <summary>
+    /// Feature 0046, AC-6a: the checker let a command run that asks for the network: it runs in the ordinary sandbox, and its own proxy reaches these beside the user's
+    /// registries. Null for any other allow.
+    /// </summary>
+    public IReadOnlyList<string>? NamedHosts { get; init; }
+
     /// <summary>Feature 0024, AC-3: the user allowed this one run with the network ("Allow with network").</summary>
     public bool Network { get; init; }
 }
