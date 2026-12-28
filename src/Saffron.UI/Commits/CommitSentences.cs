@@ -274,7 +274,6 @@ public static class CommitSentences
             Contracts.Commits.PushRefusal.Unreachable => "Saffron couldn't reach the remote. Nothing was pushed.",
             Contracts.Commits.PushRefusal.TimedOut => "The push took more than 10 minutes, so Saffron stopped it.",
             Contracts.Commits.PushRefusal.Cancelled => "You cancelled the push.",
-            Contracts.Commits.PushRefusal.HooksNotChanged => "The repository's hooks are as they were when this thread started, so Saffron left none out. Nothing was pushed. Push again.",
             Contracts.Commits.PushRefusal.GitUnavailable => "Saffron can't run git, so nothing was pushed.",
             Contracts.Commits.PushRefusal.RepositoryUnsupported => "This repository's git settings are ones Saffron won't push with.",
             Contracts.Commits.PushRefusal.DestinationChanged => "Where this branch goes changed as Saffron was about to push. Nothing was pushed. Check it, then push again.",
@@ -702,6 +701,14 @@ public static class CommitSentences
     /// <summary>The user pressed Commit without hooks or Push without hooks (ADR 0075, amendment 8; DQ-277).</summary>
     public const string WithoutHooksMark = "without hooks";
 
+    /// <summary>DQ-445: over the last commit's line; empty for none.</summary>
+    public static string EarlierCommits(int count) => count switch
+    {
+        <= 0 => string.Empty,
+        1 => "1 earlier commit",
+        _ => string.Create(CultureInfo.InvariantCulture, $"{count:N0} earlier commits"),
+    };
+
     /// <summary>Provisional (DQ-217).</summary>
     public const string ChangedByHooks = "A hook changed this commit.";
 
@@ -726,7 +733,6 @@ public static class CommitSentences
             CommitRefusal.Conflict => "The repository has unresolved conflicts. Resolve them first.",
             CommitRefusal.NotOnBranch => "The folder isn't on the thread's branch, so Saffron won't commit there.",
             CommitRefusal.NoCommits => "The branch has no commit yet, so Saffron won't commit to it.",
-            CommitRefusal.HooksNotChanged => "The repository's hooks are as they were when this thread started, so Saffron left none out. Nothing was committed. Commit again.",
             CommitRefusal.HooksNotAnswered => "Say whether your git hooks run, then commit again.",
             CommitRefusal.AnotherThreadWorking => "Another thread is working in this folder. Commit when it has finished.",
             CommitRefusal.SigningFailed => WithGit("Git couldn't sign the commit.", refused.GitReason),

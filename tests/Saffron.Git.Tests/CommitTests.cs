@@ -341,13 +341,16 @@ public sealed class CommitTests : IDisposable
         (Head(repository) == before, _sandbox.MarkersLeft().Count).ShouldBe((true, 0));
     }
 
-    [Fact]
-    public async Task A_hook_in_the_configuration_cannot_be_left_out_so_it_is_not_offered_and_refuses()
+    /// <summary>H-S7: in the user's settings and in the repository's.</summary>
+    [Theory]
+    [InlineData("--global")]
+    [InlineData("--local")]
+    public async Task A_hook_in_the_configuration_cannot_be_left_out_so_it_is_not_offered_and_refuses(string where)
     {
         (string repository, GitTool tool, CommitOptions options) = await ChangedHooksAsync();
         _sandbox.MarkerScript("configured", _sandbox.Combine("configured-hook"));
-        _sandbox.Git(repository, "config", "hook.mark.command", _sandbox.Combine("configured-hook"));
-        _sandbox.Git(repository, "config", "hook.mark.event", "pre-commit");
+        _sandbox.Git(repository, "config", where, "hook.mark.command", _sandbox.Combine("configured-hook"));
+        _sandbox.Git(repository, "config", where, "hook.mark.event", "pre-commit");
 
         GitCommitOutcome refused = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, options, Token);
         GitCommitOutcome asked = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, options with { WithoutChangedHooks = true }, Token);

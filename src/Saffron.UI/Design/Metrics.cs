@@ -2558,6 +2558,9 @@ public static class Metrics
         public const double GlyphSize = 11;
         public const double Gap = 8;
         public const double LiteralSize = 12;
+
+        /// <summary>A line without a mark, under the words of the others (DQ-445).</summary>
+        public static readonly Thickness UnderWords = new(MarkWidth + Gap, 0, 0, 0);
     }
 
     /// <summary>

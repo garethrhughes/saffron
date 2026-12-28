@@ -126,9 +126,13 @@ public sealed class PullRequestPanelTests : IDisposable
         _harness.Ui.Run(() => (_panel.PullRequestOn, _panel.IsDrafting, _panel.IsDraftingPullRequest)).ShouldBe((true, false, false));
         _harness.World.CommitDrafts.Asked.ShouldBeEmpty();
 
+        // DQ-437: said under the pull request's fields too.
+        _harness.Ui.Run(() => (_panel.PullRequestHint, _panel.PullRequestTitle, _panel.ShowsPullRequestProblem)).ShouldBe(("Not drafted yet.", string.Empty, false));
+
         _harness.Ui.Post(_panel.AllowDrafts);
         await _harness.World.PullRequests.DraftStarted.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         _harness.World.CommitDrafts.Asked.Count.ShouldBe(hasChanges ? 1 : 0);
+        _harness.Ui.Run(() => _panel.PullRequestHint).ShouldBe(CommitSentences.DraftingPullRequest);
         _harness.World.PullRequests.DraftHold.SetResult();
     }
 

@@ -816,6 +816,22 @@ public sealed class PublishTests : IAsyncDisposable
         RemoteTip(committed.Commit.Branch).ShouldBeNull();
     }
 
+    /// <summary>H-S8: the two causes of a push with nothing to leave out are told apart.</summary>
+    [Theory]
+    [InlineData(true, PushRefusal.HooksNotChanged)]
+    [InlineData(false, PushRefusal.HooksAnswerChanged)]
+    public async Task A_push_with_no_changed_hook_to_leave_out_says_which_of_the_two_causes_it_was(bool runs, PushRefusal cause)
+    {
+        ThreadId thread = await HeldAsync();
+        await Commits.SetHooksAnswerAsync(thread, runs, Token);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+
+        PushResult pushed = await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit) { WithoutHooks = true }, Token);
+
+        (pushed, RemoteTip(committed.Commit.Branch)).ShouldBe((new PushRefused(cause), null));
+    }
+
     /// <summary>ADR 0075, amendment 8: the engine holds it too, whatever the panel asks for.</summary>
     [Fact]
     public async Task A_push_without_hooks_opens_no_pull_request_though_one_is_asked_for()

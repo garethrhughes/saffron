@@ -191,7 +191,7 @@ internal sealed partial class ThreadEngine
             if (withoutHooks && answer != HooksAnswer.Run)
             {
                 // As for the commit: the project's answer changed since the refusal.
-                return RefusedBefore(PushRefusal.HooksNotChanged);
+                return RefusedBefore(PushRefusal.HooksAnswerChanged);
             }
 
             string remote = HiddenCharacters.Replace(destination.Remote);
@@ -629,7 +629,7 @@ internal sealed partial class ThreadEngine
         PushRefusal.NothingToPush => "nothing_to_push",
         PushRefusal.ThreadWorking => "thread_working",
         PushRefusal.HooksNotAnswered => "hooks_not_answered",
-        PushRefusal.HooksNotChanged => PushCodes.HooksNotChanged,
+        PushRefusal.HooksAnswerChanged => "hooks_answer_changed",
         PushRefusal.BranchMoved => PushCodes.BranchMoved,
         PushRefusal.DestinationChanged => PushCodes.DestinationChanged,
         PushRefusal.Cancelled => PushCodes.Cancelled,
