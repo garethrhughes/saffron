@@ -172,6 +172,63 @@ public sealed class ProjectsPageTests : IDisposable
     }
 
     [Fact]
+    public async Task A_rule_that_could_not_be_read_says_so_when_the_project_opens()
+    {
+        _harness.World.ReviewRules.FailNextRead = new IOException("disk");
+
+        await OpenAsync("saffron");
+
+        Ui.Run(() => _page.Opened!.RuleProblem).ShouldBe("Couldn't read this project's settings.");
+        Ui.Run(() => _page.Opened!.Commands.Count).ShouldBe(6);
+    }
+
+    [Fact]
+    public async Task Changing_a_rule_that_could_not_be_read_says_so_and_the_next_press_opens_it()
+    {
+        await OpenAsync("saffron");
+        _harness.World.ReviewRules.FailNextRead = new IOException("disk");
+
+        await ChangeRuleAsync();
+        Ui.Run(() => (_page.Opened!.IsEditingRule, _page.Opened.RuleProblem)).ShouldBe((false, "Couldn't read this project's settings."));
+
+        await ChangeRuleAsync();
+        Ui.Run(() => (_page.Opened!.IsEditingRule, _page.Opened.RuleProblem)).ShouldBe((true, string.Empty));
+    }
+
+    [Fact]
+    public async Task A_project_that_could_not_be_removed_says_so_and_stays()
+    {
+        await Ui.RunAsync(_page.RefreshAsync);
+        _harness.World.Workspace.OnRemoveProject = _ => throw new IOException("disk");
+        Task asked = Ui.Run(() => _page.Projects[2].RemoveCommand.ExecuteAsync(null));
+
+        Ui.Post(() => _harness.Dialogs.Choose(1));
+        await asked;
+
+        Ui.Run(() => (_page.Projects.Count, _page.Projects[2].Problem)).ShouldBe((3, "Couldn't remove this project."));
+    }
+
+    /// <summary>A saved change is drawn also when the request after it fails.</summary>
+    [Fact]
+    public async Task One_projects_requests_run_in_their_order_and_each_is_shown()
+    {
+        await OpenAsync("saffron");
+        _settings.FailsCall = "detect";
+        TaskCompletionSource hold = _settings.HoldNext = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int before = _settings.Calls.Count;
+        Task clear = Ui.Run(() => Row("build").ClearCommand.ExecuteAsync(null));
+        await _settings.Held.Task;
+        Task detect = Ui.Run(() => _page.Opened!.DetectAgainCommand.ExecuteAsync(null));
+        _settings.Calls.Count.ShouldBe(before);
+
+        hold.SetResult();
+        await Task.WhenAll(clear, detect);
+
+        _settings.Calls.Skip(before).ShouldBe(["clear build saffron", "detect saffron"]);
+        Ui.Run(() => (Row("build").Line, Saffron.Problem)).ShouldBe((string.Empty, "Couldn't save the change."));
+    }
+
+    [Fact]
     public async Task The_place_of_new_threads_is_chosen_from_two()
     {
         await Ui.RunAsync(_page.RefreshAsync);

@@ -148,7 +148,7 @@ public static class PermissionRules
     /// </summary>
     public const string WorkflowRun = "ask:workflow_run";
 
-    /// <summary>PLACEHOLDER (DQ-187): the card's rule line for <see cref="WorkflowRun"/>.</summary>
+    /// <summary>The card's rule line for <see cref="WorkflowRun"/> (DQ-187).</summary>
     public const string WorkflowRunSentence = "A workflow's command asks every time it runs.";
 
     /// <summary>Feature 0023, AC-11: a workflow's run of the project's named command, which can be allowed for the thread.</summary>

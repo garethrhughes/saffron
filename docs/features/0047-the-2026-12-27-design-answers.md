@@ -362,15 +362,15 @@ Made before its code, 2026-12-28 (D-S30).
 | D-S1, D-S2, D-S4 to D-S9 | `ProjectCommandSettingsTests` (engine); the page: `ProjectsPageTests` |
 | D-S3 | `CardSeenWholeTests.Nothing_allows_until_every_part_has_been_in_view`, `QuestionCardTests`, `ProjectCommandsTrustTests` |
 | D-S10 | `ProjectsPageTests.A_reviewer_from_the_projects_own_files_is_marked` |
-| D-S11, D-S12 | `RegistrySettingsTests`, `RegistryHostsTests`, `ToolchainSettingsTests` |
+| D-S11, D-S12 | `RegistrySettingsTests.What_the_three_settings_held_before_the_move_is_what_the_sandbox_page_reads`, `RegistrySettingsTests`, `RegistryHostsTests`, `ToolchainSettingsTests` |
 | D-S13 | `ToolchainFolderTests.A_folder_that_becomes_a_link_into_a_denied_one_after_it_was_added_is_no_longer_bound`, `ToolchainSettingsTests` |
 | D-S14, D-S17 | `SandboxPageTests` |
 | D-S15 | `RegistrySettingsTests.Access_turned_off_while_a_command_waits_applies_to_that_command`, `…Access_turned_on_while_a_command_waits_gets_its_self_test_before_a_proxy`, `RegistryAccessTests.Off_keeps_every_entry_listed_at_half_strength` |
 | D-S16 | `RegistrySettingsTests.An_unreadable_switch_is_off_with_a_problem`, `RegistryAccessTests.A_change_that_could_not_be_saved_says_so_and_keeps_the_list_shown` |
 | D-S18, D-S22 | `NetworkCardTests`, `NetworkCommandTests` |
-| D-S19 to D-S21 | `CardSeenWholeTests.Each_run_button_of_the_network_card_waits_for_every_point_and_stores_its_own_answer`, `…Deny_on_the_network_card_is_never_held_and_denies` |
+| D-S19 to D-S21 | `CardSeenWholeTests.Each_run_button_of_the_network_card_waits_for_every_point_and_stores_its_own_answer`, `…The_network_cards_run_buttons_are_held_until_all_of_it_was_there_for_250_ms`, `…Deny_on_the_network_card_is_never_held_and_denies` |
 | D-S23, D-S26 | `RefusalLinesTests`, `CommandTests.A_command_that_ran_never_has_lines_of_saffrons_whatever_it_prints` |
-| D-S24 | `CommandTests.What_only_the_user_is_told_of_a_refusal_is_in_its_row_and_nowhere_that_leaves_saffron`, `RowWordsPlacementTests` |
+| D-S24 | `CommandTests.What_only_the_user_is_told_of_a_refusal_is_in_its_row_and_nowhere_that_leaves_saffron`, `RunStepTests.What_only_the_user_is_told_of_a_refused_run_step_is_not_handed_to_the_next_agent`, `RowWordsPlacementTests`. The approving agent's half is feature 0046's: its request must not hold a row's own lines (`WhyLines`) |
 | D-S25 | `AgentIsToldTests` against `AgentIsTold.txt` |
 | D-S27, D-S28 | `CommandAnswersRowTests` |
 | D-S29 | `QuestionCardTests` |

@@ -60,7 +60,7 @@
                                                             </DataTrigger>
                                                         </Label.Triggers>
                                                     </Label>
-                                                    <Grid ColumnDefinitions="Auto,*">
+                                                    <Grid ColumnDefinitions="*,Auto" HorizontalOptions="Start">
                                                         <Label Text="{Binding Path}" Style="{StaticResource Text.Mono12}" TextColor="{DynamicResource Color.TextSecondary}" LineBreakMode="MiddleTruncation" />
                                                         <Label Grid.Column="1" Text="{Binding ThreadsText}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" />
                                                     </Grid>

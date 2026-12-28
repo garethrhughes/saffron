@@ -946,6 +946,36 @@ public sealed class CardSeenWholeTests : IDisposable
         _harness.World.Threads.Answers.Single().Answer.ShouldBe(answer);
     }
 
+    /// <summary>D-S20: all of the network card in one view counts once a frame is painted 250 ms after the first, and not a millisecond before; time with no frame counts for nothing.</summary>
+    [Theory]
+    [InlineData(249, false)]
+    [InlineData(250, true)]
+    public void The_network_cards_run_buttons_are_held_until_all_of_it_was_there_for_250_ms(int milliseconds, bool counts)
+    {
+        TimeSpan frame = TimeSpan.FromMilliseconds(16);
+        _height = 900;
+        Opened("every point");
+        Lay();
+        Paint();
+        long first = _harness.Time.GetTimestamp();
+
+        // Painting a frame takes the clock on by one.
+        _harness.Time.Advance(TimeSpan.FromMilliseconds(milliseconds) - frame);
+        Paint();
+        _harness.Time.GetElapsedTime(first).ShouldBe(TimeSpan.FromMilliseconds(milliseconds));
+        _harness.Time.Advance(CardPointerGuard.Length);
+
+        _harness.Ui.Run(() => ((ApprovalCardRow)_thread.Rows.Rows[^1]).Sight.IsWhole).ShouldBe(counts);
+        Accepts("Run without network").ShouldBe(counts);
+        Accepts("Allow with network").ShouldBe(counts);
+
+        void Paint() => _harness.Ui.Run(() =>
+        {
+            _harness.Keyboard.Paint();
+            return true;
+        });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

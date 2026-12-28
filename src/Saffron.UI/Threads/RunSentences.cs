@@ -480,7 +480,7 @@ public static class RunSentences
     public static string WorkflowApprovalTitle(string workflow) => $"{workflow} wants to run a command";
 
     /// <summary>
-    /// PLACEHOLDER (DQ-187; infosec L-1, feature 0016's final review): where a run step's command came from, on its own
+    /// Infosec L-1 (feature 0016's final review; DQ-187): where a run step's command came from, on its own
     /// line over the command (CommandCards, DQ-238): the project command's source and name (feature 0034, AC-9; DQ-238), or whose workflow file it
     /// is written in. A source written before feature 0034 reads as the project's file.
     /// </summary>

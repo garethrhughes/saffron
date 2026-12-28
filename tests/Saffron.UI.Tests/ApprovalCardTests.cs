@@ -63,7 +63,7 @@ public sealed class ApprovalCardTests : IDisposable
     [InlineData(null, AgentOrigin.Saffron, "From Saffron's own workflow file.")]
     public void A_run_steps_card_names_where_its_command_came_from(string? command, AgentOrigin from, string sentence)
     {
-        // Infosec L-1 (final review): PLACEHOLDER words, DQ-187.
+        // Infosec L-1 (final review): DQ-187's words.
         ApprovalCardRow step = new(Card() with { Workflow = "Build with review", Source = new RunCommandSource(command, from) }, (_, _) => System.Threading.Tasks.Task.CompletedTask, new TestKeyboard());
 
         (step.HasSource, step.SourceSentence).ShouldBe((true, sentence));

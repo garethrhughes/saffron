@@ -39,6 +39,7 @@ public static class ProjectSentences
     public const string Withdraw = "Withdraw acceptance";
 
     public const string CouldNotSave = "Couldn't save the change.";
+    public const string CouldNotRemove = "Couldn't remove this project.";
     public const string CouldNotRead = "Couldn't read this project's settings.";
 
     public static string Threads(int count) => count == 1 ? " · 1 thread" : $" · {count} threads";

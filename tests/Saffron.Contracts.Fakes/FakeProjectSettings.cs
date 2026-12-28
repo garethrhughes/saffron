@@ -16,6 +16,15 @@ public sealed class FakeProjectSettings : IProjectSettings
     /// <summary>The next call fails with this, once, and changes nothing.</summary>
     public Exception? FailNext { get; set; }
 
+    /// <summary>Every call that starts with this fails.</summary>
+    public string? FailsCall { get; set; }
+
+    /// <summary>Holds the next call before it changes anything, once.</summary>
+    public TaskCompletionSource? HoldNext { get; set; }
+
+    /// <summary>Completed when a held call was made.</summary>
+    public TaskCompletionSource Held { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     /// <summary>What was asked, in order: the call, the project and the command's name.</summary>
     public IReadOnlyList<string> Calls
     {
@@ -67,25 +76,37 @@ public sealed class FakeProjectSettings : IProjectSettings
         return settings with { Commands = rows };
     }
 
-    private Task<ProjectSettings?> AnswerAsync(string call, string projectId, Func<ProjectSettings, ProjectSettings> change)
+    private async Task<ProjectSettings?> AnswerAsync(string call, string projectId, Func<ProjectSettings, ProjectSettings> change)
     {
+        if (HoldNext is { } hold)
+        {
+            HoldNext = null;
+            Held.TrySetResult();
+            await hold.Task.ConfigureAwait(false);
+        }
+
         lock (_gate)
         {
             _calls.Add($"{call} {projectId}");
+            if (FailsCall is string fails && call.StartsWith(fails, StringComparison.Ordinal))
+            {
+                throw new IOException("disk");
+            }
+
             if (FailNext is { } failure)
             {
                 FailNext = null;
-                return Task.FromException<ProjectSettings?>(failure);
+                throw failure;
             }
 
             ProjectSettings settings = _projects.GetValueOrDefault(projectId) ?? new ProjectSettings(projectId, [], WorkspaceKind.Worktree, FileProblem: null, HasAcceptance: false);
             if (RefuseNext is string refused)
             {
                 RefuseNext = null;
-                return Task.FromResult<ProjectSettings?>(settings with { Problem = refused });
+                return settings with { Problem = refused };
             }
 
-            return Task.FromResult<ProjectSettings?>(_projects[projectId] = change(settings));
+            return _projects[projectId] = change(settings);
         }
     }
 }

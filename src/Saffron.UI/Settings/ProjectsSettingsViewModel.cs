@@ -160,8 +160,8 @@ public sealed partial class ProjectSettingsItem : ObservableObject
     private readonly ProjectsSettingsViewModel _page;
     private readonly ProjectsServices _services;
 
-    // Each request of this project's settings: an earlier one answering late is stale.
-    private int _latest;
+    // Done once the last request asked for has shown its answer.
+    private Task _shown = Task.CompletedTask;
 
     internal ProjectSettingsItem(ProjectsSettingsViewModel page, ProjectsServices services, string id)
     {
@@ -234,7 +234,14 @@ public sealed partial class ProjectSettingsItem : ObservableObject
         int answer = await _services.Dialogs.ShowAsync(ProjectSentences.RemoveDialog(Name)).ConfigureAwait(false);
         if (answer == 1)
         {
-            await _services.Projects.RemoveProjectAsync(Id).ConfigureAwait(false);
+            try
+            {
+                await _services.Projects.RemoveProjectAsync(Id).ConfigureAwait(false);
+            }
+            catch (Exception failure) when (failure is not OperationCanceledException)
+            {
+                _services.Ui.Post(() => Problem = ProjectSentences.CouldNotRemove);
+            }
         }
     }
 
@@ -283,16 +290,29 @@ public sealed partial class ProjectSettingsItem : ObservableObject
     }
 
     /// <summary>
-    /// Asks the engine and shows its answer, unless a later request was made meanwhile. One that fails says so and leaves what is shown (D-S9); so does a refusal, with the
-    /// engine's reason. Null when it failed.
+    /// Asks the engine and shows its answer. One project's requests run one after another, in the order they were made, so no answer is older than what is shown. One that
+    /// fails says so and leaves what is shown (D-S9); so does a refusal, with the engine's reason. Null when it failed.
     /// </summary>
     /// <param name="refused">Told of the engine's refusal, on the UI thread, in place of this row.</param>
     /// <param name="done">Called on the UI thread, before the answer is shown, once the change is made.</param>
     internal async Task<ProjectSettings?> AskAsync(
         Func<IProjectSettings, Task<ProjectSettings?>> ask, string failed, Action<string>? refused = null, Action? done = null)
     {
-        int request = Interlocked.Increment(ref _latest);
         refused ??= problem => Problem = problem;
+        TaskCompletionSource shown = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await Interlocked.Exchange(ref _shown, shown.Task).ConfigureAwait(false);
+        try
+        {
+            return await AskNowAsync(ask, failed, refused, done).ConfigureAwait(false);
+        }
+        finally
+        {
+            shown.SetResult();
+        }
+    }
+
+    private async Task<ProjectSettings?> AskNowAsync(Func<IProjectSettings, Task<ProjectSettings?>> ask, string failed, Action<string> refused, Action? done)
+    {
         ProjectSettings? answer;
         try
         {
@@ -322,11 +342,8 @@ public sealed partial class ProjectSettingsItem : ObservableObject
                 done?.Invoke();
             }
 
-            if (request == Volatile.Read(ref _latest))
-            {
-                NewThreadsIn = answer.NewThreadsIn;
-                Parts.FirstOrDefault()?.Take(answer);
-            }
+            NewThreadsIn = answer.NewThreadsIn;
+            Parts.FirstOrDefault()?.Take(answer);
         });
         return answer;
     }
@@ -392,8 +409,24 @@ public sealed partial class OpenedProject : ObservableObject
 
     internal async Task ReadRuleAsync()
     {
-        ReviewRuleView view = await Task.Run(() => _services.Rules.ReadAsync(Project.Id, CancellationToken.None)).ConfigureAwait(false);
-        _services.Ui.Post(() => ShowRule(view));
+        if (await AskRuleAsync().ConfigureAwait(false) is { } view)
+        {
+            _services.Ui.Post(() => ShowRule(view));
+        }
+    }
+
+    // The stored rule; null when it could not be read, which the row then says.
+    private async Task<ReviewRuleView?> AskRuleAsync()
+    {
+        try
+        {
+            return await Task.Run(() => _services.Rules.ReadAsync(Project.Id, CancellationToken.None)).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            _services.Ui.Post(() => RuleProblem = ProjectSentences.CouldNotRead);
+            return null;
+        }
     }
 
     private void ShowRule(ReviewRuleView view)
@@ -405,9 +438,14 @@ public sealed partial class OpenedProject : ObservableObject
     [RelayCommand]
     private async Task ChangeRuleAsync()
     {
-        ReviewRuleView view = await Task.Run(() => _services.Rules.ReadAsync(Project.Id, CancellationToken.None)).ConfigureAwait(false);
+        if (await AskRuleAsync().ConfigureAwait(false) is not { } view)
+        {
+            return;
+        }
+
         _services.Ui.Post(() =>
         {
+            ShowRule(view);
             if (!IsEditingRule)
             {
                 RuleEditor = new ReviewRuleEditor(_services.Rules, _services.Ui, view.Reviewers, stop => _services.Agents(Project.Id, stop), SaveRuleAsync, () => RuleEditor = null);

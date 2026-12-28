@@ -268,6 +268,53 @@ public sealed class RunStepTests : IAsyncDisposable
         _fixture.Column("SELECT coalesce(json_extract(payload_json, '$.output'), '') FROM event WHERE kind = 'tool_result'").ShouldBe([SandboxMessages.For(SandboxReasons.HostSocketUnsafe)]);
     }
 
+    /// <summary>Feature 0047, D-S24: a refusal's words for the user stay out of what the next agent is handed, also after a Retry.</summary>
+    [Theory]
+    [InlineData(SandboxReasons.HostSocketUnsafe, "python3")]
+    [InlineData(SandboxReasons.GitFolderUnsafe, "deep/sub/.git")]
+    public async Task What_only_the_user_is_told_of_a_refused_run_step_is_not_handed_to_the_next_agent(string reason, string heldBy)
+    {
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
+            name: Checked
+            steps:
+              - agent: developer
+              - id: tests
+                run: "printf 'checked\\n'"
+              - agent: fixer
+                with:
+                  output: tests.output
+            """);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        _fixture.CommandSandbox.FailNextStart = reason;
+        _fixture.CommandSandbox.FailNextStartHeldBy = heldBy;
+        if (reason == SandboxReasons.HostSocketUnsafe)
+        {
+            _fixture.CommandSandbox.FailNextStartSocket = HeldSocket;
+        }
+
+        (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForStateAsync(ThreadState.Failed);
+        WhyLines why = view.Items.OfType<ToolCallItem>().Single().Why!;
+
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        Steps()[^1].ShouldBe("fixer");
+        string handed = _fixture.Provider.Requests[^1].UserMessage;
+        handed.ShouldContain("checked");
+        foreach (string own in (string[])[heldBy, HeldSocket.Name, why.First, why.Second!])
+        {
+            handed.ShouldNotContain(own);
+        }
+    }
+
     [Fact]
     public async Task A_run_step_whose_self_test_is_refused_for_a_host_socket_records_plain_output_and_names_the_program_on_its_row()
     {
