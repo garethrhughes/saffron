@@ -181,7 +181,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         LetOthersGo();
         Select(new SelectionEnd(RowAt(first), TextPlace.Start), new SelectionEnd(RowAt(last), TextPlace.End));
         (_isAll, _isFromAll) = (true, true);
-        await SayAsync(takesPrimary: false).ConfigureAwait(false);
+        await (Taking = SayAsync(takesPrimary: false)).ConfigureAwait(false);
     }
 
     /// <summary>What else in the window is selected isn't any more: there is one selection.</summary>
@@ -195,7 +195,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     /// <summary>The user has let go of the button, or of Shift: what they took goes to the primary selection, once, and a screen reader hears how much it is.</summary>
     internal Task TakenAsync() => Taking = SayAsync(takesPrimary: true);
 
-    /// <summary>The last of those, on its way: a test waits for it to see that there was none.</summary>
+    /// <summary>The last of those, or of a Select all, on its way: a test waits for it to see that there was none.</summary>
     internal Task Taking { get; private set; } = Task.CompletedTask;
 
     /// <summary>Lets go of it, on the desktop too.</summary>

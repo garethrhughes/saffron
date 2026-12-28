@@ -403,7 +403,7 @@ The eight places where the code would have gone wrong, each with a test that was
 
 **Known limits**
 
-- Selecting tells each selected row that it is, on the UI thread: a file of 100,000 lines takes some tens of milliseconds there. The texts are put together off it. A range instead would change every row and view that draws a selection.
+- Selecting tells each selected row that it is, on the UI thread: Ctrl+A in a file of 100,000 lines, about the most that Saffron reads, takes 18 to 41 ms there and the copy 6 to 20 ms (a debug build on a busy machine, without a window; one Ctrl+A of six took 126 ms). The texts are put together off it. A selection held as a range instead would change every row and view that draws one, and how a selection follows rows that come and go: not done.
 - Another file in the Changes panel lets go of the selection, but a copy asked for before it still comes.
 - A text that is reckoned to be too long for its line is cut up to about 3% earlier than GTK would have.
 - A stage's conversation has replies and commands too, but its menu has the selection's entries alone: no Copy reply and no Copy command there.
