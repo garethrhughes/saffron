@@ -1,6 +1,7 @@
 using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Shells;
 using Saffron.Contracts.Threads;
+using Saffron.UI.Controls;
 using Saffron.UI.Shell;
 using Saffron.UI.Terminal;
 using Saffron.UI.Threads;
@@ -58,7 +59,15 @@ public sealed partial class Gtk4Shell
                 break;
             case Fixtures.ShellPageLive:
                 WhenOpenThread(workspace, thread =>
-                    ((PageScreens)thread.Terminal.Shells.Screens!).Told += sentence => NextTurn(() => _ = workspace.Dialogs.TellAsync(ShellDialogs.StillRunning(sentence))));
+                {
+                    PageScreens screens = (PageScreens)thread.Terminal.Shells.Screens!;
+                    screens.Told += sentence => NextTurn(() => _ = workspace.Dialogs.TellAsync(ShellDialogs.StillRunning(sentence)));
+
+                    // As the pull request's: it starts in its field, and nobody asked for it at that moment.
+                    screens.TokenAsked += answered => NextTurn(async () => answered(await workspace.Dialogs.AskAsync(new DialogRequest(
+                        "Add a token", [], [], [new DialogButton("Cancel", DialogButtonKind.Ghost), new DialogButton("Save token", DialogButtonKind.Filled)],
+                        FocusedButton: 0, CancelButton: 0, Field: new DialogField("Token", IsPassword: true, SubmitButton: 1)))));
+                });
 
                 break;
             default:
@@ -88,6 +97,9 @@ public sealed partial class Gtk4Shell
 
         /// <summary>Saffron is to open a dialog by itself.</summary>
         public event Action<string>? Told;
+
+        /// <summary>A dialog with a field is to open by itself; and what it was answered.</summary>
+        public event Action<Action<DialogAnswer>>? TokenAsked;
 
         public override void Resize(ShellId shell, ShellSize size)
         {
@@ -169,6 +181,9 @@ public sealed partial class Gtk4Shell
                     break;
                 case "/uncard":
                     world.Threads.Publish(Fixtures.MainThread, new ApprovalChanged(Card: null));
+                    break;
+                case "/token":
+                    TokenAsked?.Invoke(answer => Write(shell, FormattableString.Invariant($"answered {answer.Button}")));
                     break;
                 case "/tell":
                     Told?.Invoke("sudo is still running.");

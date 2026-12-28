@@ -243,6 +243,24 @@ say(2, "/gone")
 check("its tab is gone, and the first shell is shown", wait_for(lambda: shell_view(1) is not None and shell_view(2) is None), names()[-30:])
 goes_nowhere(len(acts()), 1, "which gets nothing of what is typed on")
 
+# A shell that ends under a dialog with a field, while the user types on: none of it is the field's, and Return saves nothing (infosec L-3, feature 0048).
+press_shell(1)
+say(1, "/folder")
+click(NEW, "+ is pressed")
+comes("Open the shell here?", "a second shell is asked about")
+click("Open here", "Open here is pressed")
+arrives("3 focus", 0, "and opens")
+since = len(acts())
+say(3, "/token")
+comes("Add a token", "a dialog with a field shows, and the shell keeps its keys")
+time.sleep(0.6)
+type_text("/gone")
+xinput.key("Return")
+type_text("secret")
+xinput.key("Return")
+goes("Add a token", "with what is typed on, Return answers it once")
+check("with no, not the field's yes", wait_for(lambda: "3 answered 0" in acts()[since:]), acts()[since:])
+
 # ---- Run again (AC-15, AC-16) ----
 
 press_shell(1)

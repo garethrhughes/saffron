@@ -408,6 +408,37 @@ public sealed class ShellPageTests : IDisposable
         keptOut.ShouldBe([true, false]);
     }
 
+    /// <summary>
+    /// Infosec L-3: what the user goes on typing as the shell ends was for the shell. A dialog's field would take it, and Enter would save it as the token; the button that says no does
+    /// nothing with it, and Enter is not taken for a yes for a moment.
+    /// </summary>
+    [Fact]
+    public async Task What_is_typed_on_as_a_shell_ends_under_a_dialog_is_not_the_fields()
+    {
+        ShellTerminal terminal = await PlacedAsync();
+        KeyboardFocus.IsInPlatform = view => ReferenceEquals(_keys, view);
+        DialogHost host = _harness.Ui.Run(() => ((IVisualTreeElement)_page).GetVisualTreeDescendants().OfType<DialogHost>().Single());
+        DialogRequest request = new(
+            "Add a token", [], [], [new DialogButton("Cancel", DialogButtonKind.Ghost), new DialogButton("Save", DialogButtonKind.Filled)], 0, 0, Field: new DialogField("Token", IsPassword: true, SubmitButton: 1));
+        Task<DialogAnswer> asked = null!;
+        Ui(() => asked = _harness.Dialogs.AskAsync(request));
+        Turn();
+        _harness.Time.Advance(CardPointerGuard.Length);
+        VisualElement? given = null;
+        host.Buttons[0].FocusRequested(() => given = host.Buttons[0]);
+        host.Field!.FocusRequested(() => given = host.Field);
+
+        // The platform draws the view no more, and it had the keys.
+        _keys = null;
+        Ui(() => terminal.Attach(null));
+        Turn();
+
+        (given, _harness.Dialogs.FieldFocused, _harness.Dialogs.FocusIndex).ShouldBe((host.Buttons[0], false, 0));
+        _harness.Ui.Run(() => _harness.Dialogs.Press(1)).ShouldBeFalse();
+        asked.IsCompleted.ShouldBeFalse();
+        Ui(() => _harness.Dialogs.Cancel());
+    }
+
     /// <summary>The question had the keys: when it closes, they are where it put them back, and the shell gets them from there.</summary>
     [Fact]
     public async Task After_a_question_the_shell_gets_the_keys_from_where_its_closing_put_them()

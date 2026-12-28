@@ -52,16 +52,19 @@ public sealed class DialogKeyboardTests
         window.SetFocusVisible(false);
         yes.GrabFocus();
         no.GrabFocus();
-        KeyboardRing.IsShown(window).ShouldBeFalse();
+        KeyboardRing ring = new(window);
+        ring.IsShown.ShouldBeFalse();
 
-        KeyboardRing.Show(window);
-        KeyboardRing.IsShown(window).ShouldBeTrue();
+        ring.Keep(true);
+        ring.IsShown.ShouldBeTrue();
 
-        window.SetFocusVisible(true);
-        yes.UnsetStateFlags(Gtk.StateFlags.FocusVisible);
-        yes.GrabFocus();
-        KeyboardRing.Show(window);
-        KeyboardRing.IsShown(window).ShouldBeTrue();
+        // What GTK does itself 3 s after the last key.
+        window.SetFocusVisible(false);
+        ring.IsShown.ShouldBeTrue();
+
+        ring.Keep(false);
+        window.SetFocusVisible(false);
+        ring.IsShown.ShouldBeFalse();
         window.Destroy();
     }
 }

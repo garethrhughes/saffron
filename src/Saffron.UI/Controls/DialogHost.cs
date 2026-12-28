@@ -175,7 +175,7 @@ public sealed class DialogHost : ContentView
             after.KeysAsked += TakeKeys;
             after.HasMenu = () => _menu.IsOpen;
             after.FocusAsked = SayWhatHasTheKeyboard;
-            after.MovedByKey = static () => KeyboardFocus.ShowInPlatform?.Invoke();
+            after.MovedByKey = static () => KeyboardFocus.KeepShownInPlatform?.Invoke(true);
         }
 
         Show(after?.Current);
@@ -206,6 +206,9 @@ public sealed class DialogHost : ContentView
     {
         if (request is null)
         {
+            // Also for one that was never drawn: the page must have its keyboard back.
+            KeepBehindOut(false);
+            KeyboardFocus.KeepShownInPlatform?.Invoke(false);
             if (IsVisible)
             {
                 LeaveText();
@@ -218,8 +221,11 @@ public sealed class DialogHost : ContentView
                 _fileList = null;
                 _text = null;
                 DropAddress();
-                KeepBehindOut(false);
                 GiveFocusBack();
+            }
+            else if (_typing is { } typing)
+            {
+                LeaveShell(typing);
             }
 
             return;
@@ -351,13 +357,16 @@ public sealed class DialogHost : ContentView
     }
 
     // The user came for a dialog that opened without the keys.
-    // The shell lost them by itself: it ended, or its own key left it. After this turn, as the platform says what has the keyboard only then: a window at the back takes them for a while only.
-    private void OnShellKeysChanged() => Dispatcher.Dispatch(() =>
+    // The shell lost them by itself: it ended, or its own key left it. After this turn (GTK4's backend runs a plain Dispatch
+    // from the UI thread at once), as the platform says what has the keyboard only then: a window at the back takes them for a while only.
+    private void OnShellKeysChanged() => Dispatcher.DispatchDelayed(TimeSpan.Zero, () =>
     {
-        if (_typing is { HasKeys: false } typing && !KeyboardFocus.IsIn(typing))
+        if (_typing is { HasKeys: false } typing && !KeyboardFocus.IsIn(typing) && Presenter is { Current: { } request } presenter)
         {
+            // What is typed on was for the shell: not into a field, where Enter would save it, and no yes for a moment (infosec L-3).
+            presenter.Hold(false);
             KeepBehindOut(true);
-            FocusButton();
+            GiveToTheNo(presenter, request);
         }
     });
 
@@ -1008,7 +1017,7 @@ public sealed class DialogHost : ContentView
                         if (wasShown)
                         {
                             // The press took the ring away, and Enter answers with this button.
-                            KeyboardFocus.ShowInPlatform?.Invoke();
+                            KeyboardFocus.KeepShownInPlatform?.Invoke(true);
                         }
                     });
                 }
@@ -1051,13 +1060,18 @@ public sealed class DialogHost : ContentView
         }
         else if (KeyboardFocus.IsInPlatform is not null)
         {
-            presenter.FocusMoved(request.CancelButton);
-            FocusButton();
-            KeyboardFocus.ShowInPlatform?.Invoke();
+            GiveToTheNo(presenter, request);
             return false;
         }
 
         return true;
+    }
+
+    private void GiveToTheNo(DialogPresenter presenter, DialogRequest request)
+    {
+        presenter.FocusMoved(request.CancelButton);
+        FocusButton();
+        KeyboardFocus.KeepShownInPlatform?.Invoke(true);
     }
 
     // Behind the dialog nothing can have the keyboard: not by an arrow, by Ctrl+Tab, or by a page that gives it to its message box meanwhile.

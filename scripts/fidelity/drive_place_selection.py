@@ -296,6 +296,18 @@ elif PLACE == "token":
             told = wait_for(lambda t: len(t["dialogs"]) > answered, 5)
             check(f"and {name} answers with it", told["dialogs"][answered:] == [place], told["dialogs"][answered:])
 
+    # GTK itself takes the ring away 3 s after the last key, and Enter still answers.
+    ask("dialog:push")
+    wait_for(lambda t: DIALOG in t["ids"], 5)
+    still()
+    xinput.key("Tab")
+    time.sleep(4)
+    told = ask()
+    check("4 s after Tab the ring is still on Push", (told["dialogButton"], told["ring"]) == ("Push", True), (told["dialogButton"], told["ring"]))
+    picture("ring-after-4-s")
+    xinput.key("Escape")
+    told = wait_for(lambda t: DIALOG not in t["ids"], 5)
+
 elif PLACE == "large":
     told = wait_for(lambda t: len(t["texts"]) > 40, 60)
     told = still()

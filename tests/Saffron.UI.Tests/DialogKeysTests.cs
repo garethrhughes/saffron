@@ -42,6 +42,7 @@ public sealed class DialogKeysTests : IDisposable
     private readonly List<(VisualElement View, bool IsOut)> _keptOut = [];
     private readonly Grid _page = [];
     private bool _hasRing;
+    private bool _isRingKept;
 
     public DialogKeysTests()
     {
@@ -51,7 +52,7 @@ public sealed class DialogKeysTests : IDisposable
         _dialogs = new DialogPresenter(_keyboard, _time);
         _host = new DialogHost { Presenter = _dialogs };
         KeyboardFocus.IsShownInPlatform = () => _hasRing;
-        KeyboardFocus.ShowInPlatform = () => _hasRing = true;
+        KeyboardFocus.KeepShownInPlatform = isKept => (_hasRing, _isRingKept) = (_hasRing || isKept, isKept);
         KeyboardFocus.KeepOutInPlatform = (view, isOut) => _keptOut.Add((view, isOut));
         new Grid { _page, _host }.IsVisible = true;
     }
@@ -62,7 +63,7 @@ public sealed class DialogKeysTests : IDisposable
         KeyboardFocus.GiveToFieldInPlatform = null;
         KeyboardFocus.KeepOutInPlatform = null;
         KeyboardFocus.IsShownInPlatform = null;
-        KeyboardFocus.ShowInPlatform = null;
+        KeyboardFocus.KeepShownInPlatform = null;
     }
 
     private Task<DialogAnswer> Ask(DialogRequest request)
@@ -326,13 +327,15 @@ public sealed class DialogKeysTests : IDisposable
     [InlineData("Tab")]
     [InlineData("Left")]
     [InlineData("Right")]
-    public void A_key_that_moves_the_keyboard_draws_the_ring(string key)
+    public void A_key_that_moves_the_keyboard_draws_the_ring_for_as_long_as_the_dialog_shows(string key)
     {
         _ = Ask(Push with { FocusedButton = 1 });
 
         _keyboard.Press(new KeyChord(KeyModifiers.None, key));
 
-        _hasRing.ShouldBeTrue();
+        (_hasRing, _isRingKept).ShouldBe((true, true));
+        _dialogs.Cancel();
+        _isRingKept.ShouldBeFalse();
     }
 
     /// <summary>Also one that has nowhere to go: Enter comes next, and the user must see what it answers with.</summary>
@@ -358,6 +361,19 @@ public sealed class DialogKeysTests : IDisposable
         _dialogs.CheckFocused.ShouldBeTrue();
         _keyboard.Press(Down).ShouldBeTrue();
         (_dialogs.CheckFocused, _dialogs.FocusIndex).ShouldBe((false, 0));
+    }
+
+    /// <summary>Infosec L-4: a dialog that could not be drawn is closed all the same, and the page must have its keyboard back.</summary>
+    [Fact]
+    public void A_dialog_that_was_never_drawn_gives_the_page_its_keyboard_back()
+    {
+        _host.IsVisible = true;
+        _ = Ask(Push);
+        _host.IsVisible = false;
+
+        _dialogs.Cancel();
+
+        _keptOut[^1].ShouldBe((_page, false));
     }
 
     /// <summary>What is typed is the field's: Left and Right move in it. Up and Down do nothing there, and GTK would leave by them.</summary>

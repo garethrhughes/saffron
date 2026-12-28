@@ -39,8 +39,8 @@ public static class KeyboardFocus
     /// <summary>Whether the user sees where the keyboard is: the ring. A platform draws none after a press. Set once by a head; without it none is.</summary>
     public static Func<bool>? IsShownInPlatform { get; set; }
 
-    /// <summary>Draws the ring on what has the keyboard, for where Saffron moved it itself. Set once by a head.</summary>
-    public static Action? ShowInPlatform { get; set; }
+    /// <summary>Draws the ring on what has the keyboard, wherever Saffron moves it, and keeps it drawn until it is told not to. Set once by a head.</summary>
+    public static Action<bool>? KeepShownInPlatform { get; set; }
 
     /// <summary>What a view that is used for one thing after another shows now, when its <c>BindingContext</c> doesn't say it all: a stop or a text, its link.</summary>
     public static readonly BindableProperty ShowsProperty = BindableProperty.CreateAttached("Shows", typeof(object), typeof(KeyboardFocus), null);

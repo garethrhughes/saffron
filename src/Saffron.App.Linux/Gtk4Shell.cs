@@ -360,8 +360,9 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         KeyboardFocus.HolderInPlatform = window.GetFocus;
         KeyboardFocus.LeaveInPlatform = () => window.SetFocus(null);
         KeyboardFocus.KeepOutInPlatform = (view, isOut) => KeyboardIsKeptOut.Set(window, view.Handler?.PlatformView as Gtk.Widget, isOut);
-        KeyboardFocus.IsShownInPlatform = () => KeyboardRing.IsShown(window);
-        KeyboardFocus.ShowInPlatform = () => KeyboardRing.Show(window);
+        KeyboardRing ring = new(window);
+        KeyboardFocus.IsShownInPlatform = () => ring.IsShown;
+        KeyboardFocus.KeepShownInPlatform = ring.Keep;
         KeyboardFocus.GiveToFieldInPlatform = view => view.Handler?.PlatformView is Gtk.Entry entry && entry.GrabFocusWithoutSelecting();
         KeyboardFocus.IsInTextInPlatform = () => window.GetFocus() is Gtk.Text or Gtk.TextView;
         KeyChord delete = new(KeyModifiers.None, KeyNames.Delete);
