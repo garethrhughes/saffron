@@ -21,7 +21,7 @@ internal sealed class RealShell : IAsyncDisposable
     private const string FishsOwnStart = "if string match -q '3.*' $version; function fish_greeting; end; function own_start --on-event fish_prompt; functions -e own_start; __fish_config_interactive; end; end; ";
 
     private readonly TestFolder _home = new();
-    private readonly IShellProcess _process;
+    private readonly PacedProcess _process;
     private readonly TerminalHarness _harness;
 
     /// <param name="shell">Which.</param>
@@ -52,7 +52,7 @@ internal sealed class RealShell : IAsyncDisposable
         }
 
         ShellStartResult started = new LinuxShellHost(environment, TimeProvider.System).Start(new ShellStart("/usr/bin/" + shell, Folder, Id(Folder), new ShellSize(80, 24)), arguments);
-        _process = started.Process ?? throw new InvalidOperationException($"No shell: {started.Refusal}");
+        _process = new PacedProcess(started.Process ?? throw new InvalidOperationException($"No shell: {started.Refusal}"));
         _harness = new TerminalHarness(_process);
     }
 
@@ -90,6 +90,13 @@ internal sealed class RealShell : IAsyncDisposable
 
         Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
     }
+
+    /// <summary>A Return on the line as it is, pressed once the shell has read all it was sent and sleeps, as it has by the time a person sees its prompt; or, not <paramref name="rests"/>, in the moment before.</summary>
+    public Task Return(bool rests, CancellationToken token) => _process.While(rests, () =>
+    {
+        Enter(string.Empty);
+        return _harness.Settled(token);
+    });
 
     /// <summary>A shell that was just started, or one that comes back from a command.</summary>
     public async Task<ShellPlaceOutcome> Place(string? text, CancellationToken token) =>
