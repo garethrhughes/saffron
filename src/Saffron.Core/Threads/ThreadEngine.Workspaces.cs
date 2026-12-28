@@ -242,7 +242,10 @@ internal sealed partial class ThreadEngine
                 WorktreeCodes.SettingsInProject => SendBlock.WorktreeSettings,
                 WorktreeCodes.ProgramLeftOut => SendBlock.WorktreeProgramLeftOut,
                 _ => SendBlock.WorktreeFailed,
-            });
+            })
+            {
+                Setting = failure.Setting,
+            };
         }
 
         if (cancellationToken.IsCancellationRequested)

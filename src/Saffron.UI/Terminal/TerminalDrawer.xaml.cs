@@ -16,6 +16,10 @@ namespace Saffron.UI.Terminal;
 public sealed partial class TerminalDrawer : ContentView
 {
     private readonly TerminalRowTemplate _rows;
+    private readonly ShellNoticeView _commandNotice;
+
+    // For a command that runs while its end isn't followed (feature 0044, AC-11).
+    internal ContentButton JumpButton { get; } = JumpToEndButton.Create();
     private TerminalViewModel? _terminal;
     private TerminalTab? _shown;
     private double _heldAt;
@@ -33,7 +37,7 @@ public sealed partial class TerminalDrawer : ContentView
         Lines.Scrolled += (_, _) => ShowEdge();
         Lines.SizeChanged += (_, _) => ShowEdge();
         BindableLayout.SetItemTemplate(CommandRow, new DataTemplate(() => new TerminalTabView(() => _terminal?.TabsGuard.AcceptsPointerPress() != false, () => _terminal?.TabsGuard.Restart())));
-        BindableLayout.SetItemTemplate(ShellRow, new DataTemplate(() => new ShellTabView(() => _terminal?.Shells.CloseGuard.AcceptsPointerPress() != false, () => _terminal?.Shells.CloseGuard.Restart())));
+        BindableLayout.SetItemTemplate(ShellRow, new DataTemplate(() => new ShellTabView(() => _terminal?.Shells.CloseGuard.AcceptsPointerPress() != false)));
         TabScroll.Scrolled += (_, _) => ShowFades();
         TabRow.SizeChanged += (_, _) => Dispatcher.Dispatch(KeepShownTabInView);
         Bar.SizeChanged += (_, _) => Dispatcher.Dispatch(KeepShownTabInView);
@@ -60,7 +64,16 @@ public sealed partial class TerminalDrawer : ContentView
             KeyboardStop.FocusedChanged -= OnStop;
             LetShellsGo();
         };
+        JumpButton.SetBinding(IsVisibleProperty, BindingBase.Create(static (TerminalViewModel terminal) => terminal.ShowsJump));
         JumpButton.Clicked += (_, _) => JumpToEnd();
+        CommandPane.Insert(CommandPane.IndexOf(SelectionRow), JumpButton);
+        Grid.SetRow(JumpButton, 2);
+        _commandNotice = new ShellNoticeView(() => FocusAside(), () => _terminal?.Shells.CopyRefused(), () => _terminal?.Shells.DismissNotice());
+        CommandPane.Insert(0, _commandNotice);
+        Grid.SetRow(_commandNotice, 1);
+
+        // IS-12: a key held since before the menu came chooses nothing in it.
+        Menu.AcceptsKeyPress = () => _terminal?.Shells.IsKeyHeld != true;
         WaitingButton.KeyboardPressBegan += (_, _) => _waitingByKey = true;
         WaitingButton.Clicked += (_, _) => ShowWaiting();
         WaitingButton.AcceptsPointerPress = () => _terminal?.WaitingGuard.AcceptsPointerPress() != false;
@@ -184,7 +197,7 @@ public sealed partial class TerminalDrawer : ContentView
     {
         if (SelectedPane?.Terminal is { } shell)
         {
-            _terminal?.SendShellSelection(shell.ReadSelectionAsync);
+            _terminal?.SendShellSelection(shell.ReadSelectionAsync, shell.Shell);
         }
         else
         {
@@ -254,10 +267,14 @@ public sealed partial class TerminalDrawer : ContentView
         RightPane.IsVisible = shells.Right is not null;
         CommandPane.IsVisible = shells.ShowsCommands;
         Divider.IsVisible = split;
+
+        // DQ-403: as Terminal's in the header, while it is on.
+        SplitFace.SetDynamicResource(Border.StrokeProperty, split ? "Color.Accent" : "Color.BorderColor");
         const int right = 2, whole = 3;
         Grid.SetColumnSpan(LeftPane, split ? 1 : whole);
         Grid.SetColumn(CommandPane, split ? right : 0);
         Grid.SetColumnSpan(CommandPane, split ? 1 : whole);
+        ShowNotice();
         ShowRoom();
         ShowAccent();
         PlaceSelection();
@@ -314,10 +331,24 @@ public sealed partial class TerminalDrawer : ContentView
 
     private void OnShellsChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName == nameof(ShellsViewModel.Notice) && _terminal?.Shells.Notice is { Length: > 0 } notice)
+        if (args.PropertyName == nameof(ShellsViewModel.Said))
         {
-            ScreenReader.Announce(notice);
+            ShowNotice();
+            if (_terminal?.Shells.Notice is { Length: > 0 } notice)
+            {
+                ScreenReader.Announce(notice);
+            }
         }
+    }
+
+    // At the place of the shell it is about (IS-10).
+    private void ShowNotice()
+    {
+        ShellNotice? said = _terminal?.Shells.Said;
+        bool right = _terminal?.Shells.NoticePlace == DrawerPane.Right;
+        LeftPane.ShowNotice(right ? null : said);
+        RightPane.ShowNotice(right && RightPane.Tab is not null ? said : null);
+        _commandNotice.Show(right && RightPane.Tab is null ? said : null);
     }
 
     // ---- A shell's menu ----
@@ -332,18 +363,47 @@ public sealed partial class TerminalDrawer : ContentView
         _menuPane = pane;
         shells.OpenMenu(
             terminal.HasSelection ? () => Do(terminal.Copy) : null,
-            pane.Tab is { Tab.IsRunning: true } ? () => Do(terminal.Paste) : null,
-            () => Do(terminal.SelectAll));
+            pane.Tab is { Tab.IsRunning: true, IsLost: false } ? () => Do(terminal.Paste) : null,
+            pane.Tab is { IsLost: false } ? () => Do(terminal.SelectAll) : null,
+            terminal.HasSelection ? Send : null);
+
+        // It is laid out unseen first, as the thread's menu is: measured before that, it is higher than it will be, and opens away from the press.
         double x = pane.X + Body.X + at.X, y = pane.Y + Body.Y + at.Y;
-        Microsoft.Maui.Graphics.Size size = ((IView)Menu).Measure(double.PositiveInfinity, double.PositiveInfinity);
         double most = Metrics.Terminal.MenuMargin;
-        Menu.Margin = new Thickness(Math.Clamp(x, most, Math.Max(most, Width - size.Width - most)), Math.Clamp(y, most, Math.Max(most, Height - size.Height - most)), 0, 0);
-        Menu.FocusFirst();
+        Menu.Opacity = 0;
+        Menu.Margin = new Thickness(most, most, 0, 0);
+
+        // The keys don't stay in the shell under an open menu: they wait here until it is seen, and for as long as it is open when every entry is dimmed.
+        pane.FocusBar();
+        IReadOnlyList<PopupMenuItem> items = shells.Menu;
+        shells.Frames.AfterPaint(() =>
+        {
+            // Closed since, or opened again.
+            if (!shells.IsMenuOpen || !ReferenceEquals(shells.Menu, items))
+            {
+                return;
+            }
+
+            Menu.Margin = new Thickness(Math.Clamp(x, most, Math.Max(most, Width - Menu.Width - most)), Math.Clamp(y, most, Math.Max(most, Height - Menu.Height - most)), 0, 0);
+            Menu.Opacity = 1;
+            if (shells.MayHaveKeys)
+            {
+                // Not from a dialog that opened meanwhile.
+                Menu.FocusFirst();
+            }
+        });
 
         void Do(Action act)
         {
             pane.TakeKeys();
             act();
+        }
+
+        // As the foot's button. The keys wait on the bar until the message has them: nothing held down since the choice reaches the shell.
+        void Send()
+        {
+            pane.FocusBar();
+            _terminal?.SendShellSelection(terminal.ReadSelectionAsync, terminal.Shell);
         }
     }
 

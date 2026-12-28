@@ -68,6 +68,7 @@ internal sealed class CardWatch(View row, Func<IReadOnlyList<View>> asked, Layou
 
         Rest();
         _sight?.IsSettling = false;
+        _sight?.IsSelecting = false;
         (_sight, _frames, _restart, _rested) = (null, null, null, null);
         _view = default;
     }
@@ -75,6 +76,8 @@ internal sealed class CardWatch(View row, Func<IReadOnlyList<View>> asked, Layou
     /// <summary>What is shown of the row, after a scroll or a layout (<see cref="IWatchesTheView.InView"/>).</summary>
     public void InView((double Top, double Bottom) view, bool scrolled, bool settling)
     {
+        _sight?.IsSelecting = VirtualList.Around(row) is { IsSelecting: true } or { HasMenu: true };
+
         // Told the same again after a paint, the list has not followed.
         bool isStillToMove = settling && (view != _view || _placesAsked);
         _view = view;
@@ -91,6 +94,24 @@ internal sealed class CardWatch(View row, Func<IReadOnlyList<View>> asked, Layou
 
         Look();
     }
+
+    /// <summary>
+    /// <paramref name="button"/> lets something happen: a key on it counts only while the button itself is in view (feature 0048, infosec L-1). It can have the keyboard
+    /// while the thread is somewhere else, as nothing scrolls when a dialog or the menu gives the keyboard back. A key that finds it out of view brings the card there
+    /// instead, which begins the wait again.
+    /// </summary>
+    /// <param name="accepts">What else is asked of a key.</param>
+    public Func<bool> InView(ContentButton button, Func<bool> accepts) => () => IsInView(button) && accepts();
+
+    /// <summary>For each button that <see cref="InView(ContentButton, Func{bool})"/> is asked about, once: shows the card where a key was refused as the button is out of view.</summary>
+    public void ShowsCard(ContentButton button) => button.KeyboardPressRefused += (_, _) =>
+    {
+        if (!IsInView(button) && _sight is { MayMove: false })
+        {
+            // A card that waits is the thread's last row, with its buttons at its end.
+            VirtualList.Around(row)?.ShowEnd();
+        }
+    };
 
     /// <summary>
     /// Where a list so high has to begin, from the row's top, to show the first part not seen yet, whether or not something lies over it. When that is in a box, the box is
@@ -130,6 +151,8 @@ internal sealed class CardWatch(View row, Func<IReadOnlyList<View>> asked, Layou
     }
 
     private ReadBox[] ShownBoxes => [.. _boxes.Where(box => box.IsVisible)];
+
+    private bool IsInView(ContentButton button) => Place(button).Seen > 0;
 
     private bool IsShown => _view.Bottom > _view.Top;
 

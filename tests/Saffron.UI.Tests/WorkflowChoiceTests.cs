@@ -143,8 +143,8 @@ public sealed class WorkflowChoiceTests : IDisposable
 
         PopoverItem row = _harness.Ui.Run(() => Row(form, "Review loop"));
 
-        // DQ-124: listed with the icon, dimmed and unavailable, its reason as the second line and its tooltip; no step count.
-        (row.IsEnabled, row.IsDimmed, row.DetailIsWarning, row.Icon, row.Trailing).ShouldBe((false, true, false, IconPaths.Workflow, string.Empty));
+        // DQ-124 and DQ-208: listed with the icon, unavailable, its reason as the second line, after the triangle, and its tooltip; a file that was not read to its end has no step count.
+        (row.IsEnabled, row.IsDimmed, row.IsQuiet, row.DetailIsWarning, row.Icon, row.Trailing).ShouldBe((false, false, true, true, IconPaths.Workflow, string.Empty));
         row.Tooltip.ShouldBe("Uses a loop block, which this version of Saffron can't run yet.");
         row.AccessibleName.ShouldBe("Review loop, unavailable. Uses a loop block, which this version of Saffron can't run yet.");
     }
@@ -162,6 +162,21 @@ public sealed class WorkflowChoiceTests : IDisposable
 
         PopoverItem row = _harness.Ui.Run(() => Row(form, "Release"));
         (row.IsEnabled, row.HasDetail, row.Detail, row.Tooltip, row.AccessibleName).ShouldBe((false, true, Problem, Problem, "Release, unavailable. " + Problem));
+    }
+
+    /// <summary>DQ-284 (LoopsAndStages): it was read, so its row has its count too.</summary>
+    [Fact]
+    public async Task A_workflow_that_can_never_start_says_why_with_its_step_count_and_cannot_be_chosen()
+    {
+        const string Why = "It has no agent step, so there is nothing to start with.";
+        AgentChoice never = new("tidy", null, AgentOrigin.Project, Why) { Kind = AgentChoiceKind.Workflow, Key = "workflow:tidy", Title = "Tidy up", StepCount = 1 };
+        _harness.World.Threads.Agents = [Assistant, never];
+        using NewThreadViewModel form = Create();
+
+        await _harness.Ui.RunAsync(() => OpenAsync(form));
+
+        PopoverItem row = _harness.Ui.Run(() => Row(form, "Tidy up"));
+        (row.IsEnabled, row.IsQuiet, row.Detail, row.Trailing).ShouldBe((false, true, Why, "1 step"));
     }
 
     [Fact]

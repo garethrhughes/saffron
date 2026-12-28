@@ -199,7 +199,7 @@ public sealed class OtherTreesTests : IDisposable
 
         GitPushOutcome outcome = await set.Tool.PushAsync(set.Place, destination, new PushOptions(RunHooks: true, HooksFacts.Outside), Token);
 
-        outcome.ShouldBe(new GitPushRefused(PushCodes.HooksChanged, Reason: null));
+        outcome.ShouldBe(new GitPushRefused(PushCodes.HooksChanged, Reason: null) { CanLeaveHooksOut = true });
         _sandbox.MarkersLeft().ShouldBeEmpty();
     }
 
@@ -224,7 +224,7 @@ public sealed class OtherTreesTests : IDisposable
 
         string? start = (await set.Tool.ReadHooksAsync(set.Place, Token)).Fingerprint;
         _sandbox.MarkerScript("planted", Path.Combine(scripts, "pre-commit"));
-        (await CommitAsync(set, new CommitOptions(RunHooks: true, start))).ShouldBe(new GitCommitRefused(CommitCodes.HooksChanged, Reason: null));
+        (await CommitAsync(set, new CommitOptions(RunHooks: true, start))).ShouldBe(new GitCommitRefused(CommitCodes.HooksChanged, Reason: null) { CanLeaveHooksOut = true });
         _sandbox.MarkerScript("hook", Path.Combine(scripts, "pre-commit"));
 
         (await CommitAsync(set, new CommitOptions(RunHooks: true, start))).ShouldBeOfType<GitCommitMade>();

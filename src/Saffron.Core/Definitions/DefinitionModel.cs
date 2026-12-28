@@ -110,13 +110,17 @@ public enum WorkflowListingState
 
     /// <summary>The file, or an agent it names, has a problem (AC-2).</summary>
     Problem,
+
+    /// <summary>It loads, and the start would refuse it whatever the task is (feature 0047, DQ-284).</summary>
+    NeverStarts,
 }
 
 /// <summary>A workflow as the chip's menu lists it. <see cref="File"/> is its file name without <c>.yml</c>; <see cref="Title"/> its <c>name:</c>, null when it did not parse.</summary>
 /// <param name="StepAgents">Each step's agent in order, a repeated agent each time, when it is ready; null otherwise (DQ-124).</param>
+/// <param name="StepCount">How many steps it has, when it could be read; 0 otherwise.</param>
 public sealed record WorkflowListing(
     string File, DefinitionRootKind Root, string? Title, string? Description, WorkflowListingState State, DefinitionProblem? Problem,
-    IReadOnlyList<string>? StepAgents = null, IReadOnlyList<string>? MissingCommands = null);
+    IReadOnlyList<string>? StepAgents = null, IReadOnlyList<string>? MissingCommands = null, int StepCount = 0);
 
 /// <summary>Whether an agent in the list can be chosen.</summary>
 public enum AgentListingState

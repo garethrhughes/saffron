@@ -67,6 +67,9 @@ public enum ButtonVariant
     /// <summary>A pill of the workflow strip: a step, which opens Stages at its latest execution (Main; StagesDetails).</summary>
     StripPill,
 
+    /// <summary>A raised button with the full radius: Jump to the end, and Waiting for you (TerminalDrawer).</summary>
+    RaisedPill,
+
     /// <summary>A row of a <see cref="Popover"/> list. One that can't be chosen dims its own words (WorkflowRows, DQ-124).</summary>
     PopoverRow,
 
@@ -120,6 +123,9 @@ public sealed class ContentButton : ContentView
 
     /// <summary>Space or Enter was pressed on the button, or an assistive technology activated it. The click comes a moment later, where the platform waits.</summary>
     public event EventHandler? KeyboardPressBegan;
+
+    /// <summary>A key press, or an assistive technology's, did nothing: <see cref="AcceptsKeyPress"/> said so.</summary>
+    public event EventHandler? KeyboardPressRefused;
 
     /// <summary>Called by the platform's native button, before <see cref="ActivateFromKeyboard"/>.</summary>
     public void BeginKeyboardPress()
@@ -293,6 +299,10 @@ public sealed class ContentButton : ContentView
         if (counts)
         {
             Run();
+        }
+        else
+        {
+            KeyboardPressRefused?.Invoke(this, EventArgs.Empty);
         }
     }
 

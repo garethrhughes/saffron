@@ -36,6 +36,7 @@ public sealed class RefusalCodeTests
     [InlineData(PushCodes.ProgramLeftOut, PushRefusal.ProgramLeftOut)]
     [InlineData(PushCodes.LfsAddressChanged, PushRefusal.LfsAddressChanged)]
     [InlineData(PushCodes.HooksChanged, PushRefusal.HooksChanged)]
+    [InlineData(PushCodes.HooksNotChanged, PushRefusal.HooksNotChanged)]
     public void A_push_git_was_not_run_for_keeps_its_reason(string code, PushRefusal reason)
     {
         ThreadEngine.PushRefusalOf(code).ShouldBe(reason);

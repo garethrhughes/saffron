@@ -272,7 +272,7 @@ public sealed partial class TerminalViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>"Send selection to thread" on lines of the user's shell (feature 0045, AC-18): exactly what the engine reads of what they see selected, as a chip; nothing is sent.</summary>
-    public void SendShellSelection(Func<Task<ShellSelectionText?>> read)
+    public void SendShellSelection(Func<Task<ShellSelectionText?>> read, ShellId? from = null)
     {
         ArgumentNullException.ThrowIfNull(read);
         Task<ShellSelectionText?> reading = read();
@@ -294,22 +294,22 @@ public sealed partial class TerminalViewModel : ObservableObject, IDisposable
             {
                 if (!_stopped.IsCancellationRequested)
                 {
-                    SendShellLines(lines);
+                    SendShellLines(lines, from);
                 }
             });
         }
     }
 
-    private void SendShellLines(ShellSelectionText? lines)
+    private void SendShellLines(ShellSelectionText? lines, ShellId? from)
     {
         if (lines is null)
         {
-            Shells.SelectionGone();
+            Shells.SelectionGone(from);
             return;
         }
 
         IsMaximised = false;
-        _attach(new MessageAttachment(string.Empty, lines.Text) { Source = AttachmentSource.Shell });
+        _attach(new MessageAttachment(string.Empty, lines.Text) { Source = AttachmentSource.Shell, ShownAs = Shells.LabelOf(from) is { } shell ? ShellSentences.SelectedIn(shell) : null });
         FocusMoves?.Invoke(TerminalFocus.Composer);
     }
 

@@ -1,20 +1,10 @@
 {
   "frame": "The token dialog at the minimum window (no frame)",
-  "note": "Feature 0036 (AC-3; DQ-253, provisional), on the changes-ws-done-pull-request-token fixture at 960 by 640: Open a pull request pressed as the fixture opens and refused for want of a token, so the token dialog asks for one: the box, its password field under the body with the four permissions, then Cancel and Save under the field ('below'). A REGRESSION GUARD, not a designer frame.",
+  "note": "Feature 0036 (AC-3; DQ-253, provisional), on the changes-ws-done-pull-request-token fixture at 960 by 640: Open a pull request pressed as the fixture opens and refused for want of a token, so the token dialog asks for one: the box, its password field under the body with the four permissions, then Cancel and Save under the field ('below'). A REGRESSION GUARD, not a designer frame. Pinned again for feature 0047, round B (the designer's answers of 2026-12-27): the four permissions are a list in a box, so the dialog is 480 wide and taller.",
   "elements": [
-    {
-      "id": "div:dialog"
-    },
-    {
-      "id": "input:dialog field"
-    },
-    {
-      "id": "button:dialog Cancel",
-      "below": "input:dialog field"
-    },
-    {
-      "id": "button:dialog Save",
-      "below": "input:dialog field"
-    }
+    {"id": "div:dialog"},
+    {"id": "input:dialog field"},
+    {"id": "button:dialog Cancel", "below": "input:dialog field"},
+    {"id": "button:dialog Save", "below": "input:dialog field"}
   ]
 }

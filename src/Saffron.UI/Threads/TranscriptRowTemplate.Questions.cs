@@ -19,9 +19,16 @@ public sealed partial class TranscriptRowTemplate
     public const string QuestionBodyId = "span:question-body";
     public const string QuestionFieldsId = "div:question-fields";
 
+    /// <summary>The design ids of what a blocked agent said (LoopsAndStages, DQ-236): the label, and the box with the words.</summary>
+    public const string SaidLabelId = "span:question-said";
+    public const string SaidBoxId = "div:question-said";
+
+    /// <summary>The design id of the rounds card's line after "Take over in the terminal" (TerminalMessages, DQ-411).</summary>
+    public const string TakenOverId = "span:taken-over";
+
     /// <summary>
     /// The rounds card (WsRounds) and the sign-off card (ThreadCards, DQ-10), in the approval card's shape: an accent
-    /// border, the diamond and title, the sentence, the shown fields as the returned block draws them, then the buttons
+    /// border, the diamond and title, what a blocked agent said, the sentence, the shown fields as the returned block draws them, then the buttons
     /// and, for the sign-off card, "The workflow is paused" at the right. A refused answer's reason sits on its own 12px
     /// line above the buttons. It never takes focus by itself; Tab reaches the card, then its buttons in the order drawn. Once answered,
     /// every button is disabled and the pressed one spins until the card goes.
@@ -31,12 +38,21 @@ public sealed partial class TranscriptRowTemplate
         private readonly Border _card;
         private readonly Label _title = new();
         private readonly Label _body = new();
+        private readonly ReadBox _said = new(SaidBoxId, Metrics.QuestionCard.SaidMostHeight);
+        private readonly VerticalStackLayout _saidPart;
         private readonly Border _fieldsBox;
         private readonly VerticalStackLayout _fields = new() { Spacing = 0 };
         private readonly Label _problem = new();
         private readonly Label _hint = new();
         private readonly StatusMark _mark;
         private readonly WrapRow _buttons;
+        private readonly Label _takenOver = new();
+        private readonly Grid _takenOverLine = new()
+        {
+            ColumnSpacing = Metrics.QuestionCard.TakenOverGap,
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)],
+            IsVisible = false,
+        };
         private readonly Label _filler = new() { HorizontalTextAlignment = TextAlignment.End, VerticalOptions = LayoutOptions.Center };
         private readonly List<(QuestionButton Button, View View, ActivityIndicator Spinner)> _drawn = [];
         private readonly CardWatch _watch;
@@ -67,6 +83,7 @@ public sealed partial class TranscriptRowTemplate
             _body.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
             DesignId.SetId(_body, QuestionBodyId);
 
+            _saidPart = SaidPart(_said);
             _fieldsBox = new Border
             {
                 StrokeThickness = Metrics.ReturnedBlock.Border,
@@ -89,14 +106,23 @@ public sealed partial class TranscriptRowTemplate
             _filler.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
             _buttons = new WrapRow { Spacing = Metrics.ApprovalCard.ButtonGap };
 
-            View[] questioned = [_body, _fieldsBox, _hint];
+            _takenOver.SetDynamicResource(StyleProperty, TextStyles.SaidWrap);
+            _takenOver.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
+            DesignId.SetId(_takenOver, TakenOverId);
+            Microsoft.Maui.Controls.Shapes.Path info = TranscriptIcon(IconPaths.Info, Metrics.QuestionCard.TakenOverIconSize, Metrics.QuestionCard.TakenOverIconStroke, "Color.TextSecondary");
+            info.VerticalOptions = LayoutOptions.Start;
+            info.Margin = Metrics.QuestionCard.TakenOverIconMargin;
+            _takenOverLine.Add(info, 0, 0);
+            _takenOverLine.Add(_takenOver, 1, 0);
+
+            View[] questioned = [_saidPart, _body, _fieldsBox, _hint];
             _watch = new CardWatch(this, () => questioned, _buttons);
             _card = new StopWithOthers();
             _held = new HeldLine(this, _watch, _card);
             _card.StrokeThickness = Metrics.ApprovalCard.Border;
             _card.StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.Radius };
             _card.Padding = Metrics.ApprovalCard.Padding;
-            _card.Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _body, _fieldsBox, _hint, _problem, _held, _buttons } };
+            _card.Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _saidPart, _body, _fieldsBox, _hint, _problem, _held, _buttons, _takenOverLine } };
             _card.SetDynamicResource(Border.StrokeProperty, "Color.Accent");
             _card.SetDynamicResource(BackgroundColorProperty, "Color.Surface");
             AutomationProperties.SetIsInAccessibleTree(_card, true);
@@ -137,6 +163,9 @@ public sealed partial class TranscriptRowTemplate
             _mark.Margin = row is GateCardRow ? Metrics.QuestionCard.GateMarkMargin : Metrics.ApprovalCard.MarkMargin;
             _hint.Text = (row as GateCardRow)?.Hint ?? string.Empty;
             _hint.IsVisible = row is GateCardRow { HasHint: true };
+            MarkedText? said = (row as RoundsCardRow)?.Said;
+            _said.Show(string.Empty, said ?? MarkedText.Empty, RunSentences.WhatItSaid, string.Empty, copy: null);
+            _saidPart.IsVisible = said is not null;
             _body.Text = row.Body;
             _body.IsVisible = row.HasBody;
             for (int index = 0; index < row.Fields.Count; index++)
@@ -154,10 +183,16 @@ public sealed partial class TranscriptRowTemplate
             _fieldsBox.IsVisible = row.Fields.Count > 0;
             foreach (QuestionButton button in row.Buttons)
             {
-                (View view, ActivityIndicator spinner) = Draw(button);
-                ((ContentButton)view).AcceptsPointerPress = row.Allows(button) ? row.AllowsPointerPress : row.AcceptsPointerPress;
-                ((ContentButton)view).AcceptsKeyPress = row.Allows(button) ? row.AllowsKeyPress : row.AcceptsKeyPress;
-                ((ContentButton)view).FocusGiven = row.Restart;
+                (ContentButton view, ActivityIndicator spinner) = Draw(button);
+                view.AcceptsPointerPress = row.Allows(button) ? row.AllowsPointerPress : row.AcceptsPointerPress;
+                view.AcceptsKeyPress = row.Allows(button) ? row.AllowsKeyPress : row.AcceptsKeyPress;
+                if (QuestionCardRow.GoesOn(button))
+                {
+                    view.AcceptsKeyPress = _watch.InView(view, view.AcceptsKeyPress);
+                    _watch.ShowsCard(view);
+                }
+
+                view.FocusGiven = row.Restart;
                 _drawn.Add((button, view, spinner));
                 _buttons.Children.Add(view);
             }
@@ -175,6 +210,24 @@ public sealed partial class TranscriptRowTemplate
 
             ShowPending(row);
             ShowHeld(row);
+            ShowTakenOver(row);
+        }
+
+        /// <summary>A blocked agent's own words under "What it said": in a box, in Geist Mono, so that they can't be taken for Saffron's (E-3), and scrolling in it when they are long, so that Saffron's sentence and the buttons stay near. A card is passed over by the thread's selection; they select by themselves.</summary>
+        private static VerticalStackLayout SaidPart(ReadBox said)
+        {
+            Label label = new() { Text = RunSentences.WhatItSaid };
+            label.SetDynamicResource(StyleProperty, TextStyles.Mono11);
+            label.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            DesignId.SetId(label, SaidLabelId);
+            return new VerticalStackLayout { Spacing = Metrics.QuestionCard.SaidGap, Children = { label, said } };
+        }
+
+        private void ShowTakenOver(QuestionCardRow row)
+        {
+            string? line = (row as RoundsCardRow)?.TakenOver;
+            _takenOver.Text = line ?? string.Empty;
+            _takenOverLine.IsVisible = line is not null;
         }
 
         // As the approval card does.
@@ -205,7 +258,7 @@ public sealed partial class TranscriptRowTemplate
             row.HeightChanged?.Invoke();
         }
 
-        private static (View View, ActivityIndicator Spinner) Draw(QuestionButton button)
+        private static (ContentButton View, ActivityIndicator Spinner) Draw(QuestionButton button)
         {
             ActivityIndicator spinner = Spinner();
             ContentButton drawn = button.Look switch
@@ -269,6 +322,11 @@ public sealed partial class TranscriptRowTemplate
             {
                 ShowPending(_row);
                 ShowHeld(_row);
+            }
+            else if (_row is not null && args.PropertyName == nameof(RoundsCardRow.TakenOver))
+            {
+                ShowTakenOver(_row);
+                _row.HeightChanged?.Invoke();
             }
         }
     }

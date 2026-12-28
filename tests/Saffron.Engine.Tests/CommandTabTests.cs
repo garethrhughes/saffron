@@ -152,6 +152,7 @@ public sealed class CommandTabTests : IAsyncDisposable
             await view.WaitForAsync(seen => seen.Approval is not null);
             CommandRun asked = RunOf(view);
             (asked.State, asked.ExitCode, asked.Actor, asked.ActorName).ShouldBe((CommandState.NotStarted, null, CommandActor.Assistant, null));
+            (asked.IsWhole, asked.HoldsCodes, asked.CanBeCopied).ShouldBe((true, true, false));
             asked.Text.ShouldBe(command.Replace("\u200b", "\\u{200B}", StringComparison.Ordinal));
 
             await AnswerAsync(thread, view);
@@ -339,6 +340,77 @@ public sealed class CommandTabTests : IAsyncDisposable
         RunOf(again).Text.ShouldBe(command);
     }
 
+    /// <summary>Feature 0048, AC-4a.1 to AC-4a.3: in a blob, over what is shown, with a hidden character, and one that only looks as if it had one.</summary>
+    [Theory]
+    [InlineData("y", BlobStore.InlineLimitBytes, true, false)]
+    [InlineData("\u200bend", 1, true, true)]
+    [InlineData("\\u{200B}end", 1, true, false)]
+    [InlineData("y", 70_000, false, false)]
+    public async Task Whether_a_commands_text_is_all_of_it_is_said_live_and_from_the_record(string end, int times, bool isWhole, bool holdsCodes)
+    {
+        (ThreadId thread, ThreadView view) = await StartAsync(Running("true # " + string.Concat(Enumerable.Repeat(end, times))));
+        CommandRun live;
+        await using (view)
+        {
+            await view.WaitForAsync(seen => seen.Approval is not null);
+            RunOf(view).CanBeCopied.ShouldBeFalse();
+            await AnswerAsync(thread, view);
+            await view.WaitForStateAsync(ThreadState.Done);
+            live = RunOf(view);
+            (live.IsWhole, live.HoldsCodes, live.CanBeCopied).ShouldBe((isWhole, holdsCodes, isWhole));
+        }
+
+        await _fixture.RestartAsync();
+        await using ThreadView again = _fixture.Observe(thread);
+        await again.WaitForAsync(seen => seen.ToolCalls.Count == 1);
+        RunOf(again).ShouldBe(live);
+    }
+
+    [Theory]
+    [InlineData("""json_set(payload_json, '$.input', '{"command":"tr', '$.input_truncated', json('true'))""")]
+    [InlineData("""json_set(payload_json, '$.input_truncated', json('true'))""")]
+    [InlineData("""json_set(payload_json, '$.input', '{"command":7}')""")]
+    [InlineData("json_set(payload_json, '$.input', 'not json')")]
+    [InlineData("json_remove(payload_json, '$.input')")]
+    public async Task A_command_whose_input_was_cut_damaged_or_lost_isnt_said_to_be_whole(string damage)
+    {
+        // AC-4a.1: what the row shows stands in for it, or a part of it.
+        (ThreadId thread, ThreadView view) = await StartAsync(Running("true"));
+        await using (view)
+        {
+            await AnswerAsync(thread, view);
+            await view.WaitForStateAsync(ThreadState.Done);
+            RunOf(view).CanBeCopied.ShouldBeTrue();
+        }
+
+        _fixture.Execute($"UPDATE event SET payload_json = {damage} WHERE kind = 'tool_call'");
+        await using ThreadView again = _fixture.Observe(thread);
+        await again.WaitForAsync(seen => seen.ToolCalls.Count == 1);
+        (RunOf(again).State, RunOf(again).IsWhole, RunOf(again).CanBeCopied).ShouldBe((CommandState.Exited, false, false));
+    }
+
+    [Fact]
+    public async Task A_command_whose_blob_was_cut_or_is_gone_isnt_said_to_be_whole()
+    {
+        (ThreadId thread, ThreadView view) = await StartAsync(Running("true # " + new string('y', BlobStore.InlineLimitBytes)));
+        await using (view)
+        {
+            await AnswerAsync(thread, view);
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        await SaidAsync("json_set(payload_json, '$.input_truncated', json('true'))");
+        await SaidAsync("json_set(payload_json, '$.input_truncated', json('false')), blob_ref = NULL");
+
+        async Task SaidAsync(string change)
+        {
+            _fixture.Execute($"UPDATE event SET payload_json = {change} WHERE kind = 'tool_call'");
+            await using ThreadView again = _fixture.Observe(thread);
+            await again.WaitForAsync(seen => seen.ToolCalls.Count == 1);
+            RunOf(again).IsWhole.ShouldBeFalse();
+        }
+    }
+
     [Fact]
     public async Task A_denied_command_never_started()
     {
@@ -348,6 +420,7 @@ public sealed class CommandTabTests : IAsyncDisposable
             await AnswerAsync(thread, view, ApprovalAnswer.Deny);
             await view.WaitForStateAsync(ThreadState.Done);
             StatesOf(view).Distinct().ShouldBe([CommandState.NotStarted]);
+            RunOf(view).CanBeCopied.ShouldBeFalse();
         }
 
         await using ThreadView again = _fixture.Observe(thread);
@@ -366,6 +439,7 @@ public sealed class CommandTabTests : IAsyncDisposable
             await AnswerAsync(thread, view);
             await view.WaitForStateAsync(ThreadState.Done);
             StatesOf(view).Distinct().ShouldBe([CommandState.NotStarted]);
+            RunOf(view).CanBeCopied.ShouldBeFalse();
         }
     }
 
@@ -843,7 +917,7 @@ public sealed class CommandTabTests : IAsyncDisposable
         await Threads.PauseAsync(thread, Token);
         await view.WaitForStateAsync(ThreadState.Stopped);
 
-        RunOf(view).ShouldBe(new CommandRun($"echo live-42; cat '{pipe}'", CommandState.Stopped, ExitCode: null, CommandActor.RunStep, "tests"));
+        RunOf(view).ShouldBe(new CommandRun($"echo live-42; cat '{pipe}'", CommandState.Stopped, ExitCode: null, CommandActor.RunStep, "tests") { IsWhole = true });
         (await Threads.ReadToolOutputAsync(thread, view.ToolCalls[0].Seq, Token))!.Lines.ShouldBe(["live-42"]);
 
         // A Retry runs it again, whole, and is given nothing of the first.

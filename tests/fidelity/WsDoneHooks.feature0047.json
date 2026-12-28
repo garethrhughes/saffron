@@ -1,0 +1,10 @@
+{
+  "frame": "A commit refused because the hooks changed (CommitMessages, a sheet)",
+  "note": "ADR 0075, amendment 8 (issue #72), on the changes-ws-done-hooks fixture: Commit pressed as the fixture opens and refused because the project's hooks changed. The refusal stands under the scrolling body and over the footer, whose filled button is still the ordinary commit. A REGRESSION GUARD, not a designer frame.",
+  "elements": [
+    {"id": "div:commit body"},
+    {"id": "div:commit refusal", "below": "div:commit body"},
+    {"id": "div:commit footer", "below": "div:commit refusal"},
+    {"id": "button:Commit primary", "below": "div:commit refusal"}
+  ]
+}

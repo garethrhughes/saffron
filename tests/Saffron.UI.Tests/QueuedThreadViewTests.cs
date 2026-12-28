@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Saffron.UI.Tests;
 
-/// <summary>Feature 0037, AC-13: an open queued thread shows that it is queued, why it waits, and Start now (DQ-264, provisional).</summary>
+/// <summary>Feature 0037, AC-13: an open queued thread shows that it is queued, why it waits, and Start now (DQ-264).</summary>
 public sealed class QueuedThreadViewTests : IDisposable
 {
     private static readonly ThreadId Id = new("t1");

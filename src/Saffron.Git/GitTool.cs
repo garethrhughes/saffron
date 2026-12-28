@@ -320,6 +320,7 @@ public sealed partial class GitTool : IGitTool
 
         IReadOnlyList<string>? drivers;
         bool removalRefused = false;
+        string? refusedSetting = null;
         bool filtersReach = false;
         bool settingsInProject = false;
         AgentTrees trees = TreesOf(worktree);
@@ -330,6 +331,7 @@ public sealed partial class GitTool : IGitTool
 
             // With the settings in the project a removal is done without git, so no hook is in its way.
             removalRefused = !settingsInProject && HooksReach(config, trees);
+            refusedSetting = removalRefused ? HookAtFault(config, trees) : null;
             filtersReach = !settingsInProject && FiltersReach(config, trees, ChangeFilters);
         }
         catch (GitOperationException)
@@ -383,7 +385,7 @@ public sealed partial class GitTool : IGitTool
             commits = ahead.Succeeded && int.TryParse(ahead.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int counted) ? counted : 0;
         }
 
-        return new WorktreeFacts(present, count, commits, RepositoryReachable: true, changesChecked, removalRefused) { FiltersReachTree = present && filtersReach, SettingsInProject = settingsInProject };
+        return new WorktreeFacts(present, count, commits, RepositoryReachable: true, changesChecked, removalRefused) { FiltersReachTree = present && filtersReach, SettingsInProject = settingsInProject, RefusedSetting = refusedSetting };
     }
 
     public async Task<GitOutcome> UnlockAsync(WorktreeRecord worktree, CancellationToken cancellationToken)
@@ -662,8 +664,8 @@ public sealed partial class GitTool : IGitTool
     {
         (ConfigFacts config, bool settingsInTree) = await ScanConfigAsync(git, scan, trees, cancellationToken).ConfigureAwait(false);
         return settingsInTree ? throw Fail("config_scan", WorktreeCodes.SettingsInProject)
-            : trees is not null && HooksReach(config, trees) ? throw Fail("config_scan", WorktreeCodes.HooksReachTree)
-            : trees is not null && filters is not null && FiltersReach(config, trees, filters) ? throw Fail("config_scan", WorktreeCodes.FiltersReachTree)
+            : trees is not null && HooksReach(config, trees) ? throw Fail("config_scan", WorktreeCodes.HooksReachTree, HookAtFault(config, trees))
+            : trees is not null && filters is not null && FiltersReach(config, trees, filters) ? throw Fail("config_scan", WorktreeCodes.FiltersReachTree, FilterAtFault(config, trees, filters))
             : config.LocalFilterDrivers;
     }
 
@@ -676,6 +678,19 @@ public sealed partial class GitTool : IGitTool
     private static bool HooksReach(ConfigFacts config, AgentTrees trees) =>
         config.RepositoryHasConfigHooks
         || trees.Checkouts.Prepend(trees.RunsIn).Any(folder => ConfigHooksRefused(config, runHooks: true, trees.At(folder)));
+
+    /// <summary>The name of the hook setting <see cref="HooksReach"/> refused, to show the user; null when none can be named. It decides nothing.</summary>
+    private static string? HookAtFault(ConfigFacts config, AgentTrees trees) =>
+        (config.HookPrograms.FirstOrDefault(GitConfigScan.IsRepositorys)
+            ?? config.HookPrograms.FirstOrDefault(entry => Reaches(entry, trees, WorkTreeReach.CommandReaches))) is { } hook ? SettingShown(hook.Key) : null;
+
+    /// <summary>As <see cref="HookAtFault"/>, for what <see cref="FiltersReach"/> refused.</summary>
+    private static string? FilterAtFault(ConfigFacts config, AgentTrees trees, string[] variables)
+    {
+        ConfigEntry? filter = config.FilterPrograms.FirstOrDefault(entry => Runs(entry, config, variables) && Reaches(entry, trees, WorkTreeReach.FilterReaches))
+            ?? config.ServerPrograms.FirstOrDefault(entry => Reaches(entry, trees, ServerProgramReaches));
+        return filter is null ? null : SettingShown(filter.Key);
+    }
 
     /// <summary>What a checkout runs over the files it writes.</summary>
     private static readonly string[] CheckoutFilters = ["smudge", "process"];
@@ -693,8 +708,10 @@ public sealed partial class GitTool : IGitTool
         ConfigEntry[] run = [.. config.FilterPrograms.Where(entry => Runs(entry, config, variables))];
         return run.Any(entry => Reaches(entry, trees, WorkTreeReach.FilterReaches))
             || (run.Length > 0 && ReferenceEquals(variables, CheckoutFilters)
-                && config.ServerPrograms.Any(entry => Reaches(entry, trees, (value, at) => WorkTreeReach.ProgramReaches(value, at) || FolderSearch.TakesCode(value))));
+                && config.ServerPrograms.Any(entry => Reaches(entry, trees, ServerProgramReaches)));
     }
+
+    private static bool ServerProgramReaches(string value, AgentTrees trees) => WorkTreeReach.ProgramReaches(value, trees) || FolderSearch.TakesCode(value);
 
     private static bool Reaches(ConfigEntry entry, AgentTrees trees, Func<string, AgentTrees, bool> valueReaches) =>
         trees.Checkouts.Prepend(trees.RunsIn).Any(folder => valueReaches(entry.Value!, trees.At(folder)));
@@ -806,10 +823,10 @@ public sealed partial class GitTool : IGitTool
         }
     }
 
-    private GitOperationException Fail(string verb, string code)
+    private GitOperationException Fail(string verb, string code, string? setting = null)
     {
         GitRunner.Failed(_logger, verb, code);
-        return new GitOperationException(code);
+        return new GitOperationException(code) { Setting = setting };
     }
 
     [LoggerMessage(EventId = 6023, Level = LogLevel.Information, Message = "Git worktree kept after a merge: {Reason}, lock kept {Locked}")]

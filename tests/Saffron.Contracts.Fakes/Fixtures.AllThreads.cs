@@ -31,6 +31,7 @@ public static partial class Fixtures
     public static readonly ThreadId PrintOrderThread = new("fixture-print-order");
     public static readonly ThreadId PausedThread = new("fixture-paused");
     public static readonly ThreadId WaitingThread = new("fixture-waiting");
+    public static readonly ThreadId StoppedThread = new("fixture-stopped");
 
     /// <summary>12:00 on the day the frames were exported; each row's latest activity is some minutes before it.</summary>
     private static readonly DateTimeOffset AllThreadsNoon = new(2026, 11, 30, 12, 0, 0, TimeSpan.Zero);
@@ -77,7 +78,7 @@ public static partial class Fixtures
         return world;
     }
 
-    /// <summary>The queued thread and an older one are from the last run, and paused; the third was started in this one.</summary>
+    /// <summary>The queued thread and an older one are from the last run, and paused; the third was started in this one. The user stopped a fourth.</summary>
     private static FakeWorld WithPausedThreads(TimeProvider? time)
     {
         FakeWorld world = WithAllThreads(time);
@@ -87,6 +88,9 @@ public static partial class Fixtures
             queued,
             queued with { Id = PausedThread, Title = "Sort the export menu by last use", ProjectId = ProjectNotes, LatestActivity = AllThreadsNoon.AddMinutes(-15) },
             queued with { Id = WaitingThread, Title = "Plan the autumn issue", ProjectId = null, LatestActivity = AllThreadsNoon.AddMinutes(-1), QueueBlock = SendBlock.None },
+
+            // Not queued: the user stopped it, so it is under Done with the square (feature 0047, DQ-261).
+            new(StoppedThread, "Rename the export menu", ProjectNotes, ThreadState.Stopped, ThreadStateReason.None, AllThreadsNoon.AddMinutes(-50), new AllThreadsStep(1, "developer"), StoppedByUser: true),
         ];
         foreach (AllThreadsRow row in rows)
         {

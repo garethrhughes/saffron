@@ -17,7 +17,7 @@ internal static class ReplyText
     /// <param name="codeSize">The size of code among the words.</param>
     public static void Show(Label label, IReadOnlyList<TextSpan> spans, bool canPress, double codeSize = Metrics.Transcript.InlineCodeSize)
     {
-        IReadOnlyList<TextSpan> shown = canPress ? spans : WithAddresses(spans);
+        IReadOnlyList<TextSpan> shown = Shown(spans, canPress);
         if (shown.All(span => span.Style == SpanStyle.None && (span.Link is null || !canPress)))
         {
             label.FormattedText = null;
@@ -33,6 +33,12 @@ internal static class ReplyText
 
         label.FormattedText = formatted;
     }
+
+    /// <summary>What <see cref="Show"/> puts on a label: with its links' addresses where they can't be pressed.</summary>
+    public static IReadOnlyList<TextSpan> Shown(IReadOnlyList<TextSpan> spans, bool canPress) => canPress ? spans : WithAddresses(spans);
+
+    /// <summary>The box of a task in a list.</summary>
+    public static string Box(bool isDone) => isDone ? "☑" : "☐";
 
     /// <summary>Nothing of a reply is kept in a label that shows none of it.</summary>
     public static void Clear(Label label)

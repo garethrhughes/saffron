@@ -13,7 +13,7 @@ namespace Saffron.UI.Settings;
 /// </summary>
 public sealed partial class GeneralSettingsViewModel(IRunSettings settings, IUiDispatcher ui) : ObservableObject
 {
-    // Provisional wording (DQ-267), as the Providers page's lists say it.
+    // As the Providers page's lists say it.
     private const string CouldNotRead = "Couldn't read these settings.";
     private const string CouldNotSave = "Couldn't save the change.";
 
@@ -31,11 +31,11 @@ public sealed partial class GeneralSettingsViewModel(IRunSettings settings, IUiD
 
     public string CapDetail { get; } = "Threads over the limit wait in Queued, oldest first.";
 
-    public string NotifyLabel { get; } = "WHEN A THREAD NEEDS YOU";
+    public string NotifyLabel { get; } = "NOTIFICATIONS";
 
     public string NotifyTitle { get; } = "Send a notification";
 
-    public string NotifyDetail { get; } = "Only when Saffron's window isn't focused. It never includes what the agent said.";
+    public string NotifyDetail { get; } = "When a thread needs you, finishes or fails, while Saffron's window isn't focused. It never includes what the agent said.";
 
     /// <summary>The settings as drawn; null until the engine has answered, when nothing can be pressed.</summary>
     [ObservableProperty]

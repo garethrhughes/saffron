@@ -39,6 +39,9 @@ public sealed class FakeThreadService : IThreadService
     /// <summary>Why a start is refused. <see cref="SendBlock.None"/> lets it through.</summary>
     public SendBlock StartBlock { get; set; } = SendBlock.None;
 
+    /// <summary>With <see cref="StartBlock"/>: the git setting it names.</summary>
+    public string? StartSetting { get; set; }
+
     /// <summary>The composer a started thread gets.</summary>
     public ComposerState StartedComposer { get; set; } = new(SendBlock.None, []);
 
@@ -185,7 +188,7 @@ public sealed class FakeThreadService : IThreadService
             _starts.Add(new StartCall(source, text));
             if (StartBlock != SendBlock.None)
             {
-                return Task.FromResult<StartThreadResult>(new ThreadRefused(StartBlock));
+                return Task.FromResult<StartThreadResult>(new ThreadRefused(StartBlock) { Setting = StartSetting });
             }
 
             ThreadId id = new($"fake-{++_nextId:D4}");
@@ -1029,7 +1032,20 @@ public sealed class FakeThreadService : IThreadService
     /// <summary>The app is closing: a page of older rows is cancelled, as the engine's store does to every read then.</summary>
     public bool IsClosing { get; set; }
 
-    public Task<ThreadPage> ReadOlderAsync(ThreadId thread, long beforeSeq, int count, CancellationToken cancellationToken)
+    /// <summary>Done before a page of older rows is read, given the row it ends before: a test holds the read here, or has it fail.</summary>
+    public Func<long, Task>? ReadingOlder { get; set; }
+
+    public async Task<ThreadPage> ReadOlderAsync(ThreadId thread, long beforeSeq, int count, CancellationToken cancellationToken)
+    {
+        if (ReadingOlder is { } reading)
+        {
+            await reading(beforeSeq).ConfigureAwait(false);
+        }
+
+        return await OlderPageAsync(thread, beforeSeq, count).ConfigureAwait(false);
+    }
+
+    private Task<ThreadPage> OlderPageAsync(ThreadId thread, long beforeSeq, int count)
     {
         lock (_gate)
         {

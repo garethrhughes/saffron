@@ -191,6 +191,39 @@ public sealed class TestKeyboard : IKeyboardService
         });
     }
 
+    private readonly List<(KeyChord Chord, Func<bool> Handler)> _first = [];
+    private readonly List<Action> _shiftUp = [];
+
+    public IDisposable RegisterFirst(KeyChord chord, Func<bool> handler)
+    {
+        (KeyChord, Func<bool>) entry = (chord, handler);
+        lock (_gate)
+        {
+            _first.Add(entry);
+        }
+
+        return new Registration(() =>
+        {
+            lock (_gate)
+            {
+                _first.Remove(entry);
+            }
+        });
+    }
+
+    public void WhenShiftIsUp(Action released) => _shiftUp.Add(released);
+
+    /// <summary>The user lets go of Shift.</summary>
+    public void ReleaseShift()
+    {
+        Action[] waiting = [.. _shiftUp];
+        _shiftUp.Clear();
+        foreach (Action released in waiting)
+        {
+            released();
+        }
+    }
+
     /// <summary>What <see cref="Press"/> is from now on: a key pressed, or one still held.</summary>
     public bool IsRepeat { get; set; }
 
@@ -268,7 +301,11 @@ public sealed class TestKeyboard : IKeyboardService
         Func<bool>[] handlers;
         lock (_gate)
         {
-            handlers = [.. _handlers.Where(entry => entry.Chord == chord).Select(entry => entry.Handler).Reverse()];
+            handlers =
+            [
+                .. _first.Where(entry => entry.Chord == chord).Select(entry => entry.Handler).Reverse(),
+                .. _handlers.Where(entry => entry.Chord == chord).Select(entry => entry.Handler).Reverse(),
+            ];
         }
 
         return handlers.Any(handler => handler());

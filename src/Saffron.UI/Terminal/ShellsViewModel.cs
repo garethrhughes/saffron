@@ -35,6 +35,9 @@ public sealed class ShellPlaces
     /// <summary>The shell last seen in the open drawer.</summary>
     internal ShellId? LastSeen { get; set; }
 
+    /// <summary>"Take over in the terminal" opened or showed a shell, and one has run ever since.</summary>
+    internal bool TakenOver { get; set; }
+
     /// <summary>The Changes panel has said that the user's own changes show there too (AC-21).</summary>
     internal bool ChangesNoted { get; set; }
 }
@@ -59,6 +62,9 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
 
     // Where the keys were as the user pressed for it, or where the closing of its question put them back: only from there does the shell get them.
     private object? _keysWere;
+
+    // The shell that "Take over in the terminal" opened, until its tab is there.
+    private ShellId? _takenBy;
 
     // The shell with a command on its prompt, until its tab is there to hold back a Return.
     private ShellId? _placed;
@@ -119,19 +125,19 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     /// <summary>Where the keys are now, for the view to say: the shell or the message they are typed in, or null. What the user waited for doesn't take them from where they went on typing.</summary>
     public Func<object?>? KeysAreIn { get; set; }
 
-    /// <summary>What Saffron has to say of the shells, over the terminals; empty for nothing. Never a question, and it takes no keys.</summary>
+    /// <summary>What Saffron has to say of the shells; null for nothing. Never a question, and it takes no keys.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasNotice))]
-    public partial string Notice { get; private set; } = string.Empty;
+    public partial ShellNotice? Said { get; private set; }
 
-    public bool HasNotice => Notice.Length > 0;
+    public string Notice => Said?.Text ?? string.Empty;
 
-    /// <summary>The command that couldn't be put on a prompt, for Copy.</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(OffersCopy))]
-    private partial string? Uncopied { get; set; }
+    public bool HasNotice => Said is not null;
 
-    public bool OffersCopy => Uncopied is not null;
+    public bool OffersCopy => Said?.Copy is not null;
+
+    /// <summary>Where it stands: over the shell it is about, and with that one out of view at the place that is active.</summary>
+    public DrawerPane NoticePlace =>
+        Said?.Shell is not { } shell ? (ShowsCommands ? DrawerPane.Right : Active) : Left?.Id == shell ? DrawerPane.Left : Right?.Id == shell ? DrawerPane.Right : Active;
 
     /// <summary>A shell was opened in the thread since Saffron started.</summary>
     [ObservableProperty]
@@ -154,10 +160,19 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     /// <summary>Two tabs are side by side.</summary>
     public bool IsSplitShown => _places.IsSplit && FitsSplit;
 
-    /// <summary>Split is offered: there is a shell, and another tab to be beside it.</summary>
-    public bool OffersSplit => FitsSplit && Tabs.Count > 0 && Tabs.Count + (_hasCommands ? 1 : 0) > 1;
+    /// <summary>Split is in the bar.</summary>
+    public bool ShowsSplit => IsSupported && FitsSplit;
 
-    public string SplitName => IsSplitShown ? ShellSentences.SplitOn : ShellSentences.Split;
+    /// <summary>Split can be pressed: there is a shell (DQ-403). Beside one with nothing else in the drawer, the other place offers to open another.</summary>
+    public bool OffersSplit => FitsSplit && Tabs.Count > 0;
+
+    /// <summary>Why it can't be; empty when it can.</summary>
+    public string SplitTooltip => OffersSplit ? string.Empty : ShellSentences.SplitNeedsShell;
+
+    public string SplitName => IsSplitShown ? ShellSentences.SplitOn : OffersSplit ? ShellSentences.Split : $"{ShellSentences.Split}. {ShellSentences.SplitNeedsShell}";
+
+    /// <summary>A shell has run since "Take over in the terminal" opened or showed one (DQ-411).</summary>
+    public bool IsTakenOver => _places.TakenOver && Tabs.Any(tab => tab.Tab.IsRunning);
 
     /// <summary>What a shell's menu offers.</summary>
     [ObservableProperty]
@@ -178,15 +193,24 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         _tabs?.Dispose();
     }
 
-    /// <summary>A shell's menu (AC-13): Copy with a selection, Paste and Select all.</summary>
-    public void OpenMenu(Action? copy, Action? paste, Action selectAll)
+    /// <summary>A key held down since an earlier press.</summary>
+    internal bool IsKeyHeld => _services.Keyboard.IsRepeat;
+
+    /// <summary>The window's frames, for what is placed once it has been laid out.</summary>
+    internal IPressTiming Frames => _services.Keyboard;
+
+    /// <summary>Holds back a press of the pointer that wasn't for what is there now.</summary>
+    internal CardPointerGuard NewGuard() => new(_services.Time, _services.Keyboard);
+
+    /// <summary>A shell's menu (AC-13; DQ-400), always with the same items; one that is null has nothing to act on and is dimmed.</summary>
+    public void OpenMenu(Action? copy, Action? paste, Action? selectAll, Action? send)
     {
-        ArgumentNullException.ThrowIfNull(selectAll);
         Menu =
         [
-            .. copy is null ? Array.Empty<PopupMenuItem>() : [Item(ShellSentences.Copy, copy)],
-            .. paste is null ? Array.Empty<PopupMenuItem>() : [Item(ShellSentences.Paste, paste)],
+            Item(ShellSentences.Copy, copy, _services.Keyboard.Describe(ShellKeys.CopyChord)),
+            Item(ShellSentences.Paste, paste, _services.Keyboard.Describe(ShellKeys.PasteChord)),
             Item(ShellSentences.SelectAll, selectAll),
+            Item(TerminalSentences.SendSelection, send) with { StartsGroup = true },
         ];
         IsMenuOpen = true;
         _menuEscape ??= _services.Keyboard.Register(new KeyChord(KeyModifiers.None, KeyNames.Escape), () =>
@@ -195,12 +219,16 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
             return true;
         });
 
-        PopupMenuItem Item(string text, Action act) => new(text, new RelayCommand(() =>
+        PopupMenuItem Item(string text, Action? act, string? keys = null) => new(text, new RelayCommand(() =>
         {
             // First: it says where the keyboard goes before the row that has it is gone.
-            act();
+            act?.Invoke();
             HideMenu();
-        }));
+        }))
+        {
+            Keys = keys,
+            IsEnabled = act is not null,
+        };
     }
 
     [RelayCommand]
@@ -233,6 +261,12 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     {
         if (_hasCommands != has || (known && !_commandsAreKnown))
         {
+            // The last command's tab was closed: the shell beside it is alone again.
+            if (_hasCommands && !has && _places is { IsSplit: true, Right: null })
+            {
+                Unsplit();
+            }
+
             (_hasCommands, _commandsAreKnown) = (has, _commandsAreKnown || known);
             Arrange();
         }
@@ -249,11 +283,13 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
 
     /// <summary>"+", or "Open a shell".</summary>
     [RelayCommand]
-    public void Open()
+    public void Open() => Open(takesOver: false);
+
+    private void Open(bool takesOver)
     {
         if (_shells is { } shells)
         {
-            Ask(() => OpenAsync(shells));
+            Ask(() => OpenAsync(shells, takesOver));
         }
     }
 
@@ -262,13 +298,31 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     {
         if (LastRunning() is { } shell)
         {
+            _takenBy = shell.Id;
+            NoteTakenOver();
             Show(shell.Id);
             KeysAsked?.Invoke();
         }
         else
         {
-            Open();
+            Open(takesOver: true);
         }
+    }
+
+    // What the rounds card says is true only while a shell runs: it isn't said again of one opened by hand later.
+    private void NoteTakenOver()
+    {
+        if (Find(_takenBy) is not null)
+        {
+            (_places.TakenOver, _takenBy) = (true, null);
+        }
+
+        if (_isLoaded && !Tabs.Any(tab => tab.Tab.IsRunning))
+        {
+            _places.TakenOver = false;
+        }
+
+        OnPropertyChanged(nameof(IsTakenOver));
     }
 
     /// <summary>Ctrl+` from elsewhere (AC-10): the shell in view, else the one seen last. False when the thread has none.</summary>
@@ -334,7 +388,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         {
             if (_places.Active == DrawerPane.Left)
             {
-                _places.Right = _hasCommands ? null : Tabs.Last(tab => tab.Id != _places.Left).Id;
+                _places.Right = _hasCommands ? null : Tabs.LastOrDefault(tab => tab.Id != _places.Left)?.Id;
             }
             else
             {
@@ -433,7 +487,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
                     if (await OnUiAsync(() => Find(asks.Shell) is { IsLost: true }).ConfigureAwait(false))
                     {
                         // Lost while the user read: nobody would see what is put there.
-                        Post(() => Say(ShellSentences.Lost));
+                        Post(() => Say(ShellSentences.Lost, warns: true, asks.Shell));
                         return;
                     }
 
@@ -453,7 +507,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
                 case RunAgainRefused refused:
                     Post(() =>
                     {
-                        Say(ShellSentences.Refused(refused), refused.Copy);
+                        Say(ShellSentences.Refused(refused), refused is { Reason: RunAgainRefusal.NoShell } && ShellSentences.Warns(refused.NoShell ?? ShellRefusal.StartFailed), refused.Opened, refused.Copy);
                         if (refused.Opened is { } opened)
                         {
                             ShowAsked(opened, givesKeys: false);
@@ -468,7 +522,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public void CopyRefused()
     {
-        if (Uncopied is { } text && _services.Clipboard is { } clipboard)
+        if (Said?.Copy is { } text && _services.Clipboard is { } clipboard)
         {
             clipboard.SetText(text);
             Say(string.Empty);
@@ -485,7 +539,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         ArgumentNullException.ThrowIfNull(yes);
         if (_services.Dialogs.Current is not null)
         {
-            Say(ShellSentences.PasteOverQuestion);
+            Say(ShellSentences.PasteOverQuestion, at: shell);
             return;
         }
 
@@ -504,16 +558,16 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Nothing was pasted, and why; null when the program that has the clipboard didn't answer.</summary>
-    public void PasteRefused(ShellPasteRefusal? reason, bool droppedTyping)
+    public void PasteRefused(ShellId shell, ShellPasteRefusal? reason, bool droppedTyping)
     {
         string why = reason is { } known ? ShellSentences.Refused(known) : ShellSentences.ClipboardSilent;
-        Say(!droppedTyping ? why : why.Length == 0 ? ShellSentences.TypingDropped : $"{why} {ShellSentences.TypingDropped}");
+        Say(!droppedTyping ? why : why.Length == 0 ? ShellSentences.TypingDropped : $"{why} {ShellSentences.TypingDropped}", at: shell);
     }
 
     /// <summary>The selection was no longer what the user saw.</summary>
-    internal void SelectionGone() => Say(ShellSentences.SelectionGone);
+    internal void SelectionGone(ShellId? shell) => Say(ShellSentences.SelectionGone, at: shell);
 
-    private async Task OpenAsync(IUserShells shells)
+    private async Task OpenAsync(IUserShells shells, bool takesOver)
     {
         ShellFolderAnswer? answer = null;
         while (true)
@@ -521,7 +575,12 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
             switch (await shells.OpenAsync(new ShellOpenRequest(_thread, Room, answer), _stopped).ConfigureAwait(false))
             {
                 case ShellOpened opened:
-                    Post(() => ShowAsked(opened.Shell));
+                    Post(() =>
+                    {
+                        _takenBy = takesOver ? opened.Shell : null;
+                        NoteTakenOver();
+                        ShowAsked(opened.Shell);
+                    });
                     return;
 
                 case ShellFolderAsks asks:
@@ -534,7 +593,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
                     break;
 
                 case ShellRefused refused:
-                    Post(() => Say(ShellSentences.Refused(refused.Reason)));
+                    Post(() => Say(ShellSentences.Refused(refused.Reason), ShellSentences.Warns(refused.Reason)));
                     return;
             }
         }
@@ -626,7 +685,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         catch (Exception)
 #pragma warning restore CA1031
         {
-            Post(() => Say(ShellSentences.Failed));
+            Post(() => Say(ShellSentences.Failed, warns: true));
         }
     });
 
@@ -639,7 +698,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         }
         else
         {
-            Say(sentence);
+            Say(sentence, warns: true);
         }
     });
 
@@ -658,11 +717,12 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         return done.Task;
     }
 
-    private void Say(string notice, string? copy = null)
-    {
-        Uncopied = copy;
-        Notice = notice;
-    }
+    /// <param name="at">The shell it is about; without one it is about what the user did in the place that is active, and stays there.</param>
+    private void Say(string notice, bool warns = false, ShellId? at = null, string? copy = null) =>
+        Said = notice.Length == 0 ? null : new ShellNotice(notice, warns, at ?? (Active == DrawerPane.Right ? Right : Left)?.Id, copy);
+
+    /// <summary>"Shell 1"; null when its tab is gone.</summary>
+    internal string? LabelOf(ShellId? shell) => Find(shell)?.Label;
 
     private string NameOf(ShellId shell) => Find(shell)?.Label ?? ShellSentences.YourShell;
 
@@ -704,9 +764,9 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         {
             _places.Active = _places.Left == shell ? DrawerPane.Left : DrawerPane.Right;
         }
-        else if (IsSplitShown && _places.Active == DrawerPane.Right)
+        else if (IsSplitShown && (_places.Active == DrawerPane.Right || (_places.Right is null && !_hasCommands)))
         {
-            _places.Right = shell;
+            (_places.Right, _places.Active) = (shell, DrawerPane.Right);
         }
         else
         {
@@ -754,6 +814,8 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         {
             ShowAsked(due);
         }
+
+        NoteTakenOver();
     }
 
     // A tab in view goes: in Split the other one stays, alone; else the one beside it is shown.
@@ -783,7 +845,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         {
             _places.Left = Find(_places.Left)?.Id;
             _places.Right = Find(_places.Right)?.Id;
-            if (_places.IsSplit && (_places.Left is null || (_places.Right is null && !_hasCommands)))
+            if (_places.IsSplit && _places.Left is null)
             {
                 Unsplit();
             }
@@ -795,7 +857,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
 
             if (_places.Active == DrawerPane.Right && _places.Right is null && !_hasCommands && Tabs.Count > 0)
             {
-                (_places.Left, _places.Active) = ((Find(_places.LastSeen) ?? Tabs[^1]).Id, DrawerPane.Left);
+                (_places.Left, _places.Active) = ((Find(_places.IsSplit ? _places.Left : _places.LastSeen) ?? Tabs[^1]).Id, DrawerPane.Left);
             }
         }
 
@@ -805,7 +867,9 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         }
 
         NoteSeen();
+        OnPropertyChanged(nameof(ShowsSplit));
         OnPropertyChanged(nameof(OffersSplit));
+        OnPropertyChanged(nameof(SplitTooltip));
         OnPropertyChanged(nameof(IsSplitShown));
         OnPropertyChanged(nameof(SplitName));
         Arranged?.Invoke();

@@ -140,7 +140,7 @@
                         c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
                         Command="{Binding RunAgainCommand}" IsVisible="{Binding OffersRunAgain}"
                         VerticalOptions="Center" />
-                <!-- Feature 0037, AC-13 (DQ-264, provisional): a queued thread takes no message; this begins it now. -->
+                <!-- Feature 0037, AC-13 (DQ-264): a queued thread takes no message; this begins it now. -->
                 <c:ContentButton x:Name="StartNow" Variant="Raised" d:DesignId.Id="button:Start now" SemanticProperties.Description="{Binding StartNowText}"
                                  Command="{Binding StartNowCommand}" IsVisible="{Binding OffersStartNow}" VerticalOptions="Center">
                     <Border StrokeThickness="{x:Static d:Metrics+TextButton.Border}" Stroke="{DynamicResource Color.BorderColor}"
@@ -152,7 +152,7 @@
                                AutomationProperties.IsInAccessibleTree="False" />
                     </Border>
                 </c:ContentButton>
-                <!-- Feature 0037, AC-18 (DQ-269, provisional): it was queued when Saffron last closed; this lets every such thread go. -->
+                <!-- Feature 0037, AC-18 (DQ-269): it was queued when Saffron last closed; this lets every such thread go. -->
                 <c:ContentButton x:Name="ResumeQueue" Variant="Raised" d:DesignId.Id="button:Resume queue" SemanticProperties.Description="{Binding ResumeQueueText}"
                                  Command="{Binding ResumeQueueCommand}" IsVisible="{Binding OffersResumeQueue}" VerticalOptions="Center">
                     <Border StrokeThickness="{x:Static d:Metrics+TextButton.Border}" Stroke="{DynamicResource Color.BorderColor}"
@@ -231,7 +231,7 @@
                     <c:FormScroll x:Name="AttachedScroll" Orientation="Vertical" IsVisible="{Binding HasAttachments}" Margin="{x:Static t:ComposerView.AttachedMargin}">
                         <FlexLayout x:Name="Attached" Wrap="Wrap" Direction="Row" AlignItems="Start" BindableLayout.ItemsSource="{Binding Attachments}" />
                     </c:FormScroll>
-                    <!-- Feature 0045, AC-18a (PLACEHOLDER): lines of the user's shell can hold anything. Saffron doesn't look, and doesn't say that it does. -->
+                    <!-- Feature 0045, AC-18a: lines of the user's shell can hold anything. Saffron doesn't look, and doesn't say that it does. -->
                     <Label Text="{Binding ShellNote}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}"
                            IsVisible="{Binding HasShellNote}" d:DesignId.Id="span:shell-note" />
                     <Grid>

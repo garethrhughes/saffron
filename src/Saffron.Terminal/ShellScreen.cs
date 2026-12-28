@@ -242,6 +242,27 @@ internal sealed class ShellScreen : IDisposable
         }
     }
 
+    /// <summary>A page of the view, one line of the last still in it; or the oldest line, or the end.</summary>
+    public void Scroll(ShellKeyName key)
+    {
+        int page = Math.Max(1, Size.Rows - 1);
+        switch (key)
+        {
+            case ShellKeyName.PageUp:
+                ScrollBy(-page);
+                break;
+            case ShellKeyName.PageDown:
+                ScrollBy(page);
+                break;
+            case ShellKeyName.Home:
+                ScrollTo(FirstLine);
+                break;
+            case ShellKeyName.End:
+                ScrollToEnd();
+                break;
+        }
+    }
+
     public void ScrollToEnd() => ScrollTo(long.MaxValue);
 
     public void Select(ShellPoint at, ShellSelectionUnit unit) => Selecting(() => _selections.Begin(at, unit));

@@ -231,6 +231,21 @@ public sealed class AnswerThrewTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_message_not_saved_leaves_a_thread_the_user_stopped_as_stopped_by_them()
+    {
+        // Feature 0047, DQ-261: All threads would list it under Needs you until Saffron was opened again.
+        await StartAsync();
+        Fixture.Provider.Enqueue(new FakeTurn().Session().Emit(new TurnFailed(RunErrorKind.ProviderError, Retryable: true, RetryAfter: null, "fake_failure")));
+        ThreadId thread = await Fixture.RunThreadAsync("One", ThreadState.Failed);
+        await Threads.StopAsync(thread, Token);
+        ThrowNext(HandedOver);
+
+        (await Threads.SendAsync(thread, "Again", Token)).ShouldBe(SendBlock.NotSaved);
+
+        await AllThreadsRows.SaysWhoStoppedItAsync(Fixture, thread, byUser: true, Token);
+    }
+
+    [Fact]
     public async Task A_message_whose_write_ends_with_an_exception_fails_the_thread_with_retry()
     {
         // The message is shown at once, so the turn ends failed, as it does when the store itself refuses it.

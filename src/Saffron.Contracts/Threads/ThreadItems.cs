@@ -193,6 +193,9 @@ public sealed record CommitItem(long Seq, string ShortCommit, string FirstLine, 
 {
     /// <summary>Which steps ran on what was committed (AC-7; proposal 0003, C); empty for a commit recorded before it was kept.</summary>
     public IReadOnlyList<Commits.StepRan> Steps { get; init; } = [];
+
+    /// <summary>The user pressed "Commit without hooks" (ADR 0075, amendment 8).</summary>
+    public bool WithoutHooks { get; init; }
 }
 
 /// <summary>
@@ -205,7 +208,11 @@ public sealed record CommitItem(long Seq, string ShortCommit, string FirstLine, 
 /// <param name="ShortCommit">The commit's first 7 characters.</param>
 /// <param name="HooksRan">The user's <c>pre-push</c> hooks were allowed to run.</param>
 /// <param name="SetUpstream">The push set the branch's upstream (its first push).</param>
-public sealed record PushItem(long Seq, string Remote, string Branch, string Destination, string ShortCommit, bool HooksRan, bool SetUpstream, DateTimeOffset At) : ThreadItem(Seq);
+public sealed record PushItem(long Seq, string Remote, string Branch, string Destination, string ShortCommit, bool HooksRan, bool SetUpstream, DateTimeOffset At) : ThreadItem(Seq)
+{
+    /// <summary>The user pressed "Push without hooks" (ADR 0075, amendment 8).</summary>
+    public bool WithoutHooks { get; init; }
+}
 
 /// <summary>
 /// A pull request the thread opened, or took as its own because it was already open (feature 0036, AC-8; DQ-255: "Opened pull request
@@ -604,10 +611,10 @@ public sealed record RoundsCard(long RequestSeq, int Rounds, string? Agent)
     public LoopEndReason Reason { get; init; }
 
     /// <summary>
-    /// What the blocked agent said (<see cref="LoopEndReason.Blocked"/>), cleaned of hidden characters and at most 2,000
+    /// What the blocked agent said (<see cref="LoopEndReason.Blocked"/>), its hidden characters as codes, its long gaps folded and at most 2,000
     /// characters; shown as data, never as Saffron's words. Null for any other reason.
     /// </summary>
-    public string? Blocked { get; init; }
+    public MarkedText? Blocked { get; init; }
 
     /// <summary>
     /// The blocked step is outside any loop (feature 0028, AC-5): One more round runs that step again, and Accept as it is goes

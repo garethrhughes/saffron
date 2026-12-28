@@ -33,9 +33,13 @@ public enum AllThreadsAction
 /// <summary>Where a thread stands on All threads (feature 0037, AC-12; ADR 0077, point 12). No view and no wording in it.</summary>
 public static class AllThreadsGroups
 {
-    /// <summary>The state's group; null for a draft, which is not a thread yet. Failed and stopped are shown under Needs you (DQ-261).</summary>
-    public static AllThreadsGroup? Of(ThreadState state) => state switch
+    /// <summary>
+    /// The thread's group; null for a draft, which is not a thread yet. One the user stopped waits on nothing, so it is Done; one that
+    /// failed, that Saffron stopped or that the user paused is under Needs you (DQ-261). Only this line decides it.
+    /// </summary>
+    public static AllThreadsGroup? Of(AllThreadsRow row) => row.State switch
     {
+        ThreadState.Stopped when row.StoppedByUser => AllThreadsGroup.Done,
         ThreadState.NeedsYou or ThreadState.Failed or ThreadState.Stopped => AllThreadsGroup.NeedsYou,
         ThreadState.Working => AllThreadsGroup.Working,
         ThreadState.Queued => AllThreadsGroup.Queued,
@@ -67,7 +71,7 @@ public static class AllThreadsGroups
     /// </summary>
     public static IReadOnlyList<AllThreadsRow> InOrder(AllThreadsGroup group, IEnumerable<AllThreadsRow> rows, IReadOnlyList<ThreadId> needsYouOldestFirst)
     {
-        AllThreadsRow[] own = [.. rows.Where(row => Of(row.State) == group)];
+        AllThreadsRow[] own = [.. rows.Where(row => Of(row) == group)];
         if (group == AllThreadsGroup.Queued)
         {
             return OldestFirst(own);

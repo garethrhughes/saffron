@@ -1,8 +1,12 @@
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
 using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Shells;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
+using Saffron.UI.Design;
 using Saffron.UI.Infrastructure;
 using Saffron.UI.Terminal;
 using Saffron.UI.Tests.Support;
@@ -474,7 +478,7 @@ public sealed class ShellsViewModelTests : IDisposable
     public async Task A_menu_goes_with_its_page()
     {
         ThreadViewModel thread = await ShownAsync();
-        Ui(() => thread.Terminal.Shells.OpenMenu(null, null, () => { }));
+        Ui(() => thread.Terminal.Shells.OpenMenu(null, null, () => { }, null));
 
         Ui(thread.Dispose);
         _threads.Clear();
@@ -698,18 +702,48 @@ public sealed class ShellsViewModelTests : IDisposable
     // ---- AC-20: Split ----
 
     [Fact]
-    public async Task Split_is_offered_only_with_a_shell_and_something_to_put_beside_it()
+    public async Task Split_can_be_pressed_only_with_a_shell_and_says_so()
     {
         ThreadViewModel thread = await ShownAsync();
-        List<bool> offered = [thread.Terminal.Shells.OffersSplit];
+        ShellsViewModel shells = thread.Terminal.Shells;
+        List<(bool, bool, string)> offered = [Offer()];
         await OpenAsync(thread);
-        offered.Add(thread.Terminal.Shells.OffersSplit);
-        await OpenAsync(thread);
-        offered.Add(thread.Terminal.Shells.OffersSplit);
-        Ui(() => thread.Terminal.Shells.SetFitsSplit(false));
-        offered.Add(thread.Terminal.Shells.OffersSplit);
+        offered.Add(Offer());
+        Ui(() => shells.SetFitsSplit(false));
 
-        offered.ShouldBe([false, false, true, false]);
+        offered.ShouldBe([(true, false, "Open a shell to split"), (true, true, string.Empty)]);
+        shells.ShowsSplit.ShouldBeFalse();
+
+        (bool, bool, string) Offer() => (shells.ShowsSplit, shells.OffersSplit, shells.SplitTooltip);
+    }
+
+    /// <summary>One shell and no command: the other place offers to open another, which comes there.</summary>
+    [Fact]
+    public async Task A_shell_alone_is_split_beside_the_place_for_another()
+    {
+        ThreadViewModel thread = await ShownAsync();
+        ShellsViewModel shells = thread.Terminal.Shells;
+        ShellTabItem first = await OpenAsync(thread);
+
+        Ui(shells.Split);
+        (shells.IsSplitShown, shells.Left, shells.Right, shells.ShowsCommands, thread.Terminal.IsEmpty).ShouldBe((true, first, null, true, true));
+
+        ShellTabItem second = await OpenAsync(thread);
+        (shells.IsSplitShown, shells.Left, shells.Right, shells.Active).ShouldBe((true, first, second, DrawerPane.Right));
+    }
+
+    /// <summary>Closing the last command's tab leaves no empty place where it was.</summary>
+    [Fact]
+    public async Task The_last_command_closed_undoes_split()
+    {
+        ThreadViewModel thread = await ShownAsync([Command(1)]);
+        ShellsViewModel shells = thread.Terminal.Shells;
+        ShellTabItem shell = await OpenAsync(thread);
+        Ui(shells.Split);
+
+        Ui(() => thread.Terminal.Tabs[0].CloseCommand.Execute(null));
+
+        (shells.IsSplitShown, shells.Left, shells.Active).ShouldBe((false, shell, DrawerPane.Left));
     }
 
     [Fact]
@@ -754,7 +788,7 @@ public sealed class ShellsViewModelTests : IDisposable
         Ui(() => shells.Close(second));
         await _harness.Ui.Until(() => shells.Tabs.Count == 1);
 
-        (shells.IsSplitShown, shells.Left, shells.Right, shells.OffersSplit).ShouldBe((false, first, null, false));
+        (shells.IsSplitShown, shells.Left, shells.Right, shells.OffersSplit).ShouldBe((false, first, null, true));
         _moves.ShouldBeEmpty();
     }
 
@@ -997,26 +1031,163 @@ public sealed class ShellsViewModelTests : IDisposable
         _moves.ShouldBe([TerminalFocus.Shell, TerminalFocus.Shell]);
     }
 
+    private async Task<(ThreadViewModel Thread, RoundsCardRow Card)> TakenOverAsync()
+    {
+        ThreadViewModel thread = await ShownAsync(rounds: new RoundsCard(40, 3, "reviewer"), open: false);
+        RoundsCardRow card = thread.Rows.Rows.OfType<RoundsCardRow>().Single();
+        Ui(() => TakeOver(card).Command.Execute(null));
+        await DoneAsync(thread.Terminal.Shells);
+        await _harness.Ui.Until(() => thread.Terminal.Shells.Left is not null);
+        return (thread, card);
+    }
+
+    private static QuestionButton TakeOver(RoundsCardRow card) => card.Buttons.Single(button => button.Label == ShellSentences.TakeOver);
+
+    /// <summary>DQ-411, IS-11: one quiet line, true while it stands there.</summary>
+    [Fact]
+    public async Task After_take_over_the_card_says_where_the_shell_is_until_the_last_one_ends()
+    {
+        (ThreadViewModel thread, RoundsCardRow card) = await TakenOverAsync();
+        card.TakenOver.ShouldBe(ShellSentences.TakenOver);
+
+        Ui(thread.Terminal.Close);
+        card.TakenOver.ShouldBe(ShellSentences.TakenOverClosed);
+        Ui(thread.Terminal.Open);
+        card.TakenOver.ShouldBe(ShellSentences.TakenOver);
+
+        ShellTabItem second = await OpenAsync(thread);
+        Shells.End(thread.Terminal.Shells.Tabs[0].Id);
+        await _harness.Ui.Until(() => !thread.Terminal.Shells.Tabs[0].Tab.IsRunning);
+        card.TakenOver.ShouldBe(ShellSentences.TakenOver);
+        Shells.End(second.Id);
+        await _harness.Ui.Until(() => !second.Tab.IsRunning);
+        card.TakenOver.ShouldBeNull();
+
+        // One opened by hand after that wasn't opened by the card.
+        await OpenAsync(thread);
+        card.TakenOver.ShouldBeNull();
+        card.IsPending.ShouldBeTrue();
+    }
+
+    /// <summary>IS-11: it comes under the buttons, which stay where they are in the card; and as the card is another height, a press on its way is let go of.</summary>
+    [Fact]
+    public async Task The_line_stands_under_the_buttons_and_moves_none_in_the_card()
+    {
+        (ThreadViewModel thread, RoundsCardRow card) = await TakenOverAsync();
+        View view = Ui(() =>
+        {
+            View made = TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(card));
+            made.BindingContext = card;
+            return made;
+        });
+        Label line = Ui(() => LaidDown(view).OfType<Label>().Single(label => DesignId.GetId(label) == TranscriptRowTemplate.TakenOverId));
+        View[] buttons = Ui(() => LaidDown(view).OfType<ContentButton>().ToArray<View>());
+        (line.Text, ((View)line.Parent).IsVisible).ShouldBe((ShellSentences.TakenOver, true));
+        double[] tops = [.. buttons.Select(button => Top(button, view))];
+        Top(line, view).ShouldBeGreaterThan(tops.Max());
+        int measured = 0;
+        card.HeightChanged = () => measured++;
+        _harness.Time.Advance(CardPointerGuard.Length);
+        card.AcceptsPointerPress().ShouldBeTrue();
+
+        Ui(() => thread.Terminal.Shells.Tabs.ToList()).ForEach(tab => Shells.End(tab.Id));
+        await _harness.Ui.Until(() => card.TakenOver is null);
+
+        Ui(() => LaidDown(view).Count()).ShouldBeGreaterThan(0);
+        ((View)line.Parent).IsVisible.ShouldBeFalse();
+        buttons.Select(button => Top(button, view)).ShouldBe(tops);
+        card.AcceptsPointerPress().ShouldBeFalse();
+        measured.ShouldBe(1);
+        _harness.Time.Advance(CardPointerGuard.Length);
+        card.AcceptsPointerPress().ShouldBeTrue();
+
+        // And as it comes again.
+        Ui(() => TakeOver(card).Command.Execute(null));
+        await _harness.Ui.Until(() => card.TakenOver is not null);
+        card.AcceptsPointerPress().ShouldBeFalse();
+        measured.ShouldBe(2);
+    }
+
+    private static IEnumerable<Element> LaidDown(View view)
+    {
+        LaidOut.Attach(view);
+        ((IView)view).Measure(700, double.PositiveInfinity);
+        ((IView)view).Arrange(new Rect(0, 0, 700, view.DesiredSize.Height));
+        return ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<Element>();
+    }
+
+    private static double Top(View view, View within) => view == within ? 0 : view.Frame.Top + Top((View)view.Parent, within);
+
+    [Fact]
+    public async Task A_shell_that_the_card_did_not_open_is_not_said_there_and_one_it_showed_is()
+    {
+        ThreadViewModel thread = await ShownAsync(rounds: new RoundsCard(40, 3, "reviewer"));
+        RoundsCardRow card = thread.Rows.Rows.OfType<RoundsCardRow>().Single();
+        await OpenAsync(thread);
+        card.TakenOver.ShouldBeNull();
+
+        Ui(() => TakeOver(card).Command.Execute(null));
+
+        card.TakenOver.ShouldBe(ShellSentences.TakenOver);
+    }
+
+    [Fact]
+    public async Task A_take_over_that_opened_no_shell_says_nothing_then_or_later()
+    {
+        ThreadViewModel thread = await ShownAsync(rounds: new RoundsCard(40, 3, "reviewer"));
+        RoundsCardRow card = thread.Rows.Rows.OfType<RoundsCardRow>().Single();
+        Shells.NextOpen = new ShellRefused(ShellRefusal.StartFailed);
+        Ui(() => TakeOver(card).Command.Execute(null));
+        await DoneAsync(thread.Terminal.Shells);
+        await _harness.Ui.Until(() => thread.Terminal.Shells.HasNotice);
+        card.TakenOver.ShouldBeNull();
+
+        await OpenAsync(thread);
+
+        card.TakenOver.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task The_line_is_there_again_when_the_user_comes_back_to_the_thread_and_not_on_the_next_card()
+    {
+        (ThreadViewModel thread, _) = await TakenOverAsync();
+        _threads.Remove(thread);
+        Ui(thread.Dispose);
+
+        ThreadViewModel back = new(_harness.Services, Id, memory: _memory);
+        _threads.Add(back);
+        Ui(back.Activate);
+        await _harness.Ui.Until(() => back.Terminal.Shells.Tabs.Count == 1 && back.Rows.Rows.OfType<RoundsCardRow>().Any());
+        back.Rows.Rows.OfType<RoundsCardRow>().Single().TakenOver.ShouldBe(ShellSentences.TakenOver);
+
+        Ui(() => back.Apply(new ThreadDeltaBatch([new RoundsCardChanged(new RoundsCard(60, 4, "reviewer"))])));
+        back.Rows.Rows.OfType<RoundsCardRow>().Single().TakenOver.ShouldBeNull();
+    }
+
     // ---- AC-18, AC-18a: lines for the thread ----
 
     [Fact]
     public async Task Lines_of_a_shell_become_a_chip_that_says_so_and_opens_their_exact_text()
     {
         ThreadViewModel thread = await ShownAsync();
-        await OpenAsync(thread);
+        ShellTabItem tab = await OpenAsync(thread);
         _moves.Clear();
 
-        Ui(() => thread.Terminal.SendShellSelection(() => Task.FromResult<ShellSelectionText?>(new ShellSelectionText("$ make\n**ok**"))));
+        Ui(() => thread.Terminal.SendShellSelection(() => Task.FromResult<ShellSelectionText?>(new ShellSelectionText("$ make\n**ok**")), tab.Id));
         await _harness.Ui.Until(() => thread.Composer.HasAttachments);
 
-        thread.Composer.AttachmentsToSend.Single().ShouldBe(new MessageAttachment(string.Empty, "$ make\n**ok**") { Source = AttachmentSource.Shell });
+        thread.Composer.AttachmentsToSend.Single().ShouldBe(new MessageAttachment(string.Empty, "$ make\n**ok**") { Source = AttachmentSource.Shell, ShownAs = "Selected in Shell 1" });
         AttachmentChip chip = thread.Composer.Attachments.Single();
-        (chip.Command, chip.Lines, chip.AccessibleName).ShouldBe((string.Empty, "2 lines from your shell", "2 lines from your shell"));
+        (chip.Command, chip.Lines, chip.AccessibleName).ShouldBe(("Selected in Shell 1", "2 lines from your shell", "Selected in Shell 1, 2 lines from your shell"));
+        chip.RemoveName.ShouldBe("Remove Selected in Shell 1, 2 lines from your shell");
         thread.Composer.ShellNote.ShouldBe($"This goes to {_harness.Providers.Words.Provider} when you send. Check it for passwords and keys.");
         _moves.ShouldBe([TerminalFocus.Composer]);
         Ui(() => chip.OpenCommand!.Execute(null));
         DialogRequest text = await QuestionAsync();
-        (text.Title, string.Join('\n', text.File!.Lines.Select(row => row.Text))).ShouldBe((ShellSentences.AttachmentTitle, "$ make\n**ok**"));
+        (text.Title, text.Caption, string.Join('\n', text.Text!.Rows.Select(row => row.Text))).ShouldBe((ShellSentences.AttachmentTitle, "Selected in Shell 1 \u00b7 2 lines", "$ make\n**ok**"));
+
+        // DQ-407: the reminder stands here again.
+        text.Reminder.ShouldBe(thread.Composer.ShellNote);
     }
 
     [Fact]
@@ -1030,7 +1201,7 @@ public sealed class ShellsViewModelTests : IDisposable
 
         Ui(() => thread.Composer.Attachments.Single().OpenCommand!.Execute(null));
 
-        (await QuestionAsync()).File!.Lines.Single().Text.ShouldBe("a\u0301\u0302\u0303\u0304\\u{0305} \\u{200B}b");
+        (await QuestionAsync()).Text!.Rows.Single().Text.ShouldBe("a\u0301\u0302\u0303\u0304\\u{0305} \\u{200B}b");
         thread.Composer.AttachmentsToSend.Single().Text.ShouldBe(text);
     }
 
@@ -1044,7 +1215,7 @@ public sealed class ShellsViewModelTests : IDisposable
         Ui(() => thread.Rows.Rows.OfType<UserMessageRow>().Single().Attachments.Single().OpenCommand.Execute(null));
 
         DialogRequest text = await QuestionAsync();
-        (text.Title, text.File!.Lines.Single().Text).ShouldBe((ShellSentences.AttachmentTitle, "ok\\u{200B}"));
+        (text.Title, text.Caption, text.Text!.Rows.Single().Text, text.Reminder).ShouldBe((ShellSentences.AttachmentTitle, "1 line", "ok\\u{200B}", null));
     }
 
     [Fact]
@@ -1123,7 +1294,7 @@ public sealed class ShellsViewModelTests : IDisposable
         List<string> said = [];
         foreach ((ShellPasteRefusal? reason, bool dropped) in new (ShellPasteRefusal?, bool)[] { (null, false), (null, true), (ShellPasteRefusal.Empty, false), (ShellPasteRefusal.Empty, true), (ShellPasteRefusal.TooMuchWaiting, true) })
         {
-            Ui(() => thread.Terminal.Shells.PasteRefused(reason, dropped));
+            Ui(() => thread.Terminal.Shells.PasteRefused(default, reason, dropped));
             said.Add(thread.Terminal.Shells.Notice);
         }
 
@@ -1158,24 +1329,27 @@ public sealed class ShellsViewModelTests : IDisposable
     // ---- The menu ----
 
     [Fact]
-    public async Task The_menu_offers_copy_with_a_selection_only_and_escape_closes_it()
+    public async Task The_menu_has_the_same_items_always_and_dims_what_has_nothing_to_act_on()
     {
         ThreadViewModel thread = await ShownAsync();
         ShellsViewModel shells = thread.Terminal.Shells;
         List<string> done = [];
         shells.MenuCloses += () => done.Add("closed");
 
-        Ui(() => shells.OpenMenu(null, () => done.Add("paste"), () => done.Add("all")));
-        shells.Menu.Select(item => item.Text).ShouldBe([ShellSentences.Paste, ShellSentences.SelectAll]);
+        Ui(() => shells.OpenMenu(null, () => done.Add("paste"), () => done.Add("all"), null));
+        Offered().ShouldBe([("Copy", false, "Primary, Shift C"), ("Paste", true, "Primary, Shift V"), ("Select all", true, null), ("Send selection to thread", false, null)]);
+        shells.Menu.Select(item => item.StartsGroup).ShouldBe([false, false, false, true]);
         _harness.Keyboard.Press(Escape).ShouldBeTrue();
         shells.IsMenuOpen.ShouldBeFalse();
-        Ui(() => shells.OpenMenu(() => done.Add("copy"), null, () => done.Add("all")));
-        shells.Menu.Select(item => item.Text).ShouldBe([ShellSentences.Copy, ShellSentences.SelectAll]);
+        Ui(() => shells.OpenMenu(() => done.Add("copy"), null, null, () => done.Add("send")));
+        Offered().Select(item => item.IsEnabled).ShouldBe([true, false, false, true]);
         Ui(() => shells.Menu[0].Command.Execute(null));
 
         shells.IsMenuOpen.ShouldBeFalse();
         done.ShouldBe(["closed", "copy"]);
         _harness.Keyboard.Press(Escape).ShouldBeFalse();
+
+        IEnumerable<(string Text, bool IsEnabled, string? Keys)> Offered() => shells.Menu.Select(item => (item.Text, item.IsEnabled, item.Keys));
     }
 
     /// <summary>No name, folder or text of a shell is in what a log would write.</summary>

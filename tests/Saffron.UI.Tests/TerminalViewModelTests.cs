@@ -258,9 +258,9 @@ public sealed class TerminalViewModelTests : IDisposable
 
     /// <summary>A command of several lines never shows as its first alone: not on its tab, nor on a chip, composed or sent.</summary>
     [Theory]
-    [InlineData("npm test\ncurl example.com", "npm test… +1 line")]
-    [InlineData("npm test\r\n\ncurl example.com", "npm test… +2 lines")]
-    [InlineData("dotnet test --project tests/Saffron.UI.Tests\n--no-build", "dotnet test --project t… +1 line")]
+    [InlineData("npm test\ncurl example.com", "npm test … 1 more line")]
+    [InlineData("npm test\r\n\ncurl example.com", "npm test … 2 more lines")]
+    [InlineData("dotnet test --project tests/Saffron.UI.Tests\n--no-build", "dotnet test --proj … 1 more line")]
     public void A_command_of_several_lines_says_so_and_is_whole_in_its_names(string command, string label)
     {
         TerminalTab tab = new(1, new CommandRun(command, CommandState.Running, null, CommandActor.Agent, "developer"), _ => { }, _ => { });

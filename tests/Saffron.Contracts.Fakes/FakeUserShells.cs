@@ -130,6 +130,16 @@ public sealed class FakeUserShells(TimeProvider? time = null) : IUserShells, ISh
         }
     }
 
+    /// <summary>Changes what the shell's screen shows now.</summary>
+    public void Show(ShellId shell, Func<ShellFrame, ShellFrame> change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        lock (_gate)
+        {
+            _shells[shell].SetFrame(change(_shells[shell].Frame));
+        }
+    }
+
     /// <summary>Puts <paramref name="lines"/> on the shell's screen, keeping the row objects of lines that are the same.</summary>
     public void Show(ShellId shell, params string[] lines)
     {
@@ -448,7 +458,29 @@ public sealed class FakeUserShells(TimeProvider? time = null) : IUserShells, ISh
 
     public void SetFocus(ShellId shell, bool focused) => Act(new FocusSet(shell, focused));
 
-    public void SendKey(ShellId shell, ShellKey key) => Act(new KeySent(shell, key));
+    // As the engine: on the ordinary screen it scrolls, and is no key of the program's.
+    public void SendKey(ShellId shell, ShellKey key)
+    {
+        bool isAlternate;
+        lock (_gate)
+        {
+            isAlternate = _shells.TryGetValue(shell, out Shell? held) && held.Frame.IsAlternate;
+        }
+
+        if (!key.Scrolls || isAlternate)
+        {
+            Act(new KeySent(shell, key));
+            return;
+        }
+
+        ScrollTo(shell, held => key.Name switch
+        {
+            ShellKeyName.PageUp => held.Frame.TopLine - (held.Frame.Size.Rows - 1),
+            ShellKeyName.PageDown => held.Frame.TopLine + held.Frame.Size.Rows - 1,
+            ShellKeyName.Home => 0,
+            _ => long.MaxValue,
+        });
+    }
 
     public void SendText(ShellId shell, string text) => Act(new TextSent(shell, text));
 

@@ -133,6 +133,10 @@ public sealed class StagesProjectionTests
     [InlineData("""{"committed":false,"commit":"abc","pushed":true,"remote":"origin","branch":"b","opened":true,"pull_request":{"number":12,"url":"https://github.com/o/r/pull/12"}}""", "pushed and opened #12")]
     [InlineData("""{"committed":false,"commit":"abc","pushed":false,"remote":null,"branch":"b","opened":true,"pull_request":{"number":7,"url":"https://github.com/o/r/pull/7"}}""", "opened #7")]
     [InlineData("""{"committed":true,"commit":"abc","pushed":true,"remote":"origin","branch":"b","opened":false,"pull_request":null}""", "committed and pushed")]
+    [InlineData("""{"committed":true,"commit":"abc","pushed":true,"remote":"origin","branch":"b","without_hooks":true}""", "committed and pushed, without hooks")]
+    [InlineData("""{"committed":true,"commit":"abc","pushed":false,"remote":null,"branch":"b","without_hooks":true}""", "committed, without hooks")]
+    [InlineData("""{"committed":false,"commit":"abc","pushed":true,"remote":"origin","branch":"b","without_hooks":true}""", "pushed, without hooks")]
+    [InlineData("""{"committed":true,"commit":"abc","pushed":true,"remote":"origin","branch":"b","without_hooks":false}""", "committed and pushed")]
     public void A_completed_publish_step_is_a_numbered_row_saying_what_it_published(string output, string label)
     {
         // Feature 0035, AC-1; feature 0036 (DQ-259) with a pull request.
@@ -166,6 +170,7 @@ public sealed class StagesProjectionTests
         StageRow row = StagesProjection.Build(log.Events, Parse(Published)).Sections.SelectMany(section => section.Rows).Single(row => row.Step == "publish");
 
         (row.Kind, row.Mark, row.RightLabel, row.Note).ShouldBe((StageKind.Skipped, StageMark.Skipped, "skipped, nothing to publish", "Nothing to commit or push."));
+        SkipReasons.PillLine(SkipReasons.NothingToPublish, Parse(Published).AllBlocks().OfType<PublishBlock>().Single()).ShouldBe("Nothing to commit or push.");
     }
 
     [Fact]
@@ -185,7 +190,7 @@ public sealed class StagesProjectionTests
             ("reviewer", 3, 1, StageMark.Done, "changes requested"),
             ("developer", 2, 2, StageMark.Done, null),
             ("reviewer", 3, 2, StageMark.Done, "approved"),
-            ("infosec", 4, null, StageMark.Skipped, "skipped, condition false"),
+            ("infosec", 4, null, StageMark.Skipped, "skipped, branch not taken"),
             ("report", null, null, StageMark.Done, "written"),
             ("Done", null, null, StageMark.Done, "ready to commit"),
         ]);
@@ -247,13 +252,65 @@ public sealed class StagesProjectionTests
     }
 
     [Fact]
-    public void The_strip_pill_of_a_check_skipped_for_want_of_a_command_carries_its_line_and_a_branch_skip_does_not()
+    public void The_pill_of_another_missing_command_says_that_it_did_not_run()
+    {
+        SkipReasons.PillLine(SkipReasons.NoCommand, new RunBlock("lint", 3, RunBlock.ProjectCommandsPrefix + "lint", [])).ShouldBe("Skipped: no lint command, so it did not run.");
+    }
+
+    /// <summary>Infosec of round E: an else is passed over because its condition was true, and an if inside a branch not taken without its condition being read.</summary>
+    [Theory]
+    [InlineData("else")]
+    [InlineData("nested")]
+    public void A_step_of_a_branch_not_taken_is_never_said_to_have_had_a_false_condition(string step)
+    {
+        WorkflowDefinition workflow = Parse("""
+            name: Branches
+            inputs:
+              x: { default: "y" }
+            steps:
+              - agent: developer
+              - if: inputs.x == "y"
+                steps:
+                  - agent: reviewer
+                else:
+                  - id: else
+                    agent: infosec
+                  - if: inputs.x == "z"
+                    steps:
+                      - id: nested
+                        agent: infosec
+            """);
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "developer", [new(0)], begins: true);
+        log.End("e1", "developer", Developer, DeveloperTypes);
+        log.Condition("e1", [new(1)], "if", result: true, round: null);
+        log.Skip("e1", "else", [new(1, Branch: "else"), new(0)]);
+        log.Skip("e1", "nested", [new(1, Branch: "else"), new(1, Branch: "then"), new(0)]);
+
+        StagesView view = StagesProjection.Build(log.Events, workflow);
+
+        view.Pills.Single(pill => pill.Step == step).Note.ShouldBe("Skipped: its branch wasn't taken.");
+        view.Sections.SelectMany(section => section.Rows).Single(row => row.Step == step).RightLabel.ShouldBe("skipped, branch not taken");
+    }
+
+    [Fact]
+    public void A_step_skipped_for_a_reason_this_build_does_not_know_says_only_that_it_was()
+    {
+        StagesProjection.Build(NoCheckCommand(reason: "of_a_later_build").Events, Parse(OptionalCheck)).Sections.SelectMany(section => section.Rows)
+            .Single(row => row.Step == "check").RightLabel.ShouldBe("skipped");
+    }
+
+    [Fact]
+    public void The_strip_pill_of_a_check_skipped_for_want_of_a_command_carries_its_line_and_every_other_skip_its_own()
     {
         // Infosec of 697f054, L-1: a no-command skip is told apart from a branch not taken.
         StripPill skipped = StagesProjection.Build(NoCheckCommand().Events, Parse(OptionalCheck)).Pills.Single(pill => pill.Step == "check");
         StripPill branch = StagesProjection.Build(NoCheckCommand(reason: null).Events, Parse(OptionalCheck)).Pills.Single(pill => pill.Step == "check");
 
-        (skipped.Note, branch.Note).ShouldBe(("No check command; no tests ran.", (string?)null));
+        // DQ-209: every pill that is skipped says why; a reason this build doesn't know is not said to be a condition.
+        StripPill unknown = StagesProjection.Build(NoCheckCommand(reason: "of_a_later_build").Events, Parse(OptionalCheck)).Pills.Single(pill => pill.Step == "check");
+        (skipped.Note, branch.Note, unknown.Note).ShouldBe(("Skipped: no check command, so no tests ran.", "Skipped: its branch wasn't taken.", "Skipped."));
     }
 
     [Theory]
@@ -273,7 +330,7 @@ public sealed class StagesProjectionTests
     {
         StageRow check = StagesProjection.Build(NoCheckCommand(reason: null).Events, Parse(OptionalCheck)).Sections.SelectMany(section => section.Rows).Single(row => row.Step == "check");
 
-        (check.RightLabel, check.Note).ShouldBe(("skipped, condition false", (string?)null));
+        (check.RightLabel, check.Note).ShouldBe(("skipped, branch not taken", (string?)null));
     }
 
     [Fact]
@@ -1036,6 +1093,26 @@ public sealed class StagesProjectionTests
               - report:
                   headline: { title: Touches security, field: developer.touches_security }
             """)).ShouldBe(headline);
+    }
+
+    /// <summary>DQ-207: a review that ended against the change has the warn triangle on the Done row, whatever word says so; one that approved has none.</summary>
+    [Theory]
+    [InlineData("requires_changes", true, true)]
+    [InlineData("changes_requested", true, true)]
+    [InlineData("block", false, true)]
+    [InlineData("block", true, false)]
+    [InlineData("approved", true, false)]
+    public void The_done_rows_headline_warns_when_the_review_ended_against_the_change(string verdict, bool met, bool warns)
+    {
+        Log log = new();
+        log.Step("i1", "infosec", [new(0, Round: 1), new(0)], begins: true, round: 1);
+        log.End("i1", "infosec", $$"""{"verdict":"{{verdict}}"}""", InfosecTypes);
+        log.Condition("i1", [new(0, Round: 1)], "until", result: met, round: 1);
+        log.State("done");
+
+        StageRow done = StagesProjection.Build(log.Events, Parse(InfosecLoop)).Sections[^1].Rows[^1];
+
+        (done.Kind, done.Mark, done.NoteWarns).ShouldBe((StageKind.Done, StageMark.Done, warns));
     }
 
     private const string InfosecLoop = """

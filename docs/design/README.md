@@ -15,7 +15,7 @@ From the owner's screenshot: consecutive tool calls share one box, with no line 
 The last three rounds of that day. New answer sheets: `LoopsAndStages`, `ManyThreads` and `ReplyMarkdown`.
 
 - DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284 and DQ-287: `DELTA-2026-12-27-loops-answers.md`.
-- DQ-260 to DQ-269: `DELTA-2026-12-27-threads-answers.md`. `WsAll` (the footer's link) and `SettingsGeneral` (the Notifications group) are corrected; they wait in `queued/round-f/`.
+- DQ-260 to DQ-269: `DELTA-2026-12-27-threads-answers.md`. `WsAll` (the footer's link) and `SettingsGeneral` (the Notifications group) are corrected.
 - DQ-343, DQ-344 and DQ-360 to DQ-371: `DELTA-2026-12-27-markdown-answers.md`.
 
 No question open on 2026-12-27 is left.

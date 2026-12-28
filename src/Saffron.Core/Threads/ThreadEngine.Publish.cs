@@ -32,11 +32,12 @@ internal sealed partial class ThreadEngine
             return new PushRefused(PushRefusal.Unavailable, Unavailable: PushUnavailable.NoCommitPlace);
         }
 
-        PushResult result = await PushCoreAsync(entry, request.Commit, request.Shown, request.PullRequest, cancellationToken).ConfigureAwait(false);
+        PushResult result = await PushCoreAsync(entry, request.Commit, request.Shown, request.PullRequest, request.WithoutHooks, cancellationToken).ConfigureAwait(false);
         if (result is BranchPushed pushed)
         {
-            // Feature 0036, AC-7: "Push and open PR" opens it once the push is made; the push stands whatever the opening comes to.
-            if (request.PullRequest is PullRequestEdit edit)
+            // Feature 0036, AC-7: "Push and open PR" opens it once the push is made; the push stands whatever the opening comes to. "Push without hooks" opens none (ADR 0075,
+            // amendment 8).
+            if (request.PullRequest is PullRequestEdit edit && !request.WithoutHooks)
             {
                 result = pushed with { PullRequest = await OpenAfterPushAsync(entry, edit, cancellationToken).ConfigureAwait(false) };
             }
@@ -124,7 +125,7 @@ internal sealed partial class ThreadEngine
     /// there is nothing to push, or a <c>pre-push</c> hook would run unanswered (AC-8). On success, <c>branch_pushed</c> is
     /// written in one flushed write (AC-11).
     /// </summary>
-    private async Task<PushResult> PushCoreAsync(ThreadEntry entry, string expectedCommit, PushShown? shown, PullRequestEdit? opens, CancellationToken cancellationToken)
+    private async Task<PushResult> PushCoreAsync(ThreadEntry entry, string expectedCommit, PushShown? shown, PullRequestEdit? opens, bool withoutHooks, CancellationToken cancellationToken)
     {
         SemaphoreSlim gate = entry.PushGate;
         if (!await gate.WaitAsync(0, CancellationToken.None).ConfigureAwait(false))
@@ -187,18 +188,24 @@ internal sealed partial class ThreadEngine
                 return RefusedBefore(PushRefusal.HooksNotAnswered);
             }
 
+            if (withoutHooks && answer != HooksAnswer.Run)
+            {
+                // As for the commit: the project's answer changed since the refusal.
+                return RefusedBefore(PushRefusal.HooksNotChanged);
+            }
+
             string remote = HiddenCharacters.Replace(destination.Remote);
-            PushOptions options = new(answer == HooksAnswer.Run, looked.History?.HooksBaseline) { LfsBaseline = StartOf(entry, looked) };
+            PushOptions options = new(answer == HooksAnswer.Run, looked.History?.HooksBaseline) { LfsBaseline = StartOf(entry, looked), WithoutChangedHooks = withoutHooks };
             GitPushOutcome outcome = await git.PushAsync(place, destination, options, cancellationToken).ConfigureAwait(false);
             long milliseconds = (long)time.GetElapsedTime(started).TotalMilliseconds;
             if (outcome is not GitPushed pushed)
             {
                 GitPushRefused refused = (GitPushRefused)outcome;
                 PushNotMade(logger, refused.Code, remote, answer == HooksAnswer.Run, milliseconds);
-                return new PushRefused(PushRefusalOf(refused.Code), refused.Reason) { Setting = refused.Setting, Cause = refused.Cause, LfsHost = refused.LfsHost };
+                return new PushRefused(PushRefusalOf(refused.Code), refused.Reason) { Setting = refused.Setting, Cause = refused.Cause, LfsHost = refused.LfsHost, OffersWithoutHooks = refused.CanLeaveHooksOut };
             }
 
-            PushMade made = await RecordPushAsync(entry, pushed).ConfigureAwait(false);
+            PushMade made = await RecordPushAsync(entry, pushed, withoutHooks).ConfigureAwait(false);
             PushWritten(logger, made.Remote, pushed.HooksRan, pushed.SetUpstream, milliseconds);
             return new BranchPushed(made);
         }
@@ -238,9 +245,9 @@ internal sealed partial class ThreadEngine
     /// Writes <c>branch_pushed</c> in one flushed command, after git reported success (AC-11), and shows its row once the store
     /// holds it.
     /// </summary>
-    private async Task<PushMade> RecordPushAsync(ThreadEntry entry, GitPushed pushed)
+    private async Task<PushMade> RecordPushAsync(ThreadEntry entry, GitPushed pushed, bool withoutHooks)
     {
-        BranchPushedPayload payload = new(pushed.Remote, pushed.Branch, pushed.DestinationBranch, pushed.Commit, pushed.HooksRan, pushed.SetUpstream);
+        BranchPushedPayload payload = new(pushed.Remote, pushed.Branch, pushed.DestinationBranch, pushed.Commit, pushed.HooksRan, pushed.SetUpstream, withoutHooks ? true : null);
         ValueTask stored;
         StoredEvent push;
         using (entry.Enter())
@@ -274,7 +281,7 @@ internal sealed partial class ThreadEngine
         }
 
         PushItem row = EventProjection.PushOf(0, payload, at);
-        return new PushMade(row.Remote, row.Branch, row.Destination, pushed.Commit, row.ShortCommit, pushed.HooksRan, pushed.SetUpstream, at);
+        return new PushMade(row.Remote, row.Branch, row.Destination, pushed.Commit, row.ShortCommit, pushed.HooksRan, pushed.SetUpstream, at) { WithoutHooks = withoutHooks };
     }
 
     /// <summary>
@@ -481,6 +488,7 @@ internal sealed partial class ThreadEngine
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), execution)));
             entry.PublishExecution = null;
             SetRestingState(entry, entry.State, ThreadState.Stopped, ThreadStateReason.None, ops);
+            entry.StoppedByUser = true;
             owed = OweNotification(entry);
             written = Queue(new WriteCommand(ops, Flush: true));
         }
@@ -500,34 +508,55 @@ internal sealed partial class ThreadEngine
     /// <summary>
     /// The step's output (AC-2): whether a commit was made since the step began (the newest <c>commit_made</c> after its
     /// <c>step_started</c>), and the push that ends it. Read from the store, so a commit whose push was refused still counts.
+    /// <c>without_hooks</c> is of every commit and push since then, not of the newest alone: the earlier ones are published too.
     /// </summary>
     private async Task<JsonElement> PublishOutputAsync(ThreadEntry entry, PushMade? pushed, CancellationToken cancellationToken)
     {
         IReadOnlyList<StoredEvent> started = await store.ReadEventsAsync(entry.Id, long.MaxValue, 1, [EventKinds.StepStarted], cancellationToken).ConfigureAwait(false);
-        IReadOnlyList<StoredEvent> commits = await store.ReadEventsAsync(entry.Id, long.MaxValue, 1, [EventKinds.CommitMade], cancellationToken).ConfigureAwait(false);
-        CommitMadePayload? made = started.Count == 1 && commits.Count == 1 && commits[0].Seq > started[0].Seq
-            ? ReadPayload(commits[0].PayloadJson, EventJson.Default.CommitMadePayload)
+        IReadOnlyList<StoredEvent> published = started.Count == 1 ? await ReadPublishedAsync(entry.Id, started[0].Seq, cancellationToken).ConfigureAwait(false) : [];
+        CommitMadePayload? made = published.LastOrDefault(stored => stored.Kind == EventKinds.CommitMade) is StoredEvent commit
+            ? ReadPayload(commit.PayloadJson, EventJson.Default.CommitMadePayload)
             : null;
 
         // Feature 0036, AC-9: a push made at the stop before an opening that was refused still counts, as does a pull request opened there.
-        if (pushed is null && started.Count == 1)
+        if (pushed is null && published.LastOrDefault(stored => stored.Kind == EventKinds.BranchPushed) is StoredEvent push
+            && ReadPayload(push.PayloadJson, EventJson.Default.BranchPushedPayload) is BranchPushedPayload payload)
         {
-            IReadOnlyList<StoredEvent> pushes = await store.ReadEventsAsync(entry.Id, long.MaxValue, 1, [EventKinds.BranchPushed], cancellationToken).ConfigureAwait(false);
-            if (pushes.Count == 1 && pushes[0].Seq > started[0].Seq && ReadPayload(pushes[0].PayloadJson, EventJson.Default.BranchPushedPayload) is BranchPushedPayload payload)
-            {
-                PushItem row = EventProjection.PushOf(0, payload, pushes[0].At);
-                pushed = new PushMade(row.Remote, row.Branch, row.Destination, payload.Commit, row.ShortCommit, payload.HooksRan, payload.SetUpstream, pushes[0].At);
-            }
+            PushItem row = EventProjection.PushOf(0, payload, push.At);
+            pushed = new PushMade(row.Remote, row.Branch, row.Destination, payload.Commit, row.ShortCommit, payload.HooksRan, payload.SetUpstream, push.At) { WithoutHooks = row.WithoutHooks };
         }
 
         IReadOnlyList<StoredEvent> openings = started.Count == 1
             ? await store.ReadEventsAsync(entry.Id, long.MaxValue, 1, [EventKinds.PullRequestOpened], cancellationToken).ConfigureAwait(false)
             : [];
         PublishedPullRequest? pullRequest = PublishedOf(entry, openedAtStop: openings.Count == 1 && openings[0].Seq > started[0].Seq);
+        bool withoutHooks = pushed?.WithoutHooks == true || published.Any(LeftHooksOut);
         return pushed is null
-            ? PublishOutput.Of(made is not null, made?.Commit, pushed: false, remote: null, made?.Branch, pullRequest)
-            : PublishOutput.Of(made is not null, pushed.Commit, pushed: true, pushed.Remote, pushed.Branch, pullRequest);
+            ? PublishOutput.Of(made is not null, made?.Commit, pushed: false, remote: null, made?.Branch, pullRequest, withoutHooks)
+            : PublishOutput.Of(made is not null, pushed.Commit, pushed: true, pushed.Remote, pushed.Branch, pullRequest, withoutHooks);
     }
+
+    /// <summary>Every commit and push recorded after <paramref name="afterSeq"/>, oldest first.</summary>
+    private async Task<IReadOnlyList<StoredEvent>> ReadPublishedAsync(string threadId, long afterSeq, CancellationToken cancellationToken)
+    {
+        List<StoredEvent> found = [];
+        long before = long.MaxValue;
+        while (true)
+        {
+            IReadOnlyList<StoredEvent> page = await store.ReadEventsAsync(threadId, before, WorkflowEventPage, [EventKinds.CommitMade, EventKinds.BranchPushed], cancellationToken).ConfigureAwait(false);
+            found.InsertRange(0, page.Where(stored => stored.Seq > afterSeq));
+            if (page.Count < WorkflowEventPage || page[0].Seq <= afterSeq)
+            {
+                return found;
+            }
+
+            before = page[0].Seq;
+        }
+    }
+
+    private static bool LeftHooksOut(StoredEvent stored) => stored.Kind == EventKinds.CommitMade
+        ? ReadPayload(stored.PayloadJson, EventJson.Default.CommitMadePayload)?.WithoutHooks == true
+        : ReadPayload(stored.PayloadJson, EventJson.Default.BranchPushedPayload)?.WithoutHooks == true;
 
     /// <summary>
     /// A thread held at a publish step when the app stopped (AC-2): the step's execution again, from its <c>step_started</c>.
@@ -582,6 +611,7 @@ internal sealed partial class ThreadEngine
         PushCodes.NoDestination => PushRefusal.Unavailable,
         PushCodes.BranchMoved => PushRefusal.BranchMoved,
         PushCodes.HooksChanged => PushRefusal.HooksChanged,
+        PushCodes.HooksNotChanged => PushRefusal.HooksNotChanged,
         PushCodes.GitUnavailable => PushRefusal.GitUnavailable,
         PushCodes.RepositoryUnsupported => PushRefusal.RepositoryUnsupported,
         PushCodes.ConfigurationInTree => PushRefusal.ConfigurationInTree,
@@ -599,6 +629,7 @@ internal sealed partial class ThreadEngine
         PushRefusal.NothingToPush => "nothing_to_push",
         PushRefusal.ThreadWorking => "thread_working",
         PushRefusal.HooksNotAnswered => "hooks_not_answered",
+        PushRefusal.HooksNotChanged => PushCodes.HooksNotChanged,
         PushRefusal.BranchMoved => PushCodes.BranchMoved,
         PushRefusal.DestinationChanged => PushCodes.DestinationChanged,
         PushRefusal.Cancelled => PushCodes.Cancelled,

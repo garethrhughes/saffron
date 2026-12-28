@@ -86,10 +86,14 @@ internal sealed class PromptWatch(bool isFish = false)
     /// <summary>Before the user's next key: whether it matters that the prompt is looked at, for <see cref="Saw"/>.</summary>
     public bool WantsLook => _line == Line.IsBack || (_line == Line.IsUnknown && _isPromptSince);
 
-    /// <summary>The prompt was seen empty and at rest, with nothing on its way to the shell.</summary>
+    /// <summary>
+    /// The prompt was seen empty and at rest, with nothing on its way to the shell. What was typed before went to the program that ended: it is on no line, so an empty Return now is one, for which fish 4 says of
+    /// no command. What is given next is noted after this.
+    /// </summary>
     public void Saw()
     {
         _line = Line.IsKnown;
+        _isTyped = false;
         _hasFunctionKey = false;
     }
 

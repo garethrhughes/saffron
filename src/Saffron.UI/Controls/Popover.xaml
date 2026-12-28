@@ -50,7 +50,8 @@
                                 </Path>
                             </Grid>
                         </HorizontalStackLayout>
-                        <!-- A row that can't be chosen: its words at 55%, its check and icon as they are (WorkflowRows, DQ-124). -->
+                        <!-- A row that can't be chosen and doesn't say why: its words at 55%, its check and icon as they are (WorkflowRows, DQ-124). One that does (LoopsAndStages,
+                             DQ-208): the triangle and the reason at full strength, the name and the count quiet. -->
                         <VerticalStackLayout Grid.Column="1" Spacing="0" VerticalOptions="Start">
                             <VerticalStackLayout.Triggers>
                                 <DataTrigger TargetType="VerticalStackLayout" Binding="{Binding IsDimmed}" Value="True">
@@ -63,6 +64,9 @@
                                     <DataTrigger TargetType="Label" Binding="{Binding IsLiteral}" Value="True">
                                         <Setter Property="Style" Value="{StaticResource Text.MonoChip}" />
                                     </DataTrigger>
+                                    <DataTrigger TargetType="Label" Binding="{Binding IsQuiet}" Value="True">
+                                        <Setter Property="TextColor" Value="{DynamicResource Color.TextSecondary}" />
+                                    </DataTrigger>
                                 </Label.Triggers>
                             </Label>
                             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="0" Margin="{x:Static d:Metrics+Popover.DetailMargin}"
@@ -73,9 +77,22 @@
                                       c:Icon.Size="{x:Static d:Metrics+Popover.WarnIconSize}"
                                       c:Icon.StrokeWidth="{x:Static d:Metrics+Popover.WarnIconStroke}"
                                       Stroke="{DynamicResource Color.Warn}"
-                                      IsVisible="{Binding DetailIsWarning}" />
+                                      IsVisible="{Binding DetailIsWarning}">
+                                    <Path.Triggers>
+                                        <DataTrigger TargetType="Path" Binding="{Binding IsQuiet}" Value="True">
+                                            <Setter Property="c:Icon.Size" Value="{x:Static d:Metrics+Popover.QuietWarnIconSize}" />
+                                            <Setter Property="Margin" Value="{x:Static c:Popover.QuietWarnMargin}" />
+                                        </DataTrigger>
+                                    </Path.Triggers>
+                                </Path>
                                 <Label Grid.Column="1" Text="{Binding Detail}" Style="{StaticResource Text.PopoverDetail}"
-                                       TextColor="{DynamicResource Color.TextSecondary}" />
+                                       TextColor="{DynamicResource Color.TextSecondary}">
+                                    <Label.Triggers>
+                                        <DataTrigger TargetType="Label" Binding="{Binding IsQuiet}" Value="True">
+                                            <Setter Property="TextColor" Value="{DynamicResource Color.TextPrimary}" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
                             </Grid>
                         </VerticalStackLayout>
                         <Label Grid.Column="2" Text="{Binding Trailing}" Style="{StaticResource Text.PopoverTrailing}"

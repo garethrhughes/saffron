@@ -40,16 +40,22 @@ public sealed partial class StepHeaderRow(StepHeaderItem item) : TranscriptRow(i
     public bool ShowsWorking => IsRunning && Outcome == StepOutcome.None;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(OutcomeText), nameof(HasOutcome), nameof(IsFailed), nameof(ShowsWorking), nameof(AccessibleName))]
+    [NotifyPropertyChangedFor(nameof(OutcomeText), nameof(OutcomeWord), nameof(HasOutcome), nameof(IsFailed), nameof(ShowsWorking), nameof(AccessibleName))]
     public partial StepOutcome Outcome { get; private set; } = item.Outcome;
 
     /// <summary>Feature 0028, AC-6: why the loop this step's round ended stopped without its condition met; null for none.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(OutcomeText), nameof(AccessibleName))]
+    [NotifyPropertyChangedFor(nameof(OutcomeText), nameof(LoopEndText), nameof(AccessibleName))]
     public partial LoopEndReason? LoopEnd { get; private set; } = item.LoopEnd;
 
     /// <summary>"Handed off", "Done" or "Failed"; empty while the step runs. With why its loop stopped, when it did.</summary>
     public string OutcomeText => WorkflowSentences.Outcome(Outcome, LoopEnd);
+
+    /// <summary>The outcome alone, in its colour.</summary>
+    public string OutcomeWord => WorkflowSentences.Outcome(Outcome);
+
+    /// <summary>"· loop stopped: no change", drawn after the outcome in <c>text-secondary</c> (LoopsAndStages, DQ-236); empty for none.</summary>
+    public string LoopEndText => WorkflowSentences.LoopEnd(LoopEnd) is { } why ? "· " + why : string.Empty;
 
     public bool HasOutcome => Outcome != StepOutcome.None;
 
@@ -159,18 +165,21 @@ public static class WorkflowSentences
 
     /// <summary>
     /// Feature 0028, AC-6: the outcome and, when the step's loop stopped without its condition met, why: "Done · loop
-    /// stopped: no change". PLACEHOLDER words (DQ-236).
+    /// stopped: no change". The words are DQ-236's, as built.
     /// </summary>
     public static string Outcome(StepOutcome outcome, LoopEndReason? loopEnd)
     {
         string text = Outcome(outcome);
-        string? why = loopEnd switch
-        {
-            LoopEndReason.Unchanged => "loop stopped: no change",
-            LoopEndReason.Blocked => "loop stopped: blocked",
-            LoopEndReason.Rounds => "loop stopped: rounds used",
-            _ => null,
-        };
+        string? why = LoopEnd(loopEnd);
         return why is null ? text : text.Length == 0 ? why : text + " · " + why;
     }
+
+    /// <summary>Why a step's loop stopped without its condition met; null when it did not.</summary>
+    public static string? LoopEnd(LoopEndReason? loopEnd) => loopEnd switch
+    {
+        LoopEndReason.Unchanged => "loop stopped: no change",
+        LoopEndReason.Blocked => "loop stopped: blocked",
+        LoopEndReason.Rounds => "loop stopped: rounds used",
+        _ => null,
+    };
 }

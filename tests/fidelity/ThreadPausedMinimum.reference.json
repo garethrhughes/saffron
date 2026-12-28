@@ -1,6 +1,6 @@
 {
  "frame": "ThreadPausedMinimum (no frame)",
- "title": "Feature 0037. Regression guard measured from the app, not a designer frame. ThreadPaused at the minimum window (960x640): the line and both buttons fit in one row (AC-18; DQ-269, provisional). The buttons are placed against the input, as in ThreadPaused (issue #7).",
+ "title": "Feature 0037. Regression guard measured from the app, not a designer frame. ThreadPaused at the minimum window (960x640): the line and both buttons fit in one row (AC-18; DQ-269). The buttons are placed against the input, as in ThreadPaused (issue #7).",
  "viewport": {
   "w": 960,
   "h": 640

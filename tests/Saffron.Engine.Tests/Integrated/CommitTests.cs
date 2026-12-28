@@ -516,8 +516,85 @@ public sealed class CommitTests : IAsyncDisposable
 
         CommitResult result = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token);
 
-        result.ShouldBe(new CommitRefused(CommitRefusal.HooksChanged));
+        result.ShouldBe(new CommitRefused(CommitRefusal.HooksChanged) { OffersWithoutHooks = true });
         Directory.GetFiles(_world.Markers).ShouldBeEmpty();
+    }
+
+    // ADR 0075, amendment 8 (issue #72): "Commit without hooks".
+
+    [Fact]
+    public async Task Without_hooks_the_commit_is_made_and_said_and_the_projects_answer_and_the_next_commit_are_as_before()
+    {
+        ThreadId thread = await HooksChangedAsync(Passed);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { WithoutHooks = true }, Token)).ShouldBeOfType<Committed>();
+
+        (committed.Commit.WithoutHooks, committed.Commit.HooksRan, committed.Commit.WithoutReview).ShouldBe((true, false, false));
+        Directory.GetFiles(_world.Markers).ShouldBeEmpty();
+        CommitState after = await Commits.ReadStateAsync(thread, Token);
+        (after.Hooks, after.LastCommit!.WithoutHooks).ShouldBe((HooksAnswer.Run, true));
+        await using (ThreadView reopened = Fixture.Observe(thread))
+        {
+            await reopened.WaitForAsync(view => view.Items.OfType<CommitItem>().Any());
+            reopened.Items.OfType<CommitItem>().Single().WithoutHooks.ShouldBeTrue();
+        }
+
+        await File.WriteAllTextAsync(Path.Combine(_world.WorkingDirectory(thread), "later.txt"), "later\n", Token);
+        state = await Commits.ReadStateAsync(thread, Token);
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message), Token))
+            .ShouldBe(new CommitRefused(CommitRefusal.HooksChanged) { OffersWithoutHooks = true });
+    }
+
+    [Fact]
+    public async Task Without_hooks_the_review_rule_and_the_tree_are_checked_as_before()
+    {
+        ThreadId thread = await HooksChangedAsync(Blocked);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { WithoutHooks = true }, Token)).ShouldBe(new CommitRefused(CommitRefusal.ReviewRequired));
+        await File.WriteAllTextAsync(Path.Combine(_world.WorkingDirectory(thread), "later.txt"), "later\n", Token);
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { WithoutHooks = true }, Token)).ShouldBe(new CommitRefused(CommitRefusal.TreeChanged));
+
+        (await EventsAsync(thread, EventKinds.CommitMade)).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Hooks_that_did_not_change_are_not_left_out_whatever_the_projects_answer(bool runs)
+    {
+        _world.MakeRepository();
+        _world.MarkerScript("tracked-hook", Path.Combine(_world.Repository, ".githooks", "pre-commit"));
+        _world.Commit("hooks");
+        _world.PlainGit(_world.Repository, "config", "core.hooksPath", ".githooks");
+        ThreadId thread = await ReviewedAsync(Passed, made: true);
+        await Commits.SetHooksAnswerAsync(thread, runs, Token);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        CommitResult result = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { WithoutHooks = true }, Token);
+
+        result.ShouldBe(new CommitRefused(CommitRefusal.HooksNotChanged));
+        Directory.GetFiles(_world.Markers).ShouldBeEmpty();
+    }
+
+    /// <summary>A reviewed thread whose project's own hooks folder an agent added a hook to, the project's answer being to run them.</summary>
+    private async Task<ThreadId> HooksChangedAsync(string verdict)
+    {
+        _world.MakeRepository();
+        _world.MarkerScript("tracked-hook", Path.Combine(_world.Repository, ".githooks", "pre-commit"));
+        _world.Commit("hooks");
+        _world.PlainGit(_world.Repository, "config", "core.hooksPath", ".githooks");
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Acting(folder =>
+        {
+            File.WriteAllText(Path.Combine(folder, "new.txt"), "fresh\n");
+            _world.MarkerScript("planted-hook", Path.Combine(folder, ".githooks", "commit-msg"));
+        }).Emit(new Saffron.Core.Providers.OutputReturned(Built)).Emit(new Saffron.Core.Providers.TurnCompleted()));
+        Fixture.Provider.Enqueue(FakeTurn.Returning(verdict));
+        ThreadId thread = await StartedAsync();
+        await Commits.SetHooksAnswerAsync(thread, runHooks: true, Token);
+        return thread;
     }
 
     [Theory]

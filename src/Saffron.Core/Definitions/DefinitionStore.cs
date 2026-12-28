@@ -129,7 +129,8 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, string, FileO
     }
 
     /// <inheritdoc/>
-    public async Task<IReadOnlyList<WorkflowListing>> ListWorkflowsAsync(IReadOnlyList<DefinitionRoot> roots, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<WorkflowListing>> ListWorkflowsAsync(
+        IReadOnlyList<DefinitionRoot> roots, CancellationToken cancellationToken, Func<LoadedWorkflow, string?>? neverStarts = null)
     {
         ArgumentNullException.ThrowIfNull(roots);
         List<WorkflowListing> listings = [];
@@ -152,11 +153,14 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, string, FileO
                 }
 
                 WorkflowLoad load = await LoadWorkflowFileAsync(roots, root, file, cancellationToken).ConfigureAwait(false);
-                WorkflowListingState state = load.Workflow is not null ? WorkflowListingState.Ready
+                string? never = load.Workflow is { } loaded ? neverStarts?.Invoke(loaded) : null;
+                WorkflowListingState state = never is not null ? WorkflowListingState.NeverStarts
+                    : load.Workflow is not null ? WorkflowListingState.Ready
                     : load.NotYet ? WorkflowListingState.NotYet
                     : WorkflowListingState.Problem;
-                listings.Add(new WorkflowListing(name, root.Kind, load.Title, load.Description, state, load.Problem, load.Workflow?.Workflow.StepAgents(),
-                    load.Workflow is { } ready ? MissingCommands(ready) : null));
+                listings.Add(new WorkflowListing(name, root.Kind, load.Title, load.Description, state, never is null ? load.Problem : new DefinitionProblem(name, null, never), load.Workflow?.Workflow.StepAgents(),
+                    load.Workflow is { } ready ? MissingCommands(ready) : null,
+                    load.Workflow is { } counted ? new WorkflowWalker(counted.Workflow).StepCount : 0));
             }
         }
 
@@ -1021,7 +1025,9 @@ public interface IDefinitionStore
     Task<AgentLoad> LoadAgentAsync(IReadOnlyList<DefinitionRoot> roots, string name, DefinitionRootKind from, CancellationToken cancellationToken);
 
     /// <summary>Every workflow in the roots (feature 0013, AC-1 to AC-3): ready, hidden by the project's, not run yet, or with its problem.</summary>
-    Task<IReadOnlyList<WorkflowListing>> ListWorkflowsAsync(IReadOnlyList<DefinitionRoot> roots, CancellationToken cancellationToken);
+    /// <param name="neverStarts">The start's own rule (DQ-284): why no task could start a workflow that loads, or null. Left out, none is asked.</param>
+    Task<IReadOnlyList<WorkflowListing>> ListWorkflowsAsync(
+        IReadOnlyList<DefinitionRoot> roots, CancellationToken cancellationToken, Func<LoadedWorkflow, string?>? neverStarts = null);
 
     /// <summary>The workflow file <paramref name="file"/> (without <c>.yml</c>) from the first root that has it, with every agent it names, or its problem.</summary>
     Task<WorkflowLoad> LoadWorkflowAsync(IReadOnlyList<DefinitionRoot> roots, string file, CancellationToken cancellationToken);

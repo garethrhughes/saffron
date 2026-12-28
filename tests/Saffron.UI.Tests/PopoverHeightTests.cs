@@ -59,6 +59,42 @@ public sealed class PopoverHeightTests
 
     private void Open() => _popover.IsOpen = true;
 
+    /// <summary>DQ-208: the reason is the one line that matters, so it is at full strength after the triangle, and only the name and the count are quiet.</summary>
+    [Fact]
+    public void A_row_that_cannot_be_chosen_draws_its_reason_at_full_strength_and_its_name_quietly()
+    {
+        _list.Show("Agents and workflows",
+        [
+            PopoverItem.Workflow("Build", new RelayCommand(() => { }), isCurrent: false, detail: "developer", steps: "1 step", unavailable: null),
+            PopoverItem.Workflow("Tidy up", new RelayCommand(() => { }), isCurrent: false, detail: string.Empty, steps: "2 steps", unavailable: "It has no agent step."),
+        ]);
+        Open();
+        LayOut();
+
+        Look("Build").ShouldBe((Ink("TitleInk"), 1));
+        Look("developer").ShouldBe((Ink("TextSecondary"), 1));
+        Look("Tidy up").ShouldBe((Ink("TextSecondary"), 1));
+        Look("It has no agent step.").ShouldBe((Ink("TextPrimary"), 1));
+        Look("2 steps").ShouldBe((Ink("TextSecondary"), 1));
+        Triangle("developer").IsVisible.ShouldBeFalse();
+        Triangle("It has no agent step.").IsVisible.ShouldBeTrue();
+
+        Color Ink(string role) => (Color)_host.Resources["Color." + role];
+        Label Words(string text) => ((IVisualTreeElement)Rows).GetVisualTreeDescendants().OfType<Label>().Single(label => label.Text == text);
+        Microsoft.Maui.Controls.Shapes.Path Triangle(string text) => ((Grid)Words(text).Parent).Children.OfType<Microsoft.Maui.Controls.Shapes.Path>().Single();
+        (Color, double) Look(string text)
+        {
+            Label label = Words(text);
+            double opacity = 1;
+            for (Element? at = label; at is VisualElement element && !ReferenceEquals(at, _host); at = at.Parent)
+            {
+                opacity *= element.Opacity;
+            }
+
+            return (label.TextColor, opacity);
+        }
+    }
+
     // One layout pass, then the turn of the UI thread that follows it.
     private void LayOut()
     {

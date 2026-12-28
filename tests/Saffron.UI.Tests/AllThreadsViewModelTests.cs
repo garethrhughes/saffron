@@ -157,17 +157,36 @@ public sealed class AllThreadsViewModelTests : IDisposable
     }
 
     [Theory]
-    [InlineData(1, " thread at once. Change it in Settings, General.")]
-    [InlineData(3, " threads at once. Change it in Settings, General.")]
+    [InlineData(1, " thread at once. Change it in ")]
+    [InlineData(3, " threads at once. Change it in ")]
     public async Task The_footer_says_the_real_cap_and_follows_it(int cap, string tail)
     {
         await ShowAsync();
-        _harness.Ui.Run(() => (_all.CapText, _all.FooterTail)).ShouldBe(("2", " threads at once. Change it in Settings, General."));
+        _harness.Ui.Run(() => (_all.CapText, _all.FooterTail)).ShouldBe(("2", " threads at once. Change it in "));
 
         await _harness.World.RunSettings.SetRunningCapAsync(cap, TestContext.Current.CancellationToken);
 
         await _harness.Ui.Until(() => _all.CapText != "2");
         _harness.Ui.Run(() => (_all.CapText, _all.FooterTail)).ShouldBe((cap.ToString(System.Globalization.CultureInfo.InvariantCulture), tail));
+    }
+
+    [Fact]
+    public async Task A_thread_the_user_stopped_is_drawn_under_done_with_a_square_and_open()
+    {
+        // Feature 0047, DQ-261.
+        await ShowAsync();
+        AllThreadsRow done = Thread(Fixtures.PrintOrderThread).Row!;
+
+        Apply(new AllThreadsRowChanged(done with { State = ThreadState.Stopped, StoppedByUser = true }));
+
+        Lines().ShouldEndWith("|# Done|Print order question");
+        AllThreadsThread row = Thread(Fixtures.PrintOrderThread);
+        (row.Mark, row.MarkName, row.Sentence, row.ActionText).ShouldBe((StatusMarkKind.StoppedByUser, "Stopped", "Stopped by you", "Open"));
+        row.AccessibleName.ShouldBe("Print order question, Stopped: Stopped by you, Scratchpad");
+        Choose(AllThreadsFilter.NeedsYou);
+        Lines().ShouldNotContain("Print order question");
+        Choose(AllThreadsFilter.Done);
+        Lines().ShouldBe("# Done|Print order question");
     }
 
     [Fact]

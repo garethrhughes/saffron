@@ -131,7 +131,7 @@ a{color:var(--link)}a:hover{color:var(--link-hover)}
 <p style="margin: 0; font-size: 14px; line-height: 1.6">The cancel test fails. I've started the dev server to watch the stream by hand while I look at why two events arrive after the cancel.</p>
 <div style="border: 1px solid var(--border-color); border-radius: 10px; background: var(--term-bg); padding: 10px 14px; display: flex; flex-direction: column; gap: 3px; font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12.5px; line-height: 1.6">
 <div style="display: flex; gap: 12px"><span style="width: 40px; flex: none; color: var(--ok)">Edit</span><span style="flex: 1; min-width: 0">src/core/session.ts</span><span style="color: var(--ok)"></span></div>
-<div style="display: flex; gap: 12px"><span style="width: 40px; flex: none; color: var(--warn)">Bash</span><span style="flex: 1; min-width: 0">npm test -- providers</span><span style="color: var(--danger)">exit 1 · open in terminal</span></div>
+<div style="display: flex; gap: 12px"><span style="width: 40px; flex: none; color: var(--warn)">Bash</span><span style="flex: 1; min-width: 0">npm test -- providers</span><span style="color: var(--text-secondary); text-decoration: underline">open in terminal</span><span style="color: var(--danger)">exit 1</span></div>
 <div style="display: flex; gap: 12px"><span style="width: 40px; flex: none; color: var(--warn)">Bash</span><span style="flex: 1; min-width: 0">npm run dev</span><span style="color: var(--warn)">running in the background</span></div>
 </div>
 </div>
@@ -152,19 +152,19 @@ a{color:var(--link)}a:hover{color:var(--link-hover)}
 </div>
 </div>
 <div style="flex: none; height: 392px; display: flex; flex-direction: column; border-top: 1px solid var(--border-color); background: var(--term-bg)">
-<div class="dr-wrap" style="flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--border-color)">
-<button aria-pressed="true" style="display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 6px; background: var(--surface-raised); color: var(--title-ink); padding: 4px 10px; font-size: 12px; font-family: 'Geist Mono', ui-monospace, Menlo, monospace">fish</button>
+<div class="dr-wrap" style="flex: none; display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: 37px; padding: 0 12px; border-bottom: 1px solid var(--border-color)">
+<button aria-pressed="true" style="display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 6px; background: var(--surface-raised); color: var(--title-ink); padding: 4px 10px; font-size: 12px; font-family: 'Geist Mono', ui-monospace, Menlo, monospace">Shell 1<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M6 6l12 12"></path><path d="M18 6 6 18"></path></svg></button>
 <button aria-pressed="false" style="display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 6px; background: transparent; color: var(--title-ink); padding: 4px 10px; font-size: 12px; font-family: 'Geist Mono', ui-monospace, Menlo, monospace"><span role="img" aria-label="Running" style="width: 7px; height: 7px; border-radius: 999px; background: var(--warn)"></span>npm run dev<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" role="img" aria-label="Run by an agent, read only"><path d="M6 11h12v9H6z"></path><path d="M9 11V8a3 3 0 0 1 6 0v3"></path></svg></button>
 <button aria-pressed="true" style="display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 6px; background: var(--surface-raised); color: var(--title-ink); padding: 4px 10px; font-size: 12px; font-family: 'Geist Mono', ui-monospace, Menlo, monospace"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="var(--danger)" stroke-width="3" stroke-linecap="round" role="img" aria-label="Exited with an error"><path d="M6 6l12 12"></path><path d="M18 6 6 18"></path></svg>npm test -- providers<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" role="img" aria-label="Run by an agent, read only"><path d="M6 11h12v9H6z"></path><path d="M9 11V8a3 3 0 0 1 6 0v3"></path></svg></button>
 <button aria-label="New shell" style="border: 0; background: transparent; color: var(--title-ink); padding: 4px 8px; font-size: 14px">+</button>
 <span style="flex: 1"></span>
-<button style="border: 1px solid var(--border-color); border-radius: 6px; background: transparent; color: var(--title-ink); padding: 3px 9px; font-size: 12px">Split</button>
+<button aria-pressed="true" style="border: 1px solid var(--accent); border-radius: 6px; background: transparent; color: var(--title-ink); padding: 3px 9px; font-size: 12px">Split</button>
 <button style="border: 1px solid var(--border-color); border-radius: 6px; background: transparent; color: var(--title-ink); padding: 3px 9px; font-size: 12px">Maximise</button>
 <button aria-label="Close terminal" style="border: 0; background: transparent; color: var(--title-ink); padding: 4px 6px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12"></path><path d="M18 6 6 18"></path></svg></button>
 </div>
 <div class="dr-split" style="flex: 1; min-height: 0; display: flex; gap: 1px; background: var(--border-color)">
 <div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; background: var(--term-bg); box-shadow: inset 0 2px 0 var(--accent)">
-<div style="flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 16px 0; font-size: 11px; color: var(--text-secondary)"><span style="font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Your shell</span><span style="flex: 1"></span><span>you type here</span></div>
+<div style="flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 16px 0; font-size: 11px; color: var(--text-secondary)"><span style="font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Your shell</span><span style="flex: 1"></span><span>~/…/provider-interface · you type here</span></div>
 <pre style="flex: 1; min-height: 0; margin: 0; overflow: hidden; padding: 10px 16px; font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12px; line-height: 1.7; color: var(--text-primary)"><span style="color: var(--accent)">provider-interface</span> <span style="color: var(--text-secondary)">feat/provider-interface</span>&gt; git status --short
  M src/core/session.ts
  M src/providers/provider.ts
@@ -176,9 +176,9 @@ a{color:var(--link)}a:hover{color:var(--link-hover)}
 <pre style="flex: 1; min-height: 0; margin: 0; overflow: hidden; padding: 10px 16px; font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12px; line-height: 1.7; color: var(--text-primary)"><span style="color: var(--text-secondary)">$ npm test -- providers</span>
 <span style="color: var(--ok)">PASS</span>  test/providers/contract.models.test.ts
 <span style="color: var(--ok)">PASS</span>  test/providers/contract.stream.test.ts
-<span style="background: color-mix(in srgb, var(--accent) 28%, transparent)"><span style="color: var(--danger)">FAIL</span>  test/providers/contract.cancel.test.ts        </span>
-<span style="background: color-mix(in srgb, var(--accent) 28%, transparent)">      cancelling a stream stops further events       </span>
-<span style="background: color-mix(in srgb, var(--accent) 28%, transparent)">      expected no events after cancel, received 2    </span>
+<span style="background: color-mix(in srgb, var(--accent) 28%, transparent); color: var(--title-ink)">FAIL  test/providers/contract.cancel.test.ts        </span>
+<span style="background: color-mix(in srgb, var(--accent) 28%, transparent); color: var(--title-ink)">      cancelling a stream stops further events       </span>
+<span style="background: color-mix(in srgb, var(--accent) 28%, transparent); color: var(--title-ink)">      expected no events after cancel, received 2    </span>
 <span style="color: var(--text-secondary)">exited with code 1</span></pre>
 <div style="flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px 10px"><button style="border: 0; border-radius: 6px; background: var(--primary); color: var(--primary-fg); padding: 4px 10px; font-size: 12px; font-weight: 600">Send selection to thread</button><span style="font-size: 12px; color: var(--text-secondary)">3 lines selected</span></div>
 </div>

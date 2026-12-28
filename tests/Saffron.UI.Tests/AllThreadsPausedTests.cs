@@ -18,7 +18,7 @@ namespace Saffron.UI.Tests;
 
 /// <summary>
 /// Feature 0037, AC-18: All threads when Saffron opens with threads that were queued when it closed. They say they are paused, and the
-/// Queued heading has Resume (DQ-269, provisional). In the collection that runs alone, as the keyboard's focus is one for the process.
+/// Queued heading has Resume, a link that moves no row (DQ-269). In the collection that runs alone, as the keyboard's focus is one for the process.
 /// </summary>
 [Collection(nameof(KeyboardStopTests))]
 public sealed class AllThreadsPausedTests : IDisposable
@@ -97,7 +97,7 @@ public sealed class AllThreadsPausedTests : IDisposable
     }
 
     [Fact]
-    public async Task With_no_paused_thread_left_resume_goes_and_the_rows_below_move_up_guarded()
+    public async Task With_no_paused_thread_left_resume_goes_and_a_row_that_moves_up_is_guarded()
     {
         await ShowAsync();
         AllThreadsRow paused = Row(Fixtures.PausedThread);
@@ -105,15 +105,15 @@ public sealed class AllThreadsPausedTests : IDisposable
         _harness.Ui.Run(() => Heading().IsPaused).ShouldBeTrue();
         _harness.Time.Advance(CardPointerGuard.Length);
 
-        // Start now took the last one out of the pause; the thread that waits stands higher, under the pointer.
-        Apply(new AllThreadsRowChanged(Row(Fixtures.QueuedThread) with { State = ThreadState.Working, QueueBlock = SendBlock.None }));
+        // The last paused one was deleted; the thread that waits stands higher, under the pointer.
+        Apply(new AllThreadsRowRemoved(Fixtures.QueuedThread));
 
         _harness.Ui.Run(() => Heading().IsPaused).ShouldBeFalse();
         RowOf(Fixtures.WaitingThread).ActionButton.AcceptsPointerPress!().ShouldBeFalse();
     }
 
     [Fact]
-    public async Task Only_the_pause_going_moves_the_rows_below_it_and_guards_them()
+    public async Task The_pause_going_moves_no_row_below_it()
     {
         await ShowAsync();
         _harness.Time.Advance(CardPointerGuard.Length);
@@ -125,10 +125,10 @@ public sealed class AllThreadsPausedTests : IDisposable
 
         Apply([.. _harness.World.Workspace.AllThreads.Where(row => row.QueueBlock != SendBlock.None).Select(row => new AllThreadsRowChanged(row with { QueueBlock = SendBlock.None }))]);
 
-        // The same lines in the same order, and Resume's double click now stands over a row's Start now.
-        RowOf(Fixtures.QueuedThread).ActionButton.AcceptsPointerPress!().ShouldBeFalse();
+        // Feature 0047, DQ-269: the heading is as high without Resume, so what was under the pointer still is.
+        RowOf(Fixtures.QueuedThread).ActionButton.AcceptsPointerPress!().ShouldBeTrue();
         _harness.Ui.Post(() => ((IView)_list).Arrange(new Rect(0, 0, 1136, 900)));
-        RowOf(Fixtures.QueuedThread).Frame.Y.ShouldBe(top - (Metrics.AllThreads.PausedHeadingHeight - Metrics.AllThreads.HeadingHeight), 1);
+        RowOf(Fixtures.QueuedThread).Frame.Y.ShouldBe(top);
     }
 
     [Fact]
@@ -178,24 +178,27 @@ public sealed class AllThreadsPausedTests : IDisposable
     }
 
     [Fact]
-    public async Task Resume_stands_at_the_right_of_the_headings_line_on_a_whole_pixel_with_the_text_beside_its_middle()
+    public async Task Resume_stands_at_the_right_of_the_headings_line_as_a_link_with_the_text_beside_its_middle()
     {
         await ShowAsync();
         LaidOut.Attach(_view);
         View heading = (View)_harness.Ui.Run(() => _list.RealisedViewAt(_all.Rows.LastIndexOf(line => line is AllThreadsHeading { Group: AllThreadsGroup.Queued })))!;
         double height = _harness.Ui.Run(() => Heading().Height);
-        height.ShouldBe(Metrics.AllThreads.GroupGap + Metrics.AllThreads.ActionHeight + Metrics.AllThreads.HeadingGap);
+        height.ShouldBe(Metrics.AllThreads.GroupGap + Metrics.AllThreads.HeadingHeight);
 
         ((IView)heading).Measure(1064, height);
         ((IView)heading).Arrange(new Rect(0, 0, 1064, height));
 
         ContentButton resume = Resume();
+        resume.Variant.ShouldBe(ButtonVariant.Link);
+        Label words = ((IVisualTreeElement)resume).GetVisualTreeDescendants().OfType<Label>().Single();
+        words.TextDecorations.ShouldBe(TextDecorations.Underline);
         resume.Frame.Right.ShouldBe(1064 - 12 - 12, 1e-6);
         resume.Frame.Y.ShouldBe(Math.Round(resume.Frame.Y));
-        resume.Frame.Y.ShouldBeGreaterThanOrEqualTo(Metrics.AllThreads.GroupGap - 1);
+        resume.Frame.Y.ShouldBeGreaterThanOrEqualTo(Metrics.AllThreads.GroupGap - 4);
         resume.Frame.Bottom.ShouldBeLessThanOrEqualTo(height);
         View text = (View)((IVisualTreeElement)heading).GetVisualTreeDescendants().OfType<Label>().First(label => label.Text == "QUEUED").Parent;
-        text.Frame.Center.Y.ShouldBe(resume.Frame.Center.Y, 1);
+        text.Frame.Center.Y.ShouldBe(resume.Frame.Center.Y, 1.5);
         text.Frame.Right.ShouldBeLessThanOrEqualTo(resume.Frame.Left);
     }
 

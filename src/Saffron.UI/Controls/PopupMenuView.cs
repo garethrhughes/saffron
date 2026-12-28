@@ -22,6 +22,15 @@ public sealed class PopupMenuView : ContentView
         nameof(MenuWidth), typeof(double), typeof(PopupMenuView), Metrics.PopupMenu.Width,
         propertyChanged: (menu, _, width) => ((PopupMenuView)menu)._box.WidthRequest = (double)width);
 
+    /// <summary>A menu of words and keys alone (TerminalDrawer, DQ-400): no room for marks and icons at the left.</summary>
+    public static readonly BindableProperty IsPlainProperty = BindableProperty.Create(
+        nameof(IsPlain), typeof(bool), typeof(PopupMenuView), false, propertyChanged: (menu, _, plain) =>
+        {
+            PopupMenuView view = (PopupMenuView)menu;
+            view._box.Padding = (bool)plain ? Metrics.PopupMenu.PlainPadding : Metrics.PopupMenu.Padding;
+            view.Build();
+        });
+
     private readonly Border _box;
 
     private readonly VerticalStackLayout _rows = new() { Spacing = Metrics.PopupMenu.RowGap };
@@ -51,14 +60,23 @@ public sealed class PopupMenuView : ContentView
         set => SetValue(ItemsProperty, value);
     }
 
+    public bool IsPlain
+    {
+        get => (bool)GetValue(IsPlainProperty);
+        set => SetValue(IsPlainProperty, value);
+    }
+
+    /// <summary>Asked as Space or Enter goes down on a row; false ignores the press. Null takes every one.</summary>
+    public Func<bool>? AcceptsKeyPress { get; set; }
+
     public double MenuWidth
     {
         get => (double)GetValue(MenuWidthProperty);
         set => SetValue(MenuWidthProperty, value);
     }
 
-    /// <summary>Puts keyboard focus on the first row: where it goes when the menu opens.</summary>
-    public bool FocusFirst() => _buttons.Count > 0 && _buttons[0].Focus();
+    /// <summary>Puts keyboard focus on the first row that can be chosen: where it goes when the menu opens.</summary>
+    public bool FocusFirst() => _buttons.Find(button => button.IsEnabled)?.Focus() == true;
 
     private void Build()
     {
@@ -68,7 +86,7 @@ public sealed class PopupMenuView : ContentView
         {
             if (item.StartsGroup && _rows.Count > 0)
             {
-                BoxView line = new() { HeightRequest = Metrics.PopupMenu.SeparatorHeight, Margin = Metrics.PopupMenu.SeparatorMargin, InputTransparent = true };
+                BoxView line = new() { HeightRequest = Metrics.PopupMenu.SeparatorHeight, Margin = IsPlain ? Metrics.PopupMenu.PlainSeparatorMargin : Metrics.PopupMenu.SeparatorMargin, InputTransparent = true };
                 line.SetDynamicResource(BoxView.ColorProperty, "Color.BorderColor");
                 AutomationProperties.SetIsInAccessibleTree(line, false);
                 _rows.Add(line);
@@ -80,15 +98,15 @@ public sealed class PopupMenuView : ContentView
         }
     }
 
-    private static ContentButton Row(PopupMenuItem item)
+    private ContentButton Row(PopupMenuItem item)
     {
         string ink = item.IsDanger ? "Color.Danger" : "Color.TitleInk";
         Grid grid = new()
         {
-            ColumnSpacing = Metrics.PopupMenu.RowItemGap,
+            ColumnSpacing = IsPlain ? 0 : Metrics.PopupMenu.RowItemGap,
             ColumnDefinitions =
             [
-                new ColumnDefinition(Metrics.PopupMenu.CheckColumn),
+                new ColumnDefinition(IsPlain ? 0 : Metrics.PopupMenu.CheckColumn),
                 new ColumnDefinition(GridLength.Auto),
                 new ColumnDefinition(GridLength.Star),
                 new ColumnDefinition(GridLength.Auto),
@@ -109,6 +127,15 @@ public sealed class PopupMenuView : ContentView
         text.SetDynamicResource(StyleProperty, TextStyles.Body);
         text.SetDynamicResource(Label.TextColorProperty, ink);
         grid.Add(text, 2, 0);
+        if (item.DimmedBecause is { } reason)
+        {
+            Label why = new() { Text = reason, LineBreakMode = LineBreakMode.TailTruncation };
+            why.SetDynamicResource(StyleProperty, TextStyles.Caption);
+            why.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            text.Opacity = ButtonStates.DisabledOpacity;
+            grid.RowDefinitions = [new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto)];
+            grid.Add(why, 2, 1);
+        }
 
         if (item.KeyCap is { } keyCap)
         {
@@ -129,15 +156,30 @@ public sealed class PopupMenuView : ContentView
             grid.Add(box, 3, 0);
         }
 
+        if (item.Keys is { } keys)
+        {
+            Label named = new() { Text = keys, VerticalOptions = LayoutOptions.Center, Margin = new Thickness(Metrics.PopupMenu.PlainGap, 0, 0, 0) };
+            named.SetDynamicResource(StyleProperty, TextStyles.Mono11);
+            named.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            AutomationProperties.SetIsInAccessibleTree(named, false);
+            grid.Add(named, 3, 0);
+        }
+
         Border face = new()
         {
             StrokeThickness = 0,
             StrokeShape = new RoundRectangle { CornerRadius = Metrics.PopupMenu.RowRadius },
-            Padding = Metrics.PopupMenu.RowPadding,
+            Padding = IsPlain ? Metrics.PopupMenu.PlainRowPadding : Metrics.PopupMenu.RowPadding,
             Content = grid,
         };
-        ContentButton button = new() { Variant = ButtonVariant.MenuRow, Command = item.Command, Content = face };
-        SemanticProperties.SetDescription(button, item.Text);
+        ContentButton button = new() { Variant = ButtonVariant.MenuRow, Command = item.Command, IsEnabled = item.IsEnabled, Content = face };
+        button.AcceptsKeyPress = () => AcceptsKeyPress?.Invoke() != false;
+        if (item.Keys is { } spelled)
+        {
+            Tooltip.SetKeyShortcuts(button, spelled);
+        }
+
+        SemanticProperties.SetDescription(button, item.DimmedBecause is null ? item.Text : $"{item.Text}, {item.DimmedBecause}");
         return button;
     }
 }

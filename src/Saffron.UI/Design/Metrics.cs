@@ -438,9 +438,6 @@ public static class Metrics
         public const double ActionHeight = 17.4 + (2 * ActionPaddingVertical) + (2 * ActionBorder);
         public const double RowHeight = RowRule + (2 * RowPaddingVertical) + ActionHeight;
 
-        /// <summary>The Queued heading while its threads are paused: Resume, of a row's action's height, on its line (DQ-269, provisional).</summary>
-        public const double PausedHeadingHeight = ActionHeight + HeadingGap;
-
         /// <summary>The mark's slot: 7 px with 2 px each side for the diamond, 12 for every other (WsAll).</summary>
         public const double MarkSlot = 12;
         public const double DiamondSlot = 11;
@@ -461,7 +458,7 @@ public static class Metrics
         public static readonly Thickness ActionPadding = new(ActionPaddingHorizontal, ActionPaddingVertical);
         public static readonly Thickness FooterPadding = new(FooterPaddingHorizontal, FooterPaddingVertical);
 
-        /// <summary>The empty filter's sentence sits where the first heading would (DQ-262, provisional).</summary>
+        /// <summary>The empty filter's sentence sits where the first heading would (DQ-262).</summary>
         public static readonly Thickness EmptyMargin = new(ListPaddingHorizontal + RowPaddingHorizontal, ListPaddingVertical);
     }
 
@@ -619,7 +616,7 @@ public static class Metrics
         public const double DefaultHeight = 232;
         public const double MinHeight = 140;
 
-        /// <summary>In a drawer lower than this, "Send selection to thread" is in the foot's row: over it, the text would have under two lines left (PLACEHOLDER).</summary>
+        /// <summary>In a drawer lower than this, "Send selection to thread" is in the foot's row: over it, the text would have under two lines left.</summary>
         public const double RoomySelectionHeight = 178;
         public const double MostOfWindow = 0.6;
 
@@ -635,6 +632,9 @@ public static class Metrics
         /// <summary>How far one press of Up or Down moves the splitter.</summary>
         public const double SplitterStep = 16;
 
+        /// <summary>The bar without its line, and every control in it, whatever is there (TerminalDrawer, DQ-402).</summary>
+        public const double BarRowHeight = 36;
+        public const double BarControlHeight = 24;
         public const double BarGap = 4;
         public const double TabGap = 6;
         public const double TabRadius = 6;
@@ -653,7 +653,10 @@ public static class Metrics
         public const double TextPaddingVertical = 10;
         public const double TextPaddingHorizontal = 16;
 
-        /// <summary>The cursor of the user's shell as the frame draws it; as a line under or beside a character, and round one that hasn't the keys (PLACEHOLDER).</summary>
+        /// <summary>Over a shell's text in the lowest drawer, where there is nothing under it (TerminalDrawer, "At its lowest").</summary>
+        public const double LowTextTop = 4;
+
+        /// <summary>The cursor of the user's shell as the frame draws it; as a line under or beside a character, and round one that hasn't the keys (DQ-398).</summary>
         public const double ShellCursorWidth = 7;
         public const double ShellCursorHeight = 14;
         public const double ShellCursorLine = 2;
@@ -662,16 +665,26 @@ public static class Metrics
         /// <summary>The thickness of an underline in the user's shell.</summary>
         public const double ShellLine = 1;
 
-        /// <summary>The scroll bar of the user's shell (PLACEHOLDER: the frame has none): how far from the view's edge, and the least its thumb is.</summary>
+        /// <summary>The scroll bar of the user's shell (DQ-399): how far from the view's edge, and the least its thumb is.</summary>
         public const double ShellThumbMargin = 3;
         public const double ShellThumbLeast = 24;
         /// <summary>Split (WsTerminal): two tabs side by side, a line between them, and the accent over the one with the keys.</summary>
         public const double SplitGap = 1;
         public const double SplitAccent = 2;
 
-        /// <summary>A shell's × (PLACEHOLDER: the frame draws none): small enough for the space at the tab's right, so it never covers the shell's number.</summary>
-        public const double ShellTabClose = 7;
-        public const double ShellTabCloseHit = 14;
+        /// <summary>A shell's × in a box of its own, 8 after the name and 6 from the tab's right (TerminalDrawer, DQ-402).</summary>
+        public const double ShellTabClose = 11;
+        public const double ShellTabCloseStroke = 2.2;
+        public const double ShellTabCloseHit = 16;
+        public const double ShellTabCloseRight = 6;
+        public const double ShellTabCloseGap = 8;
+
+        /// <summary>"+" (TerminalDrawer): a 13 px cross in a box as wide as it is high.</summary>
+        public const double NewIcon = 13;
+        public const double NewStroke = 2;
+
+        /// <summary>"Waiting for you" (TerminalDrawer, DQ-393): the top bar's needs-you mark in a pill.</summary>
+        public const double WaitingGap = 6;
 
         /// <summary>A bar's height, for the size of the first shell, whose bar isn't there to measure.</summary>
         public const double BarHeight = 19;
@@ -681,7 +694,7 @@ public static class Metrics
         public const double ChipRadius = 8;
         public const double ChipGap = 8;
 
-        /// <summary>How many lines of the message's chips are drawn at once, the half to show that there are more (PLACEHOLDER: the frame has one chip).</summary>
+        /// <summary>How many lines of the message's chips are drawn at once, the half to show that there are more (the frame has one chip; the two and a half are the designer's, 2026-12-27).</summary>
         public const double ChipLines = 2.5;
 
         /// <summary>The space round a × in a tab, so it can be pressed: the lock's place, and as much again on each side.</summary>
@@ -696,22 +709,40 @@ public static class Metrics
 
         /// <summary>What it leaves at the edge for the scroll bar that comes over the text.</summary>
         public const double MoreMargin = 10;
-        public const double JumpMargin = 10;
+
+        /// <summary>Jump to the end (TerminalDrawer): a pill with an arrow, 18 from the right, clear of the scroll bar.</summary>
+        public const double JumpIcon = 11;
+        public const double JumpStroke = 2.4;
+        public const double JumpGap = 6;
+        public static readonly Thickness JumpMargin = new(0, 0, 18, 10);
+
+        /// <summary>A shell's menu (TerminalDrawer, DQ-400), whose rows have no mark and no icon.</summary>
+        public const double MenuWidth = 290;
         public const double ProblemGap = 6;
 
-        public static readonly Thickness BarPadding = new(12, 6);
-        public static readonly Thickness TabPadding = new(10, 4);
-        public static readonly Thickness MaximisePadding = new(9, 3);
-        public static readonly Thickness ClosePadding = new(6, 7.5);
-
-        /// <summary>"+" (WsTerminal): 14 px, 4 by 8.</summary>
-        public static readonly Thickness NewPadding = new(8, 4);
+        public static readonly Thickness BarPadding = new(12, 0);
+        public static readonly Thickness TabPadding = new(10, 0);
+        public static readonly Thickness ShellTabPadding = new(10, 0, ShellTabCloseGap + ShellTabCloseHit + ShellTabCloseRight, 0);
+        public static readonly Thickness ShellTabCloseMargin = new(0, 0, ShellTabCloseRight, 0);
+        public static readonly Thickness MaximisePadding = new(9, 0);
+        public static readonly Thickness WaitingPadding = new(11, 0);
+        public static readonly Thickness JumpPadding = new(11, 3);
+        public static readonly Thickness ClosePadding = new(6, 0);
 
         /// <summary>"Run again in my shell" on a command's bar (WsTerminal).</summary>
         public static readonly Thickness RunAgainPadding = new(8, 2);
 
-        /// <summary>What Saffron says of the shells, over the terminals (PLACEHOLDER).</summary>
-        public static readonly Thickness NoticePadding = new(16, 6);
+        /// <summary>What Saffron says of the shells: a row under the place's heading (TerminalDrawer, DQ-404).</summary>
+        public const double NoticeRadius = 8;
+        public const double NoticeGap = 8;
+        public const double NoticeMark = 13;
+        public const double NoticeMarkStroke = 2.2;
+        public static readonly Thickness NoticeMargin = new(12, 6, 12, 0);
+        public static readonly Thickness NoticePadding = new(10, 5, 8, 5);
+
+        /// <summary>The drawer with nothing in it (TerminalDrawer, DQ-392).</summary>
+        public const double EmptyGap = 12;
+        public static readonly Thickness OpenShellPadding = new(10, 5);
         public static readonly Thickness HeaderPadding = new(16, 6, 16, 0);
         public static readonly Thickness TextPadding = new(TextPaddingHorizontal, TextPaddingVertical);
         public static readonly Thickness SelectionPadding = new(16, 0, 16, 10);
@@ -722,7 +753,7 @@ public static class Metrics
         public static readonly Thickness ChipPadding = new(10, 4, 8, 4);
         public static readonly Thickness ChipRemovePadding = new(2, 0);
 
-        /// <summary>A sent message's chip has no ×, so its sides are alike (PLACEHOLDER, DQ-395).</summary>
+        /// <summary>A sent message's chip has no ×, so its sides are alike (DQ-395).</summary>
         public static readonly Thickness SentChipPadding = new(10, 4);
     }
 
@@ -769,6 +800,47 @@ public static class Metrics
     }
 
     /// <summary>
+    /// CommitMessages, "The review rule" (DQ-201, DQ-218): the box at radius 10 and padding 12 14, its parts 10 apart; a reviewer's agent, 150 wide, its condition and
+    /// Remove, 8 apart; the info mark, 13 at stroke 2.2, 8 before its words.
+    /// </summary>
+    public static class RuleEditor
+    {
+        public const double Border = 1;
+        public const double Radius = 10;
+        public static readonly Thickness Padding = new(14, 12);
+        public const double Gap = 10;
+        public const double RowGap = 8;
+        public const double ProblemGap = 4;
+        public const double AgentWidth = 150;
+
+        /// <summary>A name before "· project": what is left of 150 after the padding, the mark and the chevron. A longer one is cut short.</summary>
+        public const double NameWidth = 62;
+
+        /// <summary>A name alone: what is left of 150 after the padding and the chevron.</summary>
+        public const double NameAloneWidth = 110;
+        public const double FieldPaddingVertical = 6;
+        public const double FieldPaddingHorizontal = 10;
+        public static readonly Thickness AgentPadding = new(FieldPaddingHorizontal, 0);
+
+        /// <summary>The width is given to what is in the border: the backend's border sizes to its content (Saffron.Platform.Linux, gap 1).</summary>
+        public const double AgentInside = AgentWidth - (2 * (FieldPaddingHorizontal + Border));
+        public const double AgentGap = 4;
+        public const double FieldRadius = 8;
+
+        /// <summary>A 12 px line in padding 6 and the border, as the browser draws the frame's field.</summary>
+        public const double FieldHeight = 30;
+        public const double ChevronSize = 10;
+        public const double ChevronStroke = 3;
+        public const double RemoveSize = 26;
+        public const double RemoveIcon = 12;
+        public const double RemoveStroke = 2.2;
+        public const double InfoSize = 13;
+        public const double InfoStroke = 2.2;
+        public const double InfoGap = 8;
+        public static readonly Thickness InfoMargin = new(0, 3, 0, 0);
+    }
+
+    /// <summary>
     /// The popover a chevron chip opens (DQ-48, DQ-61; Projects.dc.html): <c>panel-bg</c>, a 1 px border, radius 10,
     /// <c>pop-shadow</c> at 0 12 32, 4 px padding, 240 to 360 wide (delta 2026-12-07: past that, second lines wrap) and
     /// at most 360 tall; rows 32 px, radius 7, padding 7 9, a 13 px check column.
@@ -806,6 +878,10 @@ public static class Metrics
         public const double WarnIconSize = 11;
         public const double WarnIconStroke = 2.2;
         public const double WarnIconTop = 2;
+
+        /// <summary>The triangle of a row that can't be chosen (LoopsAndStages, DQ-208): 12, and 6 to the reason.</summary>
+        public const double QuietWarnIconSize = 12;
+        public const double QuietDetailGap = 6;
 
         /// <summary>A row that can't be chosen: its words at 55% (WorkflowRows, DQ-124).</summary>
         public const double DimmedOpacity = 0.55;
@@ -1019,6 +1095,24 @@ public static class Metrics
         public const double SidewaysStep = 60;
     }
 
+    /// <summary>Selecting text across a thread (DELTA-2026-12-27-text-selection).</summary>
+    public static class TextSelection
+    {
+        /// <summary>A pointer that moved further than this from where it was pressed is selecting; until then it is pressing.</summary>
+        public const double PressReach = 8;
+
+        /// <summary>How fast the thread moves with the pointer past its edge, in pixels a second: at the edge, more for each pixel past it, and at most.</summary>
+        public const double ScrollSpeed = 120;
+        public const double ScrollSpeedPerPixel = 16;
+        public const double ScrollSpeedMost = 4800;
+
+        /// <summary>What Saffron says of a copy, over the thread: from its bottom, and its shape.</summary>
+        public static readonly Thickness NoticeMargin = new(16, 0, 16, 12);
+        public static readonly Thickness NoticePadding = new(12, 6);
+        public const double NoticeBorder = 1;
+        public const double NoticeRadius = 8;
+    }
+
     /// <summary>
     /// The tool box (Main lines 163 to 169, WsFailed lines 88 to 90): consecutive tool calls share one box, 1px
     /// border, radius 10, term-bg, padding 10 by 14, rows 3 apart, Geist Mono 12.5 at line height 1.6. Each
@@ -1146,6 +1240,13 @@ public static class Metrics
     public static class QuestionCard
     {
         /// <summary>
+        /// What a blocked agent said (LoopsAndStages, DQ-236): its label 5 over the box, a <see cref="ReadBox"/> with no border and no heading of its own. At most eight and
+        /// a half lines are shown at once: it stands over Saffron's sentence and the buttons, and must not push them out of a 960 by 640 window (DQ-479).
+        /// </summary>
+        public const double SaidGap = 5;
+        public const double SaidMostHeight = 188;
+
+        /// <summary>
         /// The sign-off card's Approve and Stop: padding 6 by 12 inside a 1px border with no colour, drawn as padding 7 by 13
         /// and no border, so the button is the same size.
         /// </summary>
@@ -1157,6 +1258,12 @@ public static class Metrics
         /// mark's 10px box is drawn in the frame's 7px slot, overhanging it by 1.5 each side.
         /// </summary>
         public static readonly Thickness GateMarkMargin = new(-SidePanel.DiamondOverhang, 0);
+
+        /// <summary>The line after "Take over in the terminal" (TerminalMessages, DQ-411): a 13px mark of stroke 2.2, 3 lower than the line, and 8 to its words.</summary>
+        public const double TakenOverGap = 8;
+        public const double TakenOverIconSize = 13;
+        public const double TakenOverIconStroke = 2.2;
+        public static readonly Thickness TakenOverIconMargin = new(0, 3, 0, 0);
     }
 
     /// <summary>
@@ -1847,6 +1954,7 @@ public static class Metrics
         /// <summary>A connection's Restart and Remove (Connections): 12 px in 5 by 10.</summary>
         public const double SmallPaddingVertical = 5;
         public const double SmallPaddingHorizontal = 10;
+        public static readonly Thickness SmallPadding = new(SmallPaddingHorizontal, SmallPaddingVertical);
         public const double SmallFontSize = 12;
     }
 
@@ -1869,6 +1977,11 @@ public static class Metrics
         public const double Glyph = 12;
         public const double GlyphStroke = 3;
 
+        /// <summary>ManyThreads, DQ-261: a thread the user stopped, a hollow square with a line of 1.5.</summary>
+        public const double Square = 8;
+        public const double SquareStroke = 1.5;
+        public const double SquareRadius = 1;
+
         /// <summary>ProvidersCard, "Git older than 2.35.2": the warn triangle beside the status, 12 px at stroke 2.2.</summary>
         public const double Caution = 12;
         public const double CautionStroke = 2.2;
@@ -1883,6 +1996,10 @@ public static class Metrics
     {
         public const double Width = 440;
         public const double WideWidth = 520;
+
+        /// <summary>CommitMessages: the GitHub token (DQ-253) and a worktree that stays (DQ-279), and Commit without review? (DQ-203).</summary>
+        public const double MediumWidth = 480;
+        public const double ReviewWidth = 460;
         public const double Radius = 12;
         public const double Border = 1;
         public const double PaddingVertical = 18;
@@ -1906,14 +2023,28 @@ public static class Metrics
         public const double WindowMargin = 16;
 
         /// <summary>
-        /// Provisional (DQ-253, feature 0036): a field's label over its box, 6 apart, the commit message's gap; the box the Providers
-        /// page's field, 34 high.
+        /// DQ-253: a field's label over its box, 6 apart, then its hint and why the last one was not taken; the box the Providers page's field, 34 high. Before it,
+        /// what the token has to allow: a box padded 9 by 12, its rows 3 apart, their two parts 10.
         /// </summary>
         public const double FieldGap = 6;
         public const double FieldHeight = 34;
+        public const double ProblemIconSize = 13;
+        public const double ProblemIconStroke = 2.2;
+        public const double FactsRadius = 8;
+        public const double FactsGap = 3;
+        public const double FactGap = 10;
+        public static readonly Thickness FactsPadding = new(12, 9);
 
         public static readonly Thickness Padding = new(PaddingHorizontal, PaddingVertical);
         public static readonly Thickness ButtonsMargin = new(0, ButtonsTopMargin, 0, 0);
+
+        /// <summary>The spinner before what is under way (TerminalMessages, DQ-408).</summary>
+        public const double WorkingIconSize = 13;
+        public const double WorkingGap = 9;
+
+        /// <summary>A point of several (TerminalMessages, DQ-405): its words 18 in, its bullet before them.</summary>
+        public const double PointIndent = 18;
+        public static readonly Thickness PointMarkMargin = new(0, 0, 7, 0);
         public static readonly Thickness WarningIconMargin = new(0, WarningIconTop, 0, 0);
     }
 
@@ -1956,7 +2087,7 @@ public static class Metrics
         public static double TextHeight(double linesHeight, double windowHeight) => Math.Min(linesHeight, TextMaxHeight(windowHeight));
     }
 
-    /// <summary>A question with a text to read (feature 0045; PLACEHOLDER): the wide dialog, the text on term-bg as a link's address, at most fourteen lines high.</summary>
+    /// <summary>A question with a text to read (feature 0045; TerminalMessages): the wide dialog, the text on term-bg as a link's address, at most fourteen lines high.</summary>
     public static class TextDialog
     {
         public const double TextInset = 8;
@@ -2082,22 +2213,32 @@ public static class Metrics
         public static readonly Thickness ThreadMenuMargin = new(0, ThreadHeader.PaddingVertical + ThreadHeader.ContentMinHeight + AnchorGap, ThreadHeader.PaddingHorizontal, 0);
 
         public static readonly Thickness SeparatorMargin = new(0, SeparatorMarginVertical);
+
+        /// <summary>The least room between a menu opened where the user pressed and the edge of what it is drawn in.</summary>
+        public const double WindowMargin = Terminal.MenuMargin;
+
+        /// <summary>A menu of words and keys alone (TerminalDrawer, DQ-400).</summary>
+        public const double PlainGap = 24;
+        public static readonly Thickness PlainPadding = new(6);
+        public static readonly Thickness PlainRowPadding = new(10, 6);
+        public static readonly Thickness PlainSeparatorMargin = new(4, 5);
     }
 
     /// <summary>
-    /// The workflow strip under a workflow thread's header (Main; StagesDetails, DQ-188 and DQ-189): surface-alt, padding
-    /// 8 by 20 (StagesDetails, the strip that carries the switch; Main's has none and pads 10), 10 between its parts, a
-    /// 1 px border under it (Main). "Workflow" in 11 px 500 capitals; pills of 12 px with 3 by 10 padding, a 1 px border
+    /// The workflow strip under a workflow thread's header (Main; StagesDetails, DQ-188, DQ-189 and DQ-221): surface-alt, 46 high
+    /// with its border, 20 at each side, 10 between its parts, a 1 px border under it (Main). "Workflow" in 11 px 500 capitals; pills of 12 px with 3 by 10 padding, a 1 px border
     /// and the full radius, the mark 6 before the name, joined by an 18 by 1 rule; the loop's 13 px icon 6 before its
     /// sentence; the round; a 1 by 20 divider; the Conversation | Stages switch (padding 2, radius 8, 2 between its
     /// buttons, which pad 3 by 10 at radius 6); Open report, padding 4 by 10 in a 1 px border at radius 8.
     /// </summary>
     public static class WorkflowStrip
     {
-        public const double PaddingVertical = 8;
+        /// <summary>DQ-221: the strip's whole height, its border included, whatever stands in it.</summary>
+        public const double Height = 46;
         public const double PaddingHorizontal = 20;
         public const double Gap = 10;
         public const double BorderWidth = 1;
+        public const double RowHeight = Height - BorderWidth;
         public const double PillPaddingVertical = 3;
         public const double PillPaddingHorizontal = 10;
         public const double PillBorder = 1;
@@ -2124,7 +2265,7 @@ public static class Metrics
         /// <summary>DQ-189: a 24 px fade at each edge of the pills that has more, as the diff's (DQ-70).</summary>
         public const double FadeWidth = 24;
 
-        public static readonly Thickness Padding = new(PaddingHorizontal, PaddingVertical);
+        public static readonly Thickness Padding = new(PaddingHorizontal, 0);
         public static readonly Thickness PillPadding = new(PillPaddingHorizontal, PillPaddingVertical);
         public static readonly Thickness SwitchPadding = new(SwitchPaddingAll);
         public static readonly Thickness SwitchButtonPadding = new(SwitchButtonPaddingHorizontal, SwitchButtonPaddingVertical);
@@ -2187,10 +2328,14 @@ public static class Metrics
         public const double GivenRadius = 8;
 
         /// <summary>
-        /// The Done row's headline, a line under its name (review of 3206997, Major 2): this far below the name. Provisional,
-        /// with the designer; RunView draws no such line.
+        /// The Done row's headline, a line under its name (review of 3206997, Major 2; DQ-207, as built): this far below the name.
         /// </summary>
         public const double RowNoteGap = 2;
+
+        /// <summary>A headline against the change (LoopsAndStages, DQ-207): the warn triangle at 12, stroke 2.2, 3 lower than the line, and 6 to its words.</summary>
+        public const double NoteIcon = 12;
+        public const double NoteIconStroke = 2.2;
+        public static readonly Thickness NoteIconMargin = new(0, 3, 6, 0);
 
         /// <summary>What happened next's condition and result: Geist Mono 12 (DQ-192).</summary>
         public const double MonoSize = 12;
@@ -2233,6 +2378,36 @@ public static class Metrics
     }
 
     /// <summary>
+    /// A refusal in its parts (CommitMessages, DQ-277): the mark 9 before the words, 4 down (the triangle 3); what happened, the setting, what to do and Why 5 apart;
+    /// Why's chevron 10 at 2.6, 4 before the word; the button 3 further down.
+    /// </summary>
+    public static class Refusal
+    {
+        public const double MarkGap = 9;
+        public const double CrossSize = 12;
+        public const double CrossStroke = 3;
+        public const double WarnSize = 13;
+        public const double WarnStroke = 2.2;
+        public static readonly Thickness MarkMargin = new(0, 4, 0, 0);
+        public const double Gap = 5;
+        public const double ChevronSize = 10;
+        public const double ChevronStroke = 2.6;
+        public const double ChevronGap = 4;
+        public const double LiteralSize = 12;
+        public static readonly Thickness ActionMargin = new(0, 3, 0, 0);
+    }
+
+    /// <summary>A sentence with a mark before it (CommitPanel): the mark's slot 12 by 18, 8 before the sentence; a literal in it at 12.</summary>
+    public static class StatusLine
+    {
+        public const double MarkWidth = 12;
+        public const double MarkHeight = 18;
+        public const double GlyphSize = 11;
+        public const double Gap = 8;
+        public const double LiteralSize = 12;
+    }
+
+    /// <summary>
     /// The Commit panel (feature 0020; WsDone lines 113 to 139), 420 wide as the diff panel. Sizes the frame does not draw (the
     /// reviewers, the rule, the report row, the status strip) follow its body's rhythm and are provisional (DQ-210 onwards).
     /// </summary>
@@ -2258,6 +2433,9 @@ public static class Metrics
 
         /// <summary>The message: label, box and hint 6 apart; the box min 104 high, radius 8, padding 8 10.</summary>
         public const double MessageGap = 6;
+
+        /// <summary>ManyThreads, DQ-268: between "Not drafted yet." and its link.</summary>
+        public const double DraftOfferGap = 8;
         public const double MessageMinHeight = 104;
         public const double MessageRadius = 8;
         public const double MessageBorder = 1;
@@ -2269,19 +2447,29 @@ public static class Metrics
         /// </summary>
         public const double MessageBoxHeight = MessageMinHeight + (2 * 8) + (2 * MessageBorder);
 
+        /// <summary>The least the body keeps when the strips under it are high: the whole message box with a gap over and under it.</summary>
+        public const double BodyMinHeight = MessageBoxHeight + (2 * MessageGap);
 
-        /// <summary>A switch row: the words 1 apart, the switch 12 to their right, 34 by 20, its thumb 16, inset 2.</summary>
+        /// <summary>What an arrow key scrolls the strips: two lines.</summary>
+        public const double StripStep = 36;
+
+        /// <summary>A switch row: the words 1 apart, the switch 12 to their right, 36 by 20, its thumb 16, inset 2.</summary>
         public const double SwitchRowGap = 12;
         public const double SwitchWordsGap = 1;
-        public const double SwitchWidth = 34;
+        public const double SwitchWidth = 36;
         public const double SwitchHeight = 20;
         public const double SwitchThumb = 16;
         public const double SwitchRadius = SwitchHeight / 2;
         public const double SwitchThumbRadius = SwitchThumb / 2;
         public static readonly Thickness SwitchPadding = new(2);
 
-        /// <summary>DQ-216: a switch that can't be turned yet is drawn at half strength.</summary>
-        public const double OffOpacity = 0.5;
+        /// <summary>A command in a caption (CommitPanel, "No push here").</summary>
+        public const double CaptionLiteralSize = 11.5;
+
+        /// <summary>CommitPanel: what belongs to a switch hangs 12 in from a 2 px rule under it, its parts 10 apart.</summary>
+        public const double GroupRule = 2;
+        public const double GroupIndent = 12;
+        public const double GroupGap = 10;
 
         /// <summary>The footer: padding 10 16, gap 8; the primary button padding 7 12, radius 8.</summary>
         public static readonly Thickness FooterPadding = new(16, 10);
@@ -2292,19 +2480,25 @@ public static class Metrics
         public const double PrimaryHeight = 33;
         public const double ButtonRadius = 8;
 
-        /// <summary>Provisional (DQ-211): the status strip over the footer, the body's horizontal padding, 8 high.</summary>
-        public static readonly Thickness StatusPadding = new(16, 8);
+        /// <summary>CommitPanel: a strip over the footer, on surface-alt under a 1 px rule, padding 10 16, its lines 5 apart; its two answers 4 apart, padding 4 8.</summary>
+        public static readonly Thickness StripPadding = new(16, 10);
+        public const double StripGap = 5;
+        public const double StripAnswersGap = 4;
+        public static readonly Thickness StripAnswerPadding = new(8, 4);
 
-        /// <summary>Provisional (DQ-211, DQ-218, DQ-219): lines in a section 4 apart; the rule's box at least 72 high.</summary>
-        public const double SectionGap = 4;
-        public const double RuleEditorHeight = 90;
+        /// <summary>CommitPanel: a section of the body, its title and lines 6 apart; the draft pill, padding 1 7, 8 after its link; the progress's mark, 12 at stroke 2.4.</summary>
+        public const double SectionGap = 6;
+        public const double DraftPillGap = 8;
+        public static readonly Thickness DraftPillPadding = new(7, 1);
+        public const double ProgressMark = 12;
+        public const double ProgressStroke = 2.4;
+        public const double ProgressGap = 8;
         public const double SectionButtonsGap = 8;
 
         /// <summary>
-        /// Provisional (DQ-250, feature 0036): the pull request's body box, as the commit message's but shorter, 80 inside its padding,
-        /// so the editor and its switches fit beside a message on the panel.
+        /// The pull request's body box (CommitPanel, "Ready, with a pull request"): as the commit message's, 70 inside its padding.
         /// </summary>
-        public const double PullRequestBodyHeight = 80 + (2 * 8) + (2 * MessageBorder);
+        public const double PullRequestBodyHeight = 70 + (2 * 8) + (2 * MessageBorder);
 
         /// <summary>Provisional (DQ-250): the pull request's title field, the Providers page's field, 34 high.</summary>
         public const double PullRequestTitleHeight = 34;

@@ -1,9 +1,13 @@
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
 using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Shells;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Windowing;
 using Saffron.UI.Controls;
+using Saffron.UI.Design;
 using Saffron.UI.Shell;
 using Saffron.UI.Terminal;
 using Saffron.UI.Tests.Support;
@@ -451,6 +455,134 @@ public sealed class ShellQuestionTests : IDisposable
 
         text.Rows.Select(row => row.Text).ShouldBe(["a", @"	b\u{202E}\u{200B}\u{001B}[31m\u{00AD}", new string('x', 999), "\U0001f600y"]);
     }
+
+    // What stands in the warning's ink, row by row; and that no colour changed a character.
+    private static string[][] Coded(DialogText text) => [.. text.Rows.Select(row => (string[])[.. row.Codes.Select(code => row.Text.Substring(code.Start, code.Length))])];
+
+    /// <summary>Infosec, IS-8: a code is known by its place alone, which goes along with whatever is put in, taken out or cut before it.</summary>
+    [Fact]
+    public void Only_a_code_that_saffron_put_there_is_in_the_warnings_ink()
+    {
+        // The command wrote the first itself; the engine gave the others.
+        const string drawn = "\\u{0430}\u0430\\u{0430}\r\nx\u00a0\\u{00A0}y";
+        DialogText text = DialogText.Of(drawn, [new TextMark(9, 8), new TextMark(21, 8)]);
+
+        text.Rows.Select(row => row.Text).ShouldBe(["\\u{0430}\u0430\\u{0430}", "x\\u{00A0}\\u{00A0}y"]);
+        Coded(text).ShouldBe([["\\u{0430}"], ["\\u{00A0}\\u{00A0}"]]);
+        text.Rows[0].Codes.ShouldBe([new TextMark(9, 8)]);
+    }
+
+    [Fact]
+    public void A_code_goes_on_in_the_next_row_and_a_paste_has_those_that_were_put_in_as_it_was_drawn()
+    {
+        DialogText cut = DialogText.Of(new string('x', 995) + "\u200b" + "y");
+        cut.Rows.Select(row => row.Text.Length).ShouldBe([1000, 4]);
+        Coded(cut).ShouldBe([["\\u{20"], ["0B}"]]);
+
+        // A paste; the fifth mark on one letter; and what looks like a code and is none.
+        DialogText paste = DialogText.Of("rm \\u{200B}\u200b\na\u0301\u0302\u0303\u0304\u0305\n");
+        Coded(paste).ShouldBe([["\\u{200B}"], ["\\u{0305}"], []]);
+        paste.Rows[0].Codes.ShouldBe([new TextMark(11, 8)]);
+    }
+
+    /// <summary>Of the engine's question to the dialog's rows: the places go along, and a code the command wrote itself has none.</summary>
+    [Fact]
+    public void The_question_of_run_again_has_the_codes_the_engine_gave()
+    {
+        RunAgainAsksText asks = new("t", "\\u{0430}\u0430\\u{0430}", RunAgainReasons.NotAscii, default) { Codes = [new TextMark(9, 8)] };
+
+        ShellDialogs.RunAgain("Shell 1", asks).Text!.Rows.Single().Codes.ShouldBe([new TextMark(9, 8)]);
+    }
+
+    /// <summary>Infosec L-2: a line of a command or of a file is never in a log by its name.</summary>
+    [Fact]
+    public void A_line_says_nothing_of_its_text() => new FileLine("s3cret", 3) { Codes = [new TextMark(1, 2)] }.ToString().ShouldBe(nameof(FileLine));
+
+    /// <summary>A place that is wrong costs the colour, never a character.</summary>
+    [Theory]
+    [InlineData(-3, 8)]
+    [InlineData(2, 8)]
+    [InlineData(1, 80)]
+    [InlineData(int.MaxValue, int.MaxValue)]
+    [InlineData(1, 0)]
+    [InlineData(1, -4)]
+    public void A_place_that_holds_no_code_colours_nothing(int start, int length)
+    {
+        DialogText text = DialogText.Of("a\\u{0430}\nb", [new TextMark(start, length)]);
+
+        text.Rows.Select(row => row.Text).ShouldBe(["a\\u{0430}", "b"]);
+        Coded(text).ShouldBe([[], []]);
+    }
+
+    private static readonly RunAgainReasons[] EachReason = [.. Enum.GetValues<RunAgainReasons>().Where(reason => reason != RunAgainReasons.None)];
+
+    /// <summary>DQ-405, IS-7: one reason is a sentence, several are points, in the build's order: what Saffron took out is first.</summary>
+    [Fact]
+    public void Every_reason_is_said_one_as_a_sentence_and_several_as_points()
+    {
+        foreach (RunAgainReasons reason in EachReason)
+        {
+            DialogRequest one = ShellDialogs.RunAgain("Shell 1", new RunAgainAsksText("t", "a!", reason, default));
+            string.Concat(one.Body.Select(run => run.Text)).ShouldBe(ShellSentences.Reasons(reason, "a!").ShouldHaveSingleItem());
+            (one.Points.Count, one.Closing).ShouldBe((0, ShellSentences.RunAgainText));
+        }
+
+        DialogRequest all = ShellDialogs.RunAgain("Shell 1", new RunAgainAsksText("t", "a!", EachReason.Aggregate((some, more) => some | more), default));
+        all.Body.ShouldBeEmpty();
+        all.Points.ShouldBe([.. EachReason.SelectMany(reason => ShellSentences.Reasons(reason, "a!"))]);
+        all.Points[0].ShouldStartWith("Saffron took out characters");
+        (all.Closing, all.FocusedButton, all.CancelButton).ShouldBe((ShellSentences.RunAgainText, 0, 0));
+        all.ToString().ShouldNotContain("a!");
+    }
+
+    /// <summary>IS-7: in the smallest window, with every reason and a text without end, the reasons, the closing sentence and the buttons are in view, and only the text scrolls. They are read in that order.</summary>
+    [Fact]
+    public void The_reasons_and_the_closing_sentence_stay_in_view_in_the_smallest_window()
+    {
+        RunAgainReasons reasons = EachReason.Aggregate((some, more) => some | more);
+        DialogRequest question = ShellDialogs.RunAgain("Shell 1", new RunAgainAsksText("t", string.Join('\n', Enumerable.Repeat("echo one", 400)), reasons, default));
+        DialogHost host = _harness.Ui.Run(() =>
+        {
+            DialogHost made = new() { Presenter = Dialogs };
+            _ = Dialogs.ShowAsync(question);
+            LaidOut.Attach(made);
+            for (int pass = 0; pass < 3; pass++)
+            {
+                ((IView)made).Measure(960, 640);
+                ((IView)made).Arrange(new Rect(0, 0, 960, 640));
+                LaidOut.Attach(made);
+            }
+
+            return made;
+        });
+        View box = Elements(host).OfType<View>().Single(view => DesignId.GetId(view) == DialogHost.BoxId);
+        VirtualList text = Elements(box).OfType<VirtualList>().Single();
+        string[] words = [.. Elements(box).Except(Elements(text)).OfType<Label>().Select(label => label.Text ?? string.Concat(label.FormattedText.Spans.Select(span => span.Text))).Where(words => words != "\u2022")];
+
+        (box.Frame.Top, box.Frame.Bottom).ShouldSatisfyAllConditions(frame => frame.Top.ShouldBeGreaterThanOrEqualTo(0), frame => frame.Bottom.ShouldBeLessThanOrEqualTo(640));
+        words.ShouldBe([question.Title, .. question.Points, ShellSentences.RunAgainText]);
+        text.Height.ShouldBeGreaterThanOrEqualTo(Metrics.LinkDialog.AddressLeast);
+        text.Extent.ShouldBeGreaterThan(text.Height);
+        Dialogs.FocusIndex.ShouldBe(0);
+    }
+
+    /// <summary>DQ-408: a spinner turns while the shells are being ended, and before nothing else that is said.</summary>
+    [Fact]
+    public void A_spinner_turns_before_what_is_under_way()
+    {
+        SpinnersOf(ShellDialogs.Ending()).ShouldBe(1);
+        SpinnersOf(ShellDialogs.Quit(ShellSentences.QuitUnknownText)).ShouldBe(0);
+
+        int SpinnersOf(DialogRequest request) => _harness.Ui.Run(() =>
+        {
+            DialogPresenter presenter = new(_harness.Keyboard);
+            DialogHost host = new() { Presenter = presenter };
+            _ = presenter.ShowAsync(request);
+            return Elements(host).Count(element => Spinning.GetIsOn(element));
+        });
+    }
+
+    private static IEnumerable<Element> Elements(View view) => ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<Element>();
 
     /// <summary>Each title says which shell it is about.</summary>
     [Fact]

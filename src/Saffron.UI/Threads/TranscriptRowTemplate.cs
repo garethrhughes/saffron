@@ -5,6 +5,7 @@ using Microsoft.Maui.Controls.Shapes;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Threads;
 
@@ -17,7 +18,15 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
     /// <summary>The design id of the three dots under a block still arriving (ThreadSingle, DQ-17).</summary>
     public const string WritingDotsId = "div:writing";
 
-    public static TranscriptRowTemplate Instance { get; } = new();
+    private readonly bool _inThread;
+
+    private TranscriptRowTemplate(bool inThread) => _inThread = inThread;
+
+    /// <summary>A thread's rows: their text is one, and the thread's selection goes through it (feature 0048).</summary>
+    public static TranscriptRowTemplate Instance { get; } = new(inThread: true);
+
+    /// <summary>The rows of a stage's detail: each text selects by itself, until part 3 of feature 0048.</summary>
+    public static TranscriptRowTemplate Details { get; } = new(inThread: false);
 
     /// <summary>The pool key of the tool row of a command (feature 0022) and of a connection's call (feature 0039): its view is a button, a file call's is not; off while it cannot open.</summary>
     private static readonly object CommandToolKey = new();
@@ -37,13 +46,13 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
 
     public View Create(object key) => key switch
     {
-        TextBlockKind kind => new ReplyBlockView(kind),
-        _ when ReferenceEquals(key, Heading1Key) => new ReplyBlockView(TextBlockKind.Heading, TextStyles.ReplyHeading1),
-        _ when ReferenceEquals(key, Heading2Key) => new ReplyBlockView(TextBlockKind.Heading, TextStyles.ReplyHeading2),
-        _ when ReferenceEquals(key, CommandToolKey) => new ToolRowView(opens: true),
-        Type type when type == typeof(UserMessageRow) => new UserRowView(),
+        TextBlockKind kind => new ReplyBlockView(kind, inThread: _inThread),
+        _ when ReferenceEquals(key, Heading1Key) => new ReplyBlockView(TextBlockKind.Heading, TextStyles.ReplyHeading1, _inThread),
+        _ when ReferenceEquals(key, Heading2Key) => new ReplyBlockView(TextBlockKind.Heading, TextStyles.ReplyHeading2, _inThread),
+        _ when ReferenceEquals(key, CommandToolKey) => new ToolRowView(opens: true, _inThread),
+        Type type when type == typeof(UserMessageRow) => new UserRowView(_inThread),
         Type type when type == typeof(RunErrorRow) => new ErrorRowView(),
-        Type type when type == typeof(ToolCallRow) => new ToolRowView(opens: false),
+        Type type when type == typeof(ToolCallRow) => new ToolRowView(opens: false, _inThread),
         Type type when type == typeof(RetriedRow) => new RetriedRowView(),
         Type type when type == typeof(FailureCardRow) => new FailureCardView(),
         Type type when type == typeof(ApprovalCardRow) => new ApprovalCardView(),
@@ -70,24 +79,26 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
 
     public bool DrawsNothing(object row) => row is TranscriptRow { DrawsNothing: true };
 
-    private static SelectableLabel Text(string style, string colourRole)
+    private static SelectableLabel Text(string style, string colourRole, bool inThread = false)
     {
-        SelectableLabel label = new();
+        SelectableLabel label = new() { IsPartOfSelection = inThread };
         label.SetDynamicResource(VisualElement.StyleProperty, style);
         label.SetDynamicResource(Label.TextColorProperty, colourRole);
         return label;
     }
 
     /// <summary>The user's message: a bubble at the right, at most 78% of the column (Main frame).</summary>
-    private sealed class UserRowView : ContentView
+    private sealed class UserRowView : ContentView, IDrawsSelection
     {
         private const double RestFraction = 1 - Metrics.Transcript.BubbleMaxWidthFraction;
 
-        private readonly SelectableLabel _text = Text(TextStyles.Bubble, "Color.TitleInk");
+        private readonly SelectableLabel _text;
+        private UserMessageRow? _row;
         private readonly Terminal.SentAttachmentsView _attached = new();
 
-        public UserRowView()
+        public UserRowView(bool inThread)
         {
+            _text = Text(TextStyles.Bubble, "Color.TitleInk", inThread);
             Border bubble = new()
             {
                 StrokeThickness = Metrics.Transcript.BubbleBorder,
@@ -114,11 +125,19 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
         protected override void OnBindingContextChanged()
         {
             base.OnBindingContextChanged();
-            UserMessageRow? row = BindingContext as UserMessageRow;
+            _row?.PropertyChanged -= OnRowChanged;
+            _row = BindingContext as UserMessageRow;
+            _row?.PropertyChanged += OnRowChanged;
+            UserMessageRow? row = _row;
             _text.Text = row?.Text ?? string.Empty;
             _text.IsVisible = row?.HasText != false;
             _attached.Show(row?.Attachments);
+            this.Draw(row?.Selected);
         }
+
+        public IEnumerable<PartLabel> Texts => _text.IsVisible ? [PartLabel.Of(0, _text)] : [];
+
+        private void OnRowChanged(object? sender, PropertyChangedEventArgs args) => this.Draw(_row?.Selected);
     }
 
     /// <summary>Interrupted (ThreadSingle, DQ-17): an 11px square at stroke 2.2, 6 before the word, 12px, secondary ink.</summary>

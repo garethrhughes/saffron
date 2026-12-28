@@ -70,7 +70,7 @@ internal sealed class ReviewRuleService(IThreadStore store, Func<string, string?
             return await ViewAsync(projectId, NoProject, cancellationToken).ConfigureAwait(false);
         }
 
-        ReviewRequirement[] cleaned = [.. reviewers.Select(requirement => requirement with { Agent = requirement.Agent.Trim(), Condition = requirement.Condition.Trim() })];
+        ReviewRequirement[] cleaned = [.. reviewers.Select(Cleaned)];
         if (Check(cleaned) is string problem)
         {
             return await ViewAsync(projectId, problem, cancellationToken).ConfigureAwait(false);
@@ -78,6 +78,14 @@ internal sealed class ReviewRuleService(IThreadStore store, Func<string, string?
 
         return await ChangeAsync(projectId, stored => stored with { Reviewers = [.. cleaned.Select(StoredRequirement.Of)] }, cancellationToken).ConfigureAwait(false);
     }
+
+    public Task<IReadOnlyList<string?>> CheckAsync(IReadOnlyList<ReviewRequirement> reviewers, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(reviewers);
+        return Task.FromResult<IReadOnlyList<string?>>([.. reviewers.Select(requirement => ProblemOf(Cleaned(requirement)))]);
+    }
+
+    private static ReviewRequirement Cleaned(ReviewRequirement requirement) => requirement with { Agent = requirement.Agent.Trim(), Condition = requirement.Condition.Trim() };
 
     public async Task<ReviewRuleView> AcceptSuggestionAsync(string projectId, string suggestionId, CancellationToken cancellationToken)
     {
@@ -189,21 +197,14 @@ internal sealed class ReviewRuleService(IThreadStore store, Func<string, string?
             return $"A rule names at most {ReviewRuleView.MostReviewers} reviewers.";
         }
 
-        foreach (ReviewRequirement requirement in reviewers)
-        {
-            if (requirement.Condition.Length > MostConditionCharacters)
-            {
-                return $"A condition is at most {MostConditionCharacters} characters.";
-            }
-
-            if (ReviewRequirements.Parse(requirement, out string? problem) is null)
-            {
-                return problem;
-            }
-        }
-
-        return null;
+        return reviewers.Select(ProblemOf).FirstOrDefault(problem => problem is not null);
     }
+
+    /// <summary>Why one reviewer can't be in a rule; null when it can.</summary>
+    private static string? ProblemOf(ReviewRequirement requirement) =>
+        requirement.Condition.Length > MostConditionCharacters ? $"A condition is at most {MostConditionCharacters} characters."
+        : ReviewRequirements.Parse(requirement, out string? problem) is null ? problem
+        : null;
 
     private async Task<(StoredRule? Rule, bool Readable)> LoadAsync(string projectId, CancellationToken cancellationToken)
     {

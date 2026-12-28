@@ -381,7 +381,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
 
         StartThreadResult result = await Threads.StartAsync(new ProjectSource(projectId), Task, new Placement(WorkspaceKind.Checkout, null), "workflow:both", AgentOrigin.Project, Token);
 
-        result.ShouldBeOfType<AgentRefused>().Reason.ShouldBe("Two of its agents carry different skills named notes.");
+        result.ShouldBeOfType<AgentRefused>().Reason.ShouldBe("Its agents carry two different skills named notes.");
         _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
         _fixture.Provider.Requests.ShouldBeEmpty();
     }
@@ -875,6 +875,19 @@ public sealed class WorkflowRunTests : IAsyncDisposable
 
         _fixture.Secrets.Put(_fixture.Provider.CredentialKind.Key, EngineFixture.SeededToken);
         await SendAndRunTheReviewerAsync(thread);
+    }
+
+    [Fact]
+    public async Task A_thread_saffron_stopped_at_a_handoff_does_not_say_the_user_did()
+    {
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(new MessageStarted()).Emit(new MessageCompleted("Done.")).Emit(new OutputReturned(Built))
+            .Host((_, _) => _fixture.Secrets.DeleteAsync(_fixture.Provider.CredentialKind.Key, SecretPrompt.Never, CancellationToken.None))
+            .Emit(new TurnCompleted()));
+        ThreadId thread = await StartAsync();
+        await WaitForAsync(thread, ThreadState.Stopped);
+
+        await AllThreadsRows.SaysWhoStoppedItAsync(_fixture, thread, byUser: false, Token);
     }
 
     [Fact]

@@ -77,7 +77,7 @@ public sealed record TerminalLook(IReadOnlyList<int> Inks, IReadOnlyList<int> Gr
 /// <param name="CursorRing">The thickness of one that hasn't the keys.</param>
 /// <param name="Line">The thickness of an underline.</param>
 public sealed record TerminalMetrics(
-    string FontFamily, double FontSize, double Left, double Top, double ColumnWidth, double LineHeight, Func<int, double> RowTop,
+    string FontFamily, double FontSize, double Left, double ColumnWidth, double LineHeight, Func<int, double> RowTop,
     double CursorWidth, double CursorHeight, double CursorLine, double CursorRing, double Line, double ThumbRadius)
 {
     // Geist Mono's, per em (its hhea table): the frame's text is a box of this height in the middle of its row.

@@ -202,6 +202,12 @@ public sealed class CommitRow(CommitItem item, string time) : TranscriptRow(item
     /// <summary>"without review", or empty.</summary>
     public string WithoutReview { get; } = item.WithoutReview ? Saffron.UI.Commits.CommitSentences.WithoutReviewMark : string.Empty;
 
+    /// <summary>"without hooks", or empty (ADR 0075, amendment 8).</summary>
+    public string WithoutHooks { get; } = item.WithoutHooks ? Saffron.UI.Commits.CommitSentences.WithoutHooksMark : string.Empty;
+
+    /// <summary>What is drawn in warn under the line: each of the marks it has.</summary>
+    public string Marks => string.Join(" · ", new[] { WithoutReview, WithoutHooks, ChangedByHooks }.Where(mark => mark.Length > 0));
+
     /// <summary>"A hook changed this commit.", or empty.</summary>
     public string ChangedByHooks { get; } = item.ChangedByHooks ? Saffron.UI.Commits.CommitSentences.ChangedByHooks : string.Empty;
 
@@ -210,7 +216,7 @@ public sealed class CommitRow(CommitItem item, string time) : TranscriptRow(item
     /// <summary>Which steps ran on what was committed (AC-7), under the line; empty for a commit recorded before it was kept.</summary>
     public string Steps { get; } = Saffron.UI.Commits.CommitSentences.StepsRan(item.Steps);
 
-    public string AccessibleName => string.Join(", ", new[] { Committed, FirstLine, "on " + Branch, WithoutReview, ChangedByHooks, Steps, Time }.Where(part => part.Length > 0));
+    public string AccessibleName => string.Join(", ", new[] { Committed, FirstLine, "on " + Branch, WithoutReview, WithoutHooks, ChangedByHooks, Steps, Time }.Where(part => part.Length > 0));
 }
 
 /// <summary>
@@ -225,9 +231,12 @@ public sealed class PushRow(PushItem item, string time) : TranscriptRow(item.Seq
 
     public string Commit { get; } = item.ShortCommit;
 
+    /// <summary>"without hooks", in warn, or empty (ADR 0075, amendment 8).</summary>
+    public string WithoutHooks { get; } = item.WithoutHooks ? Saffron.UI.Commits.CommitSentences.WithoutHooksMark : string.Empty;
+
     public string Time { get; } = time;
 
-    public string AccessibleName => string.Join(", ", new[] { Pushed, Commit, Time }.Where(part => part.Length > 0));
+    public string AccessibleName => string.Join(", ", new[] { Pushed, Commit, WithoutHooks, Time }.Where(part => part.Length > 0));
 }
 
 /// <summary>

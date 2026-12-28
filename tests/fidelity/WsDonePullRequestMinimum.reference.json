@@ -11,73 +11,73 @@
    "tag": "aside",
    "label": "Commit",
    "x": 540,
-   "y": 144.4,
+   "y": 146,
    "w": 420,
-   "h": 495
+   "h": 494
   },
   {
    "tag": "button",
    "label": "switch 1",
-   "x": 910,
-   "y": 519.8,
-   "w": 34,
+   "x": 908,
+   "y": 521.4,
+   "w": 36,
    "h": 20
   },
   {
    "tag": "button",
    "label": "switch 2",
-   "x": 910,
-   "y": 571.05,
-   "w": 34,
+   "x": 908,
+   "y": 572.65,
+   "w": 36,
    "h": 20
   },
   {
    "tag": "input",
    "label": "pull request title",
-   "x": 557,
-   "y": 663.3,
-   "w": 387,
+   "x": 571,
+   "y": 647,
+   "w": 373,
    "h": 34
   },
   {
    "tag": "textarea",
    "label": "pull request body",
-   "x": 557,
-   "y": 726.7,
-   "w": 387,
-   "h": 98
+   "x": 571,
+   "y": 715,
+   "w": 373,
+   "h": 88
   },
   {
    "tag": "span",
    "label": "pull request hint",
-   "x": 557,
-   "y": 830.7,
-   "w": 387,
-   "h": 35
+   "x": 571,
+   "y": 808.4,
+   "w": 373,
+   "h": 36
   },
   {
    "tag": "button",
    "label": "draft switch",
-   "x": 910,
-   "y": 879.7,
-   "w": 34,
+   "x": 908,
+   "y": 854.8,
+   "w": 36,
    "h": 20
   },
   {
    "tag": "button",
    "label": "switch 3",
-   "x": 910,
-   "y": 931.55,
-   "w": 34,
+   "x": 908,
+   "y": 907.15,
+   "w": 36,
    "h": 20
   },
   {
    "tag": "span",
    "label": "commit actions line",
    "x": 557,
-   "y": 541,
+   "y": 537,
    "w": 387,
-   "h": 35
+   "h": 37
   },
   {
    "tag": "div",
@@ -91,17 +91,17 @@
    "tag": "div",
    "label": "commit body",
    "x": 541,
-   "y": 194.4,
+   "y": 196,
    "w": 419,
-   "h": 338
+   "h": 330
   },
   {
    "tag": "div",
    "label": "commit status",
    "x": 541,
-   "y": 533,
+   "y": 526,
    "w": 419,
-   "h": 51
+   "h": 58
   },
   {
    "tag": "button",

@@ -116,7 +116,7 @@
                     <ContentView IsVisible="{Binding ShowsActivityText}" VerticalOptions="Center">
                         <Label x:Name="ActivityLabel" Text="{Binding ActivityText}" Style="{StaticResource Text.Caption}"
                                TextColor="{DynamicResource Color.Warn}" VerticalOptions="Center">
-                            <!-- Feature 0037, AC-13 (DQ-264, provisional): "Queued" is no warning. -->
+                            <!-- Feature 0037, AC-13 (DQ-264): "Queued" is no warning. -->
                             <Label.Triggers>
                                 <DataTrigger TargetType="Label" Binding="{Binding IsQueued}" Value="True">
                                     <Setter Property="TextColor" Value="{DynamicResource Color.TextSecondary}" />
@@ -243,6 +243,16 @@
                        TopInset="{x:Static d:Metrics+Transcript.PaddingTop}"
                        TakesPagingKeys="True" FinishesClampedScrolls="True" />
 
+        <!-- Feature 0048, AC-4b: what a copy held, over the thread's end for a few seconds. It takes no press. -->
+        <Border Grid.Row="2" d:DesignId.Id="notice:copied" IsVisible="{Binding Selection.HasNotice}" InputTransparent="True" HorizontalOptions="Center" VerticalOptions="End"
+                Margin="{x:Static d:Metrics+TextSelection.NoticeMargin}" Padding="{x:Static d:Metrics+TextSelection.NoticePadding}"
+                BackgroundColor="{DynamicResource Color.SurfaceRaised}" Stroke="{DynamicResource Color.BorderColor}" StrokeThickness="{x:Static d:Metrics+TextSelection.NoticeBorder}">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="{x:Static d:Metrics+TextSelection.NoticeRadius}" />
+            </Border.StrokeShape>
+            <Label Text="{Binding Selection.Notice}" Style="{DynamicResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextPrimary}" />
+        </Border>
+
         <Grid Grid.Row="3" x:Name="ComposerRow" Padding="{x:Static d:Metrics+Composer.OuterPadding}" IsVisible="{Binding ShowsThread}">
             <t:ComposerView x:Name="Composer" BindingContext="{Binding Composer}" />
         </Grid>
@@ -284,5 +294,15 @@
                          Items="{Binding MoreMenu}" IsVisible="{Binding IsMoreMenuOpen}"
                          HorizontalOptions="End" VerticalOptions="Start"
                          Margin="{x:Static d:Metrics+PopupMenu.ThreadMenuMargin}" />
+
+        <!-- The menu of the thread's text (feature 0048), the same way; code puts it where it was asked for. -->
+        <Grid x:Name="TextMenuCover" Grid.Row="0" Grid.RowSpan="5" Grid.ColumnSpan="2" IsVisible="{Binding TextMenu.IsOpen}">
+            <Grid.GestureRecognizers>
+                <TapGestureRecognizer Command="{Binding TextMenu.CloseCommand}" />
+            </Grid.GestureRecognizers>
+        </Grid>
+        <c:PopupMenuView Grid.Row="0" Grid.RowSpan="5" Grid.ColumnSpan="2" x:Name="TextMenu" d:DesignId.Id="menu:Text"
+                         Items="{Binding TextMenu.Items}" IsVisible="{Binding TextMenu.IsOpen}"
+                         HorizontalOptions="Start" VerticalOptions="Start" />
     </Grid>
 </ContentView>

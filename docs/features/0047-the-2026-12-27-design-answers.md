@@ -1,19 +1,19 @@
 # 0047 — The design answers of 2026-12-27
 
 **Date:** 2026-12-27
-**Status:** In build. The answers come in rounds, one area at a time; each round is a part here, built, reviewed and merged by itself. Rounds are built one after the other, in the order they came (owner, 2026-12-27: "commit them but queue them up after the first set of answers").
+**Status:** In build. The answers come in rounds, one area at a time; each round is a part here, built, reviewed and merged by itself. Rounds are built one after the other, in the order they came (owner, 2026-12-27: "commit them but queue them up after the first set of answers"). Later that day: "Start what you can in parallel". So B, C and F are built side by side, each on its own branch; D, E and G touch the same thread rows as feature 0048 and wait for it.
 **Asked for by the owner** (Gareth Hughes, 2026-12-27): "Design answers are being dropped into the codebase, can you handle them as they come in"
 **Specification:** each round's delta in `docs/design/`, and its frames. Where the two disagree, the frame wins, except where the delta says otherwise.
 
 | Round | Delta | Questions | Status |
 |---|---|---|---|
 | A, connections | [DELTA-2026-12-27-connections-answers](../design/DELTA-2026-12-27-connections-answers.md) | DQ-289 to DQ-342, DQ-345 to DQ-353, DQ-372 to DQ-390 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of 0bdf1dd2: see "As built" below |
-| B, committing, pushing and pull requests | [DELTA-2026-12-27-commit-answers](../design/DELTA-2026-12-27-commit-answers.md) | DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to DQ-280, DQ-285, DQ-288 | Queued: starts after feature 0048 (select text across a thread) |
-| C, the terminal | [DELTA-2026-12-27-terminal-answers](../design/DELTA-2026-12-27-terminal-answers.md) | DQ-391 to DQ-411 and the unnumbered items of 0044 and 0045 | Queued: starts when round B is merged |
-| D, commands, the sandbox and the network | [DELTA-2026-12-27-commands-answers](../design/DELTA-2026-12-27-commands-answers.md) | DQ-226 to DQ-234, DQ-237 to DQ-239, DQ-241, DQ-242, DQ-270, DQ-272 to DQ-276, DQ-282, DQ-286 | Queued: starts when round C is merged |
-| E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Queued: starts when round D is merged |
-| F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Queued: starts when round E is merged |
-| G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Queued: starts when round F is merged |
+| B, committing, pushing and pull requests | [DELTA-2026-12-27-commit-answers](../design/DELTA-2026-12-27-commit-answers.md) | DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to DQ-280, DQ-285, DQ-288 | Built 2026-12-27; code review BLOCK (three Majors) and infosec REQUIRES CHANGES (words), both of c4c4ba53, fixed; both again of f9d986f6, 2026-12-28: PASS WITH COMMENTS, APPROVED WITH COMMENTS, infosec's three points fixed: see "Round B: as built" below |
+| C, the terminal | [DELTA-2026-12-27-terminal-answers](../design/DELTA-2026-12-27-terminal-answers.md) | DQ-391 to DQ-411 and the unnumbered items of 0044 and 0045 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, both of 66cef7d1, their points fixed: see "As built" below |
+| D, commands, the sandbox and the network | [DELTA-2026-12-27-commands-answers](../design/DELTA-2026-12-27-commands-answers.md) | DQ-226 to DQ-234, DQ-237 to DQ-239, DQ-241, DQ-242, DQ-270, DQ-272 to DQ-276, DQ-282, DQ-286 | Queued: starts when feature 0048 is merged |
+| E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Built 2026-12-28; code review PASS WITH COMMENTS, infosec APPROVED (499b2b46) |
+| F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of c892495e: see "As built" below |
+| G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Queued: starts when feature 0048 is merged |
 | Tool rows | [DELTA-2026-12-27-tool-rows](../design/DELTA-2026-12-27-tool-rows.md) | none: a fault from the owner's screenshot | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, their points fixed: see "As built" below |
 
 ## For every round
@@ -79,6 +79,76 @@
 - **B-5.** The review rule's editor writes what the text box wrote, in the user's own settings. A project's own agent never counts without the user's own choice, as today.
 - **B-6.** No setting's value, address, token or message is logged. A refusal shows a setting's name, and its value only where it does today.
 
+### Round B: as built
+
+Built 2026-12-27, its reviews' points fixed 2026-12-28. Every item of the delta is built but the Review rule row in Settings › Projects, which has no page to stand in.
+**Until round D builds that row, the rule can be reached only in a thread that has something to commit.**
+
+- [x] The files in their places (B-1).
+- [x] Amendment 8: Commit without hooks, Push without hooks (B-3; delta 2).
+- [x] A refusal in three parts, with Read them again; the worktree refusals: new thread, delete, merged and kept (delta 1, 12).
+- [x] The review rule in rows, Add it / Don't add (delta 3, 4). **Not built:** its row in Settings › Projects.
+- [x] The waiting strip, the warnings' strip, the publish stop's strip, the progress in the footer (delta 5, 6, 10).
+- [x] The switches, the pull request's fields, the saved token's line, the token dialog, "This branch" (delta 7, 8, 9, 11).
+- [x] The workflow strip at 46 and WsDone's geometry (delta 13).
+- [x] The guards of the frames that moved, pinned again (`tests/fidelity/*.reference.json`).
+- [x] The final checks: solution tests, geometry in three themes, 960 by 640, the keyboard.
+
+**The reviews of c4c4ba53, 2026-12-28.**
+
+- **Infosec: REQUIRES CHANGES.** The mechanism of ADR 0075, amendment 8 is approved. What had to change were words, and:
+  - [x] L-1: while changed hooks are refused, no line says that hooks run.
+  - [x] L-2: a project's own reviewer is marked "project" wherever the rule is said.
+  - [x] L-3: a held key can't press Commit or Push without hooks.
+  - [x] L-4: "without hooks" and "without review" are in the warning colour in "This branch" too.
+  - [x] A publish step's output (`without_hooks`), its row in Stages and its report say when the hooks were left out; a guard finds any other place that sets it.
+- **Code review: BLOCK, three Majors.**
+  - [x] A commit without hooks asks for the tree that was refused, not one read since: held by a test, with and without review.
+  - [x] A push without hooks opens no pull request, whatever the switch says: held by a test, and by the engine too.
+  - [x] At 960 by 640 the fullest publish stop left the body 31 px, and none with the GitHub Actions warning. The body now keeps 134, the whole message box, and the warnings, the
+    waiting line and the refusal scroll together above that. Their lines are still whole (DQ-225). A refusal is brought into view as it comes, and a publish step's two answers never
+    scroll. Nothing in the panel waits for a line to have been in view, so nothing counts as read by it.
+  - [x] Found in its drive: each key typed in the message sent the panel back to its top, with the box out of view. The correction that puts a composer's scroller back
+    (`EditorDoesNotGrowWithItsText`) took the whole panel for the box's own scroller. It now takes only one around the editor alone, in every page with a box of many lines.
+  - [x] Minors: unsaved rows of the rule are kept by Add it, Don't add and Change; Push without hooks is disabled where the state read after the refusal has nothing to push; Why, Add,
+    Remove and Choose start a held draft, as every press on the panel.
+
+**Found, not fixed (from feature 0036):** on Linux nothing raises `Focused` or `Unfocused` for a text field, so a pull request's title and body aren't drafted again when the
+message box is left or the title is entered; `KeyboardFocus.SetLeft` would do it for the first.
+
+**The words (AC-5)** are the frame's, changed as infosec settled them. There is one set of them: the switches of `SecurityWords` and the built forms are gone.
+Always visible, without a press: that nothing was done, the setting's name, git-lfs's host, the way out, what Commit or Push without hooks leaves out, and that hooks run in a terminal.
+Behind Why: where the program or the file lies and that git would run it as the user, the PATH folders left out, git's own reason, and the special cases of the settings file.
+
+**Decided on the way:**
+
+- **A commit without hooks never pushes, and a push without hooks opens no pull request** (ADR 0075, amendment 8). The user presses for each.
+- **A refusal is a part of the strip over the footer**, as wide as the panel, not a card 420 wide with a corner radius: over the footer there is no room beside it.
+- **The review rule stands above the switches while it isn't met**, where it holds the commit up, and under them once it is.
+- **`ReviewRuleEditor` knows nothing of the Commit panel**: it is given the rule, a list of agents and what Save and Cancel do, so round D can put it in the opened project (D-7). Settings ›
+  Projects still says "Not in this version yet.", so its row waits for that round.
+- **Only an agent chosen under "This project" is the project's own (B-5).** An agent that can't start now can still be named in a rule, with its reason in the list. The assistant and workflows aren't listed.
+- **A condition is checked by the engine's own rule as it is typed** (`IReviewRules.CheckAsync`, which reads and changes nothing); Save waits for the answer about what the rows say now.
+- **A suggestion shows each reviewer's condition**, with the agent's name before it when there are several, as what is accepted must be read first (feature 0020, AC-1).
+- **A refused worktree names the git setting at fault** to the user only (`hook.lint.command`). It isn't logged, stored or given to an agent.
+- **`check-commit-panel.sh`** goes through the panel, the rule, the hooks refusal and the pull request's fields from the keyboard, at both sizes,
+  and the fullest publish stop: typing in the message, the strips from the keyboard, Commit without hooks from either side.
+
+**Open questions for the designer, DQ-439 to DQ-450** (built as said here):
+
+- **DQ-439.** After "no name or email" Commit stays enabled, as Saffron can't see that it was put right. Should it be dimmed?
+- **DQ-440.** Where a changed hook sits in git's settings, no button to go without it is offered. Should the refusal say why?
+- **DQ-441.** What should it say when the hooks turn out to be as they were, so that nothing is left out?
+- **DQ-442.** The refusal is a part of the strip over the footer, as wide as the panel, not a card 420 wide. Is that right?
+- **DQ-443.** The review rule stands above the switches while it isn't met, under them once it is, and is hidden with nothing to commit. Is that right?
+- **DQ-444.** The saved token's line stays in the body when an offer button stands in the footer. Is that its place?
+- **DQ-445.** "This branch" lists only the thread's last commit. Should it list more?
+- **DQ-446.** The row Remove the worktree is hidden when there is nowhere to push. Is that right?
+- **DQ-447.** A new reviewer's row says "Choose an agent" before one is chosen.
+- **DQ-448.** Several suggested reviewers' conditions are shown as "agent: condition", one to a line.
+- **DQ-449.** At 960 by 640 with every strip shown, the body keeps the message box (134 high), and the warnings, the waiting line and the refusal scroll together above it. Is that the right thing to give way?
+- **DQ-450.** "The workflow waits for you to publish" wraps beside its two buttons at that size. Is that acceptable?
+
 ## Round C: the terminal
 
 - **C-1.** First the files in [`docs/design/queued/round-c`](../design/queued/README.md) go to their place, with `term-danger` taken out of the generator's derived roles. Its colours don't change.
@@ -86,6 +156,45 @@
 - **C-3.** Infosec looks at the keys that no longer reach the shell (DQ-399, DQ-400) and at reasons drawn as points (DQ-405) before they are built. A full-screen program still gets the scroll keys.
 - **C-4.** Send selection to thread attaches and never sends. A code such as `\u{0430}` is coloured from positions Core gives, not by looking for it in the text.
 - **C-5.** No key, selection, clipboard text or shell output is logged.
+
+**As built** (2026-12-27). Done, each with its tests:
+
+- [x] C-1, the files and `term-danger` (now a role of `tokens.css`, the same values)
+- [x] 1 and 2, the bar 36 high and its line, so 37, and the × in its own box; Split's look when on, and dimmed with "Open a shell to split" (DQ-402, 403)
+- [x] 3, "Waiting for you" as a pill left of Split (DQ-393)
+- [x] 4, scrolling back by key, the thumb and Jump to the end in a shell (DQ-399)
+- [x] 5, the shell's menu by right click, the Menu key and Ctrl+Shift+M (DQ-400)
+- [x] 6, the bright colours (DQ-401)
+- [x] 7, "open in terminal" before the outcome (DQ-394), and 10, "… 2 more lines"
+- [x] 8, several reasons as points, and codes in `warn` (DQ-405, 406)
+- [x] 9, the line on the rounds card (DQ-411)
+- [x] the notice under its own shell's heading, and the lost shell's row without × (DQ-404, 410)
+- [x] Code review of 66cef7d1: PASS WITH COMMENTS, its eight points fixed. However the user comes back to the prompt, a Return waits as for a command just seen; with every entry of the menu dimmed the keys wait on the bar; the rest are tests that held too little, and the bar's height above.
+- [x] Infosec over 66cef7d1: APPROVED WITH COMMENTS, both points fixed. Select all in a shell is no longer on the primary selection (L-1), and a line of a dialog says nothing of its text by name (L-2). Closed on 9bbc6b1f. Then L-3 (Low), fixed: a Return between the arrival of the picture with the prompt and its painting is dropped too.
+- [ ] "In the terminal" in Settings › Keyboard: that page isn't built, so its three rows wait for it
+
+What the "as built" answers' frames had and the build lacked was added too: a spinner before "Ending what runs in your shells…" (DQ-408), "Selected in Shell 1" on a chip, and the reminder in the dialog of its lines (DQ-407).
+
+- **The keys that no longer reach a shell** are Shift with Page Up, Page Down, Home and End while its program uses the ordinary screen, Ctrl+Shift+M, and the Menu key. A full-screen program still gets the first four. The engine, which knows
+  the screen, decides at the moment the key is handled, not the view (infosec, IS-1).
+- **A code's place comes from what puts it there**: `ShellText` in Core, `SeenText` in the UI. The places go along with each insertion, line end and row cut. A place that holds no code colours nothing, and never costs a character (IS-8).
+- **In Run again only the command scrolls.** The reasons, "It runs only when you press Return there." and the buttons are in view at 960 by 640 with every reason and the longest text (IS-7).
+- **The rounds card's line** shows while a shell runs that the card's button opened or showed. It goes for good when the last one ends, and isn't on the next card (IS-11).
+- **"Selected in Shell 1" isn't sent or kept.** The agent is told what it was told before.
+- The words that carry a security fact are the build's, all of them (AC-5).
+
+**Open questions for the designer, DQ-451 to DQ-459** (built as said here):
+
+- **DQ-451.** A control in the drawer's bar is 24 high in `TerminalDrawer` and 25.5 in `WsTerminal`; 24 is built.
+- **DQ-452.** "The oldest lines were let go: …" is long. It stands in the heading before the folder, and goes first where there is no room. Is a notice better?
+- **DQ-453.** The heading of an ended shell is its folder, then "Ended with code 1 at 14:02.". In a narrow place "you type here" goes first, then the state, never the folder. A screen reader always has all of it.
+- **DQ-454.** With Split on, one shell and no command, the other place offers to open a shell.
+- **DQ-455.** The foot has "shell: fish" in the sheet. No program's name is shown (feature 0045, AC-13a), so it isn't built.
+- The delta says that the lowest bright colour has 5.0 to 1; it is 5.8.
+- **DQ-456.** At 140 high only a shell's text gets less room above it. A command's tab is as it was.
+- **DQ-457.** "open in terminal" is 12.5 px in `TerminalMessages` and 11.5 in `ToolRows`; 11.5 is built.
+- **DQ-458.** Escape in the shell's menu puts the keys on the shell's heading, not in the shell (feature 0045, AC-13); a choice in the menu gives them back. The delta doesn't say.
+- **DQ-459.** The dialog of a sent shell's lines says "2 lines", as the shell's number isn't kept.
 
 ## Round D: commands, the sandbox and the network
 
@@ -103,11 +212,91 @@
 - **E-2.** Whether a workflow can start (DQ-284) is worked out by the one rule the start uses; the start keeps its own check.
 - **E-3.** What a blocked agent said is drawn as data in its box, never as a sentence of Saffron's.
 
+### Round E: as built
+
+2026-12-28:
+
+- [x] "The {agent} agent" on a loop's cards (DQ-235, DQ-236).
+- [x] One more round is filled only when the rounds ran out.
+- [x] A blocked agent's words first, in "What it said" (E-3).
+- [x] The Done row's headline has the warn triangle when the review ended against the change (DQ-207).
+- [x] The strip's Skipped pill says why (DQ-209).
+- [x] A workflow that can't be chosen: name and step count quiet, the reason at full strength after the triangle, no 55% (DQ-208).
+- [x] A workflow that can never start says so in the menu (DQ-284, E-2).
+- [x] The answers marked "As built" beside the sheet (AC-2). One differed: "· loop stopped: no change" had the outcome's colour; it is in `text-secondary` now.
+- [x] Code review of 499b2b46: PASS WITH COMMENTS (DQ-485; one line that is hard to read). Infosec: APPROVED. A blocked agent's text need not have been scrolled to its end before an answer counts, as before: these answers approve no command (infosec).
+
+- **"What it said" is at most 188 high and scrolls in itself.** At 960x640 a long text would otherwise put Saffron's sentence and the buttons out of view. Infosec made this a condition of the card
+  (`A_long_text_of_a_blocked_agent_scrolls_in_its_box_and_never_pushes_the_buttons_away`, guard `RoundsBlockedLong`). Hidden characters are codes, and the text is kept to 2,000 characters.
+- **Whether a workflow can start (E-2).** `StartProblem` is the one rule: the start asks it with the task, the menu and `check_saffron_file` with no task. What a condition on the task decides is left out of both, so such a workflow is offered.
+  The menu's answer is no permission: the start still asks. The store is given the rule by the engine, so it has none of its own.
+- **The refusal at the start and the check's answer use the menu's words**, as they are the same rule's. A sign-off that only this task led to keeps "This workflow asks for your sign-off before any step has run.", as "It begins with a sign-off." would be untrue there.
+- **"The same line in the lists" (DQ-284) has no list yet**: the Workflows page isn't built, and Agents and skills lists no workflow. It goes in with that page.
+- **An agent that can't be chosen has the same look** as a workflow, as both are rows of one menu. `WorkflowMenu` compares `broken.yml`'s width only: the triangle takes a line's end, so its reason wraps once more than the older frame.
+- **Selecting and copying (feature 0048):** the cards' words and "What it said" are passed over by the thread's selection, as cards are; the box selects by itself. A step header's "· loop stopped: …" is passed over with its header. The Stages headline, the strip and the menu aren't in the thread.
+
+**The words (AC-5)**, each put to infosec with both forms and answered on 2026-12-27:
+
+| Built before | Now | Infosec |
+|---|---|---|
+| The infosec still hasn't met the loop's condition | The infosec agent still hasn't met the loop's condition | confirmed |
+| The developer says it is blocked | The developer agent says it is blocked | confirmed |
+| Saffron's sentence first, ending "What the agent said is below." | The agent's words first, then the sentence without that ending | confirmed, with the limit above and its test |
+| No check command; no tests ran. | Skipped: no check command, so no tests ran. | confirmed; the other places keep theirs |
+| No lint command; it did not run. | Skipped: no lint command, so it did not run. | confirmed |
+| skipped, condition false | "Skipped: its branch wasn't taken."; in Stages "skipped, branch not taken" | "its condition was false" was refused: untrue for an `else` and for an `if` in an `if` |
+| A workflow needs at least one agent step. | It has no agent step, so there is nothing to start with. | confirmed |
+| This workflow asks for your sign-off before any step has run. | It begins with a sign-off. Put an agent step first. (The old one stays where the task led there.) | confirmed |
+| Two of its agents carry different skills named {name}. | Its agents carry two different skills named {name}. (An agent is told "of one name", without the name.) | confirmed |
+| Nothing in this workflow runs for this task. | None of its steps would run, whatever the task. (The old one stays where the task led there.) | confirmed |
+
+**Open questions for the designer, DQ-478 to DQ-485** (built as said here):
+
+- **DQ-478.** The headline's triangle stands for "Requires changes", a value marked as danger, and rounds that ran out. Should a skipped review, one that never ran, or one with no value, have it too? Built: no. Infosec would mark them: a security review that never happened deserves at least the notice of one that asked for changes.
+- **DQ-479.** "What it said" is at most 188 high and scrolls. Is that right at 1440x900 too, or only in a small window?
+- **DQ-480.** RunView and StagesDetails still draw "skipped, condition false". The app says "skipped, branch not taken". Please redraw them.
+- **DQ-481.** A workflow whose steps never run, whatever the task, has no sentence on the sheet. Built: "None of its steps would run, whatever the task."
+- **DQ-482.** A workflow with a mistake in its file has no step count, as it wasn't read to its end; the sheet draws a count on every row. Is none right?
+- **DQ-483.** The sheet writes "It needs a check, and this project has no command for it."; the app names the file, the line and the command, as answered in DQ-145. Is the app's right?
+- **DQ-484.** The sheet's step headers say "Changes requested" and "Blocked"; the app knows Handed off, Done and Failed. Are the two new ones wanted?
+- **DQ-485.** A skipped publish step's tooltip says "Nothing to commit or push."; every other skip begins with "Skipped". Should it be "Skipped: nothing to commit or push."?
+
 ## Round F: many threads
 
 - **F-1.** First the files in [`docs/design/queued/round-f`](../design/queued/README.md) go to their place; then the five changes of the delta.
 - **F-2.** A thread the user stopped is listed under Done and leaves the "needs you" count (DQ-261). Only where it is listed changes: its stored state, its events and what can be done with it stay (ADR 0011). One that failed, one Saffron stopped and one the user paused stay in Needs you.
 - **F-3.** Draft a message is the user's press. A notification alone still asks for no draft (DQ-268).
+
+**Round F: as built** (2026-12-27):
+
+- [x] The files of `queued/round-f` in their places.
+- [x] A thread the user stopped, under Done (DQ-261).
+- [x] Resume as a link (DQ-269).
+- [x] "Settings, General" in the footer as a link; the group is Notifications (DQ-267).
+- [x] "Not drafted yet." and Draft a message (DQ-268).
+- [x] The answers marked "As built" beside the sheet (DQ-260, DQ-262 to DQ-266).
+- [x] Code review of c892495e: PASS WITH COMMENTS, its three points fixed (a message that couldn't be saved forgot who had stopped the thread; two tests that checked too little).
+- [x] Infosec over c892495e: APPROVED.
+
+- **Who stopped a thread is worked out, not stored (DQ-261).** The store has the same `stopped` for the user's Stop and for a thread Saffron couldn't take to its next step. The engine knows which as it happens, and
+  when Saffron opens reads it from the thread's events: the user stops one that failed or that waits for an answer; Saffron stops one from work, or right after a handoff. Anything unclear counts as Saffron's and
+  stays in Needs you. Only All threads reads it. To undo the answer, take out the one line of `AllThreadsGroups.Of` that names `StoppedByUser`.
+- **The top bar counted no stopped thread before either**: it counts `needs_you` only (ADR 0077, point 12).
+- **The Queued heading is as high as any other (DQ-269)**: 14.5 and 6 under it, as `WsAll` draws it; the sheet and the delta say 20. When Resume goes, no row moves, so a press on one is taken at once. A row that does move is still guarded.
+- **Resume has no warning to read first**, as before: it starts what the user queued themselves.
+- **A held draft is offered only while there is one to make (DQ-268)**: not once something is typed, with nothing to commit, or while the thread works. The line stands where the line that says who drafted the message comes.
+- **Guards:** `HeldDraft` and its Minimum are new; `AllThreadsPaused` has a thread the user stopped and was taken again, as its rows moved up. `WsAll` and `SettingsGeneral` are compared with the corrected frames.
+- **Confirmed by infosec (AC-5):** the notification setting's line now begins "When a thread needs you, finishes or fails, while Saffron's window isn't focused." (built: "Only when Saffron's window isn't focused."). The sentence that carries
+  the privacy fact, "It never includes what the agent said.", is unchanged. No other sentence of this kind changed.
+
+**Open questions for the designer, DQ-433 to DQ-438** (built as said here):
+
+- **DQ-433.** A stopped thread's mark in the side panel, and its word in the thread's header, are as before for both kinds; the answer speaks of All threads only. Should the side panel have the square too?
+- **DQ-434.** The filter Done, and "No thread is done yet.", now cover a thread the user stopped. Is "done" the right word for that empty list?
+- **DQ-435.** In a paused thread's own view the sheet draws Resume queue without an outline and before Start now; built are two outlined buttons, Start now first. DQ-269 says "as built", so nothing was changed. Which one is meant?
+- **DQ-436.** Any key or press in the window starts a held draft (as built), so with a mouse or the keyboard "Not drafted yet." goes at the first touch, before the link is reached. The link mostly serves accessibility tools. Is that what is wanted?
+- **DQ-437.** While the pull request's draft is held too, its title and body are empty and say nothing. Should they have the same line?
+- **DQ-438.** Threads that Saffron stopped or the user paused stand under Needs you but send no notification (ADR 0077, point 13). Is that right?
 
 ## Round G: replies as Markdown
 

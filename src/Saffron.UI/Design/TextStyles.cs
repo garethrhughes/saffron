@@ -119,6 +119,9 @@ public static class TextStyles
     /// <summary>A refused start under the chips (WorkflowRows, "A start that is refused"): 12.5 px at the inherited 1.45, wrapped.</summary>
     public const string RefusalWrap = "Text.RefusalWrap";
 
+    /// <summary>The git setting under a refusal's first part (CommitMessages, DQ-277): Geist Mono 11.5.</summary>
+    public const string RefusalSetting = "Text.RefusalSetting";
+
     /// <summary>docs/design/ProvidersCard.dc.html: a 12px sentence at line-height 1.5 that wraps (the token hint, a row's why).</summary>
     public const string CaptionLoose = "Text.CaptionLoose";
 
@@ -127,6 +130,9 @@ public static class TextStyles
 
     /// <summary>A sentence of a connections page or box that has a name or a path in it (ConnectionsAdd): 13 px at 1.5, wrapped.</summary>
     public const string BodyLoose = "Text.BodyLoose";
+
+    /// <summary>One of several reasons in a dialog (TerminalMessages, DQ-405): 13 px at 1.55, wrapped.</summary>
+    public const string DialogPoint = "Text.DialogPoint";
 
     /// <summary>A box's own title, which can have names in it and wraps (ConnectionsAdd): <see cref="BodyMedium"/>.</summary>
     public const string BodyMediumWrap = "Text.BodyMediumWrap";
@@ -247,6 +253,9 @@ public static class TextStyles
     /// <summary>The Commit panel's message box (WsDone): Geist Mono 12.</summary>
     public const string CommitEditor = "Control.CommitEditor";
 
+    /// <summary>The pull request's body (CommitPanel): Geist 12.</summary>
+    public const string PullRequestEditor = "Control.PullRequestEditor";
+
     private const double ToolTailSize = 11.5;
 
     /// <summary>The Commit panel's message box's line height (WsDone: 1.6).</summary>
@@ -317,9 +326,11 @@ public static class TextStyles
         new(BodyWrap, Fonts.Geist400, 13, InheritedLineHeight, SingleLine: false),
         new(CaptionWrap, Fonts.Geist400, 12, InheritedLineHeight, SingleLine: false),
         new(RefusalWrap, Fonts.Geist400, 12.5, InheritedLineHeight, SingleLine: false),
+        new(RefusalSetting, Fonts.GeistMono400, 11.5, InheritedLineHeight, SingleLine: false),
         new(CaptionLoose, Fonts.Geist400, 12, LooseLineHeight, SingleLine: false),
         new(SaidWrap, Fonts.Geist400, 12.5, LooseLineHeight, SingleLine: false),
         new(BodyLoose, Fonts.Geist400, 13, LooseLineHeight, SingleLine: false),
+        new(DialogPoint, Fonts.Geist400, 13, 1.55, SingleLine: false),
         new(BodyMediumWrap, Fonts.Geist500, 13, InheritedLineHeight, SingleLine: false),
         new(StepWrap, Fonts.Geist400, 12.5, 1.6, SingleLine: false),
         new(BodySemiboldWrap, Fonts.Geist600, 13, InheritedLineHeight, SingleLine: false),
@@ -383,6 +394,7 @@ public static class TextStyles
         resources[ComposerEditor] = ControlStyle(typeof(Editor), Editor.FontFamilyProperty, Fonts.Geist400, Editor.FontSizeProperty, ComposerInputSize);
         resources[FilterField] = ControlStyle(typeof(Entry), Entry.FontFamilyProperty, Fonts.Geist400, Entry.FontSizeProperty, FilterFieldSize);
         resources[DefinitionEditor] = ControlStyle(typeof(Editor), Editor.FontFamilyProperty, Fonts.GeistMono400, Editor.FontSizeProperty, DefinitionEditorSize);
+        resources[PullRequestEditor] = ControlStyle(typeof(Editor), Editor.FontFamilyProperty, Fonts.Geist400, Editor.FontSizeProperty, FieldSize);
         resources[CommitEditor] = ControlStyle(typeof(Editor), Editor.FontFamilyProperty, Fonts.GeistMono400, Editor.FontSizeProperty, FieldSize);
     }
 

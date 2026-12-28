@@ -8,7 +8,7 @@ Frames, on the canvas page **Answers 2026-12-27: many threads**:
 | Frame | What it is |
 |---|---|
 | `ManyThreads.dc.html` | Rows, the queue, notifications, the held draft (answer sheet) |
-| `WsAll.dc.html`, `SettingsGeneral.dc.html` | Corrected, see DQ-267. They wait in `queued/round-f/` with their references |
+| `WsAll.dc.html`, `SettingsGeneral.dc.html` | Corrected, see DQ-267 |
 
 ## What the build has to change
 

@@ -59,7 +59,7 @@ asking you to accept a feature document cannot open it (ADR 0058 point 12). The 
 - **AC-6** Opening a row shows "STEP n · ROUND r" and the agent's name, the Result tab (each returned field as the
   returned block draws it, and the raw JSON beside with "matches the agent's interface"), What it was given, Tool calls
   (the transcript's tool rows for that execution) and Conversation (that execution's messages). A gate row's Result is its
-  decision and feedback; a run row's is exit code, summary and output; a skipped row says why ("skipped, condition false").
+  decision and feedback; a run row's is exit code, summary and output; a skipped row says why ("skipped, condition false" (now "skipped, branch not taken", feature 0047)).
   It updates live while the step runs.
 - **AC-7** A `path` or `paths` value in the returned block, on the sign-off card or in Stages is a link. Opening it asks
   the engine for the file: allowed only if it resolves, after links, to a regular file inside the thread's working folder

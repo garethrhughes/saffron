@@ -11,8 +11,8 @@ public sealed class AllThreadsGroupsTests
 {
     private static readonly DateTimeOffset Noon = new(2026, 12, 22, 12, 0, 0, TimeSpan.Zero);
 
-    internal static AllThreadsRow Row(string id, ThreadState state, int minutesAgo = 0, bool canRetry = false) =>
-        new(new ThreadId(id), "Title " + id, null, state, ThreadStateReason.None, Noon.AddMinutes(-minutesAgo), CanRetry: canRetry);
+    internal static AllThreadsRow Row(string id, ThreadState state, int minutesAgo = 0, bool canRetry = false, bool byUser = false) =>
+        new(new ThreadId(id), "Title " + id, null, state, ThreadStateReason.None, Noon.AddMinutes(-minutesAgo), CanRetry: canRetry, StoppedByUser: byUser);
 
     private static string Order(AllThreadsGroup group, IReadOnlyList<ThreadId> waiting, params AllThreadsRow[] rows) =>
         string.Join(",", AllThreadsGroups.InOrder(group, rows, waiting).Select(row => row.Id.Value));
@@ -27,7 +27,22 @@ public sealed class AllThreadsGroupsTests
     [InlineData(ThreadState.Draft, null)]
     public void Each_state_has_its_group_and_a_draft_has_none(ThreadState state, AllThreadsGroup? group)
     {
-        AllThreadsGroups.Of(state).ShouldBe(group);
+        AllThreadsGroups.Of(Row("a", state)).ShouldBe(group);
+    }
+
+    [Fact]
+    public void A_thread_the_user_stopped_is_done_and_one_saffron_stopped_or_the_user_paused_needs_the_user()
+    {
+        // Feature 0047, DQ-261.
+        AllThreadsRow stopped = Row("stopped", ThreadState.Stopped, 5, byUser: true);
+        AllThreadsGroups.Of(stopped).ShouldBe(AllThreadsGroup.Done);
+        AllThreadsGroups.ActionOf(stopped).ShouldBe(AllThreadsAction.Open);
+        AllThreadsGroups.Of(Row("saffron", ThreadState.Stopped)).ShouldBe(AllThreadsGroup.NeedsYou);
+        AllThreadsGroups.Of(Row("paused", ThreadState.Stopped) with { Reason = ThreadStateReason.Paused }).ShouldBe(AllThreadsGroup.NeedsYou);
+
+        AllThreadsRow[] rows = [Row("old", ThreadState.Done, 9), stopped, Row("new", ThreadState.Done, 1), Row("failed", ThreadState.Failed)];
+        Order(AllThreadsGroup.Done, [], rows).ShouldBe("new,stopped,old");
+        Order(AllThreadsGroup.NeedsYou, [], rows).ShouldBe("failed");
     }
 
     [Fact]

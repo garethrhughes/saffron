@@ -333,8 +333,8 @@ commit, a push or "Finish without publishing" ends the step and the workflow goe
 stop where it is. When there is nothing to commit and nothing to push (or no remote), the step is passed over and the
 workflow goes on; Stages says `skipped, nothing to publish`.
 
-The step returns `committed`, `pushed` and `opened` (booleans), `commit`, `remote` and `branch` (text; none when nothing
-was committed or pushed), and `pull_request` (none when no pull request was opened): `pull_request.number` (a number) and
+The step returns `committed`, `pushed`, `opened` and `without_hooks` (booleans; the last is true when the user pressed Commit without hooks or
+Push without hooks at this stop; false doesn't say that hooks ran: the project may skip them, or have none), `commit`, `remote` and `branch` (text; none when nothing was committed or pushed), and `pull_request` (none when no pull request was opened): `pull_request.number` (a number) and
 `pull_request.url` (text, the pull request's page). The remote is its name, such as `origin`, never its address. Put it
 before a `report` so the report says what was published, or test `pr.opened == true` in an `if`.
 
@@ -534,5 +534,5 @@ Saffron refuses to start a workflow:
 - in which no step would run for the task;
 - two of whose agents carry different skills of the same name, as a thread's copy holds one skill per name.
 
-Such a workflow still loads, and the list of agents and workflows shows it as ready. `check_saffron_file` says so when no task
-could start it; what a condition on the task decides, it leaves out.
+Such a workflow still loads. When no task could start it, the list of agents and workflows says why and does not offer it, and
+`check_saffron_file` says so too; what a condition on the task decides, both leave out.

@@ -38,11 +38,12 @@ dotnet test    --solution $R/Saffron.slnx --no-build
 dotnet format  $R/Saffron.slnx --verify-no-changes --no-restore
 node --test    $R/scripts/__tests__/privacy-screening.test.mjs
 H=$(mktemp -d) && env -u DISPLAY -u WAYLAND_DISPLAY XDG_RUNTIME_DIR=$H dotnet test --solution $R/Saffron.slnx --no-build  # as CI: no display
-GDK_BACKEND=x11 xvfb-run --auto-servernum dotnet test --project $R/tests/Saffron.Platform.Linux.Tests --no-build --filter-class Saffron.Platform.Linux.Tests.SelectableLabelTests Saffron.Platform.Linux.Tests.PaintedFramesWindowTests Saffron.Platform.Linux.Tests.FocusStaysWithWhatIsGoneTests Saffron.Platform.Linux.Tests.Terminal.TerminalPainterTests  # as the fidelity job
+GDK_BACKEND=x11 SAFFRON_PRIVATE_DISPLAY=1 xvfb-run --auto-servernum dotnet test --project $R/tests/Saffron.Platform.Linux.Tests --no-build --filter-class Saffron.Platform.Linux.Tests.SelectableLabelTests Saffron.Platform.Linux.Tests.PaintedFramesWindowTests Saffron.Platform.Linux.Tests.FocusStaysWithWhatIsGoneTests Saffron.Platform.Linux.Tests.SelectedLabelTests Saffron.Platform.Linux.Tests.PrimarySelectionTests Saffron.Platform.Linux.Tests.Terminal.TerminalPainterTests  # as the fidelity job
 $R/scripts/fidelity/check-geometry.sh $R/out/fidelity/$(date +%s)        # Xvfb; shows nothing on the desktop
 $R/scripts/fidelity/check-slice1.sh   $R/out/slice1/$(date +%s)          # input, AT-SPI, frame time, 2x captures; local only
 $R/scripts/fidelity/check-engine.sh   $R/out/engine/$(date +%s)          # the app on the real engine, end to end; local only
 $R/scripts/fidelity/check-tool-rows.sh $R/out/tool-rows/$(date +%s)     # tool rows as one box, in the pixels, at 100, 125 and 150%; needs KWin; local only
+$R/scripts/fidelity/check-text-selection.sh $R/out/text/$(date +%s)  # one selection across a thread: drags, keys, the clipboard of its own session, the pixels; needs kwin_x11, xclip; local only
 $R/scripts/fidelity/window-frame/check.sh $R/out/window-frame/$(date +%s) # nested headless KWin; local only
 ```
 

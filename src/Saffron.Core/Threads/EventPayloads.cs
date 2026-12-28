@@ -475,9 +475,10 @@ public sealed record ReportWrittenPayload(string Path);
 /// The snapshot tree, in the thread's store, that the commit was checked against: the next commit's files are counted from it,
 /// less those a hook settled. Null on events written before it; <paramref name="Tree"/> is then that tree.
 /// </param>
+/// <param name="WithoutHooks">True when the user pressed "Commit without hooks" (ADR 0075, amendment 8).</param>
 public sealed record CommitMadePayload(
     string Commit, string Tree, string Branch, string Message, IReadOnlyList<CommitReviewPayload>? Reviews = null, bool? WithoutReview = null,
-    bool? HooksRan = null, bool? ChangedByHooks = null, string? ReviewedTree = null, IReadOnlyList<CommitStepPayload>? Steps = null);
+    bool? HooksRan = null, bool? ChangedByHooks = null, string? ReviewedTree = null, IReadOnlyList<CommitStepPayload>? Steps = null, bool? WithoutHooks = null);
 
 /// <summary>One step of the steps-ran summary a commit was made with: its name and how it ran (feature 0020, AC-7).</summary>
 public sealed record CommitStepPayload(string Name, Contracts.Commits.StepRanStatus Status);
@@ -489,7 +490,8 @@ public sealed record CommitStepPayload(string Name, Contracts.Commits.StepRanSta
 /// <param name="Commit">The commit pushed.</param>
 /// <param name="HooksRan">The user's <c>pre-push</c> hooks were allowed to run.</param>
 /// <param name="SetUpstream">The push set the branch's upstream.</param>
-public sealed record BranchPushedPayload(string Remote, string Branch, string Destination, string Commit, bool HooksRan, bool SetUpstream);
+/// <param name="WithoutHooks">True when the user pressed "Push without hooks" (ADR 0075, amendment 8).</param>
+public sealed record BranchPushedPayload(string Remote, string Branch, string Destination, string Commit, bool HooksRan, bool SetUpstream, bool? WithoutHooks = null);
 
 /// <summary>A <c>pull_request_opened</c> (feature 0036, AC-8; PIA 0005). Never the title, body, repository or address.</summary>
 /// <param name="Host">The host's name, such as <c>github.com</c>.</param>

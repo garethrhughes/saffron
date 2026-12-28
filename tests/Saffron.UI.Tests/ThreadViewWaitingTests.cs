@@ -216,6 +216,58 @@ public sealed class ThreadViewWaitingTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Feature 0048, AC-6c: another thread is shown while the menu is open. The keyboard goes from the menu only if it is there: the user may have taken it to the side
+    /// panel, where it stays.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_menu_of_a_thread_that_is_left_takes_the_keyboard_from_itself_alone(bool isInMenu)
+    {
+        ThreadView view = Opened();
+        using ThreadViewModel other = new(_harness.Services, new ThreadId("other"));
+        View menu = (View)view.FindByName("TextMenu");
+        int left = 0;
+        bool wasDrawn = false;
+        KeyboardFocus.IsInPlatform = at => isInMenu && ReferenceEquals(at, menu);
+        KeyboardFocus.LeaveInPlatform = () =>
+        {
+            left++;
+            wasDrawn = menu.IsVisible;
+        };
+        try
+        {
+            _harness.Ui.Run(() =>
+            {
+                _thread.TextMenu.Open([], default);
+                view.BindingContext = other;
+                return 0;
+            });
+        }
+        finally
+        {
+            KeyboardFocus.IsInPlatform = null;
+            KeyboardFocus.LeaveInPlatform = null;
+        }
+
+        // Before it is hidden, as GTK gives the keyboard of what is hidden to the next that takes it.
+        (left, wasDrawn, _thread.TextMenu.IsOpen, menu.IsVisible).ShouldBe((isInMenu ? 1 : 0, isInMenu, false, false));
+    }
+
+    /// <summary>A key held since before the menu came was pressed for something else (IS-12, as in a shell's menu).</summary>
+    [Fact]
+    public void A_key_held_since_before_the_menu_chooses_nothing_in_it()
+    {
+        ThreadView view = Opened();
+        PopupMenuView menu = (PopupMenuView)view.FindByName("TextMenu");
+
+        _harness.Keyboard.IsRepeat = true;
+        menu.AcceptsKeyPress!().ShouldBeFalse();
+        _harness.Keyboard.IsRepeat = false;
+        menu.AcceptsKeyPress!().ShouldBeTrue();
+    }
+
     private double Drawer(ThreadView view) => _harness.Ui.Run(() => ((RowDefinition)view.FindByName("TerminalRow")).Height.Value);
 
     private void Frame(ThreadView view) => _harness.Ui.Run(() =>

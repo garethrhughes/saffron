@@ -265,7 +265,7 @@ public sealed class ToolRowViewTests
     [InlineData("NotebookEdit", "NotebookEdit", 420)]
     [InlineData("a_name_the_agent_made_up", "a_name_the_…", 1136)]
     [InlineData("a_name_the_agent_made_up", "a_name_the_…", 420)]
-    [InlineData("一二三四五六七八九十一二", "一二三四五六七八九十一二", 1136)]
+    [InlineData("一二三四五六七八九十一二", "一二三四…", 1136)] // feature 0048, AC-4: cut by reckoning, so that what is copied is what is drawn
     [InlineData("abcdefghij😀zzz", "abcdefghij…", 1136)]
     [InlineData(@"no_such\u{A}tool", "no_such…", 1136)]
     public void A_tools_name_never_runs_over_what_the_call_was_for(string tool, string drawn, double rowWidth)
@@ -284,7 +284,7 @@ public sealed class ToolRowViewTests
         (LaidOut.RightIn(target, view) - target.Frame.Width - (LaidOut.RightIn(name, view) - name.Frame.Width)).ShouldBeGreaterThanOrEqualTo(wide + Metrics.ToolBox.ColumnGap);
         target.Frame.Width.ShouldBeGreaterThan(0);
 
-        // The column counts characters as narrow ones: wider ones are cut by the label.
+        // The column counts characters as narrow ones; the label would cut what is wider than was reckoned.
         name.LineBreakMode.ShouldBe(LineBreakMode.TailTruncation);
         ToolTipProperties.GetText(name).ShouldBe(drawn == tool && System.Text.Ascii.IsValid(tool) ? null : tool);
         SemanticProperties.GetDescription(view).ShouldBe(tool + " notes.md, denied");
@@ -355,6 +355,88 @@ public sealed class ToolRowViewTests
         ((Microsoft.Maui.Controls.Shapes.RoundRectangle)box.StrokeShape!).CornerRadius.ShouldBe(new CornerRadius(topRadius, topRadius, bottomRadius, bottomRadius));
         ((Microsoft.Maui.Controls.Shapes.RoundRectangle)fill.StrokeShape!).CornerRadius
             .ShouldBe(new CornerRadius(Math.Max(0, topRadius - 1), Math.Max(0, topRadius - 1), Math.Max(0, bottomRadius - 1), Math.Max(0, bottomRadius - 1)));
+    }
+
+    private static (ToolCallRow Row, View View, ContentButton Link, Label Status) Command(ToolCallStatus status, bool network = false)
+    {
+        ToolCallItem item = new(1, "run", ToolKind.Command, "npm test", status, null) { Network = network, Run = new CommandRun("npm test", status == ToolCallStatus.Running ? CommandState.Running : CommandState.Exited, 0, CommandActor.Agent, "developer") };
+        ToolCallRow row = new(item, GroupPosition.Only, openInTerminal: (_, _) => { });
+        View view = Bound(row);
+        ContentView page = new() { Content = view };
+        Themes.Apply(page.Resources, Saffron.UI.Design.Generated.SaffronPalette.Dark);
+        LaidOut.Attach(view);
+        LayOut(view, row);
+        return (row, view, Tree(view).OfType<ContentButton>().Single(button => DesignId.GetId(button) == TranscriptRowTemplate.OpenInTerminalId),
+            Tree(view).OfType<Label>().Single(label => label.Text == row.StatusText));
+    }
+
+    private static void LayOut(View view, ToolCallRow row)
+    {
+        ((IView)view).Measure(600, double.PositiveInfinity);
+        ((IView)view).Arrange(new Rect(0, 0, 600, row.Height));
+    }
+
+    private static double Left(View view, VisualElement within)
+    {
+        double left = 0;
+        for (Element? at = view; at is VisualElement element && !ReferenceEquals(at, within); at = at.Parent)
+        {
+            left += element.Frame.X;
+        }
+
+        return left;
+    }
+
+    /// <summary>DQ-394: a quiet, underlined link before the outcome, which stays where it is. Always there on a command that runs or failed.</summary>
+    [Theory]
+    [InlineData(ToolCallStatus.Running, true)]
+    [InlineData(ToolCallStatus.Failed, true)]
+    [InlineData(ToolCallStatus.Succeeded, false)]
+    [InlineData(ToolCallStatus.Interrupted, false)]
+    public void Open_in_terminal_is_before_the_outcome_and_always_shown_on_a_command_that_runs_or_failed(ToolCallStatus status, bool shows)
+    {
+        (ToolCallRow row, View view, ContentButton link, Label outcome) = Command(status);
+        Label words = Tree(link).OfType<Label>().Single();
+
+        (link.Opacity, link.IsVisible).ShouldBe((shows ? 1 : 0, true));
+        (words.Text, words.TextDecorations).ShouldBe(("open in terminal", TextDecorations.Underline));
+        words.GetValue(Label.TextColorProperty).ShouldBe(Saffron.UI.Design.Generated.SaffronPalette.Dark.TextSecondary, "never the outcome's");
+        (Left(outcome, view) - (Left(link, view) + link.Width)).ShouldBeGreaterThanOrEqualTo(Metrics.ToolBox.ColumnGap - 0.001);
+
+        // Room is kept for it only where it always shows, so that the outcome is at the same place in all of them.
+        ToolCallRow plain = new(new ToolCallItem(1, "run", ToolKind.Command, "npm test", status, null), GroupPosition.Only);
+        View other = Bound(plain);
+        LaidOut.Attach(other);
+        LayOut(other, plain);
+        Left(outcome, view).ShouldBe(Left(Tree(other).OfType<Label>().Single(label => label.Text == plain.StatusText), other), 0.001);
+        SemanticProperties.GetDescription(link).ShouldBe(row.TerminalName);
+    }
+
+    /// <summary>On the others it lies over the command's end while the pointer or the focus is on the row, and moves nothing; the network's label stays in view.</summary>
+    [Fact]
+    public void On_a_command_that_is_done_open_in_terminal_shows_under_the_pointer_or_the_focus()
+    {
+        (_, View view, ContentButton link, Label outcome) = Command(ToolCallStatus.Succeeded, network: true);
+        ContentButton button = Tree(view).OfType<ContentButton>().Single(button => DesignId.GetId(button) == TranscriptRowTemplate.CommandRowId);
+        Label network = Tree(view).OfType<Label>().Single(label => label.Text == RunSentences.NetworkLabel);
+        double before = Left(outcome, view);
+        List<double> shown = [link.Opacity];
+        button.PointerState = ButtonPointerState.Hover;
+        shown.Add(link.Opacity);
+        (button.PointerState, link.PointerState) = (ButtonPointerState.Rest, ButtonPointerState.Hover);
+        shown.Add(link.Opacity);
+        link.PointerState = ButtonPointerState.Rest;
+        shown.Add(link.Opacity);
+        link.KeyboardFocusVisible = true;
+        shown.Add(link.Opacity);
+        link.KeyboardFocusVisible = false;
+        button.KeyboardFocusVisible = true;
+        shown.Add(link.Opacity);
+
+        shown.ShouldBe([0, 1, 1, 0, 1, 1]);
+        Left(outcome, view).ShouldBe(before);
+        (Left(link, view) + link.Width).ShouldBeLessThanOrEqualTo(Left(network, view) + 0.001);
+        Tree(link).OfType<Grid>().First().GetValue(VisualElement.BackgroundColorProperty).ShouldBe(Saffron.UI.Design.Generated.SaffronPalette.Dark.TermBg, "the command isn't seen through it");
     }
 
     /// <summary>The words at a row's right are on one line with each other and on the command's baseline; the pixels are check-tool-rows.sh's.</summary>

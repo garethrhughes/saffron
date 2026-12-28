@@ -257,6 +257,8 @@ public sealed class DialogHost : ContentView
             DialogWidth.Import => Metrics.ImportDialog.Width,
             DialogWidth.File => Metrics.FileView.Width,
             DialogWidth.Link => Metrics.LinkDialog.Width,
+            DialogWidth.Medium => Metrics.Dialog.MediumWidth,
+            DialogWidth.Review => Metrics.Dialog.ReviewWidth,
             _ => Metrics.Dialog.Width,
         };
         _fitsWider = request is { Width: DialogWidth.Wide, Details: not null };
@@ -271,6 +273,11 @@ public sealed class DialogHost : ContentView
         _parts.Spacing = Metrics.Dialog.Gap;
         Label title = TitleFor(request);
         _parts.Add(title);
+        if (request.Caption is { } caption)
+        {
+            _parts.Add(Quiet(caption, TextStyles.Mono11));
+        }
+
         if (request.Link is { } link)
         {
             AddLink(request, link);
@@ -279,7 +286,19 @@ public sealed class DialogHost : ContentView
         {
             if (request.Body.Count > 0)
             {
-                _parts.Add(Paragraph(request.Body));
+                _parts.Add(request.IsWorking ? Working(Paragraph(request.Body)) : Paragraph(request.Body));
+            }
+
+            if (request.Points.Count > 0)
+            {
+                VerticalStackLayout points = new() { Spacing = 0 };
+                DesignId.SetId(points, "ul:dialog points");
+                foreach (string point in request.Points)
+                {
+                    points.Add(PointRow(point));
+                }
+
+                _parts.Add(points);
             }
 
             AddWarnings(request);
@@ -293,6 +312,25 @@ public sealed class DialogHost : ContentView
         if (request.Text is { } text)
         {
             AddText(text);
+        }
+
+        if (request.Facts is { } facts)
+        {
+            AddFacts(facts);
+        }
+
+        if (request.Closing is { } closing)
+        {
+            Label last = new() { Text = closing };
+            last.SetDynamicResource(StyleProperty, TextStyles.BodyLoose);
+            last.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
+            DesignId.SetId(last, "p:dialog closing");
+            _parts.Add(last);
+        }
+
+        if (request.Reminder is { } reminder)
+        {
+            _parts.Add(Quiet(reminder, TextStyles.CaptionWrap));
         }
 
         if (request.Field is { } field)
@@ -336,6 +374,51 @@ public sealed class DialogHost : ContentView
         }
 
         _parts.Add(row);
+    }
+
+    private static Label Quiet(string words, string style)
+    {
+        Label label = new() { Text = words };
+        label.SetDynamicResource(StyleProperty, style);
+        label.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+        return label;
+    }
+
+    private static Grid Working(Label words)
+    {
+        Microsoft.Maui.Controls.Shapes.Path spinner = new() { VerticalOptions = LayoutOptions.Center };
+        Icon.SetViewBox(spinner, Metrics.Providers.CheckingSpinnerViewBox);
+        Icon.SetSize(spinner, Metrics.Dialog.WorkingIconSize);
+        Icon.SetStrokeWidth(spinner, Metrics.Providers.CheckingSpinnerStroke);
+        Icon.SetData(spinner, IconPaths.CheckingSpinner);
+        spinner.SetDynamicResource(Shape.StrokeProperty, "Color.TextPrimary");
+        AutomationProperties.SetIsInAccessibleTree(spinner, false);
+        Spinning.SetIsOn(spinner, true);
+        words.VerticalOptions = LayoutOptions.Center;
+        Grid row = new() { ColumnSpacing = Metrics.Dialog.WorkingGap, ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)] };
+        row.Add(spinner);
+        row.Add(words, 1);
+        return row;
+    }
+
+    private static Grid PointRow(string words)
+    {
+        Label mark = Words("\u2022"), text = Words(words);
+        mark.HorizontalOptions = LayoutOptions.End;
+        mark.Margin = Metrics.Dialog.PointMarkMargin;
+        AutomationProperties.SetIsInAccessibleTree(mark, false);
+        Grid row = new() { ColumnSpacing = 0, ColumnDefinitions = [new ColumnDefinition(Metrics.Dialog.PointIndent), new ColumnDefinition(GridLength.Star)] };
+        row.Add(mark);
+        row.Add(text, 1);
+        return row;
+
+        static Label Words(string words)
+        {
+            Label label = new() { Text = words };
+            label.SetDynamicResource(StyleProperty, TextStyles.DialogPoint);
+            label.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
+            return label;
+        }
     }
 
     private void AddWarnings(DialogRequest request)
@@ -802,6 +885,11 @@ public sealed class DialogHost : ContentView
         entry.SetDynamicResource(Entry.TextColorProperty, "Color.TitleInk");
         ControlClasses.SetClass(entry, ControlClasses.Field);
         SemanticProperties.SetDescription(entry, spec.Label);
+        if ($"{spec.Problem} {spec.Hint}".Trim() is { Length: > 0 } said)
+        {
+            SemanticProperties.SetHint(entry, said);
+        }
+
         entry.TextChanged += (_, args) => Presenter?.SetFieldText(args.NewTextValue ?? string.Empty);
         entry.Focused += (_, _) => Presenter?.FieldFocusMoved();
         _field = entry;
@@ -813,7 +901,73 @@ public sealed class DialogHost : ContentView
         VerticalStackLayout part = new() { Spacing = Metrics.Dialog.FieldGap };
         part.Add(label);
         part.Add(box);
+        if (spec.Hint is { } hint)
+        {
+            part.Add(Sentence(hint, "Color.TextSecondary"));
+        }
+
+        if (spec.Problem is { } problem)
+        {
+            part.Add(ProblemRow(problem));
+        }
+
         return part;
+    }
+
+    private static Grid ProblemRow(string problem)
+    {
+        Microsoft.Maui.Controls.Shapes.Path icon = new() { VerticalOptions = LayoutOptions.Start, Margin = Metrics.Dialog.WarningIconMargin };
+        Icon.SetData(icon, IconPaths.Cross);
+        Icon.SetSize(icon, Metrics.Dialog.ProblemIconSize);
+        Icon.SetStrokeWidth(icon, Metrics.Dialog.ProblemIconStroke);
+        icon.SetDynamicResource(Microsoft.Maui.Controls.Shapes.Shape.StrokeProperty, "Color.Danger");
+        AutomationProperties.SetIsInAccessibleTree(icon, false);
+        Label words = new() { Text = problem };
+        words.SetDynamicResource(StyleProperty, TextStyles.RefusalWrap);
+        words.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
+        Grid row = new()
+        {
+            ColumnSpacing = Metrics.Dialog.WarningGap,
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)],
+        };
+        row.Add(icon, 0, 0);
+        row.Add(words, 1, 0);
+        return row;
+    }
+
+    private void AddFacts(DialogFacts facts)
+    {
+        VerticalStackLayout rows = new() { Spacing = Metrics.Dialog.FactsGap };
+        foreach ((string what, string allows) in facts.Rows)
+        {
+            HorizontalStackLayout row = new() { Spacing = Metrics.Dialog.FactGap };
+            row.Add(Word(what, "Color.TextPrimary"));
+            row.Add(Word(allows, "Color.TextSecondary"));
+            rows.Add(row);
+        }
+
+        Border box = new()
+        {
+            StrokeThickness = Metrics.Dialog.Border,
+            Padding = Metrics.Dialog.FactsPadding,
+            StrokeShape = new RoundRectangle { CornerRadius = Metrics.Dialog.FactsRadius },
+            Content = rows,
+        };
+        box.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
+        box.SetDynamicResource(BackgroundColorProperty, "Color.Surface");
+        _parts.Add(box);
+        if (facts.Note is { } note)
+        {
+            _parts.Add(Sentence(note, "Color.TextSecondary"));
+        }
+
+        static Label Word(string text, string colour)
+        {
+            Label word = new() { Text = text };
+            word.SetDynamicResource(StyleProperty, TextStyles.Sentence);
+            word.SetDynamicResource(Label.TextColorProperty, colour);
+            return word;
+        }
     }
 
     /// <summary>The field goes with its dialog, emptied first, so nothing typed stays in a view.</summary>
@@ -1046,6 +1200,9 @@ public sealed class DialogHost : ContentView
                     span.FontFamily = Fonts.GeistMono400;
                     span.FontSize = Metrics.ImportDialog.LiteralSize;
                     span.SetDynamicResource(Span.TextColorProperty, "Color.TitleInk");
+                    break;
+                case DialogRunStyle.Warn:
+                    span.SetDynamicResource(Span.TextColorProperty, "Color.Warn");
                     break;
                 default:
                     break;

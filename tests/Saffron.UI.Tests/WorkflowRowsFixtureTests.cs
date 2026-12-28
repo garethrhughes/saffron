@@ -92,7 +92,7 @@ public sealed class WorkflowRowsFixtureTests
         await harness.Ui.Until(() => form.StatusIsRefusal);
 
         harness.Ui.Run(() => (form.StatusLine, form.Composer.Chips.Select(chip => chip.DesignId).ToList())).ShouldSatisfyAllConditions(
-            shown => shown.StatusLine.ShouldBe("The workflow couldn't be started: two of its agents carry different skills named engineering-rules."),
+            shown => shown.StatusLine.ShouldBe("The workflow couldn't be started: its agents carry two different skills named engineering-rules."),
             shown => shown.Item2.ShouldBe(["button:Plan, build and review", "span:per step"]));
     }
 }

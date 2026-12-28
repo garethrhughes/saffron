@@ -24,6 +24,21 @@ public sealed class ShellGridTests
     public void A_view_has_room_for_as_many_whole_cells_as_fit(double width, double height, int columns, int rows) =>
         ShellGrid.SizeIn(width, height).ShouldBe(new ShellSize(columns, rows));
 
+    /// <summary>TerminalDrawer, "At its lowest": two whole lines fit where the usual space round the text leaves one, and a point is in the row drawn there.</summary>
+    [Theory]
+    [InlineData(60.8, 2, 10)]
+    [InlineData(60, 2, 4)]
+    [InlineData(45, 2, 4)]
+    [InlineData(44, 1, 4)]
+    public void In_the_lowest_drawer_less_space_is_over_the_text(double height, int rows, double top)
+    {
+        ShellSize size = ShellGrid.SizeIn(600, height);
+
+        (size.Rows, ShellGrid.TopIn(height)).ShouldBe((rows, top));
+        ShellGrid.CellAt(20, top + 21, size, height).Row.ShouldBe(rows - 1);
+        ShellGrid.RowsPast(top - 1, size, height).ShouldBe(-1);
+    }
+
     [Fact]
     public void Every_row_begins_on_a_whole_pixel_where_the_one_before_it_ends_and_never_drifts()
     {
@@ -41,7 +56,7 @@ public sealed class ShellGridTests
     {
         for (int y = 0; y < ShellGrid.RowTop(Size.Rows); y++)
         {
-            (_, int row) = ShellGrid.CellAt(20, 10 + y, Size);
+            (_, int row) = ShellGrid.CellAt(20, 10 + y, Size, 520);
             ((double)y).ShouldBeInRange(ShellGrid.RowTop(row), ShellGrid.RowTop(row + 1) - 1);
         }
     }
@@ -55,7 +70,7 @@ public sealed class ShellGridTests
     [InlineData(5000, 79, 80)]
     public void A_point_is_in_a_cell_and_nearest_to_an_edge(double x, int column, int edge)
     {
-        ShellGrid.CellAt(x, 12, Size).Column.ShouldBe(column);
+        ShellGrid.CellAt(x, 12, Size, 520).Column.ShouldBe(column);
         ShellGrid.EdgeAt(x, Size).ShouldBe(edge);
     }
 
@@ -66,7 +81,7 @@ public sealed class ShellGridTests
     [InlineData(10 + 489, 0)]
     [InlineData(10 + 490, 1)]
     [InlineData(10 + 511, 2)]
-    public void A_point_over_or_under_the_text_is_so_many_rows_past_it(double y, int rows) => ShellGrid.RowsPast(y, Size).ShouldBe(rows);
+    public void A_point_over_or_under_the_text_is_so_many_rows_past_it(double y, int rows) => ShellGrid.RowsPast(y, Size, 520).ShouldBe(rows);
 
     private static ShellFrame Scrolled(long first, long top, long end) => FakeUserShells.FrameOf(new ShellSize(80, 10)) with { FirstLine = first, TopLine = top, EndLine = end };
 

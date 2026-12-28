@@ -12,13 +12,14 @@ public sealed class AttachmentChip(MessageAttachment attachment, IRelayCommand r
     /// <summary>For a shell's lines alone: nothing else says what is in them.</summary>
     public IRelayCommand? OpenCommand { get; } = attachment.Source == AttachmentSource.Shell && open is not null ? new RelayCommand(() => open(attachment)) : null;
 
-    public string Command { get; } = TerminalSentences.Label(attachment.Command);
+    /// <summary>The command, or which shell the lines were selected in.</summary>
+    public string Command { get; } = attachment.ShownAs ?? TerminalSentences.Label(attachment.Command);
 
     public string Lines { get; } = TerminalSentences.LinesFrom(attachment.Source, attachment.LineCount);
 
-    public string AccessibleName { get; } = TerminalSentences.AttachmentName(attachment.Command, attachment.LineCount, attachment.Source);
+    public string AccessibleName => IsFromShell && Command.Length > 0 ? $"{Command}, {Lines}" : TerminalSentences.AttachmentName(attachment.Command, attachment.LineCount, attachment.Source);
 
-    public string RemoveName { get; } = TerminalSentences.RemoveAttachment(attachment.Command, attachment.LineCount, attachment.Source);
+    public string RemoveName => $"Remove {AccessibleName}";
 
     /// <summary>The command on its tooltip, whole when it is short.</summary>
     public string Tooltip { get; } = TerminalSentences.Tooltip(attachment.Command);

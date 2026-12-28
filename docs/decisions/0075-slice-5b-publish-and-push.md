@@ -323,7 +323,7 @@ Points 1 to 3 and 6 to 11 are places that did not hold what this record promises
     such an include or program (`core.askPass`, `core.sshCommand`, `gpg.program`, a credential helper, a filter) is refused as one in the project,
     wherever it leads. `link/../x` is followed as the kernel does. `core.excludesFile` is handed to git as written.
 
-## Amendment 8 (accepted by the owner, 2026-12-27; not built yet): one commit or push without hooks, when the hooks changed (issue #72)
+## Amendment 8 (accepted by the owner, 2026-12-27; built the same day): one commit or push without hooks, when the hooks changed (issue #72)
 
 Asked whether Saffron should offer "Commit without hooks" and "Push without hooks" when a repository's hooks have changed since the
 thread started, the owner (Gareth Hughes) said "Yeah". It amends point 6. Until now such a thread could commit or push only from a terminal,
@@ -335,4 +335,8 @@ since the hooks question is asked only while it is unanswered.
 4. **It is the user's press only.** No agent, workflow or setting can choose it, and nothing remembers it.
 5. **The thread says so**: the commit's or push's row has "without hooks" in the warning colour, as a skipped hook may be the user's own check, for example for secrets.
 
-Built with round B of [feature 0047](../features/0047-the-2026-12-27-design-answers.md). Infosec confirms the words first.
+Built with round B of [feature 0047](../features/0047-the-2026-12-27-design-answers.md). Infosec approved the mechanism on 2026-12-28 and settled the words, which are built. As built, decided on record: a commit without
+hooks is never pushed by the same press, whatever the push switch says, as for Commit without review, and at a `publish` stop the step then waits for the push. A push without
+hooks opens no pull request, which the engine holds too, and a publish step's output says `without_hooks`. A hook in the git configuration (`hook.<name>.command`) can't be left out by git, so neither is offered while there is one. git-lfs uploads
+large files from its own `pre-push` hook, so a push without hooks sends their pointers and not the files: the refusal says so before the press. What is left is in the risk register,
+R-071 and R-086, accepted by the owner (Gareth Hughes, 2026-12-28: "Yes") as a security exception.

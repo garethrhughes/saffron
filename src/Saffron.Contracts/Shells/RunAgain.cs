@@ -42,6 +42,9 @@ public enum RunAgainReasons
 /// <param name="Shell">The shell it would go to; a new one's tab is already open.</param>
 public sealed record RunAgainAsksText(string Id, string Drawn, RunAgainReasons Reasons, ShellId Shell) : RunAgainResult
 {
+    /// <summary>The places of the codes in <paramref name="Drawn"/>, in order: the command can hold the same letters itself.</summary>
+    public IReadOnlyList<TextMark> Codes { get; init; } = [];
+
     /// <summary>The reasons alone: a log or an exception must never hold the command.</summary>
     public override string ToString() => $"RunAgainAsksText {Reasons}";
 }

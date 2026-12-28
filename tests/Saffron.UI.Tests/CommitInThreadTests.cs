@@ -233,6 +233,16 @@ public sealed class CommitInThreadTests
     }
 
     [Fact]
+    public void A_commit_or_a_push_without_hooks_says_so_in_its_row()
+    {
+        CommitRow commit = new(new CommitItem(1, "a1b2c3d", "Put it", "feat/x", WithoutReview: true, ChangedByHooks: false, DateTimeOffset.UnixEpoch) { WithoutHooks = true }, "09:00");
+        PushRow push = new(new PushItem(2, "origin", "feat/x", "feat/x", "a1b2c3d", HooksRan: false, SetUpstream: false, DateTimeOffset.UnixEpoch) { WithoutHooks = true }, "09:01");
+
+        (commit.Marks, commit.AccessibleName).ShouldBe(("without review · without hooks", "Committed a1b2c3d, Put it, on feat/x, without review, without hooks, 09:00"));
+        (push.WithoutHooks, push.AccessibleName).ShouldBe(("without hooks", "Pushed to origin as feat/x, a1b2c3d, without hooks, 09:01"));
+    }
+
+    [Fact]
     public async Task A_commits_row_says_which_steps_ran_on_what_was_committed()
     {
         FakeWorld world = Fixtures.Create(Fixtures.WsDone)!;

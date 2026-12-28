@@ -129,7 +129,7 @@ public sealed partial class Gtk4Shell
             }
 
             // WorkflowRows' Workflows section is the agent chip's list, drawn open (AC-8, AC-12; stream B review, finding 2).
-            if (world is not null && (options.FidelityFixture == Fixtures.WorkflowMenu || options.FidelityFixture == Fixtures.AgentMenu) && shell.Workspace is { } menuWorkspace)
+            if (world is not null && options.FidelityFixture is Fixtures.WorkflowMenu or Fixtures.AgentMenu or Fixtures.WorkflowNeverStarts && shell.Workspace is { } menuWorkspace)
             {
                 WhenNewThread(menuWorkspace, form => form.ShowAgentsAgain());
             }
@@ -165,8 +165,19 @@ public sealed partial class Gtk4Shell
                 }));
             }
 
-            // The fullest publish stop (final review of feature 0035 stream C): Commit pressed once the panel can commit, refused by git.
-            if (world is not null && options.FidelityFixture == Fixtures.WsDoneWarningsStopFull && shell.Workspace is { } fullWorkspace)
+            // ManyThreads, DQ-268: the draft held before the panel is first shown, as when a notification opens the thread.
+            if (world is not null && options.FidelityFixture == Fixtures.HeldDraft && shell.Workspace is { } heldWorkspace)
+            {
+                WhenOpenThread(heldWorkspace, thread =>
+                {
+                    thread.Commit.HoldDrafts();
+                    heldWorkspace.ChangesPanel.IsOpen = true;
+                });
+            }
+
+            // The fullest publish stop (final review of feature 0035 stream C): Commit pressed once the panel can commit, refused by git; and
+            // the same with hooks that changed (ADR 0075, amendment 8).
+            if (world is not null && options.FidelityFixture is Fixtures.WsDoneWarningsStopFull or Fixtures.WsDoneWarningsStopHooks or Fixtures.WsDoneHooks && shell.Workspace is { } fullWorkspace)
             {
                 WhenOpenThread(fullWorkspace, thread => WhenCanCommit(thread.Commit, () => thread.Commit.CommitCommand.Execute(null)));
             }
@@ -175,6 +186,12 @@ public sealed partial class Gtk4Shell
             if (world is not null && options.FidelityFixture == Fixtures.WsDonePullRequestToken && shell.Workspace is { } tokenWorkspace)
             {
                 WhenOpenThread(tokenWorkspace, thread => WhenCanOpen(thread.Commit, () => thread.Commit.OpenPullRequestCommand.Execute(null)));
+            }
+
+            // Feature 0047, round B (DQ-218): the review rule's rows, opened by Change once the panel has arrived.
+            if (world is not null && options.FidelityFixture == Fixtures.WsDoneRule && shell.Workspace is { } ruleWorkspace)
+            {
+                WhenOpenThread(ruleWorkspace, thread => WhenRuleShows(thread.Commit, () => thread.Commit.EditRuleCommand.Execute(null)));
             }
 
             // WorkflowCards' file view (DQ-193, DQ-194): the sign-off card's plan link opened, as a click would.
@@ -419,6 +436,26 @@ public sealed partial class Gtk4Shell
     }
 
     // The Open offer with its title drafted, as a person would press it.
+    private static void WhenRuleShows(CommitViewModel panel, Action action)
+    {
+        if (panel.ShowsSuggestion)
+        {
+            action();
+            return;
+        }
+
+        void OnChanged(object? sender, PropertyChangedEventArgs args)
+        {
+            if (panel.ShowsSuggestion)
+            {
+                panel.PropertyChanged -= OnChanged;
+                action();
+            }
+        }
+
+        panel.PropertyChanged += OnChanged;
+    }
+
     private static void WhenCanOpen(CommitViewModel panel, Action action)
     {
         bool Ready() => panel.ShowsOpenOffer && panel.CanSendPullRequest && !panel.IsDraftingPullRequest && panel.PullRequestTitle.Length > 0;
@@ -520,6 +557,11 @@ public sealed partial class Gtk4Shell
             if (coloured.Length > 0)
             {
                 await File.WriteAllLinesAsync(Path.Combine(directory, ColouredScrollersFileName), coloured);
+            }
+
+            if (world is not null && options.FidelityFixture is Fixtures.TextSelection or Fixtures.TextSelectionLong && FindTranscript(page) is { } texts)
+            {
+                AnswerTheTextDrive(page, window, texts, world, directory);
             }
 
             await File.WriteAllTextAsync(Path.Combine(directory, ReadyFileName), string.Empty);

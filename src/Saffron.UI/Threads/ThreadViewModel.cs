@@ -11,6 +11,7 @@ using Saffron.UI.Commits;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Infrastructure;
+using Saffron.UI.Selecting;
 using Saffron.UI.Terminal;
 
 namespace Saffron.UI.Threads;
@@ -49,6 +50,15 @@ public sealed record ThreadServices(
 
     /// <summary>For Ctrl+C on a reply's table (feature 0041); null: the key does nothing there.</summary>
     public IClipboardWriter? Clipboard { get; init; }
+
+    /// <summary>What a middle press puts in another program (feature 0048, AC-8); null where the desktop has no such thing.</summary>
+    public IPrimarySelection? PrimarySelection { get; init; }
+
+    /// <summary>Writes a copy as Markdown (feature 0048, AC-4c); null: it isn't offered.</summary>
+    public IReplyMarkdown? Markdown { get; init; }
+
+    /// <summary>Told the type's name of an exception that ends in the thread's view, for the log. Never the exception: its message may hold what the thread says.</summary>
+    public Action<string>? Failed { get; init; }
 
     /// <summary>Opens a reply's link in the browser, from its dialog alone (feature 0041, AC-13); null: links are text with their address, and nothing presses.</summary>
     public IReplyLinkOpener? LinkOpener { get; init; }
@@ -148,11 +158,15 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     {
         _services = services;
         Id = id;
+        Selection = new ThreadSelection(Rows, services.Ui, services.Time, services.Clipboard, services.PrimarySelection) { LoadAll = LoadAllOlderAsync, Failed = services.Failed };
+        Selection.Announced += OnChangesAnnounced;
+        TextMenu.Announced += OnChangesAnnounced;
+        Copies = new ThreadCopies(Rows, Selection, services.Markdown, seq => KeptOutputAsync(seq, _filesStopped.Token));
         ChangesPanel = changesPanel ?? new ChangesPanelState();
         Changes = new ChangesViewModel(services.Changes, services.Ui, services.Time, id);
         Changes.Announced += OnChangesAnnounced;
         Changes.ProvidersRequested += services.OpenProviders;
-        Commit = new CommitViewModel(services.Commits, services.CommitDrafts, services.Ui, services.Dialogs, id, new CardPointerGuard(services.Time, services.Keyboard)) { Rules = services.ReviewRules, ThreadFiles = services.Files, PullRequests = services.PullRequests };
+        Commit = new CommitViewModel(services.Commits, services.CommitDrafts, services.Ui, services.Dialogs, id, new CardPointerGuard(services.Time, services.Keyboard)) { Rules = services.ReviewRules, ThreadFiles = services.Files, PullRequests = services.PullRequests, Agents = (project, stop) => services.Threads.ListAgentsAsync(new ProjectSource(project), stop) };
         Commit.WholeDiffRequested += ShowWholeDiff;
         Commit.OfferChanged += OnCommitOfferChanged;
         Commit.Announced += OnChangesAnnounced;
@@ -163,7 +177,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _stagesKeyCap = services.Keyboard.Describe(StagesChord);
         _stagesFromMenu = new RelayCommand(StagesFromMenu);
         _files = new FileViewer(services, id, _filesStopped.Token);
-        ReplyLinkDialog links = new(services);
+        ReplyLinkDialog links = new(services, CopyText);
         _openLink = links.CanOpen ? (link, text) => _ = links.OpenAsync(link, text) : null;
         Strip = new WorkflowStripViewModel(OpenStages, ShowConversation, _files.Open);
         Stages = new StagesViewModel(services.Stages, services.Ui, id, DetailRowsFor, LeaveStages, _files.Open);
@@ -175,7 +189,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Terminal.WaitingAsked += RevealCard;
         _terminalFromMenu = new RelayCommand(TerminalFromMenu);
         MoreMenu = BuildMoreMenu();
-        Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders) { IsKeyRepeat = () => services.Keyboard.IsRepeat, AttachmentsGuard = new CardPointerGuard(services.Time, services.Keyboard), OpenAttachment = _files.OpenUnsent, DeleteThreadCommand = RequestDeleteCommand, RunAgainCommand = new AsyncRelayCommand(() => RetryAsync(note: null, [])), StartNowCommand = new AsyncRelayCommand(StartNowAsync), StartNowGuard = new CardPointerGuard(services.Time, services.Keyboard), ResumeQueueCommand = new AsyncRelayCommand(() => Task.Run(() => services.Threads.ResumeQueueAsync(CancellationToken.None))) };
+        Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders) { IsKeyRepeat = () => services.Keyboard.IsRepeat, AttachmentsGuard = new CardPointerGuard(services.Time, services.Keyboard), OpenAttachment = attachment => _files.OpenUnsent(attachment, Composer!.ShellNote), DeleteThreadCommand = RequestDeleteCommand, RunAgainCommand = new AsyncRelayCommand(() => RetryAsync(note: null, [])), StartNowCommand = new AsyncRelayCommand(StartNowAsync), StartNowGuard = new CardPointerGuard(services.Time, services.Keyboard), ResumeQueueCommand = new AsyncRelayCommand(() => Task.Run(() => services.Threads.ResumeQueueAsync(CancellationToken.None))) };
 
         Composer.HoldAttachments(memory.Attachments);
 
@@ -203,6 +217,20 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     public Action<DefinitionRef>? OpenAgent { get; init; }
 
     public VirtualRows<TranscriptRow> Rows { get; } = ToolRuns.Follow(new());
+
+    /// <summary>The thread's one selection, over all its rows (feature 0048).</summary>
+    public ThreadSelection Selection { get; }
+
+    /// <summary>The menu of its text (feature 0048, part 2).</summary>
+    public ThreadTextMenu TextMenu { get; } = new();
+
+    /// <summary>What that menu copies.</summary>
+    internal ThreadCopies Copies { get; }
+
+    /// <summary>The keys of the window, for what the thread's view does with them.</summary>
+    internal IKeyboardService Keyboard => _services.Keyboard;
+
+    internal TimeProvider Time => _services.Time;
 
     public ComposerViewModel Composer { get; }
 
@@ -567,6 +595,19 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// <summary>Applies one batch, in order. A delta of a kind this build does not know is ignored.</summary>
     public void Apply(ThreadDeltaBatch batch)
     {
+        Selection.BeginChange();
+        try
+        {
+            ApplyDeltas(batch);
+        }
+        finally
+        {
+            Selection.EndChange();
+        }
+    }
+
+    private void ApplyDeltas(ThreadDeltaBatch batch)
+    {
         foreach (ThreadDelta delta in batch.Deltas)
         {
             switch (delta)
@@ -861,6 +902,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
         if (fold.IsExpanded)
         {
+            // What is selected in them goes with them.
             Rows.RemoveRange(index + 1, fold.Folded.Count);
         }
         else
@@ -1149,6 +1191,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         {
             SayShellChanges();
         }
+        else if (args.PropertyName == nameof(ShellsViewModel.IsTakenOver))
+        {
+            SayTakenOver();
+        }
     }
 
     private void OnChangesAnnounced(string sentence) => Announced?.Invoke(sentence);
@@ -1239,7 +1285,24 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     private void TakeOver()
     {
         LeaveStagesForTerminal();
+        _memory.TakenOverAt = _question?.RequestSeq;
         Terminal.TakeOver();
+        SayTakenOver();
+    }
+
+    // The line under the card's buttons (DQ-411). The buttons move as it comes or goes, so a press on its way was for what was there.
+    private void SayTakenOver()
+    {
+        if (_question is RoundsCardRow card)
+        {
+            string? line = !Terminal.Shells.IsTakenOver || _memory.TakenOverAt != card.RequestSeq ? null
+                : Terminal.IsOpen ? ShellSentences.TakenOver : ShellSentences.TakenOverClosed;
+            if (card.TakenOver != line)
+            {
+                card.TakenOver = line;
+                card.Restart();
+            }
+        }
     }
 
     private bool Attach(MessageAttachment attachment)
@@ -1259,6 +1322,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         {
             OnPropertyChanged(nameof(ShowsTerminal));
             OnPropertyChanged(nameof(ShowsThread));
+            SayTakenOver();
 
             // The drawer came or went, so the waiting card moved: a press on its way was meant for what was there.
             CardCameIntoView();
@@ -1304,18 +1368,19 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public Task RequestDeleteAsync() => ThreadDeletion.AskAndDeleteAsync(_services, Id, Title);
 
-    /// <summary>Pages older items in above the ones shown. Called when the list is scrolled near its top.</summary>
+    /// <summary>Pages older items in above the ones shown. Called when the list is scrolled near its top, and again after one that didn't come.</summary>
     [RelayCommand]
-    public async Task LoadOlderAsync()
-    {
-        if (!HasOlder || _isLoadingOlder)
-        {
-            return;
-        }
+    public Task LoadOlderAsync() => HasOlder && !_isLoadingOlder ? _loadingOlder = LoadOlderPageAsync() : Task.CompletedTask;
 
+    private Task<bool>? _loadingOlder;
+
+    // True once the page is shown. False for one that didn't come: Saffron is closing, or it couldn't be read.
+    private async Task<bool> LoadOlderPageAsync()
+    {
         _isLoadingOlder = true;
         long before = _oldestLoadedSeq;
-        ThreadPage page;
+        TaskCompletionSource<bool> shown = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ThreadPage? page = null;
         try
         {
             page = await Task.Run(() => _services.Threads.ReadOlderAsync(Id, before, PageSize, CancellationToken.None)).ConfigureAwait(false);
@@ -1323,24 +1388,82 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         catch (OperationCanceledException)
         {
             // Saffron is closing: its store reads nothing more, and this window is going too.
-            return;
+        }
+        catch (Exception failure)
+        {
+            _services.Failed?.Invoke(failure.GetType().Name);
         }
 
         _services.Ui.Post(() =>
         {
-            Rows.InsertRange(0, [.. page.Items.SelectMany(RowsFor)]);
+            try
+            {
+                if (page is not null)
+                {
+                    ShowOlder(page);
+                }
+            }
+            catch (Exception failure)
+            {
+                _services.Failed?.Invoke(failure.GetType().Name);
+                page = null;
+            }
+            finally
+            {
+                _isLoadingOlder = false;
+                shown.SetResult(page is not null);
+            }
+        });
+        return await shown.Task.ConfigureAwait(false);
+    }
+
+    private void ShowOlder(ThreadPage page)
+    {
+        Selection.BeginChange();
+        try
+        {
+            // Made first and put in last: whatever fails, the page is asked for again when it isn't in, and only then.
+            TranscriptRow[] rows = [.. page.Items.SelectMany(RowsFor)];
             if (page.Items.Count > 0)
             {
                 _oldestLoadedSeq = page.Items[0].Seq;
             }
 
             HasOlder = page.HasOlder;
+            Rows.InsertRange(0, rows);
 
             // Re-review of stream B, R1: older rounds paged in above a fold go into it.
             FoldRounds();
             MarkRunningStep();
-            _isLoadingOlder = false;
-        });
+        }
+        finally
+        {
+            Selection.EndChange();
+        }
+    }
+
+    /// <summary>
+    /// Everything older, a page at a time, for as long as all of the thread is selected (feature 0048, Ctrl+A): each is read off the UI thread and shown in a turn of its own.
+    /// False when some of it didn't come, or isn't wanted any more.
+    /// </summary>
+    private async Task<bool> LoadAllOlderAsync()
+    {
+        while (true)
+        {
+            TaskCompletionSource<(Task<bool>? Page, bool HasAll)> next = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _services.Ui.Post(() => next.SetResult(
+                !HasOlder || !Selection.WantsAll ? (null, !HasOlder) : (_isLoadingOlder ? _loadingOlder : _loadingOlder = LoadOlderPageAsync(), false)));
+            (Task<bool>? page, bool hasAll) = await next.Task.ConfigureAwait(false);
+            if (page is null)
+            {
+                return hasAll;
+            }
+
+            if (!await page.ConfigureAwait(false))
+            {
+                return false;
+            }
+        }
     }
 
     public void Dispose()
@@ -1359,6 +1482,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _terminalKey = null;
         _shellKey?.Dispose();
         _shellKey = null;
+        Selection.Dispose();
         Terminal.Leave();
         Terminal.Dispose();
         Terminal.PropertyChanged -= OnTerminalChanged;
@@ -1866,7 +1990,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         int index = Rows.LastIndexOf(row => row is ToolCallRow && row.Seq == output.Seq);
         if (index >= 0)
         {
-            if (((ToolCallRow)Rows[index]).ShowLive(output.Text, output.Tail, output.Appended))
+            if (((ToolCallRow)Rows[index]).ShowLive(output.Text, output.Tail, output.Appended, output.FirstLine > 0))
             {
                 Rows.Invalidate(index);
             }
@@ -1878,7 +2002,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         {
             if (fold.Folded.Find(row => row is ToolCallRow && row.Seq == output.Seq) is ToolCallRow folded)
             {
-                folded.ShowLive(output.Text, output.Tail, output.Appended);
+                folded.ShowLive(output.Text, output.Tail, output.Appended, output.FirstLine > 0);
                 return;
             }
         }
@@ -1896,8 +2020,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         OpenedOutput output;
         try
         {
-            // Review of c90393f, m4: the lines are laid out here, off the UI thread; the post only shows them.
-            output = await Task.Run(async () => ToolCallRow.Kept(await _services.Threads.ReadToolOutputAsync(Id, callSeq, stopped).ConfigureAwait(false)), stopped).ConfigureAwait(false);
+            output = await KeptOutputAsync(callSeq, stopped).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stopped.IsCancellationRequested)
         {
@@ -1910,6 +2033,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
         _services.Ui.Post(() => show(output));
     }
+
+    // Review of c90393f, m4: the lines are laid out here, off the UI thread; a post only shows them.
+    private Task<OpenedOutput> KeptOutputAsync(long callSeq, CancellationToken stopped) =>
+        Task.Run(async () => ToolCallRow.Kept(await _services.Threads.ReadToolOutputAsync(Id, callSeq, stopped).ConfigureAwait(false)), stopped);
 
     /// <summary>A row whose height changed by itself (the returned block's { } JSON) is measured again.</summary>
     private void MeasureAgain(TranscriptRow row)
@@ -1963,6 +2090,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         }
 
         row.HeightChanged = () => MeasureAgain(row);
+        SayTakenOver();
         Rows.Add(row);
         if (RevealWaiting(ref _revealedQuestion, row.RequestSeq))
         {
@@ -2134,7 +2262,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// <summary>How many of the things two blocks sit in are the same, outermost first.</summary>
     private static int Shared(TextBlock block, TextBlock next) => block.Within.Zip(next.Within).TakeWhile(pair => pair.First == pair.Second).Count();
 
-    private Action<string>? CopyText => _services.Clipboard is { } clipboard ? clipboard.SetText : null;
+    private Action<string>? CopyText => _services.Clipboard is null ? null : Selection.CopyInstead;
 
     private void RemoveWritingRow(long seq)
     {

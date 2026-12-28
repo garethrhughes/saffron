@@ -1,6 +1,7 @@
 using System.Globalization;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.UI.Commits;
 using Saffron.UI.Controls;
 
 namespace Saffron.UI.Threads;
@@ -257,11 +258,11 @@ public static class PlaceSentences
                 [new DialogRun(threadTitle, DialogRunStyle.Strong), new DialogRun(DeleteWorktreeBody)],
                 [.. running, .. DeleteWarnings(prompt)],
                 prompt.RemovalRefused
-                    ? [cancel, new DialogButton(DeleteThreadKeepWorktree, DialogButtonKind.Raised)]
+                    ? [cancel, new DialogButton(DeleteThreadKeepWorktree, DialogButtonKind.Danger)]
                     : [cancel, new DialogButton(DeleteThreadKeepWorktree, DialogButtonKind.Raised), new DialogButton(DeleteThreadAndWorktree, DialogButtonKind.Danger)],
                 FocusedButton: 0,
                 CancelButton: 0,
-                DialogWidth.Wide)
+                prompt.RemovalRefused ? DialogWidth.Medium : DialogWidth.Wide)
             : new DialogRequest(
                 DeleteTitle,
                 [new DialogRun(threadTitle, DialogRunStyle.Strong), new DialogRun(DeletePlainBody)],
@@ -285,8 +286,8 @@ public static class PlaceSentences
 
         if (prompt.RemovalRefused)
         {
-            // Issue #48. Provisional: no frame draws it. The worktree stays, so nothing in it can be lost and no other row is needed.
-            return [[new DialogRun("Saffron can't remove this worktree: a git hook (hook.<name>.command) is set in the project's folder or its repository's own settings, or runs something in the project's folder or the worktree. To remove the worktree too, cancel and change that hook first.")]];
+            // Issue #48 (DQ-279). The worktree stays, so nothing in it can be lost and no other row is needed.
+            return [WorktreeRefusals.Stays(prompt.RefusedSetting)];
         }
 
         List<IReadOnlyList<DialogRun>> rows = [];
@@ -297,8 +298,8 @@ public static class PlaceSentences
 
         if (prompt.SettingsInProject)
         {
-            // Owner, 2026-12-23. Provisional: no frame draws it. The branch stays, so its commits are not lost and need no row.
-            rows.Add([new DialogRun("Your git settings file, or a file it includes, is in this project, where an agent could change it, or is named in a way Saffron can't follow (such as ~name/). So Saffron deletes the worktree's folder without git, and its branch stays.")]);
+            // Owner, 2026-12-23 (DQ-285). The branch stays, so its commits are not lost and need no row.
+            rows.Add([new DialogRun(WorktreeRefusals.WithoutGit)]);
         }
 
         if (prompt.ChangesUnknown)

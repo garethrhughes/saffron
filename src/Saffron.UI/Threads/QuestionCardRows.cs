@@ -67,6 +67,9 @@ public abstract partial class QuestionCardRow : TranscriptRow
     /// <summary>Whether <paramref name="button"/> allows what <see cref="OutOfView"/> is about.</summary>
     internal bool Allows(QuestionButton button) => OutOfView is not null && button.Word == GateAnswers.Accept;
 
+    /// <summary>Whether something goes on with <paramref name="button"/>: every answer but Stop and Not now. Taking over in the terminal is none.</summary>
+    internal static bool GoesOn(QuestionButton button) => button.Word is not (GateAnswers.Stop or GateAnswers.NotNow or nameof(RoundsAnswer.Stop) or RoundsCardRow.TakeOverWord);
+
     public abstract string Title { get; }
 
     /// <summary>The engine's request this card answers: a new one is brought into view once (feature 0027).</summary>
@@ -123,10 +126,10 @@ public abstract partial class QuestionCardRow : TranscriptRow
     }
 
     /// <summary>False while the card has only just moved under the pointer.</summary>
-    public bool AcceptsPointerPress() => !Sight.IsSettling && _guard.AcceptsPointerPress();
+    public bool AcceptsPointerPress() => !Sight.MayMove && _guard.AcceptsPointerPress();
 
     /// <summary>False for a key that is held, and while the card has only just moved or got the keyboard: it was pressed for something else.</summary>
-    public bool AcceptsKeyPress() => !Sight.IsSettling && _guard.AcceptsKeyPress();
+    public bool AcceptsKeyPress() => !Sight.MayMove && _guard.AcceptsKeyPress();
 
     /// <summary>As <see cref="AcceptsPointerPress"/>, for a button that allows: nothing does before the user has had all of it in view (infosec M-4).</summary>
     public bool AllowsPointerPress() => Sight.IsWhole && AcceptsPointerPress();
@@ -177,21 +180,17 @@ public abstract partial class QuestionCardRow : TranscriptRow
 }
 
 /// <summary>The rounds card (feature 0016, section 4; WsRounds): One more round, Accept as it is, Stop.</summary>
-public sealed class RoundsCardRow : QuestionCardRow
+public sealed partial class RoundsCardRow : QuestionCardRow
 {
     /// <param name="takeOver">"Take over in the terminal" (feature 0045, AC-17; WsRounds): no answer, so the card waits on. Null where there are no shells: no button.</param>
     public RoundsCardRow(RoundsCard card, Func<QuestionCardRow, string, Task> answer, IPressTiming presses, TimeProvider? time = null, Action? takeOver = null)
         : base(answer, presses, time)
     {
         Card = card;
-
-        // Feature 0028, AC-6: a blocked agent's own words are a field, drawn as data, never as Saffron's sentence.
-        Fields = card.Blocked is string blocked
-            ? [new ReturnedFieldRow(new ReturnedField(BlockedFieldName, ReturnedValueKind.Text, blocked.Split('\n')))]
-            : [];
         SetButtons(
         [
-            (nameof(RoundsAnswer.OneMoreRound), NextRoundLabel, QuestionButtonLook.Primary),
+            // DQ-235, DQ-236: filled only when the rounds ran out. After a round that changed nothing, or a blocked agent, another is not what Saffron suggests.
+            (nameof(RoundsAnswer.OneMoreRound), NextRoundLabel, card.Reason == LoopEndReason.Rounds ? QuestionButtonLook.Primary : QuestionButtonLook.Raised),
             (nameof(RoundsAnswer.Accept), RunSentences.AcceptAsItIs, QuestionButtonLook.Raised),
             (nameof(RoundsAnswer.Stop), RunSentences.Stop, QuestionButtonLook.Raised),
         ]);
@@ -206,6 +205,10 @@ public sealed class RoundsCardRow : QuestionCardRow
         }
     }
 
+    /// <summary>Under the buttons after "Take over in the terminal", while a shell of the thread runs (DQ-411); null when there is nothing to say.</summary>
+    [ObservableProperty]
+    public partial string? TakenOver { get; internal set; }
+
     /// <summary>The button that isn't an answer.</summary>
     public const string TakeOverWord = "TakeOver";
 
@@ -213,9 +216,6 @@ public sealed class RoundsCardRow : QuestionCardRow
 
     /// <summary>The label of the button for another round, whose note the composer takes (issue #36).</summary>
     public string NextRoundLabel => Card.OutsideLoop ? RunSentences.TryAgain : RunSentences.OneMoreRound;
-
-    /// <summary>The name the blocked agent's words are drawn under: the field it returned them in.</summary>
-    public const string BlockedFieldName = "blocked";
 
     public override long RequestSeq => Card.RequestSeq;
 
@@ -235,7 +235,8 @@ public sealed class RoundsCardRow : QuestionCardRow
         _ => RunSentences.RoundsBody,
     };
 
-    public override IReadOnlyList<ReturnedFieldRow> Fields { get; }
+    /// <summary>A blocked agent's own words (feature 0028, AC-6): drawn as data, never in a sentence of Saffron's.</summary>
+    public MarkedText? Said => Card.Blocked;
 
     /// <summary>The answer a button's word stands for.</summary>
     public static RoundsAnswer AnswerOf(string word) => Enum.Parse<RoundsAnswer>(word);

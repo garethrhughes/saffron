@@ -11,89 +11,81 @@
    "tag": "aside",
    "label": "Commit",
    "x": 540,
-   "y": 144.4,
+   "y": 146,
    "w": 420,
-   "h": 495
+   "h": 494
   },
   {
    "tag": "span",
    "label": "commit hooks line",
    "x": 557,
-   "y": 327,
+   "y": 214,
    "w": 387,
-   "h": 18
+   "h": 19
   },
   {
    "tag": "span",
    "label": "pre-push line",
    "x": 557,
-   "y": 349,
+   "y": 238,
    "w": 387,
-   "h": 18
+   "h": 19
   },
   {
    "tag": "span",
    "label": "commit attributes line",
    "x": 557,
-   "y": 371,
+   "y": 262,
    "w": 387,
-   "h": 35
+   "h": 37
   },
   {
    "tag": "span",
    "label": "commit commands line",
    "x": 557,
-   "y": 410,
+   "y": 304,
    "w": 387,
-   "h": 35
-  },
-  {
-   "tag": "span",
-   "label": "commit refusal line",
-   "x": 557,
-   "y": 449,
-   "w": 387,
-   "h": 88
+   "h": 37
   },
   {
    "tag": "div",
    "label": "commit body",
    "x": 541,
-   "y": 194.4,
+   "y": 196,
    "w": 419,
-   "h": 124
+   "h": 134
   },
   {
    "tag": "div",
    "label": "commit status",
    "x": 541,
-   "y": 319,
+   "y": 203,
    "w": 419,
-   "h": 226
+   "h": 190
   },
   {
    "tag": "div",
    "label": "commit footer",
    "x": 541,
-   "y": 546,
+   "y": 587,
    "w": 419,
-   "h": 94
+   "h": 53
   },
   {
    "tag": "button",
    "label": "Stop at publish",
-   "x": 703,
-   "y": 556.075,
-   "w": 55,
-   "h": 32
+   "x": 901,
+   "y": 544.8,
+   "w": 43,
+   "h": 25
   },
   {
    "tag": "button",
    "label": "Finish without publishing",
-   "x": 766,
-   "y": 556,
-   "w": 178,
-   "h": 33
+   "x": 740,
+   "y": 544.8,
+   "w": 157,
+   "h": 25
   },
   {
    "tag": "button",
@@ -102,6 +94,30 @@
    "y": 597,
    "w": 133,
    "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "commit refusal",
+   "x": 557,
+   "y": 404,
+   "w": 387,
+   "h": 114
+  },
+  {
+   "tag": "div",
+   "label": "commit strips",
+   "x": 541,
+   "y": 330,
+   "w": 419,
+   "h": 198
+  },
+  {
+   "tag": "div",
+   "label": "publish strip",
+   "x": 541,
+   "y": 528,
+   "w": 419,
+   "h": 58
   }
  ]
 }

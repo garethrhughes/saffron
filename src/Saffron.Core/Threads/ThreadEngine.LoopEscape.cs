@@ -45,9 +45,11 @@ internal sealed partial class ThreadEngine
         _ => RoundsExhaustedCode,
     };
 
-    /// <summary>What the blocked step said, as the rounds card shows it (cleaned, cut); null for no blocked step.</summary>
-    private static string? BlockedText(ThreadWorkflow workflow) =>
-        workflow.BlockedBy is string step && workflow.Outputs.TryGetValue(step, out System.Text.Json.JsonElement output) ? BlockedField.Of(output) : null;
+    /// <summary>What the blocked step said, as the rounds card shows it: cut, hidden characters as codes, and its gaps folded, as it stands over the card's own sentence and buttons (DQ-236). Null for no blocked step.</summary>
+    private static MarkedText? BlockedText(ThreadWorkflow workflow) =>
+        workflow.BlockedBy is string step && workflow.Outputs.TryGetValue(step, out System.Text.Json.JsonElement output) && BlockedField.Of(output) is string said
+            ? Text.ServerText.ForCard(said)
+            : null;
 
     /// <summary>
     /// Sets the thread's <see cref="ThreadWorkflow.RoundDiff"/> for the walk <paramref name="dry"/> takes, when that walk ends a

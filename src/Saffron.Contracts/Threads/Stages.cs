@@ -31,7 +31,7 @@ public enum StageSectionKind { Steps, LoopRound, If, Else, Finish }
 /// <param name="Round">The round of the innermost loop the execution ran in; null outside a loop.</param>
 /// <param name="RightLabel">
 /// The label at the row's right (DQ-191): "working", "needs you"; once done, an agent's first <c>one_of</c> value, a gate's
-/// decision (both with <c>_</c> as spaces), a run's "exit n" or "timed out", "written"; "skipped, condition false";
+/// decision (both with <c>_</c> as spaces), a run's "exit n" or "timed out", "written"; "skipped, branch not taken";
 /// "ready to commit"; null for none (a failed or stopped row, an agent with no <c>one_of</c>).
 /// </param>
 /// <param name="LabelMeaning">
@@ -42,9 +42,10 @@ public enum StageSectionKind { Steps, LoopRound, If, Else, Finish }
 /// A line under the row's name: the Done row's headline, such as "Security review: approved" (infosec's final review of 4c,
 /// M-1; review of 3206997, Major 2). Null for none, and for every other row.
 /// </param>
+/// <param name="NoteWarns">The <paramref name="Note"/> says the review ended against the change (DQ-207): the warn triangle, and the primary ink. The row keeps its tick.</param>
 public sealed record StageRow(
     string Key, StageKind Kind, string Step, string Name, int? Number, int? Round, StageMark Mark, string? RightLabel,
-    ReturnedMeaning LabelMeaning = ReturnedMeaning.Plain, string? Note = null);
+    ReturnedMeaning LabelMeaning = ReturnedMeaning.Plain, string? Note = null, bool NoteWarns = false);
 
 /// <summary>A run of consecutive rows in the same block (feature 0018, AC-1).</summary>
 /// <param name="Title">
@@ -63,8 +64,8 @@ public sealed record StageSection(StageSectionKind Kind, string? Title, IReadOnl
 /// <param name="IsCurrent">The step the workflow is at: the accent pill.</param>
 /// <param name="LatestKey">The row of its latest execution, which a click opens Stages at; null before it has run.</param>
 /// <param name="Note">
-/// Why its latest execution was skipped when no condition did it, such as "No check command; no tests ran." (ADR 0064): its
-/// tooltip and part of its name, so it is told apart from a branch not taken. Null for none.
+/// Why its latest execution was skipped, such as "Skipped: no check command, so no tests ran." (ADR 0064) or "Skipped: its branch wasn't taken." (DQ-209): its
+/// tooltip and part of its name. Null for a step that was not skipped.
 /// </param>
 public sealed record StripPill(string Step, StageKind Kind, string Label, StageMark Mark, bool IsCurrent, string? LatestKey, string? Note = null);
 

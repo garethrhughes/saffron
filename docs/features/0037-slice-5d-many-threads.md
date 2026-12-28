@@ -264,7 +264,7 @@ Provisional sentences, all in `AllThreadsSentences`, `RunSentences` and `General
   the first queued row's own button, which opens the thread, so a second Enter starts nothing.
 - **The heading is as high as the button while it has one.** As that moves the rows below, they take no pointer press on Start now for 400 ms.
 - **Log lines** 1301 (how many are paused) and 1302 (resumed).
-- **`AllThreadsPaused` and `ThreadPaused`** and their `Minimum`s are guards measured from the app. Provisional until DQ-269 is answered.
+- **`AllThreadsPaused` and `ThreadPaused`** and their `Minimum`s are guards measured from the app. Taken again when DQ-269 was answered (feature 0047, round F).
 
 ## As built: quitting while a thread is read (2026-12-22, code review)
 
@@ -290,7 +290,7 @@ Provisional sentences, all in `AllThreadsSentences`, `RunSentences` and `General
 
 ## Designer questions
 
-For the designer's note, DQ-260 to DQ-269. Until answered, each is provisional.
+For the designer's note, DQ-260 to DQ-269. Answered 2026-12-27: [feature 0047](0047-the-2026-12-27-design-answers.md), round F, says what changed.
 - DQ-260: the sentence on each All threads row, for every state and reason `WsAll` does not show, and for a queue the provider blocks.
 - DQ-261: stopped threads sit under Needs you, with Open. Is that right for one the user stopped on purpose?
 - DQ-262: All threads with nothing in a filter; and that the new-thread form opens when there are no threads at all.
