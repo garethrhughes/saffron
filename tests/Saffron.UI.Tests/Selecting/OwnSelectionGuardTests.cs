@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
+using Saffron.Testing;
 using Saffron.UI.Controls;
 using Saffron.UI.Selecting;
 using Shouldly;
@@ -34,7 +35,7 @@ public sealed partial class OwnSelectionGuardTests
     [Fact]
     public void Nothing_else_asks_the_desktop_for_a_selection_of_its_own()
     {
-        string root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Here())!, "..", "..", ".."));
+        string root = RepositoryRoot.Path;
         string[] sources = [.. Directory.EnumerateFiles(Path.Combine(root, "src"), "*.*", SearchOption.AllDirectories)
             .Where(static file => Path.GetExtension(file) is ".cs" or ".xaml")
             .Select(file => Path.GetRelativePath(root, file).Replace('\\', '/'))
@@ -67,7 +68,7 @@ public sealed partial class OwnSelectionGuardTests
     [Fact]
     public void No_page_of_Settings_has_a_selection()
     {
-        string settings = Path.Combine(Path.GetDirectoryName(Here())!, "..", "..", "..", "src", "Saffron.UI", "Settings");
+        string settings = RepositoryRoot.Combine("src", "Saffron.UI", "Settings");
         string[] sources = [.. Directory.EnumerateFiles(settings, "*.*", SearchOption.AllDirectories).Select(File.ReadAllText)];
 
         sources.ShouldContain(static source => source.Contains("ConnectionSentences.ShowIt", StringComparison.Ordinal));
@@ -107,6 +108,4 @@ public sealed partial class OwnSelectionGuardTests
 
     private static bool HoldsText(Type type) => type.GetFields(BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance).Select(static field => field.FieldType)
         .Any(static held => held == typeof(string) || held.IsAssignableTo(typeof(System.Collections.IEnumerable)));
-
-    private static string Here([CallerFilePath] string file = "") => file;
 }
