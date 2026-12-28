@@ -13,7 +13,7 @@
 | D, commands, the sandbox and the network | [DELTA-2026-12-27-commands-answers](../design/DELTA-2026-12-27-commands-answers.md) | DQ-226 to DQ-234, DQ-237 to DQ-239, DQ-241, DQ-242, DQ-270, DQ-272 to DQ-276, DQ-282, DQ-286 | Queued: starts when feature 0048 is merged |
 | E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Built 2026-12-28; code review PASS WITH COMMENTS, infosec APPROVED (499b2b46) |
 | F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of c892495e: see "As built" below |
-| G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Queued: starts when feature 0048 is merged |
+| G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Built 2026-12-28, not yet reviewed: see "Round G: as built" below |
 | Tool rows | [DELTA-2026-12-27-tool-rows](../design/DELTA-2026-12-27-tool-rows.md) | none: a fault from the owner's screenshot | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, their points fixed: see "As built" below |
 
 ## For every round
@@ -505,6 +505,33 @@ G-S18, 2026-12-28, before it was built.
 | 5 | No | Nothing is derived |
 
 **Result:** No PIA. PIA 0008 still says what opening a link sends; round G changes none of it.
+
+### Round G: as built
+
+2026-12-28.
+
+| What | Where | Held by |
+|---|---|---|
+| "Image: " before an image, outside its link (G-S1 to G-S4) | `InlineParser.Writer`, as a span of its own with `SpanStyle.Quiet`; so is the bracketed address beside words that are no link | `ReplyInlineTests`, `LinkFactsTests`, `MarkdownWriterTests` |
+| The site (G-S5, G-S6, G-S9) | `TextLink.Site`, the only place that puts host and port together | `LinkFactsTests`, with the table above |
+| The site under the pointer or with the keyboard (G-S7, G-S8, G-S10 to G-S12) | `LinkStops` tells the tooltip of the link's own stop; `Tooltip.IsLiteral` draws it in Geist Mono 11.5 | `ReplyLinkSiteTests`, `HoverOnPartTests` |
+| Nothing is opened or fetched before the press (G-S13) | the opener is asked by `ReplyLinkDialog` only | `ReplyLinkSiteTests`, `ReplyLinkPlacementTests` |
+| Open this link? (G-S14 to G-S16; DQ-370, DQ-371) | `ReplyLinkSentences`, `DialogHost`; the failure is `DialogRequest.Problem`, over the buttons | `ReplyLinkDialogTests` |
+| "Copied" on a table (G-S17; DQ-367) | `AgentBlockRow.IsCopied`, set by `ThreadSelection` once the clipboard has taken it | `ThreadSelectionTests`, `ReplyBlockViewTests` |
+| A quote's bar, a rule, the line under a header (DQ-361, DQ-364, DQ-366) | the derived role `reply-line`, `text-secondary` at 40% | `ReplyBlockViewTests`, the generator's tests |
+| One ink for selected text (DQ-343) | GTK gives the selection's ink over a tag's by itself: nothing had to change | `EditorSelectionInkTests`, from the pixels |
+
+- **The tooltip is Saffron's own**, drawn in the window, not GTK's, so it can follow a part of a label and wraps by character: a site of 253 characters and its port is whole at 960 by 640.
+- **When a site goes (G-S11).** With its link's text (also one still waited for), at a press, and when anything above it scrolls or moves it. The pointer's goes; the keyboard's goes with its link, because the focus
+  itself scrolls the link into view, and isn't drawn while the link is out of view.
+- **The spoken text did have the port.** G-S5 says that it left it out; it read the same line as the dialog. Both now take `TextLink.Site`.
+- **The hidden sentences.** After a failure the button with the focus, Copy address, has the spoken text; before that Cancel has it.
+- **An image inside a link has no "Image:"**: the outer link is what is pressed, and G-S4 makes the image part of it.
+- **"Copied" isn't said twice.** The thread already says it to a screen reader at every copy, so the mark on the table is silent.
+- **Found by the app runs, not by the unit tests:** "Copied" was never drawn on a live table, as nothing had it given its place, and the address box still had an edge, as GTK draws one for a thickness of 0. Both are fixed.
+- **The dialog is 1.75 px higher than the sheet's** (324.25 for 322.5). GTK makes a line of text a whole number of pixels; the two lines of the sentence, the site and the warning add up. Each is within 1 px. The guards `ReplyLink*`,
+  `ReplySite*`, `ReplyCopied*` and `ReplySheet*` hold what was measured; the sheet's own boxes are used for widths and sizes.
+- **Kept, though the frame leaves it out:** an image's address (ADR 0084, point 4), and in the dialog the lines about encryption and the local network and "Reads as".
 
 ## Tool rows: one box for each run
 

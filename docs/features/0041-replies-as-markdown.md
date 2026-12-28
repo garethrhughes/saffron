@@ -138,6 +138,8 @@ Copy button for a reply; the file view, which shows source on purpose (DQ-198).
 
 DQ-344 asks for a drawing of all of it. Until then the build chooses, close to the thread's own type sizes and the tokens.
 
+**Answered 2026-12-27** (DQ-343, DQ-344, DQ-360 to DQ-371) and built in [feature 0047, round G](0047-the-2026-12-27-design-answers.md#round-g-as-built); the table is what was built before that.
+
 | Question | What is built |
 |---|---|
 | DQ-360 Headings | Level 1 is 17 px, level 2 15.5 px, the others the thread's 14 px, all 600 in `title-ink` |
