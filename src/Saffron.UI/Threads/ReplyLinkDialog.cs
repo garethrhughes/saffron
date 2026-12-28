@@ -1,10 +1,9 @@
-using System.Globalization;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 
 namespace Saffron.UI.Threads;
 
-/// <summary>What is said before a reply's link is opened (feature 0041, AC-11 and AC-12). The words are provisional (DQ-369).</summary>
+/// <summary>What is said before a reply's link is opened (feature 0041, AC-11 and AC-12). The words are the designer's (DQ-369 to DQ-371).</summary>
 internal static class ReplyLinkSentences
 {
     public const string Title = "Open this link?";
@@ -34,11 +33,6 @@ internal static class ReplyLinkSentences
     public static DialogRequest DialogFor(TextLink link, string text, bool failed = false)
     {
         List<IReadOnlyList<DialogRun>> warnings = [];
-        if (failed)
-        {
-            warnings.Add([new DialogRun(NotOpened)]);
-        }
-
         if (link.OtherHost is { } other)
         {
             // At the end of its row: a name in another script can run from right to left.
@@ -52,30 +46,37 @@ internal static class ReplyLinkSentences
 
         DialogLink shown = new(
             link.Address,
-            link.Port is { } port ? string.Create(CultureInfo.InvariantCulture, $"{link.Host}:{port}") : link.Host,
+            link.Site,
             link.ReadableHost,
             text == link.Address ? null : Cut(text),
             link.Title is null || link.Title == link.Address ? null : Cut(link.Title),
             link.IsLocal ? Local : null);
+        // The button with the focus tells a screen reader what there is to know. After a failure that is Copy address, what is left to do (DQ-371); no other key of the
+        // press that failed reaches it, as the dialog is another one (DialogPresenter).
+        string said = Said(shown, failed ? NotOpened : null, warnings);
         return new DialogRequest(
             Title,
             [new DialogRun(WhatTheSiteGets)],
             warnings,
-            [new DialogButton(Cancel, DialogButtonKind.Ghost, Said(shown, warnings)), new DialogButton(Copy, DialogButtonKind.Raised), new DialogButton(Open, DialogButtonKind.Filled)],
-            FocusedButton: CancelButton,
+            [new DialogButton(Cancel, DialogButtonKind.Ghost, failed ? null : said), new DialogButton(Copy, DialogButtonKind.Raised, failed ? said : null), new DialogButton(Open, DialogButtonKind.Raised)],
+            FocusedButton: failed ? CopyButton : CancelButton,
             CancelButton,
             DialogWidth.Link,
-            Link: shown);
+            Link: shown)
+        {
+            Problem = failed ? NotOpened : null,
+        };
     }
 
     /// <summary>What a screen reader hears with the button that has the focus: where the link goes and what to beware of. The address isn't in it.</summary>
-    private static string Said(DialogLink link, IEnumerable<IReadOnlyList<DialogRun>> warnings)
+    private static string Said(DialogLink link, string? problem, IEnumerable<IReadOnlyList<DialogRun>> warnings)
     {
         string?[] said =
         [
             $"Site: {link.Host}",
             link.ReadableHost is null ? null : $"Reads as {link.ReadableHost}",
             link.Note,
+            problem,
             .. warnings.Select(warning => string.Concat(warning.Select(run => run.Text))),
         ];
         return string.Join(' ', said.OfType<string>().Select(sentence => sentence.EndsWith('.') ? sentence : sentence + "."));

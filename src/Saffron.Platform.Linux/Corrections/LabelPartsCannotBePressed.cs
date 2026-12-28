@@ -113,6 +113,7 @@ public static partial class LabelPartsCannotBePressed
     private static void Listen(Gtk.Label native, Func<BindableObject?> label)
     {
         PressOnPart pressed = new();
+        HoverOnPart hover = new();
 
         Gtk.GestureClick press = Gtk.GestureClick.New();
         press.SetButton(Gdk.Constants.BUTTON_PRIMARY);
@@ -121,6 +122,7 @@ public static partial class LabelPartsCannotBePressed
         {
             (IPressableParts? parts, int part) = PartUnder(sender.GetWidget(), (args.X, args.Y));
             pressed.Begin(parts, part, (args.X, args.Y));
+            Over(hover.Press(part));
         };
         press.OnCancel += (_, _) => pressed.Lose();
         native.AddController(press);
@@ -128,9 +130,13 @@ public static partial class LabelPartsCannotBePressed
         Gtk.EventControllerMotion motion = Gtk.EventControllerMotion.New();
         motion.OnMotion += (sender, args) =>
         {
-            pressed.Move((args.X, args.Y), sender.GetCurrentEventState().HasFlag(Gdk.ModifierType.Button1Mask));
-            sender.GetWidget()?.SetCursorFromName(PartUnder(sender.GetWidget(), (args.X, args.Y)).Part >= 0 ? "pointer" : "text");
+            bool isHeld = sender.GetCurrentEventState().HasFlag(Gdk.ModifierType.Button1Mask);
+            int part = PartUnder(sender.GetWidget(), (args.X, args.Y)).Part;
+            pressed.Move((args.X, args.Y), isHeld);
+            sender.GetWidget()?.SetCursorFromName(part >= 0 ? "pointer" : "text");
+            Over(hover.Move(part, isHeld));
         };
+        motion.OnLeave += (_, _) => Over(hover.Leave());
         native.AddController(motion);
 
         // The label's own gesture claims a press to select with it, and one that is claimed never tells another gesture that it ended.
@@ -165,6 +171,8 @@ public static partial class LabelPartsCannotBePressed
             return false;
         };
         native.AddController(events);
+
+        void Over(int part) => (label() as IPressableText)?.PressableParts?.Over(part);
 
         (IPressableParts? Parts, int Part) PartUnder(Gtk.Widget? widget, (double X, double Y) point) =>
             widget is Gtk.Label text && label() is IPressableText { PressableParts: { } parts } && parts.PartAt(IndexAt(text, point.X, point.Y)) is >= 0 and int found

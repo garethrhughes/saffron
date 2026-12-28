@@ -13,6 +13,9 @@ namespace Saffron.UI.Controls;
 public sealed class TooltipLayer : Grid
 {
     private readonly Label _name;
+
+    // Of its own: GTK takes a font given to a label in use only after it was measured.
+    private readonly Label _site;
     private readonly Label _keys;
     private TooltipPresenter? _presenter;
 
@@ -24,6 +27,9 @@ public sealed class TooltipLayer : Grid
         _name = new Label { VerticalOptions = LayoutOptions.Center, LineBreakMode = LineBreakMode.CharacterWrap };
         _name.SetDynamicResource(StyleProperty, TextStyles.Tooltip);
         _name.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
+        _site = new Label { VerticalOptions = LayoutOptions.Center, LineBreakMode = LineBreakMode.CharacterWrap, IsVisible = false, StyleClass = [ControlClasses.NoHyphens] };
+        _site.SetDynamicResource(StyleProperty, TextStyles.TooltipSite);
+        _site.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
         _keys = new Label { VerticalOptions = LayoutOptions.Center };
         _keys.SetDynamicResource(StyleProperty, TextStyles.Mono11);
         _keys.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
@@ -38,7 +44,7 @@ public sealed class TooltipLayer : Grid
             StrokeShape = new RoundRectangle { CornerRadius = Metrics.Tooltip.Radius },
             Padding = Metrics.Tooltip.Padding,
             Shadow = shadow,
-            Content = new HorizontalStackLayout { Spacing = Metrics.Tooltip.KeysGap, Children = { _name, _keys } },
+            Content = new HorizontalStackLayout { Spacing = Metrics.Tooltip.KeysGap, Children = { _name, _site, _keys } },
         };
         // A screen reader has the name and the keys from the control itself (its name and its key shortcuts), so the
         // drawn copy is kept out of the accessible tree.
@@ -87,19 +93,26 @@ public sealed class TooltipLayer : Grid
         if (_presenter?.Showing is not { } showing)
         {
             Surface.IsVisible = false;
+            // Nothing of a reply stays in what isn't shown.
+            _site.Text = string.Empty;
             return;
         }
 
-        _name.Text = showing.Text;
+        (Label name, Label other) = showing.IsLiteral ? (_site, _name) : (_name, _site);
+        (name.IsVisible, other.IsVisible) = (true, false);
+        Thickness padding = showing.IsLiteral ? Metrics.Tooltip.SitePadding : Metrics.Tooltip.Padding;
+        Surface.Padding = padding;
+        ((RoundRectangle)Surface.StrokeShape!).CornerRadius = showing.IsLiteral ? Metrics.Tooltip.SiteRadius : Metrics.Tooltip.Radius;
+        name.Text = showing.Text;
         _keys.Text = showing.Keys;
         _keys.IsVisible = showing.HasKeys;
-        _name.WidthRequest = -1;
+        name.WidthRequest = -1;
         Surface.IsVisible = true;
         if (Handler is not null)
         {
-            double natural = ((IView)_name).Measure(double.PositiveInfinity, double.PositiveInfinity).Width;
+            double natural = ((IView)name).Measure(double.PositiveInfinity, double.PositiveInfinity).Width;
             double keys = showing.HasKeys ? ((IView)_keys).Measure(double.PositiveInfinity, double.PositiveInfinity).Width : 0;
-            _name.WidthRequest = NameWidth(natural, keys);
+            name.WidthRequest = NameWidth(natural, keys, padding.HorizontalThickness);
         }
 
         Place();
@@ -109,9 +122,10 @@ public sealed class TooltipLayer : Grid
     /// The name's width: its own while the tooltip fits <see cref="Metrics.Tooltip.MaxWidth"/> (-1), else what is left of
     /// that width beside the keys, where it wraps (infosec review of the third round, L-3).
     /// </summary>
-    public static double NameWidth(double natural, double keys)
+    /// <param name="padding">What the tooltip keeps free at its two sides.</param>
+    public static double NameWidth(double natural, double keys, double padding = 2 * Metrics.Tooltip.PaddingHorizontal)
     {
-        double room = Metrics.Tooltip.MaxWidth - (2 * Metrics.Tooltip.PaddingHorizontal) - (2 * Metrics.Tooltip.Border)
+        double room = Metrics.Tooltip.MaxWidth - padding - (2 * Metrics.Tooltip.Border)
             - (keys > 0 ? keys + Metrics.Tooltip.KeysGap : 0);
         return natural > room ? room : -1;
     }
@@ -122,6 +136,22 @@ public sealed class TooltipLayer : Grid
     /// </summary>
     public static Rect? AnchorBox(VisualElement anchor, Element host) =>
         anchor.Handler is null || !TooltipPresenter.IsShown(anchor) ? null : PopoverPosition.BoxIn(anchor, host);
+
+    /// <summary>Whether something of <paramref name="anchor"/> is within every scroll view it is in.</summary>
+    public static bool IsInView(VisualElement anchor)
+    {
+        ArgumentNullException.ThrowIfNull(anchor);
+        for (Element? current = anchor.Parent; current is not null; current = current.Parent)
+        {
+            if (current is ScrollView scroll && PopoverPosition.BoxIn(anchor, scroll) is { } box
+                && (box.Right <= 0 || box.Bottom <= 0 || box.X >= scroll.Width || box.Y >= scroll.Height))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     private void Place()
     {
@@ -138,6 +168,8 @@ public sealed class TooltipLayer : Grid
             return;
         }
 
+        // The keyboard's goes with its control: while that is scrolled out of what shows it, there is nothing to stand beside.
+        Surface.IsVisible = IsInView(showing.Anchor);
         Point at = TooltipPlacement.Compute(anchor, new Size(Surface.Width, Surface.Height), new Size(Width, Height));
         Surface.TranslationX = at.X;
         Surface.TranslationY = at.Y;

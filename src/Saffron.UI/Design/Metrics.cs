@@ -796,6 +796,11 @@ public static class Metrics
         /// </summary>
         public const double MaxWidth = 360;
 
+        /// <summary>A link's site (ReplyMarkdown, DQ-369): radius 8, padding 5 10.</summary>
+        public const double SiteRadius = 8;
+
+        public static readonly Thickness SitePadding = new(10, 5);
+
         public static readonly Thickness Padding = new(PaddingHorizontal, PaddingVertical);
     }
 
@@ -2107,19 +2112,31 @@ public static class Metrics
     public static class LinkDialog
     {
         public const double Width = 600;
-        public const double CaptionWidth = 72;
-        public const double AddressBorder = 1;
-        public const double CaptionGap = 2;
-        public const double AddressRadius = 8;
-        public const double AddressPaddingVertical = 8;
-        public const double AddressPaddingHorizontal = 10;
-        public const double AddressLine = 16;
 
-        /// <summary>What a page keeps of the one before: a line as it is drawn, 17.4 high, or one could be cut in both.</summary>
-        public const double AddressPageKeeps = 18;
+        /// <summary>ReplyMarkdown, DQ-370: the parts are 12 apart with the buttons among them; a caption beside its words has 84 and 10 after it.</summary>
+        public const double Gap = 12;
+        public const double CaptionWidth = 84;
+        public const double CaptionColumnGap = 10;
+        public const double AddressBorder = 1;
+        public const double CaptionGap = 5;
+        public const double AddressRadius = 8;
+        public const double AddressPaddingVertical = 9;
+        public const double AddressPaddingHorizontal = 12;
+        public const double AddressLine = 20;
+
+        /// <summary>The mark before a warning and before why the browser wasn't opened: 13, 3 down.</summary>
+        public const double MarkSize = 13;
+        public static readonly Thickness MarkMargin = new(0, 3, 0, 0);
+
+        /// <summary>What a page keeps of the one before: a line as it is drawn, 20 high, or one could be cut in both.</summary>
+        public const double AddressPageKeeps = 21;
 
         public const double AddressMost = (10 * AddressLine) + (2 * AddressPaddingVertical);
         public const double AddressLeast = (2 * AddressLine) + (2 * AddressPaddingVertical);
+
+        /// <summary>The same for any other text a dialog scrolls, and the gap to what is said under it.</summary>
+        public const double TextLeast = 48;
+        public const double TextGap = 2;
 
         public static readonly Thickness AddressPadding = new(AddressPaddingHorizontal, AddressPaddingVertical);
     }

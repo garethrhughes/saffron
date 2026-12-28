@@ -454,9 +454,9 @@ public sealed class ReplyLinkDialogTests : IDisposable
         _harness.Dialogs.Current.ShouldBeNull();
     }
 
-    /// <summary>A page keeps a whole line of the one before, as it is drawn: Geist Mono at 12 is 17.44 high on GTK. With less, a line is cut in both.</summary>
+    /// <summary>A page keeps a whole line of the one before, as it is drawn: Geist Mono at 12.5 with a line of 1.6 is 20 high. With less, a line is cut in both.</summary>
     [Fact]
-    public void A_page_of_an_address_keeps_a_line_as_it_is_drawn() => Metrics.LinkDialog.AddressPageKeeps.ShouldBeGreaterThanOrEqualTo(17.44);
+    public void A_page_of_an_address_keeps_a_line_as_it_is_drawn() => Metrics.LinkDialog.AddressPageKeeps.ShouldBeGreaterThanOrEqualTo(20);
 
     /// <summary>AC-11: the keyboard reaches all of a long address.</summary>
     [Fact]
@@ -529,6 +529,96 @@ public sealed class ReplyLinkDialogTests : IDisposable
         _harness.Ui.Run(() => _harness.Copied.ToArray()).ShouldBe([Address]);
     }
 
+    /// <summary>Feature 0047, DQ-371 and G-S15: right over the buttons with the cross, and the way out has the keyboard; everything there was to beware of is still there.</summary>
+    [Fact]
+    public void After_a_failure_the_sentence_is_over_the_buttons_copy_has_the_focus_and_every_warning_stays()
+    {
+        TextLink worst = Plain with { Port = 8443, ReadableHost = "r\u00e9.example", IsEncrypted = false, IsLocal = true, OtherHost = "bank.example", Title = "T" };
+        _ = Press(worst);
+        string[] before = Texts();
+        _harness.Dialogs.Cancel();
+        ManualDispatch.Pump();
+
+        _ = _harness.Dialogs.ShowAsync(ReplyLinkSentences.DialogFor(worst, "the guide", failed: true));
+        LayOut();
+
+        string[] after = Texts();
+        after.ShouldBe([.. before, ReplyLinkSentences.NotOpened]);
+        (_harness.Dialogs.FocusIndex, _harness.Dialogs.Current!.CancelButton).ShouldBe((ReplyLinkSentences.CopyButton, ReplyLinkSentences.CancelButton));
+        SemanticProperties.GetHint(ButtonOf("Copy address")).ShouldStartWith("Site: docs.example.com:8443. ");
+        SemanticProperties.GetHint(ButtonOf("Cancel")).ShouldBeNull();
+        ManualDispatch.Pump();
+    }
+
+    /// <summary>Feature 0047, DQ-370 and G-S14: nothing here is the button to press, so none is filled, and Cancel has the keyboard.</summary>
+    [Fact]
+    public void No_button_is_filled_and_cancel_has_the_focus_at_first()
+    {
+        DialogRequest request = ReplyLinkSentences.DialogFor(Plain, "x");
+
+        request.Buttons.Select(button => (button.Text, button.Kind)).ShouldBe([("Cancel", DialogButtonKind.Ghost), ("Copy address", DialogButtonKind.Raised), ("Open in browser", DialogButtonKind.Raised)]);
+        request.FocusedButton.ShouldBe(ReplyLinkSentences.CancelButton);
+    }
+
+    /// <summary>
+    /// G-S15: the key that pressed Open in browser is still down when the dialog comes back with the focus on Copy address. It isn't a press of that, however long it is held.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_key_still_held_from_the_open_that_failed_does_not_copy(bool enter)
+    {
+        _harness.Links.Opens = false;
+        TaskCompletionSource again = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task done = Press(Plain);
+        Wait();
+        _harness.Keyboard.Press(Tab);
+        _harness.Keyboard.Press(Tab);
+        _harness.Dialogs.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(DialogPresenter.Current) && _harness.Dialogs.Current is not null)
+            {
+                again.TrySetResult();
+            }
+        };
+        Key("Open in browser");
+        await again.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        _harness.Ui.Run(() =>
+        {
+            LayOut();
+            Wait();
+            _harness.Dialogs.FocusIndex.ShouldBe(ReplyLinkSentences.CopyButton);
+            _harness.Keyboard.IsRepeat = true;
+            Key("Copy address");
+            Key("Copy address");
+            _harness.Dialogs.Current.ShouldNotBeNull("still asking");
+            _harness.Keyboard.IsRepeat = false;
+            return 0;
+        });
+        _harness.Ui.Run(() => _harness.Copied.Count).ShouldBe(0);
+
+        _harness.Ui.Run(() =>
+        {
+            Key("Copy address");
+            return 0;
+        });
+        await done;
+        _harness.Ui.Run(() => _harness.Copied.ToArray()).ShouldBe([Address]);
+
+        void Key(string button)
+        {
+            if (enter)
+            {
+                _harness.Keyboard.Press(Enter).ShouldBeTrue();
+                return;
+            }
+
+            PressStart.GetBegan(ButtonOf(button)).ShouldNotBeNull()(false);
+            Click(button);
+        }
+    }
+
     /// <summary>The address is long: the keys that scroll a file scroll it, with the focus still on Cancel.</summary>
     [Fact]
     public void The_scroll_keys_are_the_dialogs()
@@ -571,7 +661,7 @@ public sealed class ReplyLinkDialogTests : IDisposable
         SemanticProperties.GetHint(ButtonOf("Cancel")).ShouldBe("Site: docs.example.com.");
         SemanticProperties.GetHint(ButtonOf("Open in browser")).ShouldBeNull();
 
-        static string? HintOf(TextLink link, bool failed = false) => ReplyLinkSentences.DialogFor(link, "x", failed).Buttons[ReplyLinkSentences.CancelButton].Hint;
+        static string? HintOf(TextLink link, bool failed = false) => ReplyLinkSentences.DialogFor(link, "x", failed) is var asked ? asked.Buttons[asked.FocusedButton].Hint : null;
     }
 
     /// <summary>PIA 0008: no announcement beyond the dialog itself.</summary>

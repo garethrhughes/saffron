@@ -11,6 +11,9 @@ public interface IPressableParts
 
     /// <summary>A press began and ended on <paramref name="part"/>.</summary>
     void Press(int part);
+
+    /// <summary>The pointer is over <paramref name="part"/>, with no button down; -1 when it is over none, or left the text. Said for every move, also of the same part.</summary>
+    void Over(int part);
 }
 
 /// <summary>A label that may have such parts. Neither side sees the other's types: the UI's label is this, and the platform's handler asks it.</summary>
