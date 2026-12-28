@@ -242,7 +242,7 @@ public static class EventProjection
         {
             fields.Add(output.TryGetProperty(name, out JsonElement value) && value.ValueKind != JsonValueKind.Null
                 ? FieldOf(name, type, value, types, runOutput: runStep && name == Workflows.RunStepOutput.OutputField)
-                : new ReturnedField(Name(name), ValueKindOf(type), [], IsReturned: false));
+                : new ReturnedField(Name(name), ValueKindOf(type), [], IsReturned: false) { MayHoldCodes = false });
         }
 
         foreach (JsonProperty property in output.EnumerateObject().Where(property => !types.ContainsKey(property.Name)))
@@ -250,7 +250,7 @@ public static class EventProjection
             fields.Add(FieldOf(property.Name, type: null, property.Value, types));
         }
 
-        return new ReturnedItem(seq, fields, IndentedOf(output), WithLinesOf(output, runStep));
+        return new ReturnedItem(seq, fields, IndentedOf(output), WithLinesOf(output, runStep)) { MayHoldCodes = runStep };
     }
 
     /// <summary>
@@ -277,7 +277,7 @@ public static class EventProjection
     public static ReturnedField ShownField(string name, string? type, JsonElement? value) =>
         value is JsonElement given && given.ValueKind != JsonValueKind.Null
             ? FieldOf(name, type, given, new Dictionary<string, string>(StringComparer.Ordinal))
-            : new ReturnedField(Name(name), ReturnedValueKind.Text, [NoValue]);
+            : new ReturnedField(Name(name), ReturnedValueKind.Text, [NoValue]) { MayHoldCodes = false };
 
     private static ReturnedValueKind ValueKindOf(string? type) => type switch
     {
@@ -289,7 +289,10 @@ public static class EventProjection
         _ => ReturnedValueKind.Text,
     };
 
-    /// <param name="runOutput">A run step's <c>output</c>: a command's, cleaned as its row's is, and kept to its last lines.</param>
+    /// <param name="runOutput">
+    /// A run step's <c>output</c>: a command's, cleaned as its row's is, and kept to its last lines. It alone may hold a code of Saffron's (feature 0048, AC-14): any other value
+    /// has U+FFFD for a character nobody sees.
+    /// </param>
     private static ReturnedField FieldOf(string name, string? type, JsonElement value, IReadOnlyDictionary<string, string> types, bool runOutput = false)
     {
         ReturnedValueKind kind = ValueKindOf(type);
@@ -308,7 +311,7 @@ public static class EventProjection
             }
 
             IReadOnlyList<string> valueLines = kind == ReturnedValueKind.Text ? TextLines(shown(returned.ReplaceLineEndings("\n"))) : [shown(returned)];
-            return new ReturnedField(Name(name), kind, valueLines, meaning, PathLines: paths ? 1 : 0);
+            return new ReturnedField(Name(name), kind, valueLines, meaning, PathLines: paths ? 1 : 0) { MayHoldCodes = false };
         }
 
         // Infosec review of 3b, L-3: a list is drawn up to a point, so a long reply cannot hold up the window.
@@ -326,7 +329,7 @@ public static class EventProjection
             objects?.Add([new ReturnedPair(string.Empty, more, Literal: false)]);
         }
 
-        return new ReturnedField(Name(name), kind, lines, Objects: objects, PathLines: pathLines);
+        return new ReturnedField(Name(name), kind, lines, Objects: objects, PathLines: pathLines) { MayHoldCodes = false };
     }
 
     /// <summary>

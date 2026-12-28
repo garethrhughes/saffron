@@ -7,6 +7,7 @@ using Saffron.UI.Changes;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Infrastructure;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Threads;
 
@@ -96,6 +97,9 @@ public sealed partial class StagesViewModel(
     IThreadStages stages, IUiDispatcher ui, ThreadId thread, Func<ThreadItem, IEnumerable<TranscriptRow>> rowsFor, Action back, Action<string>? openPath = null)
     : ObservableObject, IDisposable
 {
+    /// <summary>Makes a tab of the opened row a place whose text can be selected; set by the thread it is of.</summary>
+    internal Func<IVirtualListSource, SelectablePlace>? PlaceFor { get; init; }
+
     private Subscription? _detail;
     private string? _currentKey;
     private bool _isShown;
@@ -127,6 +131,8 @@ public sealed partial class StagesViewModel(
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasDetail))]
     public partial StageDetailViewModel? Detail { get; private set; }
+
+    partial void OnDetailChanged(StageDetailViewModel? oldValue, StageDetailViewModel? newValue) => oldValue?.Dispose();
 
     public bool HasDetail => Detail is not null;
 
@@ -300,6 +306,7 @@ public sealed partial class StagesViewModel(
     {
         _detail?.Dispose();
         _detail = null;
+        Detail?.Dispose();
     }
 
     private void Highlight(string key)
@@ -344,7 +351,7 @@ public sealed partial class StagesViewModel(
         }
         else
         {
-            Detail = new StageDetailViewModel(value, rowsFor, openPath);
+            Detail = new StageDetailViewModel(value, rowsFor, openPath, PlaceFor);
         }
     }
 

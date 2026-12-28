@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Connections;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Threads;
 
@@ -14,6 +15,14 @@ namespace Saffron.UI.Threads;
 /// </summary>
 public sealed partial class ApprovalCardRow : TranscriptRow
 {
+    internal override bool HasText => true;
+
+    internal override bool IsTextFixed => false;
+
+    internal override RowText TextAt(double width) => CardTexts.Of(this);
+
+    internal override bool Follows(TextRow before) => before is ApprovalCardRow card && card.Card.RequestSeq == Card.RequestSeq;
+
     private readonly Func<ApprovalCardRow, ApprovalAnswer, Task> _answer;
     private CardPointerGuard _guard;
 
@@ -47,6 +56,12 @@ public sealed partial class ApprovalCardRow : TranscriptRow
 
     /// <summary>Said while a part of it was never in view.</summary>
     public string OutOfView => Card.Connection is null && Card.Kind == ToolKind.Command ? RunSentences.CommandOutOfView : RunSentences.CallOutOfView;
+
+    /// <summary>What the card says of it, over its buttons; null when all of it was in view.</summary>
+    internal string? HeldSentence => Sight.IsHeld ? OutOfView : null;
+
+    /// <summary>The view was told that <see cref="Sight"/> changed: what the card says did too. The sight outlives the row, so the row doesn't listen to it.</summary>
+    internal void TellSight() => OnPropertyChanged(nameof(HeldSentence));
 
     internal IPressTiming Presses { get; }
 
@@ -129,10 +144,14 @@ public sealed partial class ApprovalCardRow : TranscriptRow
         : Warnings.Count == 0 ? RunSentences.ToolAsks : string.Empty;
 
     /// <summary>How long the input is, with the warn mark, when its box can scroll (review 0003, answer 3); null otherwise. Reckoned, so before the first paint.</summary>
-    public string? InputLength => HasBoxes && IsLongAt(NarrowWidth, Card.Input) ? LengthOfInput : null;
+    public string? InputLength => HasBoxes && (InputScrolls || IsLongAt(NarrowWidth, Card.Input)) ? LengthOfInput : null;
 
-    /// <summary>The same sentence, for a box that turns out to scroll once it is laid out (infosec L-3).</summary>
-    internal string LengthOfInput => RunSentences.LongInput(Card.Input.Length, Lines(Card.Input));
+    /// <summary>The input's box turned out to scroll once it was laid out, and wasn't reckoned to (infosec L-3): said of it from then on.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(InputLength))]
+    internal partial bool InputScrolls { get; set; }
+
+    private string LengthOfInput => RunSentences.LongInput(Card.Input.Length, Lines(Card.Input));
 
     /// <summary>The same of the server's text: always on a card that accepts a tool (security, L-3; row 28).</summary>
     public string? ServerLength => Card.Connection is ConnectionAsk ask ? ServerTextLength(ask) : null;
@@ -260,6 +279,7 @@ public sealed partial class ApprovalCardRow : TranscriptRow
         if (previous.Card.RequestSeq == Card.RequestSeq)
         {
             _guard = previous._guard;
+            InputScrolls = previous.InputScrolls;
         }
     }
 

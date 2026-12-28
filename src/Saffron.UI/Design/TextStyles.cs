@@ -402,6 +402,9 @@ public static class TextStyles
         resources[CommitEditor] = ControlStyle(typeof(Editor), Editor.FontFamilyProperty, Fonts.GeistMono400, Editor.FontSizeProperty, FieldSize);
     }
 
+    /// <summary>The size of a style's letters.</summary>
+    public static double SizeOf(string style) => All.First(text => text.Key == style).Size;
+
     /// <summary>The line-height factor a platform's text engine needs for a CSS line height (see <see cref="TextRendering"/>).</summary>
     public static double LineHeightFactor(double cssLineHeight, TextRendering rendering) => cssLineHeight / rendering.LineHeightBasisEm;
 

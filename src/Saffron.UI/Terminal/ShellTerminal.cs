@@ -158,6 +158,7 @@ public sealed class ShellTerminal : View
     public void Attach(IShellSurface? surface)
     {
         _surface = surface;
+        bool hadKeys = _hasKeys && surface is null;
         if (surface is null)
         {
             _isRead = false;
@@ -165,6 +166,10 @@ public sealed class ShellTerminal : View
         }
 
         ShowShell();
+        if (hadKeys)
+        {
+            KeysChanged?.Invoke();
+        }
     }
 
     public void Drawn()

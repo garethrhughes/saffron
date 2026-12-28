@@ -80,10 +80,14 @@ internal sealed partial class ThreadEngine
         {
             Kind = GateCardKind.ProjectCommands,
             Commands = [.. asked.Lines.Select(line =>
-                new CommandToAccept(Text.HiddenCharacters.Replace(line.Name), Permissions.CommandRules.ForDisplay(line.Line), ProjectCommandSets.OriginOf(line.Source))
+            {
+                string shown = Permissions.CommandRules.ForDisplay(line.Line);
+                return new CommandToAccept(Text.HiddenCharacters.Replace(line.Name), shown, ProjectCommandSets.OriginOf(line.Source))
                 {
+                    MayHoldCodes = shown != line.Line,
                     ShadowedBy = line.ShadowedBy is ProjectCommandSource by ? ProjectCommandSets.OriginOf(by) : null,
-                })],
+                };
+            })],
         };
 
     /// <summary>

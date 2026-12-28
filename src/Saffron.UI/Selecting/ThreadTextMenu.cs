@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Saffron.UI.Controls;
 
@@ -17,8 +18,11 @@ public sealed partial class ThreadTextMenu : ObservableObject
     [ObservableProperty]
     public partial bool IsOpen { get; private set; }
 
-    /// <summary>Where its corner is wanted, from the corner of the thread's list.</summary>
+    /// <summary>Where its corner is wanted, from the corner of <see cref="Over"/>.</summary>
     public Point At { get; private set; }
+
+    /// <summary>The place that it is opened on: a thread's list, its Changes, a stage's detail, a dialog.</summary>
+    internal View? Over { get; private set; }
 
     /// <summary>Whether the keyboard is in its view. Set by that view; without it, it is taken to be.</summary>
     internal Func<bool>? HasKeys { get; set; }
@@ -29,8 +33,9 @@ public sealed partial class ThreadTextMenu : ObservableObject
     /// <summary>Told as it is about to go, while it still has the keyboard: whether that is to go back to where it was.</summary>
     internal event Action<bool>? Closing;
 
-    internal void Open(IReadOnlyList<PopupMenuItem> items, Point at)
+    internal void Open(IReadOnlyList<PopupMenuItem> items, Point at, View? over = null)
     {
+        Over = over;
         At = at;
         Items = [.. items.Select(item => item with { Command = new RelayCommand(() => Choose(item)) })];
         IsOpen = true;

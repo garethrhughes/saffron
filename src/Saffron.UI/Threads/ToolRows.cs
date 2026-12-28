@@ -761,6 +761,10 @@ public sealed partial class ToolCallRow : TranscriptRow
 /// <param name="time">When it was sent, as "HH:mm" in the user's time zone; empty when not known.</param>
 public sealed class RetriedRow(long seq, string note, string time) : TranscriptRow(seq)
 {
+    internal override bool HasText => true;
+
+    internal override RowText TextAt(double width) => DividerTexts.Of(this);
+
     public string Label { get; } = RunSentences.RetriedLabel;
 
     /// <summary>The user's note alone; empty when Retry was pressed with none.</summary>
@@ -783,6 +787,12 @@ public sealed class RetriedRow(long seq, string note, string time) : TranscriptR
 /// </summary>
 public sealed partial class FailureCardRow : TranscriptRow
 {
+    internal override bool HasText => true;
+
+    internal override bool IsTextFixed => false;
+
+    internal override RowText TextAt(double width) => CardTexts.Of(this);
+
     /// <param name="openAgent">Opens an agent on Agents and skills; the card offers it for a reply that missed twice (DQ-86).</param>
     public FailureCardRow(FailureCard card, string body, Func<Task> retry, Func<Task> stop, IRelayCommand openProviders, Action<DefinitionRef>? openAgent = null)
         : base(long.MaxValue)

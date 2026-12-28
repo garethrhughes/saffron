@@ -37,7 +37,7 @@ internal sealed class ShownThread : IDisposable
             List.Source = Thread.Rows;
             ((IScrollViewController)List).ScrollToRequested += (_, args) => ScrollTo(args.ScrollY);
             ((IView)List).Arrange(new Rect(0, 0, Width, Height));
-            _selector.Follow(Thread);
+            _selector.Follow(Thread.Selectable);
         });
         Settle();
     }

@@ -8,6 +8,9 @@ internal enum RowShape
     Block,
     Item,
     Call,
+
+    /// <summary>A line of a file or a diff, or a name in a list of files.</summary>
+    Line,
 }
 
 /// <summary>A place in a row's content: one of its parts, and the letter in it, in UTF-16 units.</summary>
@@ -42,6 +45,18 @@ internal sealed record RowPart(int Id, string Text, string Before = "", string I
     /// <summary>A triple press takes it with its neighbours of the same row: a call's line.</summary>
     public bool IsOfLine { get; init; }
 
+    /// <summary>What is written as it is, a command, an input, a file's name: in Markdown it is in a block that nothing in it can end (AC-26).</summary>
+    public bool IsCode { get; init; }
+
+    /// <summary>It comes and goes, which changes nothing else of the row: a line of output, a sentence over a card's buttons.</summary>
+    public bool ComesAndGoes { get; init; }
+
+    /// <summary>What looks like a code in it, <c>\u{202E}</c>, is Saffron's, in place of a character that can't be seen (AC-14).</summary>
+    public bool MayHoldCodes { get; init; }
+
+    /// <summary>Codes of Saffron's are in it, and are drawn as marks of their own: a diff's tag for a hidden character (AC-24).</summary>
+    public bool HoldsCodes { get; init; }
+
     /// <summary>Never the text itself: a log or an exception must not hold it (AC-8a).</summary>
     public override string ToString() => nameof(RowPart);
 }
@@ -61,6 +76,12 @@ internal sealed class RowText(RowShape shape, Func<IReadOnlyList<RowPart>> parts
 
     /// <summary>How far in the row is, when it isn't the only one: an item in another's list.</summary>
     public string Indent { get; init; } = string.Empty;
+
+    /// <summary>It goes on where the row before stops, in the same line: that was too long for one row.</summary>
+    public bool GoesOn { get; init; }
+
+    /// <summary>What it begins is another thing than the lines before it: a file's diff, after a list of files.</summary>
+    public bool BeginsAnew { get; init; }
 
     /// <summary>In the order they are read; never empty.</summary>
     public IReadOnlyList<RowPart> Parts => _parts ??= parts();

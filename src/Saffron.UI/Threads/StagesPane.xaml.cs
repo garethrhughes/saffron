@@ -4,6 +4,7 @@ using Microsoft.Maui.Controls;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Infrastructure;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Threads;
 
@@ -29,9 +30,38 @@ public sealed partial class StagesPane : ContentView
     private StageDetailViewModel? _detail;
     private bool _drawQueued;
 
+    // What the Result tab and the one of what the step was given say, and the selection of each tab, which it has only while it shows (feature 0048, AC-19).
+    private readonly PageArea _result;
+    private readonly PageArea _given;
+    private readonly (StageTab Tab, ThreadSelector Selector)[] _selectors;
+
     public StagesPane()
     {
         InitializeComponent();
+        foreach (SelectableLabel label in new[] { ResultNote, NextTitle, NextLine, JsonTitle, JsonMatches, GivenNote, GivenNothing })
+        {
+            label.StyleClass = [ControlClasses.NoStop];
+        }
+
+        SaidLabels result = new(() => PageScroll.Width);
+        _ = result.Part(StageDetailViewModel.NotePart, ResultNote);
+        _ = result.Part(StageDetailViewModel.NextTitlePart, NextTitle);
+        _ = result.Part(StageDetailViewModel.NextPart, NextLine);
+        _ = result.Part(StageDetailViewModel.JsonTitlePart, JsonTitle);
+        _ = result.Part(StageDetailViewModel.JsonMatchesPart, JsonMatches);
+        _ = result.Part(StageDetailViewModel.JsonPart, Json);
+        SaidLabels given = new(() => GivenPage.Width);
+        _ = given.Part(StageDetailViewModel.GivenNotePart, GivenNote);
+        _ = given.Part(StageDetailViewModel.GivenNothingPart, GivenNothing);
+        (_result, _given) = (new PageArea(ResultPage, result, PageScroll), new PageArea(GivenPage, given));
+        _selectors =
+        [
+            (StageTab.Result, new ThreadSelector(new TextSurface(PageScroll, [_result]))),
+            (StageTab.Given, new ThreadSelector(new TextSurface(GivenPage, [_given, new ListArea(GivenList)]))),
+            (StageTab.ToolCalls, new ThreadSelector(ToolList)),
+            (StageTab.Conversation, new ThreadSelector(MessageList)),
+        ];
+        PageScroll.SizeChanged += (_, _) => _result.Texts.Say();
         KeyboardStop.SetKeys(ListScroll, chord => _stages?.Keys(chord) ?? false);
         Page.SizeChanged += (_, _) => SplitColumns();
         GivenPage.SizeChanged += (_, _) => FitGiven();
@@ -43,6 +73,9 @@ public sealed partial class StagesPane : ContentView
         };
         Unloaded += (_, _) => KeyboardStop.FocusedChanged -= OnFocusMoved;
     }
+
+    /// <summary>What a tab has to read, as it is drawn; for a test and the fidelity hooks.</summary>
+    internal TextSurface SurfaceOf(StageTab tab) => _selectors.Single(one => one.Tab == tab).Selector.Surface;
 
     /// <summary>Moves keyboard focus into the list (Stages opened by its key or ⋯).</summary>
     public void FocusList() => KeyboardStop.Focus(ListScroll);
@@ -139,27 +172,21 @@ public sealed partial class StagesPane : ContentView
         StepLabel.Text = detail.StepText;
         TitleLabel.Text = detail.Name;
         Fields.Children.Clear();
+        List<SelectableLabel> texts = [];
         foreach (ReturnedFieldRow field in detail.Fields)
         {
-            Fields.Children.Add(TranscriptRowTemplate.ReturnedFieldView(field));
+            Fields.Children.Add(TranscriptRowTemplate.ReturnedFieldView(field, texts));
         }
 
         Fields.IsVisible = detail.HasFields;
-        ResultNote.Text = detail.ResultNote;
-        ResultNote.IsVisible = detail.HasResultNote;
         NextCard.IsVisible = detail.HasNext;
-        NextTitle.Text = detail.NextTitle;
         NextLine.FormattedText = NextText(detail);
         SemanticProperties.SetDescription(NextCard, detail.NextName);
         JsonBox.IsVisible = detail.HasJson;
-        JsonTitle.Text = detail.JsonTitle;
-        JsonMatches.Text = detail.JsonMatches;
-        Json.Text = detail.Json;
-        GivenNote.Text = detail.GivenNote;
-        GivenNote.IsVisible = detail.HasGiven;
+        _result.Texts.DrawnFrom(0, StageDetailViewModel.NotePart, texts);
+        _result.Show(detail.ResultWords);
+        _given.Show(detail.GivenWords);
         GivenBox.IsVisible = detail.HasGiven;
-        GivenNothing.Text = detail.GivenNothing;
-        GivenNothing.IsVisible = detail.HasNoGiven;
         SplitColumns();
         FitGiven();
     }
@@ -179,6 +206,12 @@ public sealed partial class StagesPane : ContentView
             StageTab.Conversation when shown && !_detail!.HasConversation => _detail.NoMessages,
             _ => null,
         };
+        foreach ((StageTab one, ThreadSelector selector) in _selectors)
+        {
+            selector.Follow(shown && one == tab ? _detail!.PlaceOf(tab) : null);
+        }
+
+        Notice.Selection = _detail?.PlaceOf(tab)?.Selection;
         EmptyTab.Text = empty;
         EmptyTab.IsVisible = empty is not null;
     }

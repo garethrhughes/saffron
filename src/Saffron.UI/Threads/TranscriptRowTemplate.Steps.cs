@@ -4,6 +4,7 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Threads;
 
@@ -42,14 +43,10 @@ public sealed partial class TranscriptRowTemplate
     /// thread that is not working. Parts 10 apart. The step, agent and model are one stack, so a missing model leaves no gap.
     /// The row is a heading: a screen reader can move from step to step.
     /// </summary>
-    private sealed class StepHeaderRowView : ContentView
+    private sealed class StepHeaderRowView : SaidView
     {
-        private readonly Label _step = Words(TextStyles.Eyebrow, "Color.TextSecondary");
-        private readonly Label _agent = Words(TextStyles.BodySemibold, "Color.TitleInk");
-        private readonly Label _model = Words(TextStyles.Mono11, "Color.TextSecondary");
-        private readonly Label _outcome = Words(TextStyles.Caption, "Color.Ok");
-        private readonly Label _loopEnd = Words(TextStyles.Caption, "Color.TextSecondary");
-        private readonly Label _working = Words(TextStyles.Caption, "Color.Warn");
+        private readonly SelectableLabel _outcome = Words(TextStyles.Caption, "Color.Ok");
+        private readonly SelectableLabel _loopEnd = Words(TextStyles.Caption, "Color.TextSecondary");
         private readonly Microsoft.Maui.Controls.Shapes.Path _check =
             TranscriptIcon(IconPaths.Check, Metrics.StepHeader.CheckSize, Metrics.StepHeader.CheckStroke, "Color.Ok");
         private readonly Microsoft.Maui.Controls.Shapes.Path _cross =
@@ -58,7 +55,6 @@ public sealed partial class TranscriptRowTemplate
         private readonly HorizontalStackLayout _running;
         private readonly BoxView _rule;
         private readonly Grid _line;
-        private readonly Label _note = Words(TextStyles.BodyLoose, "Color.TextPrimary");
         private StepHeaderRow? _row;
         private bool _listening;
 
@@ -69,7 +65,7 @@ public sealed partial class TranscriptRowTemplate
             _rule = new() { HeightRequest = Metrics.StepHeader.Rule, VerticalOptions = LayoutOptions.Center, InputTransparent = true };
             _rule.SetDynamicResource(BoxView.ColorProperty, "Color.BorderColor");
             DesignId.SetId(_rule, StepRuleId);
-            _said = new HorizontalStackLayout { VerticalOptions = LayoutOptions.Center, Children = { _check, _cross, _outcome, _loopEnd } };
+            _said = new HorizontalStackLayout { VerticalOptions = LayoutOptions.Center, Children = { _check, _cross, Drawn(DividerTexts.Outcome, _outcome), Part(DividerTexts.LoopEnd, _loopEnd) } };
 
             // A round Border, as the thread header's working dot: the GTK4 backend draws a BoxView's corner radius square.
             Border dot = new()
@@ -84,15 +80,24 @@ public sealed partial class TranscriptRowTemplate
             dot.SetDynamicResource(BackgroundColorProperty, "Color.Warn");
             DesignId.SetId(dot, StepWorkingDotId);
             AutomationProperties.SetIsInAccessibleTree(dot, false);
-            _working.Text = RunSentences.Working;
             _running = new HorizontalStackLayout
             {
                 Spacing = Metrics.StepHeader.WorkingGap,
                 VerticalOptions = LayoutOptions.Center,
-                Children = { dot, _working },
+                Children = { dot, Drawn(DividerTexts.Working, Words(TextStyles.Caption, "Color.Warn")) },
             };
 
-            HorizontalStackLayout names = new() { Spacing = Metrics.StepHeader.Gap, VerticalOptions = LayoutOptions.Center, Children = { _step, _agent, _model } };
+            HorizontalStackLayout names = new()
+            {
+                Spacing = Metrics.StepHeader.Gap,
+                VerticalOptions = LayoutOptions.Center,
+                Children =
+                {
+                    Part(DividerTexts.Words, Words(TextStyles.Eyebrow, "Color.TextSecondary")),
+                    Part(DividerTexts.More, Words(TextStyles.BodySemibold, "Color.TitleInk")),
+                    Part(DividerTexts.Third, Words(TextStyles.Mono11, "Color.TextSecondary")),
+                },
+            };
             Grid line = _line = new()
             {
                 ColumnSpacing = Metrics.StepHeader.Gap,
@@ -105,8 +110,9 @@ public sealed partial class TranscriptRowTemplate
             AutomationProperties.SetIsInAccessibleTree(this, true);
             SemanticProperties.SetHeadingLevel(this, SemanticHeadingLevel.Level2);
             Padding = Metrics.Transcript.RowPadding;
-            DesignId.SetId(_note, StepNoteId);
-            Content = new VerticalStackLayout { Spacing = Metrics.StepHeader.NoteGap, Children = { line, _note } };
+            SelectableLabel note = Part(DividerTexts.StepNote, Said(TextStyles.BodyLoose, "Color.TextPrimary"));
+            DesignId.SetId(note, StepNoteId);
+            Content = new VerticalStackLayout { Spacing = Metrics.StepHeader.NoteGap, Children = { line, note } };
         }
 
         /// <summary>
@@ -126,11 +132,8 @@ public sealed partial class TranscriptRowTemplate
             Listen(false);
             _row = BindingContext as StepHeaderRow;
             Listen(true);
-            _step.Text = _row?.StepLabel ?? string.Empty;
-            _agent.Text = _row?.Agent ?? string.Empty;
-            _model.Text = _row?.Model ?? string.Empty;
-            _model.IsVisible = _row?.HasModel == true;
             ShowOutcome();
+            Say(_row);
         }
 
         /// <summary>A pooled view that loses its handler stops listening to its row; one given a handler again listens again.</summary>
@@ -179,23 +182,17 @@ public sealed partial class TranscriptRowTemplate
             Grid.SetColumnSpan(_rule, _said.IsVisible || working ? 1 : 2);
             _check.IsVisible = !failed && _row?.HasMark == true;
             _cross.IsVisible = failed && _row?.HasMark == true;
-            _note.Text = _row?.Note ?? string.Empty;
-            _note.IsVisible = _note.Text.Length > 0;
             _said.Spacing = failed ? Metrics.StepHeader.CrossGap : Metrics.StepHeader.CheckGap;
             _loopEnd.Margin = new Thickness(Metrics.StepHeader.Gap - _said.Spacing, 0, 0, 0);
-            _outcome.Text = _row?.OutcomeWord ?? string.Empty;
-            _loopEnd.Text = _row?.LoopEndText ?? string.Empty;
-            _loopEnd.IsVisible = _loopEnd.Text.Length > 0;
             _outcome.SetDynamicResource(Label.TextColorProperty, _row?.OutcomeColourRole ?? "Color.Ok");
             SemanticProperties.SetDescription(this, _row?.AccessibleName);
             DesignId.SetId(_line, StepLineId(_row));
         }
 
-        private static Label Words(string style, string colourRole)
+        private static SelectableLabel Words(string style, string colourRole)
         {
-            Label label = new() { VerticalOptions = LayoutOptions.Center };
-            label.SetDynamicResource(StyleProperty, style);
-            label.SetDynamicResource(Label.TextColorProperty, colourRole);
+            SelectableLabel label = Said(style, colourRole);
+            label.VerticalOptions = LayoutOptions.Center;
             return label;
         }
     }

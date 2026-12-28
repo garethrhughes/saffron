@@ -171,22 +171,21 @@ public sealed class ThreadSelectorTests : IDisposable
         thread.Break();
     }
 
+    /// <summary>AC-11: a press on a card's text is where a selection begins, and its buttons are its own.</summary>
     [Fact]
-    public async Task A_press_on_a_card_changes_nothing_and_a_selection_passes_over_it()
+    public async Task A_selection_goes_from_a_message_into_a_card_and_back()
     {
         using ShownThread thread = new(High, Message(1, "before"));
         thread.Apply(new ApprovalChanged(Card(5)));
         thread.Settle();
         await thread.DragAsync(thread.PointOf(0, 0), thread.PointOf(0, 6));
 
-        View card = thread.ViewOf(1);
-        thread.Press(new Point(200, card.Y - thread.List.ScrollY + 20)).ShouldBe(TextPress.Passed);
-        thread.Selection.Exists.ShouldBeTrue();
+        await thread.DragAsync(thread.PointOf(0, 2), thread.PointOf(1, 9));
+        string title = thread.Selection.TextOf(thread.Row(1))!.Parts[0].Text;
+        (await thread.CopyAsync()).ShouldBe("fore\n\n" + title[..9]);
 
-        thread.Press(thread.PointOf(0, 2));
-        thread.Move(new Point(200, card.Y - thread.List.ScrollY + 20)).ShouldBeTrue();
-        await thread.ReleaseAsync();
-        (await thread.CopyAsync()).ShouldBe("fore");
+        await thread.DragAsync(thread.PointOf(1, 9), thread.PointOf(0, 2));
+        (await thread.CopyAsync()).ShouldBe("fore\n\n" + title[..9]);
     }
 
     /// <summary>AC-9: down over 200 rows and up again; nothing is missing and nothing is twice.</summary>

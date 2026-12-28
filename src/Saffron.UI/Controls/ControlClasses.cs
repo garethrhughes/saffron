@@ -18,12 +18,6 @@ public static class ControlClasses
     public const string NoHyphens = "no-hyphens";
 
     /// <summary>
-    /// A <see cref="SelectableLabel"/> whose text is too long to select, read when its text is set, so it is given before that. On Linux,
-    /// Saffron.Platform.Linux's SelectableLabelHandler.
-    /// </summary>
-    public const string NoSelection = "no-selection";
-
-    /// <summary>
     /// A <see cref="SelectableLabel"/> that Tab passes by, one of many in something that is a stop itself (a reply's table): its text is selected and copied
     /// with the pointer. Also the scroll view of such a stop. On Linux, Saffron.Platform.Linux's SelectableLabelHandler and ContainersAreNotKeyboardStops.
     /// </summary>

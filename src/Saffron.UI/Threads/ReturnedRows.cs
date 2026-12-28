@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Threads;
 
@@ -55,6 +56,9 @@ public sealed class ReturnedFieldRow(ReturnedField field, Action<string>? openPa
 
     public IReadOnlyList<string> Lines { get; } = field.Lines;
 
+    /// <inheritdoc cref="ReturnedField.MayHoldCodes"/>
+    public bool MayHoldCodes { get; } = field.MayHoldCodes;
+
     /// <summary>Drawn above the lines in the secondary ink, never as one of them: "And 48 earlier lines." (review of c90393f, M2).</summary>
     public string? Note { get; } = field.Note;
 
@@ -92,6 +96,12 @@ public sealed class ReturnedFieldRow(ReturnedField field, Action<string>? openPa
 /// </summary>
 public sealed partial class ReturnedRow : TranscriptRow
 {
+    internal override bool HasText => true;
+
+    internal override bool IsTextFixed => false;
+
+    internal override RowText TextAt(double width) => ReturnedTexts.Of(this, width);
+
     /// <param name="toggled">Told when the toggle changed the block, so the thread measures it again.</param>
     /// <param name="openPath">Opens a path field's value in the file view (AC-7).</param>
     public ReturnedRow(ReturnedItem item, Action<ReturnedRow>? toggled = null, Action<string>? openPath = null)
@@ -99,6 +109,7 @@ public sealed partial class ReturnedRow : TranscriptRow
     {
         Fields = [.. item.Fields.Select(field => new ReturnedFieldRow(field, openPath))];
         Json = item.Json;
+        MayHoldCodes = item.MayHoldCodes;
         CountText = ReturnedSentences.FieldCount(Fields.Count);
         ToggleJsonCommand = new RelayCommand(() =>
         {
@@ -118,6 +129,9 @@ public sealed partial class ReturnedRow : TranscriptRow
     /// <summary>The reply as indented JSON, read-only.</summary>
     public string Json { get; }
 
+    /// <inheritdoc cref="ReturnedItem.MayHoldCodes"/>
+    public bool MayHoldCodes { get; }
+
     /// <summary>True while the rows are swapped for the raw JSON.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ToggleName))]
@@ -136,6 +150,10 @@ public sealed partial class ReturnedRow : TranscriptRow
 /// <param name="time">When it was asked, "14:41" in the user's time zone; empty when not known.</param>
 public sealed class AskedAgainRow(long seq, string time) : TranscriptRow(seq)
 {
+    internal override bool HasText => true;
+
+    internal override RowText TextAt(double width) => DividerTexts.Of(this);
+
     public string Text { get; } = ReturnedSentences.AskedAgain;
 
     public string Time { get; } = time;
@@ -150,6 +168,10 @@ public sealed class AskedAgainRow(long seq, string time) : TranscriptRow(seq)
 /// <param name="open">Opens the Connections page at what the thread stored, and does nothing else; null: no link. The sentence is never read for it (review 0003, answer 4).</param>
 public sealed class ConnectionLeftOutRow(long seq, string text, string time, bool isSomeTools = false, Action? open = null) : TranscriptRow(seq)
 {
+    internal override bool HasText => true;
+
+    internal override RowText TextAt(double width) => DividerTexts.Of(this);
+
     public string LinkText => isSomeTools ? RunSentences.WhyLeftOut : RunSentences.OpenLeftOut;
 
     /// <summary>What a screen reader calls the link: with the sentence, as a thread can have several.</summary>
@@ -170,6 +192,10 @@ public sealed class ConnectionLeftOutRow(long seq, string text, string time, boo
 /// </summary>
 public sealed class ChangesNotRecordedRow(long seq, string time, IRelayCommand why) : TranscriptRow(seq)
 {
+    internal override bool HasText => true;
+
+    internal override RowText TextAt(double width) => DividerTexts.Of(this);
+
     public const string Sentence = "Changes from this turn couldn't be recorded.";
 
     public string Text { get; } = Sentence;
@@ -190,6 +216,12 @@ public sealed class ChangesNotRecordedRow(long seq, string time, IRelayCommand w
 /// </summary>
 public sealed class CommitRow(CommitItem item, string time) : TranscriptRow(item.Seq)
 {
+    internal override bool HasText => true;
+
+    internal override bool IsTextFixed => false;
+
+    internal override RowText TextAt(double width) => DividerTexts.Of(this, width);
+
     public string Committed { get; } = "Committed " + item.ShortCommit;
 
     /// <summary>The most characters of the first line drawn in the row; the rest ends in "…".</summary>
@@ -226,6 +258,12 @@ public sealed class CommitRow(CommitItem item, string time) : TranscriptRow(item
 /// </summary>
 public sealed class PushRow(PushItem item, string time) : TranscriptRow(item.Seq)
 {
+    internal override bool HasText => true;
+
+    internal override bool IsTextFixed => false;
+
+    internal override RowText TextAt(double width) => DividerTexts.Of(this, width);
+
     /// <summary>"Pushed to origin as saffron/…" (DQ-245).</summary>
     public string Pushed { get; } = Saffron.UI.Commits.CommitSentences.PushedTo(item.Remote, item.Destination);
 
@@ -246,6 +284,12 @@ public sealed class PushRow(PushItem item, string time) : TranscriptRow(item.Seq
 /// </summary>
 public sealed class PullRequestRow(PullRequestItem item, string time) : TranscriptRow(item.Seq)
 {
+    internal override bool HasText => true;
+
+    internal override bool IsTextFixed => false;
+
+    internal override RowText TextAt(double width) => DividerTexts.Of(this, width);
+
     /// <summary>"Opened pull request #12", or "Pull request #12 was already open: it is this thread's now" (DQ-255).</summary>
     public string Opened { get; } = item.AlreadyOpen
         ? Saffron.UI.Commits.CommitSentences.TookOpenPullRequest(item.Number)
@@ -267,6 +311,12 @@ public sealed class PullRequestRow(PullRequestItem item, string time) : Transcri
 /// </summary>
 public sealed class MergeOutcomeRow(MergeOutcomeItem item, string time) : TranscriptRow(item.Seq)
 {
+    internal override bool HasText => true;
+
+    internal override bool IsTextFixed => false;
+
+    internal override RowText TextAt(double width) => DividerTexts.Of(this, width);
+
     public string Outcome { get; } = Saffron.UI.Commits.CommitSentences.MergeOutcome(item.Outcome, item.BranchDeleted);
 
     /// <summary>The watch ended without removing the worktree: the mark is drawn as a warning.</summary>

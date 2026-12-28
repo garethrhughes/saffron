@@ -7,7 +7,8 @@ namespace Saffron.UI.Selecting;
 
 /// <summary>A label that draws a part of a row's text.</summary>
 /// <param name="Length">How many letters the part has: a label with nothing to say may hold a space, for its height.</param>
-internal readonly record struct PartLabel(int Part, SelectableLabel Label, int Length)
+/// <param name="Before">How many letters the label has in front that are not the part's: a diff's "+ ".</param>
+internal readonly record struct PartLabel(int Part, SelectableLabel Label, int Length, int Before = 0)
 {
     public static PartLabel Of(int part, SelectableLabel label) =>
         new(part, label, label.FormattedText is { } styled ? styled.Spans.Sum(span => span.Text?.Length ?? 0) : label.Text?.Length ?? 0);
@@ -58,7 +59,7 @@ internal static class SelectionViews
     {
         foreach (PartLabel text in texts)
         {
-            text.Label.SelectedPart = selection?.In(text.Part, text.Length);
+            text.Label.SelectedPart = selection?.In(text.Part, text.Length) is { } letters ? letters with { Start = letters.Start + text.Before } : null;
         }
     }
 }

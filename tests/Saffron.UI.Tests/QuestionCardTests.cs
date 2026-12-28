@@ -174,7 +174,7 @@ public sealed class QuestionCardTests : IDisposable
         Label[] labels = [.. Labels(view)];
         string[] read = [.. labels.Select(label => label.FormattedText?.ToString() ?? label.Text)];
         read.Take(4).ShouldBe([card.Title, "What it said", blocked.Blocked!.Text, card.Body]);
-        labels[2].ShouldBeOfType<SelectableLabel>().IsPartOfSelection.ShouldBeFalse();
+        labels[2].ShouldBeOfType<SelectableLabel>().IsPartOfSelection.ShouldBeTrue();
         labels[2].LineBreakMode.ShouldBe(LineBreakMode.CharacterWrap);
         labels[2].FormattedText.Spans.Select(span => span.Text).ShouldBe(["No key store.\n", "[4 blank lines]", "\nApproved."]);
     }

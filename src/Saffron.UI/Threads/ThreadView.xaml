@@ -14,6 +14,7 @@
              xmlns:g="clr-namespace:Saffron.UI.Changes"
              xmlns:m="clr-namespace:Saffron.UI.Commits"
              xmlns:r="clr-namespace:Saffron.UI.Terminal"
+             xmlns:s="clr-namespace:Saffron.UI.Selecting"
              xmlns:t="clr-namespace:Saffron.UI.Threads"
              x:Class="Saffron.UI.Threads.ThreadView"
              x:DataType="t:ThreadViewModel">
@@ -244,14 +245,7 @@
                        TakesPagingKeys="True" FinishesClampedScrolls="True" />
 
         <!-- Feature 0048, AC-4b: what a copy held, over the thread's end for a few seconds. It takes no press. -->
-        <Border Grid.Row="2" d:DesignId.Id="notice:copied" IsVisible="{Binding Selection.HasNotice}" InputTransparent="True" HorizontalOptions="Center" VerticalOptions="End"
-                Margin="{x:Static d:Metrics+TextSelection.NoticeMargin}" Padding="{x:Static d:Metrics+TextSelection.NoticePadding}"
-                BackgroundColor="{DynamicResource Color.SurfaceRaised}" Stroke="{DynamicResource Color.BorderColor}" StrokeThickness="{x:Static d:Metrics+TextSelection.NoticeBorder}">
-            <Border.StrokeShape>
-                <RoundRectangle CornerRadius="{x:Static d:Metrics+TextSelection.NoticeRadius}" />
-            </Border.StrokeShape>
-            <Label Text="{Binding Selection.Notice}" Style="{DynamicResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextPrimary}" />
-        </Border>
+        <s:CopyNotice Grid.Row="2" Selection="{Binding Selection}" />
 
         <Grid Grid.Row="3" x:Name="ComposerRow" Padding="{x:Static d:Metrics+Composer.OuterPadding}" IsVisible="{Binding ShowsThread}">
             <t:ComposerView x:Name="Composer" BindingContext="{Binding Composer}" />

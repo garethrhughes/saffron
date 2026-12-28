@@ -16,10 +16,13 @@ public static class PathLinkButton
     /// <summary>The design id of a path link: the frame's <c>a</c> and its path.</summary>
     public static string DesignIdOf(string path) => "a:" + path;
 
-    public static ContentButton Create(string path, ICommand? command)
+    public static ContentButton Create(string path, ICommand? command) => Create(path, command, new Label());
+
+    /// <param name="words">What the path is drawn in: a text that can be selected with what is around it, whose cut is the text's own (feature 0048, AC-18).</param>
+    internal static ContentButton Create(string path, ICommand? command, Label words)
     {
         ArgumentNullException.ThrowIfNull(path);
-        LinkFace face = new(TextStyles.PathLink) { Text = path };
+        LinkFace face = new(TextStyles.PathLink, words) { Text = path };
         face.Words.LineBreakMode = LineBreakMode.MiddleTruncation;
         ContentButton button = new()
         {

@@ -91,11 +91,11 @@ public sealed class PlainTextTests
     }
 
     [Fact]
-    public async Task A_card_a_divider_and_a_rule_are_passed_over()
+    public async Task What_is_no_text_is_passed_over()
     {
         AgentBlockRow rule = new(3, 0, new TextBlock(TextBlockKind.Rule, [new TextSpan("---")]));
 
-        (await AllOf(Call(1, "ls"), new RetriedRow(2, "note", "14:32"), rule, Call(4, "pwd"))).ShouldBe("Bash  ls  done\n\nBash  pwd  done");
+        (await AllOf(Call(1, "ls"), new ModelLineRow(2, "Claude", "opus"), rule, new WritingRow(3), Call(4, "pwd"))).ShouldBe("Bash  ls  done\n\nBash  pwd  done");
     }
 
     [Fact]
