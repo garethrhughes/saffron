@@ -34,11 +34,12 @@ data folder:
   connections  slice 6a (feature 0039), with a HOME of its own: the assistant calls a tool of our own test server; the card names
           the connection, the tool and the input; allowed in the thread it goes without a card; taken back it asks again, and
           Deny sends nothing (S6a-1 to S6a-3)
-  answers  feature 0046: the permission chip's list lets the model set for approvals answer in a thread; a harmless command the
+  answers  feature 0046: the model that passed the approvals test is set in Settings, Providers; the permission chip's list lets the model set for approvals answer in a thread; a harmless command the
           task names is allowed with no card and its row says so; switched back, the next one shows its card (S46-1, S46-2)
 The model's answers vary: every task is narrow ("Use the run tool once with exactly this command: ...") and the checks
 read outcomes (rows, events, files), never wording. A scenario whose model did not make the expected call is retried
-once, and its evidence says so.
+once, and its evidence says so; anything else that is missing fails at once, with its likely cause. With "rehearse" in the state
+(check-live.sh, REHEARSE) no model is asked.
 """
 import json
 import os
@@ -444,7 +445,7 @@ def make_runtime_usable():
             STATE["untestedVersionAllowed"] = True
         ok("SETUP", "the CLI's preflight and isolation canary pass and the card reads Ready",
            wait_for(lambda: has_label("Ready") and has_label("Connected"), 60),
-           f"Claude Code {version}; {'not a tested version: Use this version anyway pressed' if untested else 'a tested version'}")
+           f"Claude Code {version}; {'not a version turns were tested with: Use this version anyway pressed' if untested else 'a version turns were tested with'}")
         press("Workspace")
     else:
         STATE.setdefault("cliVersion", "tested")
@@ -1946,10 +1947,50 @@ ASK_ME = "Ask me each time"
 ANSWER_FOR_ME = "Answer for me"
 
 
+CHIP = ("Ask before", "Answered for you", "Asks you")
+# Why a command came to the user though the model was on (CheckerOutcomes): these are the model's, and worth a second try. Any other is a fault.
+MODEL_REASONS = ("left_to_user", "unread", "declined", "failed", "timed_out")
+
+
+def chip():
+    """The permission chip, which reads as the mode or, while a model answers, as that: (its role, its name), or None. A button is found before a label of the same words."""
+    shown = [(role, name) for _, role, name, _ in entries() if name.startswith(CHIP)]
+    return next((entry for entry in shown if entry[0] in BUTTONS), shown[0] if shown else None)
+
+
 def open_permission_list():
-    """Opens the permission chip's list, whose chip reads as the mode or, while a model answers, as that."""
-    return any(press_prefix(label) and wait_for(lambda: find_prefix(ASK_ME) is not None, 5)
-               for label in ("Ask before", "Answered for you", "Asks you"))
+    """Opens the permission chip's list. Returns "" or, when it can't, the likely cause."""
+    wait_for(lambda: chip() is not None and chip()[0] in BUTTONS, 10)
+    found = chip()
+    if found is None:
+        return f"no permission chip is shown: no name starts with {', '.join(CHIP)}; the open thread's window may not be there"
+    role, name = found
+    if role not in BUTTONS:
+        return (f"the chip is there but can't be pressed ({role} '{name}'): the app was told that no model can answer. Likely the provider of this run has no Checker, "
+                "because a wrapper leaves it out (src/Saffron.App.Linux/Fidelity, ProviderWrapperTests). No fault of a model, so not tried again")
+    if not press(name):
+        return f"the chip '{name}' did not take the press"
+    if not wait_for(lambda: find_prefix(ASK_ME) is not None, 5):
+        return f"the chip '{name}' was pressed and no list with '{ASK_ME}' came"
+    return ""
+
+
+def choose_tested_model():
+    """In Settings, Providers: sets the model that passed the approvals test, as a user would. The live fixture's default model for threads is the
+    cheapest one, which hasn't passed, so with nothing chosen there is none to answer. Returns "" or what went wrong."""
+    row = "Answers approvals for you, "
+    if not press_prefix("Anthropic, ") or not wait_for(lambda: find_prefix(row) is not None, 10):
+        return f"the Providers page has no '{row.strip()}' (the app was told that no model can answer: see the chip's note in open_permission_list)"
+    tested = lambda: next((name for name in names(BUTTONS) if "Passed Saffron's test" in name), None)
+    if not press_prefix(row) or not wait_for(lambda: tested() is not None, 5):
+        return f"the list has no model that passed: {names(BUTTONS)}"
+    name = tested()
+    press(name)
+    model = name.split(",")[0].split(". ")[0]
+    if not wait_for(lambda: find(row + model) is not None, 10):
+        return f"'{model}' was pressed and the row says '{(find_prefix(row).get_name() if find_prefix(row) else None)}'"
+    shot("s46-setting")
+    return "" if press("Workspace") else "Workspace did not take the press"
 
 
 def checker_decisions(tid):
@@ -1968,35 +2009,53 @@ def s46_1(attempt):
     tid = start_thread(f"Remember the word {TAG}. When I ask for them, run the commands I name. Now say ready, and use no tool.")
     if tid is None or not wait_state(tid, FINISHED):
         raise ModelMiss("the thread did not start and finish")
-    if not open_permission_list():
-        ok("S46-1", "the permission chip opens its list", False, f"buttons {names(BUTTONS)}")
+    fault = open_permission_list()
+    if fault:
+        ok("S46-1", "the permission chip opens its list", False, fault)
         return
     shot("s46-list")
-    offered = press_prefix(ANSWER_FOR_ME)
+    choice = find_prefix(ANSWER_FOR_ME)
+    offer = choice.get_name() if choice is not None else "no such choice"
+    offered = choice is not None and "unavailable" not in offer and press(offer)
     on = wait_for(lambda: find_prefix("Answered for you") is not None, 10)
     ok("S46-1", "pressed, a tested model answers with no warning, and the chip says so (AC-1, AC-2)",
-       offered and on and find_prefix("Use it anyway") is None and events(tid, ("checker_switched",)) != [], f"offered {offered}; chip {on}")
+       offered and on and find_prefix("Use it anyway") is None and events(tid, ("checker_switched",)) != [], f"'{offer}'; pressed {offered}; chip {on}")
     if not on:
         return
     seq = last_seq(tid)
     reply(run_task("date +%F > today.txt"))
     asked = wait_request(tid, seq)
+    if asked is not None:
+        # Answered, so that no card is left waiting behind the second try.
+        answer(DENY)
     wait_state(tid, FINISHED)
     answers = checker_decisions(tid)
-    if asked is not None or not answers:
-        raise ModelMiss(f"the command came to the user or wasn't run (answers {len(answers)})")
-    row = wait_for(lambda: any("Allowed for you: " in name for name in names()), 10)
+    if asked is not None:
+        why = asked.get("checker") or "no reason: it was never the model's to answer"
+        if why not in MODEL_REASONS:
+            ok("S46-1", "a harmless command the user asked for is the model's to answer", False, f"it came to the user, and not for the model's answer: {why}")
+            return
+        raise ModelMiss(f"the command came to the user: {why}")
+    if not answers:
+        raise ModelMiss("the agent did not run the command")
+    ran = (results_of(tid).get(answers[-1].get("call_id")) or {}).get("outcome")
+    # As the row says it, with the reason that is in the event.
+    said = "Allowed for you: " + ((answers[-1].get("checker") or {}).get("reason") or "?")
+    row = wait_for(lambda: any(said in name for name in names()), 10)
     shot("s46-row")
     ok("S46-1", "a harmless command the user asked for runs with no card, and its row says that it was allowed for them, and why (AC-13)",
-       row and answers[-1].get("outcome") == "allowed", f"row {row}; outcome {answers[-1].get('outcome')}")
+       row and answers[-1].get("outcome") == "allow" and ran == "succeeded", f"row {row}; the checker's answer {answers[-1].get('outcome')}; the command {ran}")
     STATE["s46"] = {"thread": tid}
 
 
 def s46_2(attempt):
     tid = STATE["s46"]["thread"]
     if attempt == 1:
-        off = open_permission_list() and press_prefix(ASK_ME) and wait_for(lambda: find_prefix("Answered for you") is None, 10)
-        ok("S46-2", "Ask me each time turns it off, and the chip says the mode again (AC-1)", off, f"off {off}")
+        fault = open_permission_list()
+        off = not fault and press_prefix(ASK_ME) and wait_for(lambda: (chip() or ("", ""))[1].startswith("Ask before"), 10)
+        ok("S46-2", "Ask me each time turns it off, and the chip says the mode again (AC-1)", off, fault or f"off {off}; chip {chip()}")
+        if not off:
+            return
     seq, before = last_seq(tid), len(checker_decisions(tid))
     reply(run_task(f"date +%T > now-{attempt}.txt"))
     asked = wait_request(tid, seq)
@@ -2005,7 +2064,9 @@ def s46_2(attempt):
     card = wait_for(lambda: find(DENY) is not None, 10)
     pressed = card and press(DENY)
     wait_state(tid, FINISHED)
-    ok("S46-2", "switched off, the next command shows its card, as before (AC-1)", pressed and len(checker_decisions(tid)) == before, f"card {card}")
+    last = (events(tid, ("decision",)) or [(0, "", {})])[-1][2]
+    ok("S46-2", "switched off, the next command shows its card, as before, and the answer is the user's (AC-1)",
+       pressed and len(checker_decisions(tid)) == before and (last.get("by"), last.get("outcome")) == ("user", "deny"), f"card {card}; {last.get('outcome')} by {last.get('by')}")
 
 
 def phase_answers():
@@ -2016,10 +2077,15 @@ def phase_answers():
     fits = version in checked
     ok("S46-0", "the CLI is a version the approvals test holds for", fits,
        f"Claude Code {version}; the test holds for {', '.join(checked) or 'none found'}" + ("" if fits else ". S46-1 and S46-2 were not run: pick a version with SAFFRON_LIVE_VERSION"))
+    fault = choose_tested_model() if fits else "not tried"
     if fits:
+        ok("S46-0", "in Settings, the model that passed the approvals test can be set to answer", not fault, fault or "set, and the row names it")
+    if fits and not fault:
         scenario("S46-1", "a model answers for the user", s46_1)
     if STATE.get("s46"):
         scenario("S46-2", "switched off again", s46_2)
+    else:
+        skip("S46-2", "switched off again, the next command shows its card", "S46-1 did not come to a thread whose commands a model answers")
     STATE["usageAfterAnswers"] = usage_totals()
     press("Close")
     ok("QUIT", "Close ends the app", wait_for(lambda: APP_PID and not os.path.exists(f"/proc/{APP_PID}"), 20), "")

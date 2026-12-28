@@ -156,6 +156,14 @@ public static partial class MauiProgram
             secrets.Put(Saffron.Providers.ClaudeCode.ClaudeCredentialScheme.Token.Key, LiveOverrides.Placeholder);
         }
 
+        // A rehearsal (check-live.sh, REHEARSE): scripted turns in place of the CLI, which then can't be started, and no model.
+        if (Environment.GetEnvironmentVariable(ScriptedTurns.FolderVariable) is { Length: > 0 } turns)
+        {
+            services.AddSingleton(new ScriptedTurns(
+                Path.IsPathFullyQualified(turns) ? turns : throw new InvalidOperationException($"{ScriptedTurns.FolderVariable} must name the run's folder."),
+                Environment.GetEnvironmentVariable(ScriptedTurns.ApprovalVariable) is { Length: > 0 } approval ? approval : null));
+        }
+
         services.AddSingleton<ISecretStore>(secrets);
         services.AddSingleton<IFolderPicker>(new FakeFolderPicker { Answer = picked is { Length: > 0 } ? picked : null });
     }

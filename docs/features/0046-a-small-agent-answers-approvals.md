@@ -172,7 +172,7 @@ What the user reads never says "checker": it says that commands are **answered f
 - **Only the user's press:** `SetCheckerAsync` is called in the thread's view model only, `SetCheckerModelAsync` in the provider card's only, and a `CheckerChoice` is made in one place (`CheckerSwitchPlacementTests`, which also reads the compiled assemblies: a `with` or a `new(…)` that names no type is found, and only the new thread's form starts a thread with one).
 - **A list as wide as this one** didn't fit to the right of a button at 960 px: a popover of known width now ends where its button does.
 - **An open row** (DQ-462) gives an output's last lines once, but keeps "Allowed for you: …" and the sites, which are nowhere else. Its outcome is "done" or "failed" alone: "allowed once" is only said of the user's own yes (DQ-424).
-- **Guards:** six frames in three themes at 1440 by 900 and 960 by 640 (`Answers*` in `check-geometry.sh`), written from the build. A live scenario, `PHASES=answers`, is written and not run.
+- **Guards:** six frames in three themes at 1440 by 900 and 960 by 640 (`Answers*` in `check-geometry.sh`), written from the build. A live scenario, `PHASES=answers`, stopped at its first step in the owner's run of 2026-12-29: the live fixture's provider wrapper left out `Checker` (`ProviderWrapperTests` now holds that none leaves a member out). `REHEARSE=allow` runs the same script with scripted turns and no model, and found two more faults, both in the script; it passes. The live run is still to pass.
 
 ## For the designer
 
