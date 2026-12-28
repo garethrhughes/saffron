@@ -86,6 +86,13 @@ internal static class CardTexts
     public const int LastLinesTitle = 48;
     public const int LastLines = 49;
 
+    /// <summary>Why the card is the user's where a model answers for them, its words, and what it refused: a command and its reason each, from <see cref="Refusals"/> (feature 0046).</summary>
+    public const int Answer = 50;
+    public const int AnswerReason = 51;
+    public const int RefusalsTitle = 52;
+    public const int Refusals = 53;
+    public const int RefusalsEnd = Refusals + (2 * AnswerSentences.MostRefused);
+
     /// <summary>The first of the shown fields' (<see cref="ReturnedTexts"/>), or of the commands to accept (<see cref="CommandTexts"/>); what is under them has its places after all there can be.</summary>
     public const int Fields = 64;
 
@@ -126,10 +133,23 @@ internal static class CardTexts
                 parts.Add(new RowPart(Reaches + index, row.Reaches[index], (index == 0 ? "\n\n" : "\n") + Point));
             }
 
-            return parts.Add(ReachesEnd, row.ReachesEnd)
+            parts.Add(ReachesEnd, row.ReachesEnd)
                 .Add(Rule, row.RuleSentence)
                 .Add(Allowance, row.AllowanceSentence)
-                .Add(new RowPart(Held, held ?? string.Empty, "\n\n") { ComesAndGoes = true })
+                .Add(Answer, row.AnswerSentence)
+                .AddFromOutside(AnswerReason, row.AnswerReason)
+                .Add(RefusalsTitle, row.Refusals.Count > 0 ? AnswerSentences.RefusedTitle : null);
+            for (int index = 0; index < row.Refusals.Count; index++)
+            {
+                (string command, string reason) = row.Refusals[index];
+                parts.AddAll(
+                [
+                    new RowPart(Refusals + (2 * index), command, "\n") { IsLiteral = true, IsCode = true, HasLines = true, MayHoldCodes = true },
+                    new RowPart(Refusals + (2 * index) + 1, reason, "\n") { HasLines = true, MayHoldCodes = true },
+                ]);
+            }
+
+            return parts.Add(new RowPart(Held, held ?? string.Empty, "\n\n") { ComesAndGoes = true })
                 .AddFromOutside(Paused, row.FillerText).All;
         });
     }

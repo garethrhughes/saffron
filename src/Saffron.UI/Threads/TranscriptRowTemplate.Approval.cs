@@ -30,6 +30,11 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>Feature 0031, AC-3: the line saying which thread allowance "Allow for this thread" gives.</summary>
     public const string CardAllowanceId = "span:card-allowance";
 
+    /// <summary>The design ids of why the card is the user's where a model answers for them, its words, and what it refused (feature 0046).</summary>
+    public const string CardAnswerId = "span:card-answer";
+    public const string CardAnswerReasonId = "span:card-answer-reason";
+    public const string CardRefusalsId = "div:card-refusals";
+
     /// <summary>Feature 0031, round 2 (infosec L-4): the line naming the folder the command starts in.</summary>
     public const string CardStartFolderId = "span:card-start-folder";
 
@@ -179,6 +184,8 @@ public sealed partial class TranscriptRowTemplate
         private readonly BoxView _saidRule = new() { InputTransparent = true, IsVisible = false };
         private readonly ContentView _reachPlace = new() { IsVisible = false };
         private NetworkReachPart? _reach;
+        private readonly ContentView _answerPlace = new() { IsVisible = false };
+        private AnswerPart? _answer;
         private readonly List<ContentButton> _allowing;
         private readonly WrapRow _buttons;
         private readonly CardWatch _watch;
@@ -269,7 +276,7 @@ public sealed partial class TranscriptRowTemplate
             _allowing = [_allowOnce, _alwaysAllow, _forThread, _acceptTool, _toolInThread, _allowance, _withNetwork, _withoutNetwork];
 
             // A connection's title names the agent and the connection, so it has to be seen; a command's says only that one is asked about, and never holds it.
-            View[] asked = [_connectionPlace, source, _commandBox, startFolder, lead, _said, _reachPlace, _ruleLine, allowanceNote];
+            View[] asked = [_connectionPlace, source, _commandBox, startFolder, lead, _said, _reachPlace, _ruleLine, allowanceNote, _answerPlace];
             View[] titled = [heading, .. asked];
             _watch = new CardWatch(this, () => _row is { Card.Connection: not null } ? titled : asked, _buttons, () => _connection?.Boxes ?? []);
             _allowing.ForEach(_watch.ShowsCard);
@@ -393,6 +400,8 @@ public sealed partial class TranscriptRowTemplate
             SemanticProperties.SetDescription(_card, row.AccessibleName);
             _connection?.Show(row);
             _reach?.Show(row);
+            _answer?.Show(row);
+            _answerPlace.IsVisible = row.AnswerSentence.Length > 0;
             _connectionPlace.IsVisible = row.Card.Connection is not null;
             _commandBox.IsVisible = row.Card.Connection is null;
             SemanticProperties.SetDescription(_commandBox, row.CommandName);
@@ -442,6 +451,11 @@ public sealed partial class TranscriptRowTemplate
                 _reachPlace.Content = _reach = new NetworkReachPart(Drawn, DrawnReaches);
                 _denyNetwork = BorderlessButton(RunSentences.Deny, _denyNetworkSpinner, ButtonVariant.CardGhost, "Color.TitleInk", fill: null);
                 _buttons.Insert(_buttons.IndexOf(_deny) + 1, _denyNetwork);
+            }
+
+            if (row.AnswerSentence.Length > 0 && _answer is null)
+            {
+                _answerPlace.Content = _answer = new AnswerPart(Drawn, DrawnRefusals);
             }
 
             if (!row.IsPlain && _unfilledAllowOnce is null)

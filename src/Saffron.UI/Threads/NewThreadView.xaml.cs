@@ -20,6 +20,8 @@ public sealed partial class NewThreadView : ContentView
         if (_form is not null)
         {
             _form.PropertyChanged -= OnFormChanged;
+            _form.Composer.PropertyChanged -= OnComposerChanged;
+            _form.Composer.PermissionListEscaped -= OnPermissionListEscaped;
             _form.MenuClosed -= OnMenuClosed;
         }
 
@@ -27,6 +29,8 @@ public sealed partial class NewThreadView : ContentView
         if (_form is not null)
         {
             _form.PropertyChanged += OnFormChanged;
+            _form.Composer.PropertyChanged += OnComposerChanged;
+            _form.Composer.PermissionListEscaped += OnPermissionListEscaped;
             _form.MenuClosed += OnMenuClosed;
         }
     }
@@ -39,6 +43,18 @@ public sealed partial class NewThreadView : ContentView
             MenuPopover.Anchor = chip;
         }
     }
+
+    private void OnComposerChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(ComposerViewModel.IsAllowanceListOpen) && _form?.Composer.IsAllowanceListOpen == true && PermissionChip is { } chip)
+        {
+            AllowancePopover.Anchor = chip;
+        }
+    }
+
+    private void OnPermissionListEscaped() => PermissionChip?.Focus();
+
+    private Controls.ContentButton? PermissionChip => ComposerPart.ChipButton(Saffron.Contracts.Threads.ComposerChipIds.Permissions);
 
     // Escape gives focus back to the chip whose list it closed (feature 0004, section 9.5).
     private void OnMenuClosed(ChipMenu menu, bool byKeyboard)

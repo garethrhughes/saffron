@@ -166,7 +166,8 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
                 services.GetService<IProjectSettings>() is { } projects
                     ? new ProjectsSettingsViewModel(new ProjectsServices(
                         projects, threads.ReviewRules!, workspace, (project, stop) => threads.Threads.ListAgentsAsync(new ProjectSource(project), stop), threads.Dialogs, ui))
-                    : null));
+                    : null,
+                threads.Dialogs));
     }
 
     [LoggerMessage(EventId = 2100, Level = LogLevel.Error, Message = "No engine is registered in this build; showing the start-up error")]

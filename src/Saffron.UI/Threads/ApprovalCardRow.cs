@@ -52,7 +52,8 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     /// <summary>What <see cref="Sight"/> is of: everything the card asks about that isn't Saffron's own.</summary>
     internal static string ContentOf(ApprovalCard card) => string.Join(
         '\0', card.Input, card.Reason, card.StartFolder, card.Offer, card.ReachesAbstractSockets, card.Allowance, card.Source, card.Connection?.Agent, card.Connection?.Connection, card.Connection?.Project,
-        card.Connection?.Tool, card.Connection?.Description, card.Connection?.Takes);
+        card.Connection?.Tool, card.Connection?.Description, card.Connection?.Takes,
+        card.Checker?.Why, card.Checker?.Reason, string.Join('\0', card.Checker?.Refused.Select(refused => refused.Command + '\0' + refused.Reason) ?? []));
 
     /// <summary>Said while a part of it was never in view.</summary>
     public string OutOfView => Card.Connection is null && Card.Kind == ToolKind.Command ? RunSentences.CommandOutOfView : RunSentences.CallOutOfView;
@@ -133,6 +134,15 @@ public sealed partial class ApprovalCardRow : TranscriptRow
 
     /// <summary>Which rule caught the call, on its own 12px line with the shield (DQ-36); empty for a connection's tool, which says why it asks in lines of its own.</summary>
     public string RuleSentence => Card.Connection is null ? Card.RuleSentence : string.Empty;
+
+    /// <summary>Feature 0046: why this wasn't answered for the user in a thread where a model answers; empty for any other.</summary>
+    public string AnswerSentence => Card.Checker is { } note ? AnswerSentences.CardSentence(note) : string.Empty;
+
+    /// <summary>The model's own words, marked as its: "The model says: …"; empty without any.</summary>
+    public string AnswerReason => Card.Checker is { } note ? AnswerSentences.CardReason(note) : string.Empty;
+
+    /// <summary>What was refused for the user before this, each with why, oldest first.</summary>
+    public IReadOnlyList<(string Command, string Reason)> Refusals => Card.Checker is { } note ? AnswerSentences.CardRefusals(note) : [];
 
     /// <summary>What to read before anything of it is allowed, each with the warn mark: an earlier call that was cut off, and how the tool changed (DQ-296, DQ-305).</summary>
     public IReadOnlyList<string> Warnings => Card.Connection is not ConnectionAsk ask ? []

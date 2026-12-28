@@ -101,7 +101,7 @@ public sealed class SaffronApp : Application
                 ReviewRules = _services.GetRequiredService<Saffron.Contracts.Commits.IReviewRules>(),
             };
             threads.Dialogs.Selecting = threads.Selecting;
-            return new SessionViewModels(providers, new WorkspaceViewModel(_services.GetRequiredService<IWorkspaceService>(), threads, _services.GetRequiredService<IFolderPicker>()), new SettingsViewModel(providers));
+            return new SessionViewModels(providers, new WorkspaceViewModel(_services.GetRequiredService<IWorkspaceService>(), threads, _services.GetRequiredService<IFolderPicker>()), new SettingsViewModel(providers, dialogs: threads.Dialogs));
         });
         _ = session.StartAsync(CancellationToken.None);
         return session;

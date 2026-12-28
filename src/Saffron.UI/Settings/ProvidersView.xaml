@@ -163,6 +163,48 @@
                                                BindableLayout.ItemTemplate="{StaticResource ModelChip}" />
                     </Grid>
 
+                    <!-- Which model answers approvals, in the threads where the user switches that on (feature 0046). -->
+                    <BoxView Style="{StaticResource RowRule}" IsVisible="{Binding HasAnswers}" />
+                    <VerticalStackLayout Padding="{x:Static d:Metrics+Providers.RowPadding}" Spacing="{x:Static d:Metrics+Providers.RuntimeBlockGap}"
+                                         IsVisible="{Binding HasAnswers}">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.RowGap}">
+                            <VerticalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Providers.RuntimeLineGap}" VerticalOptions="Center">
+                                <Label Text="{Binding AnswersLabel}" Style="{StaticResource Text.BodyMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+                                <Label Text="{Binding AnswersDetail}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
+                                <Label d:DesignId.Id="span:answers-standing" Text="{Binding AnswersStanding}" Style="{StaticResource Text.CaptionWrap}"
+                                       TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding HasAnswersModel}">
+                                    <Label.Triggers>
+                                        <DataTrigger TargetType="Label" Binding="{Binding AnswersUntested}" Value="True">
+                                            <Setter Property="TextColor" Value="{DynamicResource Color.Warn}" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                            </VerticalStackLayout>
+                            <c:ContentButton Grid.Column="1" Variant="CardGhost" Clicked="OnChooseAnswers" Command="{Binding ToggleAnswersMenuCommand}" VerticalOptions="Center"
+                                             d:DesignId.Id="button:answers-model" SemanticProperties.Description="{Binding AnswersName}">
+                                <Border StrokeThickness="{x:Static d:Metrics+ProjectsPage.ButtonBorder}" Stroke="{DynamicResource Color.BorderColor}"
+                                        Padding="{x:Static d:Metrics+ProjectsPage.SmallButtonPadding}" HeightRequest="{x:Static d:Metrics+ProjectsPage.PlaceHeight}">
+                                    <Border.StrokeShape>
+                                        <RoundRectangle CornerRadius="{x:Static d:Metrics+ProjectsPage.ButtonRadius}" />
+                                    </Border.StrokeShape>
+                                    <HorizontalStackLayout Spacing="{x:Static d:Metrics+ProjectsPage.PlaceGap}" VerticalOptions="Center">
+                                        <Label Text="{Binding AnswersModel}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center">
+                                            <Label.Triggers>
+                                                <DataTrigger TargetType="Label" Binding="{Binding HasAnswersModel}" Value="True">
+                                                    <Setter Property="Style" Value="{StaticResource Text.Mono12}" />
+                                                </DataTrigger>
+                                            </Label.Triggers>
+                                        </Label>
+                                        <Path c:Icon.Data="{x:Static c:IconPaths.Chevron}" c:Icon.Size="{x:Static d:Metrics+ProjectsPage.PlaceChevronSize}"
+                                              c:Icon.StrokeWidth="{x:Static d:Metrics+ProjectsPage.PlaceChevronStroke}" Stroke="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                                    </HorizontalStackLayout>
+                                </Border>
+                            </c:ContentButton>
+                        </Grid>
+                        <Label d:DesignId.Id="span:answers-problem" Text="{Binding AnswersProblem}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Danger}"
+                               IsVisible="{Binding HasAnswersProblem}" />
+                    </VerticalStackLayout>
+
                     <!-- The program the provider needs on this machine (feature 0002, section 2.6; DQ-14, DQ-29, DQ-56).
                          Left: its name and version, then where it was found and the file started (or where Saffron
                          looked); right: a tick and Ready, or a cross and why not. Under a row that is not ready: the
@@ -344,5 +386,9 @@
                 </VerticalStackLayout>
             </VerticalStackLayout>
         </ScrollView>
+
+        <!-- The models that can answer approvals, over the page beside its row's button, whose card it is given. -->
+        <c:Popover x:Name="AnswersMenu" Grid.RowSpan="2" Side="Below" x:DataType="s:ProviderCardViewModel" BindingContext="{x:Null}"
+                   List="{Binding AnswersMenu}" IsOpen="{Binding IsAnswersMenuOpen, FallbackValue=False, TargetNullValue=False}" DismissCommand="{Binding CloseAnswersMenuCommand}" />
     </Grid>
 </ContentView>

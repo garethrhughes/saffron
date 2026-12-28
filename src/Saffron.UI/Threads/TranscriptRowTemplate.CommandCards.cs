@@ -71,6 +71,57 @@ public sealed partial class TranscriptRowTemplate
     }
 
     /// <summary>
+    /// Feature 0046: why the card is the user's in a thread where a model answers for them, in Saffron's words; then the model's, marked as its; then what it refused, each
+    /// command in Geist Mono with why under it.
+    /// </summary>
+    private sealed class AnswerPart : VerticalStackLayout
+    {
+        private readonly VerticalStackLayout _refusals = new() { Spacing = Metrics.ApprovalCard.AnswerGap };
+        private readonly SelectableLabel _reason;
+        private readonly SelectableLabel _title;
+        private readonly Action<IReadOnlyList<SelectableLabel>> _drawn;
+
+        /// <param name="drawn">Takes a label that shows a part of the card's text, and hands it back.</param>
+        /// <param name="refusals">Takes the labels of what was refused, in order.</param>
+        public AnswerPart(Func<int, SelectableLabel, SelectableLabel> drawn, Action<IReadOnlyList<SelectableLabel>> refusals)
+        {
+            _drawn = refusals;
+            Spacing = Metrics.ApprovalCard.AnswerGap;
+            SelectableLabel sentence = drawn(CardTexts.Answer, Said(TextStyles.CaptionWrap, "Color.TextPrimary"));
+            _reason = drawn(CardTexts.AnswerReason, Said(TextStyles.CaptionWrap, "Color.TextSecondary"));
+            _title = drawn(CardTexts.RefusalsTitle, Said(TextStyles.CaptionWrap, "Color.TextPrimary"));
+            DesignId.SetId(sentence, CardAnswerId);
+            DesignId.SetId(_reason, CardAnswerReasonId);
+            DesignId.SetId(_refusals, CardRefusalsId);
+            Children.Add(sentence);
+            Children.Add(_reason);
+            Children.Add(_title);
+            Children.Add(_refusals);
+        }
+
+        public void Show(ApprovalCardRow row)
+        {
+            _reason.IsVisible = row.AnswerReason.Length > 0;
+            _title.IsVisible = _refusals.IsVisible = row.Refusals.Count > 0;
+            _refusals.Children.Clear();
+            List<SelectableLabel> texts = [];
+            foreach ((string _, string reason) in row.Refusals)
+            {
+                SelectableLabel command = Said(TextStyles.Mono12Wrap, "Color.TextPrimary");
+                command.LineBreakMode = LineBreakMode.CharacterWrap;
+                command.StyleClass = [ControlClasses.NoHyphens, ControlClasses.NoStop];
+                SelectableLabel why = Said(TextStyles.CaptionWrap, "Color.TextSecondary");
+                VerticalStackLayout refused = new() { Spacing = 0, Children = { command, why } };
+                texts.Add(command);
+                texts.Add(why);
+                _refusals.Children.Add(refused);
+            }
+
+            _drawn(texts);
+        }
+    }
+
+    /// <summary>
     /// What the question's card shows of commands: the check that failed, its source, its line and its last lines in a box of their own (DQ-229), or the commands to accept under
     /// one source each (DQ-237). All of it is plain text that a repository, an agent or a command wrote, cleaned by Core (D-S29).
     /// </summary>

@@ -404,7 +404,14 @@ public sealed partial class ComposerViewModel : ObservableObject
         AllowancesNotSaved = state.AllowancesNotSaved;
         ConnectionAllowances = state.ConnectionAllowances;
         ConnectionAllowancesNotSaved = state.ConnectionAllowancesNotSaved;
-        if (!HasAllowanceList)
+        ApplyAnswers(state.Checker);
+    }
+
+    /// <summary>The switch as it is now, with the chip and the list that show it.</summary>
+    internal void ApplyAnswers(CheckerSwitch? state)
+    {
+        _answers?.Apply(state);
+        if (!HasPermissionList)
         {
             CloseAllowanceList();
         }
@@ -436,6 +443,24 @@ public sealed partial class ComposerViewModel : ObservableObject
 
     private bool HasAllowanceList => HoldsAllowance || AllowancesNotSaved.Count > 0 || ConnectionAllowancesNotSaved.Count > 0;
 
+    private bool HasPermissionList => HasAllowanceList || _answers?.State is not null;
+
+    private CheckerSwitchViewModel? _answers;
+
+    /// <summary>Feature 0046: the switch in the permission chip's list. Set by the owner; it shows wherever the engine offers it.</summary>
+    public CheckerSwitchViewModel? Answers
+    {
+        get => _answers;
+        init
+        {
+            _answers = value;
+            if (value is not null)
+            {
+                value.ProblemShown += OpenPermissionList;
+            }
+        }
+    }
+
     /// <summary>Feature 0031, AC-6: the thread's allowances in one line, for the list's accessible name and its tooltip.</summary>
     public string AllowanceSummary => RunSentences.AllowanceSummary(Allowances, ConnectionAllowances);
 
@@ -455,34 +480,80 @@ public sealed partial class ComposerViewModel : ObservableObject
     public Func<ConnectionAllowance, Task>? WithdrawConnectionAllowance { get; set; }
 
     /// <summary>The permission chip, while the thread holds an allowance, is a button that opens its list (feature 0031, AC-6).</summary>
+    /// <remarks>So it is wherever a model can be asked to answer, and while one does, the chip says so (feature 0046, AC-2).</remarks>
     private ComposerChipView WithAllowances(ComposerChipView chip) =>
-        chip.Id == ComposerChipIds.Permissions && HasAllowanceList
-            ? chip with { HasMenu = true, Command = ToggleAllowanceListCommand, Tooltip = HoldsAllowance ? AllowanceSummary : RunSentences.RemovalNotSaved }
+        chip.Id == ComposerChipIds.Permissions && HasPermissionList
+            ? chip with { HasMenu = true, Command = ToggleAllowanceListCommand, Label = _answers?.ChipLabel ?? chip.Label, Tooltip = PermissionTooltip() }
             : chip;
+
+    private string PermissionTooltip()
+    {
+        string allowances = HoldsAllowance ? AllowanceSummary : HasAllowanceList ? RunSentences.RemovalNotSaved : string.Empty;
+        return string.Join('\n', new[] { _answers?.Tooltip ?? string.Empty, allowances }.Where(line => line.Length > 0));
+    }
 
     [RelayCommand]
     private void ToggleAllowanceList()
     {
-        if (IsAllowanceListOpen || !HasAllowanceList)
+        if (IsAllowanceListOpen || !HasPermissionList)
         {
             CloseAllowanceList();
             return;
         }
 
-        ShowAllowanceList();
-        IsAllowanceListOpen = true;
+        OpenPermissionList();
     }
+
+    private void OpenPermissionList()
+    {
+        if (HasPermissionList && MayOpenPermissionList?.Invoke() != false)
+        {
+            ShowAllowanceList();
+            IsAllowanceListOpen = true;
+            _listEscape ??= RegisterEscape?.Invoke(() =>
+            {
+                if (!IsAllowanceListOpen)
+                {
+                    return false;
+                }
+
+                CloseAllowanceList();
+                PermissionListEscaped?.Invoke();
+                return true;
+            });
+        }
+    }
+
+    private IDisposable? _listEscape;
+
+    /// <summary>Has Escape for as long as the list is open. Set by the owner, which has the keyboard.</summary>
+    public Func<Func<bool>, IDisposable>? RegisterEscape { get; init; }
+
+    /// <summary>Escape closed the permission chip's list, so the chip gets the focus back.</summary>
+    public event Action? PermissionListEscaped;
+
+    /// <summary>Whether the list may open now; null for always. The new-thread form says no once the thread is starting.</summary>
+    public Func<bool>? MayOpenPermissionList { get; init; }
 
     [RelayCommand]
     private void CloseAllowanceList()
     {
         IsAllowanceListOpen = false;
         AllowanceList.Clear();
+        _answers?.Closed();
+        _listEscape?.Dispose();
+        _listEscape = null;
     }
 
     private void ShowAllowanceList()
     {
-        List<Saffron.UI.Controls.PopoverItem> items = [];
+        List<Saffron.UI.Controls.PopoverItem> items = [.. _answers?.Items(CloseAllowanceList, () => OpenProvidersCommand.Execute(null)) ?? []];
+        bool answers = items.Count > 0;
+        if (answers && HasAllowanceList)
+        {
+            items.Add(Saffron.UI.Controls.PopoverItem.Separator());
+        }
+
         if (HoldsAllowance)
         {
             items.Add(Saffron.UI.Controls.PopoverItem.Section(RunSentences.AllowedForThisThread));
@@ -500,7 +571,7 @@ public sealed partial class ComposerViewModel : ObservableObject
             items.AddRange(ConnectionAllowancesNotSaved.Select(allowance => ToolOption(allowance, RunSentences.TryRemovalAgain)));
         }
 
-        AllowanceList.Show(ChipWords.AskBeforeCommands, items);
+        AllowanceList.Show(ChipWords.AskBeforeCommands, items, width: answers ? Saffron.UI.Design.Metrics.Popover.AgentListWidth : null);
     }
 
     private Saffron.UI.Controls.PopoverItem ToolOption(ConnectionAllowance allowance, string trailing) => Saffron.UI.Controls.PopoverItem.Option(
@@ -566,6 +637,7 @@ public sealed partial class ComposerViewModel : ObservableObject
 
     public void Detach()
     {
+        CloseAllowanceList();
         _providers.Changed -= OnProvidersChanged;
         _attachments.CollectionChanged -= OnAttachmentsChanged;
     }
