@@ -333,6 +333,20 @@ Bring any new pair for them back to infosec.
 - Where "Output cut at 4 MiB." comes from.
 - Whether every point fits and can be reached at 960x640.
 
+### Round D: privacy screening
+
+Made before its code, 2026-12-28 (D-S30).
+
+| # | Question | Answer | Why |
+|---|---|---|---|
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | Yes | The user can type a command of their own, and it can hold a path with their name. The store has had its row since feature 0034, but nothing could fill it |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | Yes | Agents, and so the provider, are told the user's own line, as ADR 0074 settled. The refused rows add nothing: what the agent is told stays as it is |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | A line goes with Clear or with the project; Withdraw acceptance only clears a hash |
+| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | No call is added, and no host is added to the default list |
+| 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is derived |
+
+**Result:** PIA [0010](../privacy/0010-your-own-commands-in-settings.md).
+
 ## Round E: loops, stages and workflows
 
 - **E-1.** The seven changes of the delta.
@@ -529,10 +543,10 @@ A fault in what is built, from the owner's screenshot of 2026-12-27: consecutive
 
 | # | Question | Answer | Why |
 |---|---|---|---|
-| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | It draws what Saffron already shows in another form |
-| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | Copy puts a text on the user's own clipboard, at their press |
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | Yes | Round D only: the user can type a project's command. The rest draws what Saffron already shows in another form |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | Yes | Round D only: agents are told that command, as ADR 0074 settled. Copy puts a text on the user's own clipboard, at their press |
 | 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | Left over shows and deletes what the two lists did |
 | 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | No call is added |
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is derived |
 
-**Result:** No PIA: it changes how Saffron draws and words what it already shows, and each new round is screened again when it is added.
+**Result:** PIA [0010](../privacy/0010-your-own-commands-in-settings.md), for round D, whose own screening is under that round. The rest of the feature changes how Saffron draws and words what it already shows, and each new round is screened again when it is added.
