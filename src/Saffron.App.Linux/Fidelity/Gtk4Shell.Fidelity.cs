@@ -544,6 +544,10 @@ public sealed partial class Gtk4Shell
             {
                 await ShowToolRowsAsync(page, window, calls, world, directory);
             }
+            else if (world is not null && options.FidelityFixture is Fixtures.ReplySite or Fixtures.ReplyCopied or Fixtures.ReplyLinkWarning or Fixtures.ReplyLinkFailed)
+            {
+                await ShowPartOfReplyAsync(page, world, options.FidelityFixture);
+            }
             else
             {
                 world?.Start();

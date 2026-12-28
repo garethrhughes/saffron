@@ -63,12 +63,12 @@ public static partial class MauiProgram
     /// <summary>Under a fixture's data folder: each address its Open in browser was pressed for, one on a line. No fixture ever opens a page.</summary>
     public const string OpenedLinksFile = "opened-links";
 
-    private sealed class WrittenLinks(string file) : IReplyLinkOpener
+    private sealed class WrittenLinks(string file, bool opens) : IReplyLinkOpener
     {
         public async Task<bool> OpenAsync(string address, CancellationToken cancellationToken)
         {
             await File.AppendAllTextAsync(file, address + "\n", cancellationToken).ConfigureAwait(false);
-            return true;
+            return opens;
         }
     }
 
@@ -82,7 +82,7 @@ public static partial class MauiProgram
             return;
         }
 
-        services.AddSingleton<IReplyLinkOpener>(new WrittenLinks(Path.Combine(paths.DataDirectory, OpenedLinksFile)));
+        services.AddSingleton<IReplyLinkOpener>(new WrittenLinks(Path.Combine(paths.DataDirectory, OpenedLinksFile), opens: name != Fixtures.ReplyLinkFailed));
         if (name is EngineFixture or EngineRuntimeMissingFixture or EngineConnectionsFixture)
         {
             AddScriptedEngine(services, paths, runtimeMissing: name == EngineRuntimeMissingFixture, connections: name == EngineConnectionsFixture);
