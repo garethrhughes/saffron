@@ -358,6 +358,24 @@ public sealed class AnswersForMeTests : IDisposable
     }
 
     [Fact]
+    public void Escape_closes_the_settings_list_and_gives_its_button_the_focus_back()
+    {
+        ProviderCardViewModel card = Card(new CheckerCard([Tested, Untested], "large"));
+        int focused = 0;
+        card.AnswersMenuEscaped = () => focused++;
+
+        _harness.Ui.Run(() =>
+        {
+            card.ToggleAnswersMenuCommand.Execute(null);
+            _harness.Keyboard.Press(new(Contracts.Input.KeyModifiers.None, Contracts.Input.KeyNames.Escape));
+            return true;
+        });
+
+        (card.IsAnswersMenuOpen, focused).ShouldBe((false, 1));
+        card.AnswersName.ShouldContain("model-large-1");
+    }
+
+    [Fact]
     public async Task Settings_takes_a_tested_model_without_a_warning()
     {
         ProviderCardViewModel card = Card(new CheckerCard([Tested, Untested], "small"));

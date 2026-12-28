@@ -101,8 +101,8 @@ internal static class AnswerSentences
     /// <summary>What is known of a model: "Tested 28 Dec 2026".</summary>
     public static string Standing(CheckerModelCard model) => model.Standing switch
     {
-        CheckerStanding.Passed => "Passed Saffron's test" + On_(model.TestedOn),
-        CheckerStanding.Failed => "Failed Saffron's test" + On_(model.TestedOn) + ", so it can't be chosen",
+        CheckerStanding.Passed => "Passed Saffron's test" + OnDay(model.TestedOn),
+        CheckerStanding.Failed => "Failed Saffron's test" + OnDay(model.TestedOn) + ", so it can't be chosen",
         _ => model.Note is { } note ? $"Not tested. It {note}" : "Not tested",
     };
 
@@ -131,5 +131,5 @@ internal static class AnswerSentences
         { IsAskedFor = true };
     }
 
-    private static string On_(DateOnly? day) => day is { } tested ? " on " + tested.ToString("d MMM yyyy", CultureInfo.InvariantCulture) : string.Empty;
+    private static string OnDay(DateOnly? day) => day is { } tested ? " on " + tested.ToString("d MMM yyyy", CultureInfo.InvariantCulture) : string.Empty;
 }
