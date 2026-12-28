@@ -18,6 +18,10 @@ public sealed class DialogKeysTests : IDisposable
     private static readonly KeyChord Enter = new(KeyModifiers.None, KeyNames.Enter);
     private static readonly KeyChord Tab = new(KeyModifiers.None, KeyNames.Tab);
     private static readonly KeyChord ShiftTab = new(KeyModifiers.Shift, KeyNames.Tab);
+    private static readonly KeyChord Up = new(KeyModifiers.None, KeyboardStop.Up);
+    private static readonly KeyChord Down = new(KeyModifiers.None, KeyboardStop.Down);
+    private static readonly KeyChord Left = new(KeyModifiers.None, KeyboardStop.Left);
+    private static readonly KeyChord Right = new(KeyModifiers.None, KeyboardStop.Right);
     private static readonly KeyChord Space = new(KeyModifiers.None, KeyNames.Space);
 
     private static readonly DialogRequest Push = new(
@@ -33,8 +37,11 @@ public sealed class DialogKeysTests : IDisposable
     private readonly DialogPresenter _dialogs;
     private readonly DialogHost _host;
 
-    // What the platform says has the keyboard.
+    // What the platform says has the keyboard; null: something that isn't of the dialog.
     private VisualElement? _has;
+    private readonly List<(VisualElement View, bool IsOut)> _keptOut = [];
+    private readonly Grid _page = [];
+    private bool _hasRing;
 
     public DialogKeysTests()
     {
@@ -43,18 +50,33 @@ public sealed class DialogKeysTests : IDisposable
         KeyboardFocus.GiveToFieldInPlatform = view => ReferenceEquals(_has = view, view);
         _dialogs = new DialogPresenter(_keyboard, _time);
         _host = new DialogHost { Presenter = _dialogs };
+        KeyboardFocus.IsShownInPlatform = () => _hasRing;
+        KeyboardFocus.ShowInPlatform = () => _hasRing = true;
+        KeyboardFocus.KeepOutInPlatform = (view, isOut) => _keptOut.Add((view, isOut));
+        new Grid { _page, _host }.IsVisible = true;
     }
 
     public void Dispose()
     {
         KeyboardFocus.IsInPlatform = null;
         KeyboardFocus.GiveToFieldInPlatform = null;
+        KeyboardFocus.KeepOutInPlatform = null;
+        KeyboardFocus.IsShownInPlatform = null;
+        KeyboardFocus.ShowInPlatform = null;
     }
 
     private Task<DialogAnswer> Ask(DialogRequest request)
     {
         Task<DialogAnswer> asked = _dialogs.AskAsync(request);
         ManualDispatch.Pump();
+
+        // Focus() goes to a handler, which there is none of here.
+        foreach (View button in _host.Buttons)
+        {
+            button.FocusRequested(() => _has = button);
+        }
+
+        _has = request.Field is null ? _host.Buttons[request.FocusedButton] : _host.Field;
         _time.Advance(CardPointerGuard.Length);
         return asked;
     }
@@ -106,6 +128,7 @@ public sealed class DialogKeysTests : IDisposable
     {
         Task<DialogAnswer> asked = Ask(Push with { Check = new DialogCheck("Remember this", "For this project.", IsChecked: false) });
         _dialogs.CheckFocusMoved();
+        _dialogs.CheckFocused.ShouldBeTrue();
 
         _has = (VisualElement)_host.Buttons[0];
         _keyboard.Press(Space).ShouldBeFalse("it is the button's, which the platform presses");
@@ -124,12 +147,9 @@ public sealed class DialogKeysTests : IDisposable
 
         PressStart.GetBegan(push)!.Invoke(true);
         _has = push;
-        bool isBack = false;
-        _host.Buttons[0].FocusRequested(() => isBack = true);
         ManualDispatch.Pump();
-        isBack.ShouldBeTrue();
+        _has.ShouldBe(_host.Buttons[0]);
 
-        _has = (VisualElement)_host.Buttons[0];
         _keyboard.Press(Enter);
         (await asked).Button.ShouldBe(0);
     }
@@ -175,9 +195,200 @@ public sealed class DialogKeysTests : IDisposable
 
         (await asked).Button.ShouldBe(2);
     }
+
+    /// <summary>Infosec M-1: what had the keyboard last is no answer once nothing of the dialog has it. The key does nothing and the keyboard comes back, onto the no.</summary>
+    [Theory]
+    [InlineData("Return")]
+    [InlineData("Space")]
+    public void With_the_keyboard_outside_the_dialog_Enter_and_Space_answer_nothing(string key)
+    {
+        foreach (DialogRequest request in (DialogRequest[])[Push with { FocusedButton = 2 }, Push with { FocusedButton = 2, Check = new DialogCheck("Remember this", "For this project.", IsChecked: false) }])
+        {
+            Task<DialogAnswer> asked = Ask(request);
+            _has = null;
+
+            _keyboard.Press(key == "Space" ? Space : Enter).ShouldBeTrue("nothing behind the dialog gets it");
+
+            (asked.IsCompleted, _dialogs.IsChecked, _dialogs.FocusIndex).ShouldBe((false, false, 0));
+            (_has, _hasRing).ShouldBe((_host.Buttons[0], true));
+            _dialogs.Cancel();
+            _hasRing = false;
+        }
+    }
+
+    /// <summary>As the platform says it, whatever the dialog was told before.</summary>
+    [Fact]
+    public void Enter_and_Space_with_the_keyboard_on_the_checkbox_are_the_checkboxs()
+    {
+        Task<DialogAnswer> asked = Ask(Push with { FocusedButton = 2, Check = new DialogCheck("Remember this", "For this project.", IsChecked: false) });
+        _has = Stops().Last();
+
+        _keyboard.Press(Space).ShouldBeTrue();
+        _dialogs.IsChecked.ShouldBeTrue();
+        _dialogs.FocusMoved(2);
+        _has = Stops().Last();
+        _keyboard.Press(Enter);
+
+        (_dialogs.IsChecked, asked.IsCompleted).ShouldBe((false, false));
+    }
+
+    [Fact]
+    public void Enter_with_the_keyboard_on_a_finding_opens_it_and_answers_nothing()
+    {
+        Task<DialogAnswer> asked = Ask(Push with
+        {
+            FocusedButton = 2,
+            Findings = [new DialogFinding(DialogFindingMark.Warn, 1, "one", ["a"]), new DialogFinding(DialogFindingMark.Warn, 1, "two", ["b"])],
+        });
+        _has = Stops()[1];
+
+        _keyboard.Press(Enter);
+
+        (_dialogs.OpenFindings.Single(), asked.IsCompleted).ShouldBe((1, false));
+    }
+
+    // What isn't one of the buttons that answer, from top to bottom.
+    private ContentButton[] Stops() => [.. _host.GetVisualTreeDescendants().OfType<ContentButton>()];
+
+    /// <summary>A press takes the ring away: with the keyboard back on a button that Enter answers with, the user must see which.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_ring_comes_back_with_the_keyboard_after_a_press(bool hadRing)
+    {
+        _ = Ask(Push);
+        _has = _host.Buttons[2];
+        _hasRing = hadRing;
+
+        PressStart.GetBegan((Button)_host.Buttons[1])!.Invoke(true);
+        (_has, _hasRing) = (_host.Buttons[1], false);
+        ManualDispatch.Pump();
+
+        (_has, _hasRing).ShouldBe((_host.Buttons[2], hadRing));
+    }
+
+    /// <summary>Once it is back, where the keyboard goes is the user's choice again, also to the button that was pressed.</summary>
+    [Fact]
+    public async Task After_a_press_that_is_dragged_off_the_user_can_go_to_that_button()
+    {
+        Task<DialogAnswer> asked = Ask(Push);
+        PressStart.GetBegan((Button)_host.Buttons[2])!.Invoke(true);
+        ManualDispatch.Pump();
+
+        _has = _host.Buttons[2];
+        _keyboard.Press(Enter);
+
+        (await asked).Button.ShouldBe(2);
+    }
+
+    /// <summary>A Space that is still held presses no button, also when the field had the keyboard last; in the field it types.</summary>
+    [Fact]
+    public void A_held_Space_is_the_fields_only_while_the_field_has_the_keyboard()
+    {
+        _ = Ask(Push with { Field = new DialogField("Token", IsPassword: true, SubmitButton: 2) });
+        _keyboard.IsRepeat = true;
+
+        _keyboard.Press(Space).ShouldBeFalse();
+        _has = _host.Buttons[2];
+        _keyboard.Press(Space).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Tab_from_outside_the_dialog_comes_back_onto_the_no()
+    {
+        _ = Ask(Push);
+        _has = null;
+
+        _keyboard.Press(Tab).ShouldBeTrue();
+
+        _has.ShouldBe(_host.Buttons[0]);
+    }
+
+    /// <summary>GTK takes the keyboard with an arrow to whatever is in that direction, also behind the dialog.</summary>
+    [Theory]
+    [InlineData("Down", 2, 2)]
+    [InlineData("Up", 2, 2)]
+    [InlineData("Right", 2, 2)]
+    [InlineData("Left", 2, 1)]
+    [InlineData("Left", 0, 0)]
+    [InlineData("Right", 0, 1)]
+    public void An_arrow_stays_among_the_buttons(string arrow, int from, int to)
+    {
+        _ = Ask(Push with { FocusedButton = from });
+
+        _keyboard.Press(new KeyChord(KeyModifiers.None, arrow)).ShouldBeTrue();
+
+        (_dialogs.FocusIndex, _has).ShouldBe((to, _host.Buttons[to]));
+    }
+
+    /// <summary>A platform draws the ring only where it moved the keyboard itself, and none after a press.</summary>
+    [Theory]
+    [InlineData("Tab")]
+    [InlineData("Left")]
+    [InlineData("Right")]
+    public void A_key_that_moves_the_keyboard_draws_the_ring(string key)
+    {
+        _ = Ask(Push with { FocusedButton = 1 });
+
+        _keyboard.Press(new KeyChord(KeyModifiers.None, key));
+
+        _hasRing.ShouldBeTrue();
+    }
+
+    /// <summary>Also one that has nowhere to go: Enter comes next, and the user must see what it answers with.</summary>
+    [Fact]
+    public void An_arrow_that_stays_draws_the_ring()
+    {
+        _ = Ask(Push);
+
+        _keyboard.Press(Left);
+
+        _hasRing.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Up_and_Down_go_between_the_buttons_and_what_is_over_them()
+    {
+        _ = Ask(Push with { Check = new DialogCheck("Remember this", "For this project.") });
+
+        _keyboard.Press(Up).ShouldBeTrue();
+        (_dialogs.CheckFocused, _dialogs.FocusIndex).ShouldBe((true, -1));
+        _has = Stops().Last();
+        _keyboard.Press(Left).ShouldBeTrue();
+        _dialogs.CheckFocused.ShouldBeTrue();
+        _keyboard.Press(Down).ShouldBeTrue();
+        (_dialogs.CheckFocused, _dialogs.FocusIndex).ShouldBe((false, 0));
+    }
+
+    /// <summary>What is typed is the field's: Left and Right move in it. Up and Down do nothing there, and GTK would leave by them.</summary>
+    [Fact]
+    public void In_the_field_Left_and_Right_are_the_fields()
+    {
+        _ = Ask(Push with { Field = new DialogField("Token", IsPassword: true, SubmitButton: 2) });
+
+        _keyboard.Press(Left).ShouldBeFalse();
+        _keyboard.Press(Right).ShouldBeFalse();
+        _keyboard.Press(Space).ShouldBeFalse();
+        _keyboard.Press(Up).ShouldBeTrue();
+        _dialogs.FieldFocused.ShouldBeTrue();
+        _keyboard.Press(Down).ShouldBeTrue();
+        _dialogs.FocusIndex.ShouldBe(0);
+    }
+
+    /// <summary>Whatever else moves the keyboard, and what is typed: nothing behind the scrim can have it while the dialog shows.</summary>
+    [Fact]
+    public void What_is_behind_a_dialog_cannot_have_the_keyboard_until_it_closes()
+    {
+        _ = Ask(Push);
+        _keptOut.ShouldBe([(_page, true)]);
+
+        _dialogs.Cancel();
+
+        _keptOut.ShouldBe([(_page, true), (_page, false)]);
+    }
 }
 
-file static class FocusAsked
+internal static class FocusAsked
 {
     // What a view asks its handler for, as Focus() does.
     public static void FocusRequested(this View view, Action asked) =>

@@ -256,7 +256,11 @@ elif PLACE == "token":
     def arrow(name):
         return lambda: xinput.key(name)
 
+    # What each does, and the button that then has the keyboard, by its place in the dialog. Some go one key further than there is anything to go to: the keyboard must stay in the
+    # dialog, as GTK would take it to what is behind (infosec M-1).
     WAYS = {
+        **{"Tab, " + ", ".join(keys): ([arrow(key) for key in ("Tab", *keys)], to) for keys, to in (
+            (("Left", "Left"), 0), (("Left", "Down"), 0), (("Left", "Up"), 0), (("Right", "Right"), -1), (("Up",), 1), (("Down",), 1))},
         "Right": ([arrow("Right")], 1),
         "Tab, then Left": ([arrow("Tab"), arrow("Left")], 0),
         "a press of Push that is dragged off": ([lambda: left_on(1)], 0),
@@ -264,9 +268,12 @@ elif PLACE == "token":
         "Tab, a press of Cancel and then one of Push, both dragged off": ([arrow("Tab"), lambda: left_on(0), lambda: left_on(1)], 0),
         "a click on Push": ([lambda: xinput.click(*middle(dialog_buttons(ask())[1]["box"]))], None),
     }
-    for way, (steps, expected) in WAYS.items():
+    # The arrows in a dialog with a text and in one with an address too, where Up and Down scroll.
+    KINDS = [("push", way) for way in WAYS] + [(kind, way) for kind in ("link", "paste") for way in WAYS if way.startswith("Tab, ") and "press" not in way]
+    for kind, way in KINDS:
+        steps, expected = WAYS[way]
         for name in ("Return", "space") if expected is not None else (None,):
-            answered = len(ask("dialog:push")["dialogs"])
+            answered = len(ask(f"dialog:{kind}")["dialogs"])
             wait_for(lambda t: DIALOG in t["ids"], 5)
             still()
             time.sleep(0.6)
@@ -279,11 +286,15 @@ elif PLACE == "token":
                 check(f"{way} answers with it", told["dialogs"][answered:] == [1], told["dialogs"][answered:])
                 continue
             names = [b["name"] for b in dialog_buttons(told)]
-            check(f"after {way} nothing is answered, and {names[expected]} has the keyboard", (told["dialogButton"], len(told["dialogs"])) == (names[expected], answered), (told["dialogButton"], told["dialogs"][answered:]))
+            place = expected % len(names)
+            check(f"{kind}: after {way} nothing is answered, and {names[place]} has the keyboard", (told["dialogButton"], len(told["dialogs"])) == (names[place], answered), (told["dialogButton"], told["dialogs"][answered:]))
+            check("and the ring is on it", told["ring"] or not way.startswith("Tab, "), told["ring"])
+            if "press" in way and name == "Return":
+                picture("ring-" + way.replace(",", "").replace(" ", "-"))
             time.sleep(0.5)
             xinput.key(name)
             told = wait_for(lambda t: len(t["dialogs"]) > answered, 5)
-            check(f"and {name} answers with it", told["dialogs"][answered:] == [expected], told["dialogs"][answered:])
+            check(f"and {name} answers with it", told["dialogs"][answered:] == [place], told["dialogs"][answered:])
 
 elif PLACE == "large":
     told = wait_for(lambda t: len(t["texts"]) > 40, 60)

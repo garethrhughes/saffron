@@ -37,6 +37,7 @@ public sealed class DialogHost : ContentView
     private bool _fitsWider;
     private Thickness _addressPadding;
     private Func<bool>? _restoreFocus;
+    private bool _isBehindOut;
     private KeyboardPlace? _focusPlace;
 
     // A dialog that Saffron opened by itself while the user typed in a shell: the shell keeps the keys until the user comes for them (feature 0045, AC-10a).
@@ -164,6 +165,7 @@ public sealed class DialogHost : ContentView
             before.KeysAsked -= TakeKeys;
             before.HasMenu = null;
             before.FocusAsked = null;
+            before.MovedByKey = null;
         }
 
         if (after is not null)
@@ -173,6 +175,7 @@ public sealed class DialogHost : ContentView
             after.KeysAsked += TakeKeys;
             after.HasMenu = () => _menu.IsOpen;
             after.FocusAsked = SayWhatHasTheKeyboard;
+            after.MovedByKey = static () => KeyboardFocus.ShowInPlatform?.Invoke();
         }
 
         Show(after?.Current);
@@ -215,6 +218,7 @@ public sealed class DialogHost : ContentView
                 _fileList = null;
                 _text = null;
                 DropAddress();
+                KeepBehindOut(false);
                 GiveFocusBack();
             }
 
@@ -227,6 +231,11 @@ public sealed class DialogHost : ContentView
         {
             Terminal.ShellTerminal.Typing?.GiveKeysAway();
             Remember();
+            KeepBehindOut(true);
+        }
+        else
+        {
+            _typing.KeysChanged += OnShellKeysChanged;
         }
 
         Build(request);
@@ -325,7 +334,7 @@ public sealed class DialogHost : ContentView
         if (_menu.IsOpen && Presenter is { } presenter)
         {
             // Before the menu takes the keyboard: it is given back to where it is here.
-            SayWhatHasTheKeyboard();
+            _ = SayWhatHasTheKeyboard();
             TextMenuCorner.Show(_menu, _menuView, this, _box, presenter.Keyboard);
         }
     }
@@ -342,13 +351,30 @@ public sealed class DialogHost : ContentView
     }
 
     // The user came for a dialog that opened without the keys.
+    // The shell lost them by itself: it ended, or its own key left it. After this turn, as the platform says what has the keyboard only then: a window at the back takes them for a while only.
+    private void OnShellKeysChanged() => Dispatcher.Dispatch(() =>
+    {
+        if (_typing is { HasKeys: false } typing && !KeyboardFocus.IsIn(typing))
+        {
+            KeepBehindOut(true);
+            FocusButton();
+        }
+    });
+
+    private void LeaveShell(Terminal.ShellTerminal typing)
+    {
+        typing.KeysChanged -= OnShellKeysChanged;
+        _typing = null;
+    }
+
     private void TakeKeys()
     {
         if (_typing is { } typing)
         {
-            _typing = null;
+            LeaveShell(typing);
             typing.GiveKeysAway();
             Remember();
+            KeepBehindOut(true);
         }
 
         FocusButton();
@@ -358,7 +384,7 @@ public sealed class DialogHost : ContentView
     {
         if (_typing is { } typing)
         {
-            _typing = null;
+            LeaveShell(typing);
             if (!typing.HasKeys && typing.Aside is { } aside)
             {
                 // Its button was pressed, which took them.
@@ -969,6 +995,7 @@ public sealed class DialogHost : ContentView
         {
             PressStart.SetBegan(button, isPointer =>
             {
+                bool wasShown = KeyboardFocus.IsShownInPlatform?.Invoke() == true;
                 Presenter?.PressBegan(index, isPointer);
                 if (isPointer)
                 {
@@ -978,6 +1005,11 @@ public sealed class DialogHost : ContentView
                     {
                         FocusButton();
                         Presenter?.FocusIsBack();
+                        if (wasShown)
+                        {
+                            // The press took the ring away, and Enter answers with this button.
+                            KeyboardFocus.ShowInPlatform?.Invoke();
+                        }
                     });
                 }
             });
@@ -992,12 +1024,13 @@ public sealed class DialogHost : ContentView
         return button;
     }
 
-    // Nothing is said while the keyboard is on none of the stops: the dialog keeps the one it has.
-    private void SayWhatHasTheKeyboard()
+    // False when the keyboard is on none of the stops; it is then given to the button that says no. A shell that still has the keys (DialogRequest.IsAskedFor) keeps them,
+    // and a platform that doesn't say what has the keyboard tells of each move instead.
+    private bool SayWhatHasTheKeyboard()
     {
-        if (Presenter is not { Current: not null } presenter)
+        if (Presenter is not { Current: { } request } presenter || _typing is { HasKeys: true })
         {
-            return;
+            return true;
         }
 
         if (_field is not null && KeyboardFocus.IsIn(_field))
@@ -1015,6 +1048,30 @@ public sealed class DialogHost : ContentView
         else if (_buttons.FindIndex(KeyboardFocus.IsIn) is >= 0 and int button)
         {
             presenter.FocusMoved(button);
+        }
+        else if (KeyboardFocus.IsInPlatform is not null)
+        {
+            presenter.FocusMoved(request.CancelButton);
+            FocusButton();
+            KeyboardFocus.ShowInPlatform?.Invoke();
+            return false;
+        }
+
+        return true;
+    }
+
+    // Behind the dialog nothing can have the keyboard: not by an arrow, by Ctrl+Tab, or by a page that gives it to its message box meanwhile.
+    private void KeepBehindOut(bool isOut)
+    {
+        if (isOut == _isBehindOut || KeyboardFocus.KeepOutInPlatform is not { } keep || Parent is not Layout window)
+        {
+            return;
+        }
+
+        _isBehindOut = isOut;
+        foreach (VisualElement behind in window.Children.OfType<VisualElement>().Where(view => !ReferenceEquals(view, this)))
+        {
+            keep(behind, isOut);
         }
     }
 

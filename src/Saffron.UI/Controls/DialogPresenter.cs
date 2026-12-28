@@ -370,9 +370,15 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
 
     /// <summary>
     /// Has the host say which stop has the keyboard, through <see cref="FocusMoved"/> and its like: asked before a key or a press is answered. GTK moves it by itself, with an arrow
-    /// or a press, and tells nobody; the button that shows the ring is the one that answers.
+    /// or a press, and tells nobody; the button that shows the ring is the one that answers. False when none of them has it: the host has then given it to the button that says
+    /// no, and the key that asked does nothing, whatever had the keyboard last (infosec M-1).
     /// </summary>
-    internal Action? FocusAsked { get; set; }
+    internal Func<bool>? FocusAsked { get; set; }
+
+    /// <summary>A key moved the keyboard, or would have: whoever draws the dialog shows where it is.</summary>
+    internal Action? MovedByKey { get; set; }
+
+    private bool HasTheKeyboard() => FocusAsked?.Invoke() != false;
 
     /// <summary>The places of the window whose text can be selected (feature 0048, AC-19).</summary>
     internal Selecting.SelectionPlaces Places { get; } = new();
@@ -528,7 +534,11 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
                 return;
             }
 
-            FocusAsked?.Invoke();
+            if (!HasTheKeyboard())
+            {
+                return;
+            }
+
             if (FieldFocused && request.Field is { } field)
             {
                 PressByKey(field.SubmitButton);
@@ -546,27 +556,23 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
                 PressByKey(FocusIndex);
             }
         })));
-        if (request.Check is not null)
-        {
-            // Space turns the checkbox while it has focus; elsewhere it is left to the focused button.
-            _keys.Add(keyboard.Register(Space, () =>
-            {
-                FocusAsked?.Invoke();
-                return CheckFocused && Take(ToggleCheck);
-            }));
-        }
-        else
-        {
-            // Held since it was typed somewhere else: the button that got the keyboard isn't pressed by it.
-            _keys.Add(keyboard.Register(Space, () => Current is not null && keyboard.IsRepeat));
-        }
 
-        if (request.File is not null || request.Link is not null || request.Details is not null || request.Text is not null)
+        // Space turns the checkbox while it has the keyboard, and is left to the button or the field that has it. Held since it was typed somewhere else, it presses nothing.
+        _keys.Add(keyboard.Register(Space, () =>
+            Current is not null && HasMenu?.Invoke() != true && (!HasTheKeyboard() || (keyboard.IsRepeat ? !FieldFocused : CheckFocused && Take(ToggleCheck)))));
+        bool scrolls = request.File is not null || request.Link is not null || request.Details is not null || request.Text is not null;
+        if (scrolls)
         {
             foreach ((string key, ListKey move) in ScrollKeys)
             {
                 _keys.Add(keyboard.Register(new KeyChord(KeyModifiers.None, key), () => Take(() => ScrollRequested?.Invoke(move))));
             }
+        }
+
+        // All four arrows: by one that is left to it GTK takes the keyboard to what is behind the dialog.
+        foreach (string arrow in scrolls ? [KeyboardStop.Left, KeyboardStop.Right] : (string[])[KeyboardStop.Up, KeyboardStop.Down, KeyboardStop.Left, KeyboardStop.Right])
+        {
+            _keys.Add(keyboard.Register(new KeyChord(KeyModifiers.None, arrow), () => MoveByArrow(arrow)));
         }
 
         _keys.Add(keyboard.Register(Tab, () => Take(() => MoveFocus(1))));
@@ -681,7 +687,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
             return true;
         }
 
-        FocusAsked?.Invoke();
+        _ = HasTheKeyboard();
         bool counts = !_isHeld && _guard.AcceptsPointerPress() && (isPointer || !keyboard.IsRepeat);
         _press = (index, counts);
         _focusGoesBack = isPointer;
@@ -752,13 +758,69 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
             return;
         }
 
-        FocusAsked?.Invoke();
+        if (HasTheKeyboard())
+        {
+            int count = Over(request) + request.Buttons.Count;
+            GoTo(request, (((Stop(request) + step) % count) + count) % count);
+            MovedByKey?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// Left and Right go from button to button, Up and Down between what is over them, one after the other, and the first of them; no arrow goes round or leaves the dialog. In the
+    /// field Left and Right are the field's.
+    /// </summary>
+    private bool MoveByArrow(string arrow)
+    {
+        if (Current is not { } request || HasMenu?.Invoke() == true)
+        {
+            return false;
+        }
+
+        if (!HasTheKeyboard())
+        {
+            return true;
+        }
+
+        bool sideways = arrow is KeyboardStop.Left or KeyboardStop.Right;
+        if (sideways && FieldFocused)
+        {
+            return false;
+        }
+
+        (int stop, int over) = (Stop(request), Over(request));
+        bool isButton = stop >= over;
+        int to = arrow switch
+        {
+            KeyboardStop.Left when isButton => Math.Max(over, stop - 1),
+            KeyboardStop.Right when isButton => Math.Min(over + request.Buttons.Count - 1, stop + 1),
+            KeyboardStop.Up => isButton ? over - 1 : stop - 1,
+            KeyboardStop.Down when !isButton => stop + 1,
+            _ => stop,
+        };
+        if (to >= 0 && to != stop)
+        {
+            GoTo(request, to);
+        }
+
+        MovedByKey?.Invoke();
+        return true;
+    }
+
+    // What stands over the buttons, and where the keyboard is among all of the stops.
+    private static int Over(DialogRequest request) => (request.Field is null ? 0 : 1) + request.FindingRows.Count + (request.Check is null ? 0 : 1);
+
+    private int Stop(DialogRequest request)
+    {
+        int fields = request.Field is null ? 0 : 1;
+        return FieldFocused ? 0 : FocusedFinding >= 0 ? fields + FocusedFinding : CheckFocused ? fields + request.FindingRows.Count : Over(request) + FocusIndex;
+    }
+
+    private void GoTo(DialogRequest request, int stop)
+    {
         int fields = request.Field is null ? 0 : 1;
         int findings = request.FindingRows.Count;
         int checks = request.Check is null ? 0 : 1;
-        int count = fields + findings + checks + request.Buttons.Count;
-        int stop = FieldFocused ? 0 : FocusedFinding >= 0 ? fields + FocusedFinding : CheckFocused ? fields + findings : fields + findings + checks + FocusIndex;
-        stop = (((stop + step) % count) + count) % count;
         FieldFocused = fields == 1 && stop == 0;
         FocusedFinding = stop >= fields && stop < fields + findings ? stop - fields : -1;
         CheckFocused = checks == 1 && stop == fields + findings;

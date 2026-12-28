@@ -30,6 +30,18 @@ public static class KeyboardFocus
     /// </summary>
     public static Func<VisualElement, bool>? GiveToFieldInPlatform { get; set; }
 
+    /// <summary>
+    /// Keeps the keyboard out of a view and all that is in it, or lets it in again; what has it there loses it. A dialog asks it for all that is behind it: a platform moves the
+    /// keyboard by itself, to whatever is in an arrow's direction. Set once by a head.
+    /// </summary>
+    public static Action<VisualElement, bool>? KeepOutInPlatform { get; set; }
+
+    /// <summary>Whether the user sees where the keyboard is: the ring. A platform draws none after a press. Set once by a head; without it none is.</summary>
+    public static Func<bool>? IsShownInPlatform { get; set; }
+
+    /// <summary>Draws the ring on what has the keyboard, for where Saffron moved it itself. Set once by a head.</summary>
+    public static Action? ShowInPlatform { get; set; }
+
     /// <summary>What a view that is used for one thing after another shows now, when its <c>BindingContext</c> doesn't say it all: a stop or a text, its link.</summary>
     public static readonly BindableProperty ShowsProperty = BindableProperty.CreateAttached("Shows", typeof(object), typeof(KeyboardFocus), null);
 

@@ -181,6 +181,7 @@ public sealed partial class Gtk4Shell
 
         json.WriteEndArray();
         json.WriteString("keys", KeyboardFocus.HolderInPlatform?.Invoke()?.GetType().Name);
+        json.WriteBoolean("ring", KeyboardFocus.IsShownInPlatform?.Invoke() == true);
         json.WriteString("dialogButton", ((IVisualTreeElement)page).GetVisualTreeDescendants().OfType<Button>().Where(KeyboardFocus.IsIn).Select(static button => button.Text).FirstOrDefault());
         json.WriteString("button", ((IVisualTreeElement)page).GetVisualTreeDescendants().OfType<ContentButton>().Where(KeyboardFocus.IsIn).Select(SemanticProperties.GetDescription).FirstOrDefault());
         json.WriteBoolean("cardHasKeys", ((IVisualTreeElement)list).GetVisualTreeDescendants().OfType<ContentButton>().Any(button => button.IsFocused || KeyboardFocus.IsIn(button)));

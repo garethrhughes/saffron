@@ -95,6 +95,7 @@ public sealed class ShellPageTests : IDisposable
         DialogHost.CaptureFocus = null;
         KeyboardFocus.HolderInPlatform = null;
         KeyboardFocus.IsInPlatform = null;
+        KeyboardFocus.KeepOutInPlatform = null;
         Ui(() =>
         {
             foreach (ShellTerminal terminal in Terminals())
@@ -371,6 +372,40 @@ public sealed class ShellPageTests : IDisposable
         ShellTerminal.Typing.ShouldBeNull();
         _harness.Ui.Run(() => host.Selection!.Exists).ShouldBeTrue();
         (await dialog.CopyAsync()).ShouldNotBeEmpty();
+    }
+
+    /// <summary>Infosec M-1: the shell keeps its keys from a dialog nobody asked for. When it loses them the dialog has them, and never the page behind it.</summary>
+    [Fact]
+    public async Task Keys_that_the_shell_loses_under_a_dialog_go_to_the_dialog()
+    {
+        ShellTerminal terminal = await PlacedAsync();
+        List<bool> keptOut = [];
+        KeyboardFocus.IsInPlatform = view => ReferenceEquals(_keys, view);
+        KeyboardFocus.KeepOutInPlatform = (_, isOut) => keptOut.Add(isOut);
+        DialogHost host = _harness.Ui.Run(() => ((IVisualTreeElement)_page).GetVisualTreeDescendants().OfType<DialogHost>().Single());
+        Ui(() => _ = _harness.Dialogs.ShowAsync(ShellDialogs.StillRunning("sudo") with { IsAskedFor = false }));
+        Turn();
+        (ShellTerminal.Typing, keptOut.Count).ShouldBe((terminal, 0));
+
+        // The window went to the back: the keyboard is still there when it comes again.
+        Ui(() => terminal.SetKeys(false));
+        Turn();
+        keptOut.ShouldBeEmpty();
+        Ui(() => terminal.SetKeys(true));
+
+        VisualElement? asked = null;
+        foreach (View button in host.Buttons)
+        {
+            button.FocusRequested(() => asked = button);
+        }
+
+        Ui(() => Give(Message));
+        Turn();
+
+        keptOut.ShouldBe([true]);
+        asked.ShouldBe(host.Buttons[_harness.Dialogs.Current!.CancelButton]);
+        Ui(() => _harness.Dialogs.Cancel());
+        keptOut.ShouldBe([true, false]);
     }
 
     /// <summary>The question had the keys: when it closes, they are where it put them back, and the shell gets them from there.</summary>
