@@ -419,7 +419,7 @@ for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agen
 
     # The file view's scrim lies over every sampled point; GateCard samples the same thread without it.
     if [ "$FRAME" = "FileView" ] || [ "$FRAME" = "FileViewRefused" ] || [ "$FRAME" = "FileViewMinimum" ] || [ "$FRAME" = "WsDonePullRequestToken" ] || [ "$FRAME" = "WsDonePullRequestTokenMinimum" ] \
-        || [ "$FRAME" = "ConnectionsRemoving" ] || [ "$FRAME" = "ConnectionsRemovingMinimum" ] || [[ "$FRAME" == ConnectionsSignInDialog* ]] || [[ "$FRAME" == ShellRunAgain* ]]; then
+        || [ "$FRAME" = "ConnectionsRemoving" ] || [ "$FRAME" = "ConnectionsRemovingMinimum" ] || [[ "$FRAME" == AnswersWarning* ]] || [[ "$FRAME" == ConnectionsSignInDialog* ]] || [[ "$FRAME" == ShellRunAgain* ]]; then
       echo "$FRAME $THEME colours: not sampled (the dialog's scrim lies over the sampled points; GateCard samples them)"
       continue
     fi
