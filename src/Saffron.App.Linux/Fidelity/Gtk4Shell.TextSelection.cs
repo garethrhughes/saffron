@@ -16,7 +16,8 @@ namespace Saffron.App.Linux;
 /// <summary>
 /// The text-selection fixture (feature 0048): the script that drives the window asks for what it can't see, one question at a time, in <c>ask.N</c>, and
 /// <c>told.N</c> says where each letter on the screen is, what a screen reader was told, how the card was answered, and how long the UI thread was away.
-/// The fixtures of the Changes panel, Stages, a file and a dialog with a field are asked the same way (part 3), of all the window and not of the thread alone.
+/// The fixtures of the Changes panel, Stages, a file and a dialog with a field are asked the same way (part 3), of all the window and not of the thread alone;
+/// so is that of a blocked agent with much to say (feature 0047, DQ-479).
 /// </summary>
 public sealed partial class Gtk4Shell
 {
@@ -34,7 +35,7 @@ public sealed partial class Gtk4Shell
     private static void AnswerTheTextDrive(Page page, Gtk.Window window, FakeWorld world, string? fixture, string directory)
     {
         bool isThread = fixture is Fixtures.TextSelection or Fixtures.TextSelectionLong;
-        if (!isThread && fixture is not (Fixtures.ThreadWithChanges or Fixtures.Changes20000Lines or Fixtures.StagesOpen or Fixtures.FileView or Fixtures.WsDonePullRequestToken))
+        if (!isThread && fixture is not (Fixtures.ThreadWithChanges or Fixtures.Changes20000Lines or Fixtures.StagesOpen or Fixtures.FileView or Fixtures.WsDonePullRequestToken or Fixtures.RoundsBlockedLong))
         {
             return;
         }
@@ -81,6 +82,9 @@ public sealed partial class Gtk4Shell
                     break;
                 case "grow":
                     world.Threads.Publish(Fixtures.ScriptedThread, [.. Fixtures.TextSelectionGrows(grown++)]);
+                    break;
+                case "paragraphs":
+                    world.Threads.Publish(Fixtures.ScriptedThread, [.. Fixtures.TextSelectionParagraphs]);
                     break;
                 case "wait":
                     world.Threads.Publish(Fixtures.ScriptedThread, [.. Fixtures.TextSelectionWaits]);
@@ -181,6 +185,11 @@ public sealed partial class Gtk4Shell
 
         json.WriteEndArray();
         json.WriteString("keys", KeyboardFocus.HolderInPlatform?.Invoke()?.GetType().Name);
+        if (KeyboardFocus.HolderInPlatform?.Invoke() is Gtk.Widget holder && holder.GetMapped())
+        {
+            WriteBox(json, "keysBox", holder, window);
+        }
+
         json.WriteBoolean("ring", KeyboardFocus.IsShownInPlatform?.Invoke() == true);
         json.WriteString("dialogButton", ((IVisualTreeElement)page).GetVisualTreeDescendants().OfType<Button>().Where(KeyboardFocus.IsIn).Select(static button => button.Text).FirstOrDefault());
         json.WriteString("button", ((IVisualTreeElement)page).GetVisualTreeDescendants().OfType<ContentButton>().Where(KeyboardFocus.IsIn).Select(SemanticProperties.GetDescription).FirstOrDefault());

@@ -163,7 +163,7 @@ jobs:
         run: |
           SAFFRON_PRIVATE_DISPLAY=1 xvfb-run --auto-servernum dotnet test --project tests/Saffron.Platform.Linux.Tests --no-build --configuration Debug \
             --filter-class Saffron.Platform.Linux.Tests.SelectableLabelTests Saffron.Platform.Linux.Tests.PaintedFramesWindowTests Saffron.Platform.Linux.Tests.FocusStaysWithWhatIsGoneTests \
-              Saffron.Platform.Linux.Tests.SelectedLabelTests Saffron.Platform.Linux.Tests.PrimarySelectionTests Saffron.Platform.Linux.Tests.ClipboardWritingTests Saffron.Platform.Linux.Tests.Terminal.TerminalPainterTests | tee real-label.txt
+              Saffron.Platform.Linux.Tests.SelectedLabelTests Saffron.Platform.Linux.Tests.TabFromAPressTests Saffron.Platform.Linux.Tests.PrimarySelectionTests Saffron.Platform.Linux.Tests.ClipboardWritingTests Saffron.Platform.Linux.Tests.Terminal.TerminalPainterTests | tee real-label.txt
           grep -Eq "succeeded: [1-9]" real-label.txt && grep -q "skipped: 0" real-label.txt
 
       # WsNew, Main, MainMinimum, Providers, WsFailed and WsApproval on the in-memory fakes, in each of the three themes:

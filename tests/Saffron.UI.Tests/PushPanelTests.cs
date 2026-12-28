@@ -211,6 +211,51 @@ public sealed class PushPanelTests : IDisposable
         _harness.Ui.Run(() => (_panel.WithoutHooksText, _panel.Refusal)).ShouldBe((string.Empty, null));
     }
 
+    /// <summary>H-S8 to H-S10, for a push.</summary>
+    [Theory]
+    [InlineData(PushRefusal.HooksNotChanged, "Any git hooks will run.")]
+    [InlineData(PushRefusal.HooksAnswerChanged, "It goes by the answer as it is now.")]
+    public async Task A_push_with_nothing_to_leave_out_is_not_tried_again_and_the_next_press_is_an_ordinary_one(PushRefusal reason, string next)
+    {
+        await ShowAsync(NothingToCommit(ToOrigin));
+        _harness.World.Commits.NextPushRefusal = new PushRefused(PushRefusal.HooksChanged) { OffersWithoutHooks = true };
+        await _harness.Ui.RunAsync(() => _panel.PushCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.WithoutHooksText.Length > 0 && _panel.CanGoWithoutHooks);
+        _harness.Time.Advance(CardPointerGuard.Length);
+        _harness.World.Commits.NextPushRefusal = new PushRefused(reason);
+
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.Refusal is { IsWarning: true } && !_panel.IsPushing);
+
+        _harness.Ui.Run(() => (_panel.Refusal!.DoText, _panel.WithoutHooksText)).ShouldBe(($"Press Push again. {next}", string.Empty));
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+        _harness.World.Commits.Pushes.Count.ShouldBe(2);
+        await _harness.Ui.RunAsync(() => _panel.PushCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.PushedLine.Length > 0);
+        _harness.World.Commits.Pushes.Select(push => push.WithoutHooks).ShouldBe([false, true, false]);
+    }
+
+    /// <summary>H-S10: files that change after the refusal make Push into Commit, so the refusal that names Push goes; another read leaves it.</summary>
+    [Fact]
+    public async Task A_refusal_that_names_push_goes_with_that_button()
+    {
+        await ShowAsync(NothingToCommit(ToOrigin));
+        _harness.World.Commits.NextPushRefusal = new PushRefused(PushRefusal.HooksChanged) { OffersWithoutHooks = true };
+        await _harness.Ui.RunAsync(() => _panel.PushCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.WithoutHooksText.Length > 0 && _panel.CanGoWithoutHooks);
+        _harness.Time.Advance(CardPointerGuard.Length);
+        _harness.World.Commits.NextPushRefusal = new PushRefused(PushRefusal.HooksNotChanged);
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.Refusal is { IsWarning: true } && !_panel.IsPushing);
+        await _harness.Ui.RunAsync(_panel.RefreshAsync);
+        _harness.Ui.Run(() => _panel.Refusal?.DoText).ShouldBe("Press Push again. Any git hooks will run.");
+
+        _harness.World.Commits.Set(WithChanges(ToOrigin));
+        await _harness.Ui.RunAsync(_panel.RefreshAsync);
+
+        _harness.Ui.Run(() => (_panel.ShowsPushOffer, _panel.ShowsCommitButton, _panel.RefusalLine)).ShouldBe((false, true, string.Empty));
+    }
+
     /// <summary>Code review, minor: a press that would do nothing is not offered as one that does.</summary>
     [Fact]
     public async Task Push_without_hooks_is_disabled_when_the_read_after_the_refusal_finds_nothing_to_push()
@@ -302,7 +347,7 @@ public sealed class PushPanelTests : IDisposable
     [Theory]
     [InlineData(PushRefusal.NothingToPush, null, "There's nothing to push: the remote has this branch as it is.", "")]
     [InlineData(PushRefusal.BranchMoved, null, "The branch moved since you looked. Check it, then push again.", "")]
-    [InlineData(PushRefusal.HooksChanged, null, "Nothing was pushed: the repository's hooks changed since this thread started. Saffron won't run them. Look at what changed, then start a new thread or push from a terminal, where they run.", "")]
+    [InlineData(PushRefusal.HooksChanged, null, "Nothing was pushed: the repository's hooks changed since this thread started. Saffron won't run them. Git's settings have a hook too, which Saffron can't leave out, so you can't push without hooks here. Look at what changed, then start a new thread or push from a terminal, where they run.", "")]
     [InlineData(PushRefusal.ProgramLeftOut, "cannot run ssh", "Nothing was pushed: git couldn't find a program it runs. Install it outside the project, or give the full path of one that is outside in your git settings.", "cannot run ssh")]
     [InlineData(PushRefusal.ConfigurationInTree, null, "Nothing was pushed: an agent could change your git settings. Move the settings file, or the file it includes, out of this project, or push from a terminal. If it is outside already, or this project is your home folder, open Why.", "")]
     [InlineData(PushRefusal.DestinationChanged, null, "Where this branch goes changed as Saffron was about to push. Nothing was pushed. Check it, then push again.", "")]

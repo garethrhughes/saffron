@@ -16,6 +16,12 @@ internal static class LaidOut
     public const double CharacterWidth = 7;
     public const double LineHeight = 16;
 
+    /// <summary>What a line has over its letters, and under them: as in GTK, a point just beside a letter is still in its line.</summary>
+    public const double LineGap = 2;
+
+    /// <summary>One in a smaller font than the rest of its line, as code in a sentence: its place is lower, and not as high.</summary>
+    public const char SmallLetter = 'ₓ';
+
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Layout, List<View>> Orders = [];
 
     /// <summary>Gives every element under <paramref name="root"/>, and the root, a stand-in handler.</summary>
@@ -219,7 +225,8 @@ internal static class LaidOut
             {
                 List<(int Start, int Length)> letters = LettersOf((Label)VirtualView!);
                 int line = letters.FindLastIndex(one => one.Start <= asked.Letter);
-                asked.Place = new TextPartBox((asked.Letter - letters[line].Start) * CharacterWidth, line * LineHeight, 1, LineHeight);
+                double smaller = TextOf((Label)VirtualView!).ElementAtOrDefault(asked.Letter) == SmallLetter ? LineGap : 0;
+                asked.Place = new TextPartBox((asked.Letter - letters[line].Start) * CharacterWidth, (line * LineHeight) + LineGap + smaller, 1, LineHeight - (2 * LineGap) - (1.5 * smaller));
             }
 
             if (command == TextPartBoxesRequest.Command && args is TextPartBoxesRequest boxes)

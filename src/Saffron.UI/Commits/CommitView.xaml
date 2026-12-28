@@ -203,6 +203,9 @@
                             <!-- DQ-205, DQ-210 (CommitPanel, "Everything is committed"): what was done, oldest first. It stays when something changes again. -->
                             <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.SectionGap}" IsVisible="{Binding ShowsBranchList}" d:DesignId.Id="div:this branch">
                                 <Label Text="{x:Static m:CommitSentences.ThisBranch}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+                                <!-- DQ-445: the thread has a row for each. -->
+                                <Label d:DesignId.Id="span:earlier commits" Text="{Binding EarlierCommitsText}" IsVisible="{Binding ShowsEarlierCommits}" Margin="{x:Static d:Metrics+StatusLine.UnderWords}"
+                                       Style="{StaticResource Text.RefusalWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
                                 <c:StatusLine d:DesignId.Id="div:committed" Mark="Done" Runs="{Binding CommittedRuns}" />
                                 <c:StatusLine d:DesignId.Id="div:pushed" Mark="Done" Runs="{Binding PushedRuns}" />
                                 <!-- Feature 0036 (DQ-254, DQ-255): the pull request opened or found, its link, opened through the engine (AC-14). -->

@@ -403,12 +403,12 @@ public enum ToolOutcome { Succeeded, Failed, Denied }
 /// <param name="InputJson">The call's whole input as the runtime gave it.</param>
 public sealed record ToolCallStarted(string CallId, string Name, ToolEffect Effect, string Target, string InputJson, ToolVerdict Verdict) : ProviderEvent
 {
-    /// <summary>For a search with a filter, where that is in <paramref name="Target"/>; null for any other call.</summary>
+    /// <summary>For a search, where its filter is in <paramref name="Target"/>, or its end without one; null for any other call, whose target is a path or words.</summary>
     public SearchFilter? Filter { get; init; }
 }
 
 /// <summary>Where in a search's target its filter is (feature 0047, DQ-276).</summary>
-/// <param name="At">Where " in " before it begins.</param>
+/// <param name="At">Where " in " before it begins; the target's length without a filter.</param>
 /// <param name="Added">How many characters at the target's end the adapter put there itself, to leave git folders out (ADR 0081); 0 for none.</param>
 public sealed record SearchFilter(int At, int Added);
 

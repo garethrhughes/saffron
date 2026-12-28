@@ -188,6 +188,9 @@ public sealed record CommitState(
     /// <summary>Where a push of the thread's branch would go, and whether there is anything to push (feature 0035, AC-5 and AC-10).</summary>
     public PushFacts Push { get; init; } = PushFacts.None;
 
+    /// <summary>How many commits the thread made before <see cref="LastCommit"/> (DQ-445).</summary>
+    public int EarlierCommits { get; init; }
+
     /// <summary>The thread's last push sent the commit the branch is at, and the user pressed "Push without hooks" for it (ADR 0075, amendment 8).</summary>
     public bool PushedWithoutHooks { get; init; }
 
@@ -368,8 +371,11 @@ public enum CommitRefusal
     /// <summary>The hooks folder inside the work tree differs from when the thread started, so its hooks are not run.</summary>
     HooksChanged,
 
-    /// <summary>Asked to leave changed hooks out, and they are as they were when the thread started: nothing was done.</summary>
+    /// <summary>Asked to leave changed hooks out, and there is no changed hook any more: nothing was done.</summary>
     HooksNotChanged,
+
+    /// <summary>Asked to leave changed hooks out, and the project's answer about hooks is another by now: nothing was done.</summary>
+    HooksAnswerChanged,
 
     /// <summary>The user's hooks would run and the project's answer has not been given: ask, then commit again.</summary>
     HooksNotAnswered,
@@ -628,8 +634,11 @@ public enum PushRefusal
     /// <summary>The hooks folder inside the work tree differs from when the thread started, so its hooks are not run.</summary>
     HooksChanged,
 
-    /// <summary>Asked to leave changed hooks out, and they are as they were when the thread started: nothing was done.</summary>
+    /// <summary>Asked to leave changed hooks out, and there is no changed hook any more: nothing was done.</summary>
     HooksNotChanged,
+
+    /// <summary>Asked to leave changed hooks out, and the project's answer about hooks is another by now: nothing was done.</summary>
+    HooksAnswerChanged,
 
     GitUnavailable,
 

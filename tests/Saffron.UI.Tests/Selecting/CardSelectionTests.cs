@@ -257,6 +257,20 @@ public sealed class CardSelectionTests : IDisposable
         thread.Key(KeyModifiers.None, KeyNames.Menu).ShouldBeFalse("nothing is selected, and a card has no entries of its own");
         thread.Key(KeyModifiers.Shift, KeyNames.F10).ShouldBeFalse();
         thread.Key(KeyModifiers.Primary, "C").ShouldBeFalse();
+
+        // Feature 0047, H-S22: with nothing selected, on each of its buttons and on its own words.
+        foreach (VisualElement on in ButtonsOf(thread, 1).Cast<VisualElement>().Concat(((IDrawsSelection)thread.ViewOf(1)).Texts.Select(static text => text.Label)))
+        {
+            KeyboardFocus.IsInPlatform = view => ReferenceEquals(view, on) || ReferenceEquals(view, thread.List) || ReferenceEquals(view, thread.ViewOf(1));
+            foreach (string key in new[] { KeyboardStop.Right, KeyboardStop.Down, KeyboardStop.End, KeyboardStop.Left, KeyboardStop.Up })
+            {
+                thread.Key(KeyModifiers.Shift, key).ShouldBeFalse(key);
+            }
+
+            (thread.Selection.Exists, thread.List.IsSelecting).ShouldBe((false, false));
+        }
+
+        KeyboardFocus.IsInPlatform = view => ReferenceEquals(view, button) || ReferenceEquals(view, thread.List) || ReferenceEquals(view, thread.ViewOf(1));
         thread.Key(KeyModifiers.Primary, "A").ShouldBeTrue();
         await thread.Harness.Ui.Until(() => thread.Said.Count > 0);
         (await thread.CopyAsync()).ShouldStartWith("before\n\n" + thread.Selection.TextOf(thread.Row(1))!.Parts[0].Text);
@@ -284,7 +298,7 @@ public sealed class CardSelectionTests : IDisposable
         TranscriptRow before = thread.Row(1);
         await thread.DragAsync(thread.PointOf(0, 2), thread.PointOf(1, 4, CardTexts.PlainInput));
         string copied = await thread.CopyAsync();
-        copied.ShouldEndWith("\n\n{\"q\"");
+        copied.ShouldEndWith("\n\nInput\n{\"q\"");
 
         thread.Apply(new ApprovalChanged(Connection(50) with { MoreWaiting = 1 }));
 

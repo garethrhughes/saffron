@@ -356,11 +356,31 @@ public sealed class FolderPolicyTests
     }
 
     [Theory]
-    [InlineData("Grep", """{"pattern":"x in * !.git"}""")]
     [InlineData("Glob", """{"pattern":"**/* !.git"}""")]
+    [InlineData("Glob", """{"pattern":"**/*.cs","glob":"*.cs","path":"src"}""")]
+    public void A_pattern_without_a_filter_is_known_for_one_so_that_its_start_is_kept(string name, string given)
+    {
+        string target = FolderToolPolicy.Target(given, Checkout);
+
+        FolderToolPolicy.FilterIn(name, given, FolderToolPolicy.Narrowed(name, given), target).ShouldBe(new SearchFilter(target.Length, 0));
+    }
+
+    [Fact]
+    public void A_filter_too_long_to_be_shown_whole_is_none()
+    {
+        string given = $$"""{"pattern":"x","glob":"{{new string('p', 300)}}"}""";
+
+        FolderToolPolicy.FilterIn("Grep", given, given, FolderToolPolicy.Target(given, Checkout)).ShouldBe(new SearchFilter(200, 0));
+    }
+
+    [Theory]
     [InlineData("Read", """{"file_path":"a !.git"}""")]
-    public void A_call_without_a_filter_has_no_place_for_one(string name, string given) =>
-        FolderToolPolicy.FilterIn(name, given, FolderToolPolicy.Narrowed(name, given), FolderToolPolicy.Target(given, Checkout)).ShouldBeNull();
+    [InlineData("Read", """{"pattern":"x"}""")]
+    [InlineData("Grep", """{"path":"src"}""")]
+    [InlineData("Glob", """{"file_path":"src/a","pattern":"x"}""")]
+    [InlineData("Glob", "not json")]
+    public void Any_other_call_has_a_path_or_words(string name, string given) =>
+        FolderToolPolicy.FilterIn(name, given, given, FolderToolPolicy.Target(given, Checkout)).ShouldBeNull();
 
     [Fact]
     public void A_long_pattern_is_cut_in_the_row_and_the_filter_is_shown_whole()

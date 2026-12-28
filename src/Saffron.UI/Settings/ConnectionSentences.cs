@@ -608,8 +608,11 @@ public static class ConnectionSentences
     /// <summary>After the heading of a project's file.</summary>
     public static string OfTheProject(string project) => $"from the project {project}";
 
+    /// <summary>DQ-412: over a project's connections, before its name.</summary>
+    public const string ProjectWord = "Project";
+
     /// <summary>"Project · website", over what is a project's in a list; without its name when nobody knows it any more.</summary>
-    public static string ProjectHeading(string? name) => name is null ? "A project" : $"Project · {name}";
+    public static string ProjectHeading(string? name) => name is null ? "A project" : $"{ProjectWord} · {name}";
 
     /// <summary>A connection as every control and message names it: a project's says whose it is (AC-22).</summary>
     public static string Called(ConnectionRef connection, string? projectName)

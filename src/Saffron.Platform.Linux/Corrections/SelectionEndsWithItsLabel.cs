@@ -76,7 +76,8 @@ public static unsafe partial class SelectionEndsWithItsLabel
     }
 
     /// <summary>Has <paramref name="label"/> draw these letters as selected; null for none.</summary>
-    public static void Show(Gtk.Label label, TextPart? letters)
+    /// <param name="of">Says which labels stand in one line with it: the ground is as high as the highest of them.</param>
+    public static void Show(Gtk.Label label, TextPart? letters, IPartOfSelection? of = null)
     {
         nint native = label.Handle.DangerousGetHandle();
         bool had = Labels.TryGetValue(native, out Selected? selected);
@@ -100,7 +101,8 @@ public static unsafe partial class SelectionEndsWithItsLabel
             g_object_weak_ref(native, Gone, 0);
         }
 
-        if (selected!.Letters != part)
+        selected!.Of = of is null ? null : new WeakReference<IPartOfSelection>(of);
+        if (selected.Letters != part)
         {
             selected.Letters = part;
             gtk_widget_queue_draw(native);
@@ -150,7 +152,55 @@ public static unsafe partial class SelectionEndsWithItsLabel
     {
         nint native = label.Handle.DangerousGetHandle();
         gtk_label_get_layout_offsets(native, out int left, out int top);
-        return [.. LinesOf(gtk_label_get_layout(native), letters).SelectMany(line => line.Ranges.Select(range => new TextPartBox(left + range.From, top + line.Top, range.To - range.From, line.Bottom - line.Top)))];
+        List<Line> lines = LinesOf(gtk_label_get_layout(native), letters);
+        (float Top, float Bottom)? all = Labels.TryGetValue(native, out Selected? selected) ? HeightOfItsLine(native, top, lines, selected) : null;
+        return
+        [
+            .. lines.SelectMany(line =>
+            {
+                (float from, float to) = all ?? (line.Top, line.Bottom);
+                return line.Ranges.Select(range => new TextPartBox(left + range.From, top + from, range.To - range.From, to - from));
+            }),
+        ];
+    }
+
+    // From the top of the highest line of text beside the label's own, to the bottom of it, in the label's layout; null when that has several lines, or nothing beside it is higher.
+    // Asked for as it is drawn: only then is each where it stays.
+    private static (float Top, float Bottom)? HeightOfItsLine(nint label, int offset, List<Line> lines, Selected selected)
+    {
+        if (lines is not [Line own] || selected.Of?.TryGetTarget(out IPartOfSelection? of) != true || of is null)
+        {
+            return null;
+        }
+
+        (float Top, float Bottom)? highest = null;
+        float most = own.Bottom - own.Top;
+        foreach (IPartOfSelection other in of.InItsLine)
+        {
+            if ((other as Microsoft.Maui.IView)?.Handler?.PlatformView is not Gtk.Label { Handle: { IsInvalid: false } handle })
+            {
+                continue;
+            }
+
+            nint beside = handle.DangerousGetHandle();
+            nint layout = beside == label || gtk_widget_is_visible(beside) == 0 ? 0 : gtk_label_get_layout(beside);
+            if (layout == 0 || pango_layout_get_line_count(layout) != 1)
+            {
+                continue;
+            }
+
+            Line line = LinesOf(layout, default)[0];
+            gtk_label_get_layout_offsets(beside, out _, out int top);
+            Point from = new() { Y = top };
+            Point to;
+            if (line.Bottom - line.Top > most && gtk_widget_compute_point(beside, label, &from, &to) != 0)
+            {
+                most = line.Bottom - line.Top;
+                highest = (to.Y - offset + line.Top, to.Y - offset + line.Bottom);
+            }
+        }
+
+        return highest;
     }
 
     private static nuint Register()
@@ -222,11 +272,13 @@ public static unsafe partial class SelectionEndsWithItsLabel
         gtk_snapshot_save(snapshot);
         gtk_snapshot_translate(snapshot, &corner);
         Rgba ground = _ground;
+        (float Top, float Bottom)? all = HeightOfItsLine(label, top, lines, selected);
         foreach (Line line in lines)
         {
+            (float over, float under) = all ?? (line.Top, line.Bottom);
             foreach ((float from, float to) in line.Ranges)
             {
-                Rect box = new() { X = from, Y = line.Top, Width = to - from, Height = line.Bottom - line.Top };
+                Rect box = new() { X = from, Y = over, Width = to - from, Height = under - over };
                 gtk_snapshot_append_color(snapshot, &ground, &box);
             }
         }
@@ -380,6 +432,9 @@ public static unsafe partial class SelectionEndsWithItsLabel
 
         public TextPart Letters { get; set; }
 
+        // Weak: Labels is there as long as the app is.
+        public WeakReference<IPartOfSelection>? Of { get; set; }
+
         public nint InOneInk(nint layout)
         {
             uint serial = pango_layout_get_serial(layout);
@@ -496,6 +551,12 @@ public static unsafe partial class SelectionEndsWithItsLabel
     private static partial void gtk_widget_queue_draw(nint self);
 
     [LibraryImport(Gtk4)]
+    private static partial int gtk_widget_is_visible(nint self);
+
+    [LibraryImport(Gtk4)]
+    private static partial int gtk_widget_compute_point(nint self, nint target, Point* point, Point* found);
+
+    [LibraryImport(Gtk4)]
     private static partial void gtk_widget_get_color(nint self, Rgba* colour);
 
     [LibraryImport(Gtk4)]
@@ -548,6 +609,9 @@ public static unsafe partial class SelectionEndsWithItsLabel
 
     [LibraryImport(PangoLibrary)]
     private static partial nint pango_layout_get_text(nint layout);
+
+    [LibraryImport(PangoLibrary)]
+    private static partial int pango_layout_get_line_count(nint layout);
 
     [LibraryImport(PangoLibrary)]
     private static partial uint pango_layout_get_serial(nint layout);

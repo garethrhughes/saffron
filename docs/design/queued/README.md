@@ -6,8 +6,4 @@ until their round of [feature 0047](../../features/0047-the-2026-12-27-design-an
 
 The round's first commit moves its files to the same path under `docs/design/` and deletes its folder here.
 
-Rounds B, C and F have moved theirs, and rounds D, E and G have none here.
-
-| Folder | Files | Why they wait |
-|---|---|---|
-| `round-h/` | `WsTerminal`, `RunView` | Their references change: the drawer's controls are 24 high and its foot has no "shell: fish" (DQ-451, DQ-455); "skipped, branch not taken" (DQ-480). The app draws these already |
+Rounds B, C, F and H have moved theirs, and rounds D, E and G had none here. Nothing waits now.

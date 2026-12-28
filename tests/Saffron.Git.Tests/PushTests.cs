@@ -481,6 +481,28 @@ public sealed class PushTests : IDisposable
 
     // ADR 0075, amendment 8 (issue #72): "Push without hooks".
 
+    /// <summary>H-S7, for a push.</summary>
+    [Theory]
+    [InlineData("--global")]
+    [InlineData("--local")]
+    public async Task Changed_hooks_beside_one_in_the_configuration_are_refused_without_an_offer(string where)
+    {
+        string repository = _sandbox.Repository();
+        _sandbox.Git(repository, "remote", "add", "origin", Bare("origin"));
+        _sandbox.Git(repository, "config", "core.hooksPath", ".githooks");
+        GitTool tool = await _sandbox.ToolAsync();
+        HooksFacts started = await tool.ReadHooksAsync(Checkout(repository), Token);
+        _sandbox.MarkerScript("planted-hook", Path.Combine(repository, ".githooks", "pre-push"));
+        _sandbox.MarkerScript("configured", _sandbox.Combine("configured-hook"));
+        _sandbox.Git(repository, "config", where, "hook.mark.command", _sandbox.Combine("configured-hook"));
+        _sandbox.Git(repository, "config", where, "hook.mark.event", "pre-push");
+
+        GitPushOutcome outcome = await tool.PushAsync(Checkout(repository), await DestinationAsync(tool, Checkout(repository)), new PushOptions(RunHooks: true, started.Fingerprint), Token);
+
+        outcome.ShouldBe(new GitPushRefused(PushCodes.HooksChanged, Reason: null));
+        _sandbox.MarkersLeft().ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

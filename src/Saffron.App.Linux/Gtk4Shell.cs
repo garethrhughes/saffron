@@ -91,7 +91,7 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         }
 
         keyboard.IsWindowsInTerminal = static chord => ShellKeys.IsSaffrons(chord);
-        FocusStaysWithWhatIsGone.Follow(window); // feature 0047: Tab passed by what was beside a row that went
+        FocusStaysWithWhatIsGone.Follow(window, KeyboardFocus.HasMoved); // feature 0047: Tab passed by what was beside a row that went
         keyboard.Attach(window);
         folders.Attach(window, page.Dispatcher);
 
@@ -359,6 +359,7 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
             && (focused.Handle.DangerousGetHandle() == widget.Handle.DangerousGetHandle() || focused.IsAncestor(widget));
         KeyboardFocus.HolderInPlatform = window.GetFocus;
         KeyboardFocus.LeaveInPlatform = () => window.SetFocus(null);
+        KeyboardFocus.MoveFromInPlatform = (view, isBack) => view.Handler?.PlatformView is Gtk.Widget widget && TabBeginsAtTheFirstStop.MoveFrom(window, widget, isBack);
         KeyboardFocus.KeepOutInPlatform = (view, isOut) => KeyboardIsKeptOut.Set(window, view.Handler?.PlatformView as Gtk.Widget, isOut);
         KeyboardRing ring = new(window);
         KeyboardFocus.IsShownInPlatform = () => ring.IsShown;

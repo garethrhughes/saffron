@@ -25,7 +25,8 @@ public sealed class CommitRefusalsTests
             "Nothing was committed: an agent could change your git settings. |  | Move the settings file, or the file it includes, out of this project, or commit from a terminal. If it is outside already, or this project is your home folder, open Why. | The file is in this project's folder, or is named in a way Saffron can't follow, such as ~name/. If it is outside, write its path in full. If the project is your home folder, open a folder inside it that has its own repository. If ~/.gitconfig is a link into the project, make it a real file outside. | danger");
         Parts(CommitRefusals.Of(new CommitRefused(CommitRefusal.HooksChanged) { OffersWithoutHooks = true })).ShouldBe(
             "Nothing was committed: the repository's hooks changed since this thread started. |  | Saffron won't run them. Commit without hooks leaves out every hook, your own checks too, and doesn't push. Or look at what changed, then start a new thread or commit from a terminal, where they run. |  | danger");
-        CommitRefusals.Of(new CommitRefused(CommitRefusal.HooksChanged)).DoText.ShouldBe("Saffron won't run them. Look at what changed, then start a new thread or commit from a terminal, where they run.");
+        Parts(CommitRefusals.Of(new CommitRefused(CommitRefusal.HooksChanged))).ShouldBe(
+            "Nothing was committed: the repository's hooks changed since this thread started. |  | Saffron won't run them. Git's settings have a hook too, which Saffron can't leave out, so you can't commit without hooks here. Look at what changed, then start a new thread or commit from a terminal, where they run. |  | danger");
     }
 
     [Theory]
@@ -47,12 +48,26 @@ public sealed class CommitRefusalsTests
             .ShouldBe("Move the settings file, or the file it includes, out of this project, or push from a terminal. If it is outside already, or this project is your home folder, open Why.");
         CommitRefusals.Of(new PushRefused(PushRefusal.HooksChanged) { OffersWithoutHooks = true }).Line
             .ShouldBe("Nothing was pushed: the repository's hooks changed since this thread started. Saffron won't run them. Push without hooks leaves out every hook, your own checks too, and opens no pull request. If this repository uses Git LFS, its large files aren't uploaded: only their pointers are sent. Or look at what changed, then start a new thread or push from a terminal, where they run.");
-        CommitRefusals.Of(new PushRefused(PushRefusal.HooksChanged)).DoText
-            .ShouldBe("Saffron won't run them. Look at what changed, then start a new thread or push from a terminal, where they run.");
+        Parts(CommitRefusals.Of(new PushRefused(PushRefusal.HooksChanged))).ShouldBe(
+            "Nothing was pushed: the repository's hooks changed since this thread started. |  | Saffron won't run them. Git's settings have a hook too, which Saffron can't leave out, so you can't push without hooks here. Look at what changed, then start a new thread or push from a terminal, where they run. |  | danger");
         Parts(CommitRefusals.Of(new PushRefused(PushRefusal.LfsAddressChanged) { LfsHost = "lfs.example.org" })).ShouldBe(
             "Nothing was pushed: where large files go changed since this thread started. |  | They would go to lfs.example.org. If that is right, push from a terminal. If not, undo the change to .lfsconfig. |  | warn");
         Parts(CommitRefusals.Of(new PushRefused(PushRefusal.LfsAddressChanged))).ShouldBe(
             "Nothing was pushed: Saffron can't read where large files would go. |  | It can't compare the address in .lfsconfig with this thread's start. If it is right, push from a terminal. If not, undo any change to .lfsconfig. |  | warn");
+    }
+
+    /// <summary>DQ-441 in infosec's words (H-S8, H-S10): the two causes apart, and the button that is there.</summary>
+    [Fact]
+    public void Nothing_to_leave_out_says_which_of_the_two_causes_it_was_and_names_the_button()
+    {
+        Parts(CommitRefusals.Of(new CommitRefused(CommitRefusal.HooksNotChanged), "Commit")).ShouldBe(
+            "Nothing was committed yet: there is no changed hook to leave out any more. |  | Press Commit again. Any git hooks will run. |  | warn");
+        Parts(CommitRefusals.Of(new CommitRefused(CommitRefusal.HooksAnswerChanged), "Commit without review")).ShouldBe(
+            "Nothing was committed yet: this project's answer about git hooks changed. |  | Press Commit without review again. It goes by the answer as it is now. |  | warn");
+        Parts(CommitRefusals.Of(new PushRefused(PushRefusal.HooksNotChanged), "Push")).ShouldBe(
+            "Nothing was pushed yet: there is no changed hook to leave out any more. |  | Press Push again. Any git hooks will run. |  | warn");
+        Parts(CommitRefusals.Of(new PushRefused(PushRefusal.HooksAnswerChanged), "Push and open PR")).ShouldBe(
+            "Nothing was pushed yet: this project's answer about git hooks changed. |  | Press Push and open PR again. It goes by the answer as it is now. |  | warn");
     }
 
     [Fact]

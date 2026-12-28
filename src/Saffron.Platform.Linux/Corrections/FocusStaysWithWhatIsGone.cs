@@ -9,7 +9,8 @@ namespace Saffron.Platform.Linux.Corrections;
 public static class FocusStaysWithWhatIsGone
 {
     /// <summary>Starts with <paramref name="window"/>. Call once, on the UI thread.</summary>
-    public static void Follow(Gtk.Window window)
+    /// <param name="moved">Told each time the keyboard has gone elsewhere, or to nothing.</param>
+    public static void Follow(Gtk.Window window, Action? moved = null)
     {
         ArgumentNullException.ThrowIfNull(window);
         List<Gtk.Widget> above = [];
@@ -34,6 +35,8 @@ public static class FocusStaysWithWhatIsGone
             {
                 above.Add(parent);
             }
+
+            moved?.Invoke();
         };
     }
 }

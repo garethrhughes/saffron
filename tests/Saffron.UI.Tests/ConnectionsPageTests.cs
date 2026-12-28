@@ -83,7 +83,7 @@ public sealed class ConnectionsPageTests : IDisposable
         await ShowAsync(Row(state: state));
 
         ConnectionListRow row = _ui.Run(() => _page.Groups.Single().Rows.Single());
-        (row.Name, row.State, row.Mark, row.HasReason).ShouldBe(("notes", words, mark, false));
+        (row.Name, row.State, row.Mark, row.Line).ShouldBe(("notes", words, mark, words));
         row.AccessibleName.ShouldBe($"notes, {words}, selected");
         (Detail.State, Detail.Mark).ShouldBe((words, mark));
     }
@@ -91,12 +91,27 @@ public sealed class ConnectionsPageTests : IDisposable
     [Fact]
     public async Task One_that_cannot_be_used_says_why_in_the_list_and_on_the_page()
     {
-        await ShowAsync(Row(state: ConnectionRunState.Failed) with { Problem = "Its program wasn't found, or can't be run." });
+        await ShowAsync(Row(state: ConnectionRunState.Failed) with { Problem = "A sentence only its page has.", ShortProblem = "its program wasn't found, or can't be run" });
+
+        // DQ-413, H-S19: the state first, and nothing of the sentence; whole in the tooltip and for a screen reader.
+        const string line = "Can't be used: its program wasn't found, or can't be run";
+        ConnectionListRow row = _ui.Run(() => _page.Groups.Single().Rows.Single());
+        (row.State, row.Line, row.Tooltip, row.Mark).ShouldBe(("Can't be used", line, line, StatusMarkKind.Stopped));
+        row.AccessibleName.ShouldBe($"notes, {line}, selected");
+        Detail.Reason.ShouldBe("A sentence only its page has.");
+    }
+
+    /// <summary>DQ-413: a reason that only repeats the state is left out.</summary>
+    [Theory]
+    [InlineData(ConnectionRunState.NeedsAnswer, false, "Needs your answer: why")]
+    [InlineData(ConnectionRunState.NeedsValue, false, "Needs a value")]
+    [InlineData(ConnectionRunState.Failed, true, "Sign in needed")]
+    public async Task A_reason_stands_after_the_state_unless_it_only_repeats_it(ConnectionRunState state, bool needsSignIn, string line)
+    {
+        await ShowAsync(Row(state: state) with { Problem = "Why.", ShortProblem = "why", SignIn = needsSignIn ? new ConnectionSignInRow(ConnectionSignInState.Needed) : null });
 
         ConnectionListRow row = _ui.Run(() => _page.Groups.Single().Rows.Single());
-        (row.State, row.Reason, row.HasReason, row.Mark).ShouldBe(("Can't be used", "Its program wasn't found, or can't be run.", true, StatusMarkKind.Stopped));
-        row.AccessibleName.ShouldEndWith("Its program wasn't found, or can't be run.");
-        Detail.Reason.ShouldBe("Its program wasn't found, or can't be run.");
+        (row.Line, row.Tooltip).ShouldBe((line, line == row.State ? string.Empty : line));
     }
 
     [Fact]

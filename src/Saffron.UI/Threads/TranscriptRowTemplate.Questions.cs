@@ -130,7 +130,40 @@ public sealed partial class TranscriptRowTemplate
 
         public override IEnumerable<ISelectionBox> Boxes => _saidPart.IsVisible ? [_said] : [];
 
-        public void InView((double Top, double Bottom) view, bool scrolled, bool settling) => _watch.InView(view, scrolled, settling);
+        public void InView((double Top, double Bottom) view, bool scrolled, bool settling)
+        {
+            FitWhatItSaid(view.Bottom - view.Top);
+            _watch.InView(view, scrolled, settling);
+        }
+
+        /// <summary>
+        /// What a blocked agent said is as high as the window lets it be, and no higher than what the thread's view has left beside the rest of the card (feature 0047, DQ-479;
+        /// infosec H-S16 to H-S18): Saffron's sentence and the buttons are in view with it. The buttons move when that changes, so the card's wait begins again.
+        /// </summary>
+        private void FitWhatItSaid(double shown)
+        {
+            // Nothing is shown under a dialog, and nothing is known before the first layout.
+            if (!_saidPart.IsVisible || shown <= 0 || Height <= 0 || _said.Pane.Height <= 0 || _row is not { } row)
+            {
+                return;
+            }
+
+            VisualElement window = this;
+            while (window.Parent is VisualElement parent)
+            {
+                window = parent;
+            }
+
+            double most = window.Height >= Metrics.QuestionCard.HighWindow ? Metrics.QuestionCard.SaidMostInAHighWindow : Metrics.QuestionCard.SaidMostHeight;
+            double left = Math.Floor(shown - (Height - _said.Pane.Height));
+            most = Math.Max(Metrics.QuestionCard.SaidLeastHeight, Math.Min(most, left));
+            if (most != _said.MostHeight)
+            {
+                _said.MostHeight = most;
+                row.Restart();
+                row.HeightChanged?.Invoke();
+            }
+        }
 
         protected override void OnBindingContextChanged()
         {

@@ -27,6 +27,7 @@ public sealed class ShellPane : ContentView
     private readonly Label _where = Word(TextStyles.Hint);
     private readonly ShellNoticeView _notice;
     private readonly ShellNoticeView _lost;
+    private readonly ShellNoticeView _cut;
     private readonly BoxView _accent = new() { HeightRequest = Metrics.Terminal.SplitAccent, VerticalOptions = LayoutOptions.Start, InputTransparent = true, IsVisible = false };
     private readonly ContentButton _jump = JumpToEndButton.Create();
     private ShellsViewModel? _shells;
@@ -59,9 +60,10 @@ public sealed class ShellPane : ContentView
 
         // It stays while it is true: closing the tab is the way out.
         _lost = new ShellNoticeView(() => FocusBar());
+        _cut = new ShellNoticeView(() => FocusBar(), dismiss: () => Tab?.DismissCut());
         _grid.Add(_under, 0, 2);
         _grid.Add(_bar);
-        _grid.Add(new VerticalStackLayout { Children = { _lost, _notice } }, 0, 1);
+        _grid.Add(new VerticalStackLayout { Children = { _lost, _cut, _notice } }, 0, 1);
         _grid.Add(_accent);
         _jump.IsVisible = false;
         _jump.AcceptsPointerPress = () =>
@@ -118,6 +120,7 @@ public sealed class ShellPane : ContentView
         if (tab is null || shells?.Screens is not { } screens)
         {
             _lost.Show(null);
+            _cut.Show(null);
             return;
         }
 
@@ -147,6 +150,7 @@ public sealed class ShellPane : ContentView
         SemanticProperties.SetDescription(terminal, tab.AccessibleName);
         DesignId.SetId(terminal, "pre:shell");
         ShowWords(tab);
+        ShowCut(tab);
         _under.Add(terminal);
         (terminal.Screens, terminal.Shell) = (screens, tab.Id);
     }
@@ -234,6 +238,20 @@ public sealed class ShellPane : ContentView
         else if (args.PropertyName == nameof(ShellTabItem.IsLost) && tab.IsLost)
         {
             ScreenReader.Announce(ShellSentences.Lost);
+        }
+        else if (args.PropertyName == nameof(ShellTabItem.SaysCut))
+        {
+            ShowCut(tab);
+        }
+    }
+
+    private void ShowCut(ShellTabItem tab)
+    {
+        _cut.Show(tab.SaysCut ? new ShellNotice(ShellSentences.ScrollbackCut, warns: false) : null);
+        if (tab is { SaysCut: true, Cut.IsSaid: false })
+        {
+            tab.Cut.IsSaid = true;
+            ScreenReader.Announce(ShellSentences.ScrollbackCut);
         }
     }
 

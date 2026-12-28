@@ -62,7 +62,7 @@ internal sealed partial class ThreadEngine : ICommitService
         PushDestinationRead? destination = null;
         if (looked.Unavailable != CommitUnavailable.None)
         {
-            state = CommitState.Without(thread, looked.Unavailable, looked.History?.LastCommit);
+            state = CommitState.Without(thread, looked.Unavailable, looked.History?.LastCommit) with { EarlierCommits = looked.History?.EarlierCommits ?? 0 };
         }
         else
         {
@@ -230,7 +230,7 @@ internal sealed partial class ThreadEngine : ICommitService
             if (request.WithoutHooks && state.Hooks != HooksAnswer.Run)
             {
                 // The project's answer changed since the refusal: nothing is left out that was not refused.
-                return Refused(CommitRefusal.HooksNotChanged);
+                return Refused(CommitRefusal.HooksAnswerChanged);
             }
 
             CommitOptions options = new(RunHooks: state.Hooks == HooksAnswer.Run, prepared.HooksBaseline)
@@ -366,6 +366,9 @@ internal sealed partial class ThreadEngine : ICommitService
 
         /// <summary>The commit the thread's last push sent, when the user pressed "Push without hooks" for it; null otherwise.</summary>
         public string? PushedWithoutHooks { get; init; }
+
+        /// <summary>The thread's commits before its last.</summary>
+        public int EarlierCommits { get; init; }
     }
 
     private static bool Working(ThreadEntry entry)
@@ -424,7 +427,7 @@ internal sealed partial class ThreadEngine : ICommitService
 
         // The events again, behind the gate: the snapshot the last turn owed is written now.
         CommitHistory history = await ReadCommitHistoryAsync(entry, cancellationToken).ConfigureAwait(false);
-        CommitState Without(CommitUnavailable why) => CommitState.Without(new ThreadId(entry.Id), why, history.LastCommit);
+        CommitState Without(CommitUnavailable why) => CommitState.Without(new ThreadId(entry.Id), why, history.LastCommit) with { EarlierCommits = history.EarlierCommits };
         if (rows.Length == 0)
         {
             return new Prepared(Without(CommitUnavailable.NothingRecorded), [], []);
@@ -495,6 +498,7 @@ internal sealed partial class ThreadEngine : ICommitService
             TouchesHooksOrAttributes = paths.Any(path => TouchesHooksOrAttributes(path.Span, hooks.InsideTree)),
             TouchesProjectCommands = paths.Any(path => IsProjectCommandsFile(path.Span, place)),
             Push = push,
+            EarlierCommits = history.EarlierCommits,
             PushedWithoutHooks = history.PushedWithoutHooks is { } sent && string.Equals(sent, push.Commit, StringComparison.Ordinal),
             PushOn = pushOn,
         };
@@ -578,6 +582,7 @@ internal sealed partial class ThreadEngine : ICommitService
         bool ranBefore = false;
         SessionInputs inputs = new(FreshSteps(entry));
         string? pushedWithoutHooks = null;
+        int commits = 0;
         long after = 0;
         while (true)
         {
@@ -618,6 +623,7 @@ internal sealed partial class ThreadEngine : ICommitService
                         break;
                     case EventKinds.CommitMade:
                         lastCommit = stored;
+                        commits++;
                         break;
                     case EventKinds.BranchPushed:
                         pushedWithoutHooks = ReadPayload(stored.PayloadJson, EventJson.Default.BranchPushedPayload) is { WithoutHooks: true } pushed ? pushed.Commit : null;
@@ -649,6 +655,7 @@ internal sealed partial class ThreadEngine : ICommitService
         {
             LastCommitSeq = lastCommit?.Seq ?? 0,
             PushedWithoutHooks = pushedWithoutHooks,
+            EarlierCommits = Math.Max(0, commits - 1),
         };
     }
 

@@ -427,12 +427,18 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(ShowsActivityDot), nameof(IsQueued))]
     public partial ThreadState State { get; private set; }
 
+    private bool _stoppedByUser;
+
+    /// <summary>The header's word is no warning: the thread waits for a slot (DQ-264), or the user stopped it (DQ-433).</summary>
+    [ObservableProperty]
+    public partial bool IsActivityCalm { get; private set; }
+
     /// <summary>The thread waits for a free slot (feature 0037, AC-13).</summary>
     public bool IsQueued => State == ThreadState.Queued;
 
     /// <summary>
     /// The header's status while the thread works (ThreadSingle, DQ-17): "Thinking" until a reply's first text or tool
-    /// call, then "Working"; at a publish stop, why the thread needs you (feature 0035, AC-1; DQ-243, provisional); empty in
+    /// call, then "Working"; that the user stopped it (DQ-433); at a publish stop, why the thread needs you (feature 0035, AC-1; DQ-243, provisional); empty in
     /// any other state.
     /// </summary>
     [ObservableProperty]
@@ -990,6 +996,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             {
                 ThreadState.NeedsYou when _heldAtPublish => CommitSentences.HeldPublish,
                 ThreadState.Queued => RunSentences.Queued,
+                ThreadState.Stopped when _stoppedByUser => RunSentences.StoppedByYou,
                 _ => string.Empty,
             };
             return;
@@ -1817,7 +1824,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _headerSeen = true;
         bool heldBefore = _heldAtPublish;
         _heldAtPublish = header.State == ThreadState.NeedsYou && (header.Reason == ThreadStateReason.HeldPublish || header.PublishStep is not null);
+        _stoppedByUser = header is { State: ThreadState.Stopped, StoppedByUser: true };
         State = header.State;
+        IsActivityCalm = IsQueued || _stoppedByUser;
         Composer.IsQueued = IsQueued;
         CanPause = header.CanPause;
         if (header.Location.Workspace != WorkspaceKind.Scratchpad && (first || before != header.State || heldBefore != _heldAtPublish))

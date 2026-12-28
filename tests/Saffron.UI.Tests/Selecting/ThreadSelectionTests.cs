@@ -1,6 +1,9 @@
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Windowing;
 using Saffron.UI.Controls;
+using Saffron.UI.Design;
 using Saffron.UI.Selecting;
 using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
@@ -240,6 +243,7 @@ public sealed class ThreadSelectionTests
         await bench.CopyAsync(isMoreThanShown: true);
 
         bench.Selection.Notice.ShouldBe("Copied 3 lines, more than the screen shows.");
+        bench.Selection.NoticeWarns.ShouldBeFalse();
         bench.Said.ShouldBe(["Copied", bench.Selection.Notice]);
         bench.Time.Advance(ThreadSelection.NoticeStays);
         bench.Selection.HasNotice.ShouldBeFalse();
@@ -398,6 +402,7 @@ public sealed class ThreadSelectionTests
         (await bench.CopyAsync(isMoreThanShown: true)).ShouldBeNull();
 
         bench.Selection.Notice.ShouldBe("Couldn't copy. The clipboard is unchanged.");
+        bench.Selection.NoticeWarns.ShouldBeTrue();
         bench.Said.ShouldBe([bench.Selection.Notice]);
         bench.Failures.ShouldBe([nameof(InvalidOperationException)]);
     }
@@ -445,6 +450,7 @@ public sealed class ThreadSelectionTests
         await bench.Selection.TakenAsync();
 
         bench.Selection.Notice.ShouldBe("That is more than 10 million characters, too much to copy. Select less of it.");
+        bench.Selection.NoticeWarns.ShouldBeTrue();
         bench.Said.ShouldBe(["1 word selected", bench.Selection.Notice]);
         (bench.Primary.Taken.Count, bench.Primary.Cleared).ShouldBe((1, 1), "a middle press doesn't paste what was selected before");
 
@@ -570,6 +576,84 @@ public sealed class ThreadSelectionTests
         }
 
         bench.Selection.Exists.ShouldBeFalse();
+    }
+
+    /// <summary>DQ-463: it stays as long as the pointer is on it, and its whole time from when that leaves.</summary>
+    [Fact]
+    public async Task Pointing_at_a_notice_keeps_it()
+    {
+        AgentBlockRow row = Paragraph(1, "a\nb\nc");
+        using SelectionBench bench = new(row);
+        using CopyNoticeShown shown = new(bench);
+        bench.Selection.Select(StartOf(row), EndOf(row));
+        await bench.CopyAsync(isMoreThanShown: true);
+        shown.Look.ShouldBe((true, bench.Selection.Notice, IconPaths.Info));
+
+        bench.Selection.PointAtNotice(true);
+        bench.Time.Advance(ThreadSelection.NoticeStays * 3);
+        shown.Look.IsVisible.ShouldBeTrue();
+
+        bench.Selection.PointAtNotice(false);
+        bench.Time.Advance(ThreadSelection.NoticeStays - TimeSpan.FromSeconds(1));
+        shown.Look.IsVisible.ShouldBeTrue();
+        bench.Time.Advance(TimeSpan.FromSeconds(1));
+        shown.Look.IsVisible.ShouldBeFalse();
+    }
+
+    /// <summary>One that went under the pointer, with another selection, leaves the next one its time.</summary>
+    [Fact]
+    public async Task A_notice_that_went_under_the_pointer_holds_no_other()
+    {
+        AgentBlockRow row = Paragraph(1, "a\nb\nc");
+        using SelectionBench bench = new(row);
+        using CopyNoticeShown shown = new(bench);
+        bench.Selection.Select(StartOf(row), EndOf(row));
+        await bench.CopyAsync(isMoreThanShown: true);
+        bench.Selection.PointAtNotice(true);
+
+        bench.Selection.Select(StartOf(row), At(row, 3));
+        await bench.CopyAsync(isMoreThanShown: true);
+        bench.Time.Advance(ThreadSelection.NoticeStays);
+
+        shown.Look.IsVisible.ShouldBeFalse();
+    }
+
+    /// <summary>DQ-464: the triangle where nothing was copied, and the info mark where all was.</summary>
+    [Fact]
+    public async Task A_notice_of_a_copy_that_failed_has_the_triangle()
+    {
+        AgentBlockRow row = Paragraph(1, "a");
+        using SelectionBench bench = new(row);
+        using CopyNoticeShown shown = new(bench);
+        bench.Clipboard.Throws = true;
+        bench.Selection.Select(StartOf(row), EndOf(row));
+
+        await bench.Selection.CopyAsync(isMoreThanShown: false);
+
+        shown.Look.ShouldBe((true, SelectionSentences.NotCopied, IconPaths.Warn));
+        shown.Notice.InputTransparent.ShouldBeFalse("it is pointed at");
+    }
+
+    private sealed class CopyNoticeShown : IDisposable
+    {
+        public CopyNoticeShown(SelectionBench bench)
+        {
+            PopoverHeightTests.Prepare();
+            Notice = new CopyNotice { Selection = bench.Selection };
+        }
+
+        public CopyNotice Notice { get; }
+
+        public (bool IsVisible, string Words, string? Mark) Look
+        {
+            get
+            {
+                IVisualTreeElement[] parts = [.. ((IVisualTreeElement)Notice).GetVisualTreeDescendants()];
+                return (Notice.IsVisible, parts.OfType<Label>().Single().Text, Icon.GetData(parts.OfType<Microsoft.Maui.Controls.Shapes.Path>().Single()));
+            }
+        }
+
+        public void Dispose() => Notice.Selection = null;
     }
 
     /// <summary>AC-4b: a notice is of the last copy, and stays its whole time from then.</summary>

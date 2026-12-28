@@ -22,7 +22,7 @@ internal static class MarkdownParts
                 Add(passed);
             }
 
-            if (row.Block is { } block && IsWhole(row))
+            if (row.Block is { } block && row.Selection.IsAllOf(row.Text))
             {
                 Add(block);
                 continue;
@@ -85,11 +85,5 @@ internal static class MarkdownParts
                 first = index;
             }
         }
-    }
-
-    private static bool IsWhole(SelectedRow row)
-    {
-        IReadOnlyList<RowPart> parts = row.Text.Parts;
-        return parts.All(part => part.Text.Length == 0 || row.Selection.In(part.Id, part.Text.Length) is { Start: 0 } letters && letters.Length == part.Text.Length);
     }
 }

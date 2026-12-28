@@ -10,6 +10,7 @@ internal static class ReplyTexts
 {
     private const string Step = "  ";
     private const string Bullet = "- ";
+    private const string QuoteMark = "> ";
 
     public static RowText OfMessage(string text) => new(RowShape.Block, () => [new RowPart(0, text) { HasLines = true }]);
 
@@ -18,8 +19,12 @@ internal static class ReplyTexts
         : new RowText(block.Kind == TextBlockKind.ListItem ? RowShape.Item : RowShape.Block, () => Parts(block, canPress))
         {
             Mark = block.Kind != TextBlockKind.ListItem ? string.Empty : IsCounted(block) ? block.Marker + " " : block.IsDone is { } done ? ReplyText.Box(done) + " " : Bullet,
-            Indent = string.Concat(Enumerable.Repeat(Step, Math.Max(0, block.ListDepth - (block.Kind == TextBlockKind.ListItem ? 1 : 0)))),
+            Indent = string.Concat(Around(block).Select(static container => container == TextContainer.Quote ? QuoteMark : Step)),
+            Quote = string.Concat(Enumerable.Repeat(QuoteMark, block.QuoteDepth)),
         };
+
+    // What it sits in, outermost first: an item isn't in itself.
+    private static IEnumerable<TextContainer> Around(TextBlock block) => block.Within.Take(block.Within.Count - (block.Kind == TextBlockKind.ListItem && block.ListDepth > 0 ? 1 : 0));
 
     /// <summary>The first letters of a block still arriving: its source, as it is drawn until it closes.</summary>
     public static RowText OfTail(TextBlockKind kind, string text) => new(kind == TextBlockKind.ListItem ? RowShape.Item : RowShape.Block, () => [new RowPart(0, text) { HasLines = true }]);

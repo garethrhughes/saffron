@@ -58,33 +58,34 @@ internal static class CardTexts
     public const int DescriptionCut = 9;
     public const int TakesHeading = 10;
     public const int Takes = 11;
-    public const int PlainInput = 12;
-    public const int InputHeading = 13;
-    public const int Input = 14;
-    public const int InputLength = 15;
-    public const int ServerLength = 16;
-    public const int Why = 17;
-    public const int AcceptGives = 18;
-    public const int ThreadGives = 19;
-    public const int Source = 20;
-    public const int Command = 21;
-    public const int StartFolder = 22;
-    public const int Lead = 23;
-    public const int Reason = 24;
-    public const int ReachesLead = 25;
+    public const int PlainInputHeading = 12;
+    public const int PlainInput = 13;
+    public const int InputHeading = 14;
+    public const int Input = 15;
+    public const int InputLength = 16;
+    public const int ServerLength = 17;
+    public const int Why = 18;
+    public const int AcceptGives = 19;
+    public const int ThreadGives = 20;
+    public const int Source = 21;
+    public const int Command = 22;
+    public const int StartFolder = 23;
+    public const int Lead = 24;
+    public const int Reason = 25;
+    public const int ReachesLead = 26;
 
     /// <summary>The first of what the network reaches, and the first place after them.</summary>
-    public const int Reaches = 26;
-    public const int ReachesEnd = 40;
-    public const int Rule = 41;
-    public const int Allowance = 42;
-    public const int SaidLabel = 43;
-    public const int Said = 44;
-    public const int Body = 45;
-    public const int CheckSource = 46;
-    public const int CheckLine = 47;
-    public const int LastLinesTitle = 48;
-    public const int LastLines = 49;
+    public const int Reaches = 27;
+    public const int ReachesEnd = 41;
+    public const int Rule = 42;
+    public const int Allowance = 43;
+    public const int SaidLabel = 44;
+    public const int Said = 45;
+    public const int Body = 46;
+    public const int CheckSource = 47;
+    public const int CheckLine = 48;
+    public const int LastLinesTitle = 49;
+    public const int LastLines = 50;
 
     /// <summary>The first of the shown fields' (<see cref="ReturnedTexts"/>), or of the commands to accept (<see cref="CommandTexts"/>); what is under them has its places after all there can be.</summary>
     public const int Fields = 64;
@@ -198,7 +199,7 @@ internal static class CardTexts
         }
         else
         {
-            parts.Add(new RowPart(PlainInput, row.Input.Text, "\n\n") { IsLiteral = true, HasLines = true, IsCode = true, MayHoldCodes = true });
+            parts.Add(PlainInputHeading, RunSentences.InputHeading).Add(new RowPart(PlainInput, row.Input.Text, "\n") { IsLiteral = true, HasLines = true, IsCode = true, MayHoldCodes = true });
         }
 
         parts.Add(new RowPart(InputLength, inputLength ?? string.Empty, "\n\n") { ComesAndGoes = true })
@@ -394,6 +395,8 @@ internal static class DividerTexts
         (string label, string note) = (row.StepLabel, row.Note);
         return new RowText(RowShape.Block, () =>
         {
+            // An agent's own word can be 64 characters long; Saffron's are short.
+            outcome = CutEnd(outcome, width, (width - (2 * Metrics.Transcript.PaddingHorizontal) - NamesLeast) / 2);
             double beside = Letters(outcome) + Letters(working) + Metrics.StepHeader.CrossSize + (2 * Metrics.StepHeader.Gap)
                 + DrawnLetters.WidthOf(label, StepSize, isBold: true) + (label.Length * StepSize * StepTracking);
             double all = width - (2 * Metrics.Transcript.PaddingHorizontal) - (4 * Metrics.StepHeader.Gap) - beside;

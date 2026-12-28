@@ -103,7 +103,7 @@ public sealed class StagesFold
 {
     /// <summary>
     /// The right label of a step of a branch not taken: never that a condition was false, as an <c>else</c> is passed over because it was true (infosec of round E of
-    /// feature 0047). RunView and StagesDetails write "skipped, condition false" (DQ-480).
+    /// feature 0047), and RunView and StagesDetails say the same (DQ-480).
     /// </summary>
     public const string BranchNotTakenLabel = "skipped, branch not taken";
 
@@ -147,9 +147,12 @@ public sealed class StagesFold
     public const string HeadlineSkipped = "skipped";
 
     /// <summary>A headline's outcome when its step has not run.</summary>
-    public const string HeadlineNotRun = "not run";
+    public const string HeadlineNotRun = "didn't run";
 
-    /// <summary>A headline's outcome when its step ended without the field as text.</summary>
+    /// <summary>A headline's outcome when its step completed without the field (feature 0047, DQ-478; infosec H-S23).</summary>
+    public const string HeadlineNoAnswer = "ran, and gave no answer";
+
+    /// <summary>A headline's outcome when its step failed or was interrupted, or the field is neither a text nor a boolean: Saffron can't say that it gave no answer.</summary>
     public const string HeadlineNoValue = "no value";
 
     /// <summary>
@@ -160,9 +163,6 @@ public sealed class StagesFold
 
     /// <summary>As <see cref="AcceptedAtRoundLimit"/>, with <c>on_exhausted: continue</c>: nobody accepted anything (review of 3206997, Major 1).</summary>
     public const string RoundsRanOut = ", rounds ran out";
-
-    /// <summary>The verdict of a security review that did not approve, as the shipped format's examples and Feature cycle write it (DQ-207).</summary>
-    private const string RequiresChanges = "requires_changes";
 
     /// <summary>A boolean headline value, as its JSON says it.</summary>
     private const string JsonTrue = "true";
@@ -382,7 +382,7 @@ public sealed class StagesFold
     /// "&lt;title&gt;: &lt;outcome&gt;" for the workflow's report's headline (infosec's final review of 4c, M-1): the last value
     /// its field returned, with underscores as spaces, followed by <see cref="AcceptedAtRoundLimit"/> or
     /// <see cref="RoundsRanOut"/> when the loop holding the step ended at its limit with the field's own clause false; or
-    /// skipped, not run, or no value. Null when no report has a headline.
+    /// skipped, didn't run, no answer, or no value. Null when no report has a headline.
     /// </summary>
     internal string? Headline()
     {
@@ -399,6 +399,7 @@ public sealed class StagesFold
             { Finished: { Outcome: StepOutcomes.Completed, Output: { ValueKind: JsonValueKind.Object } output } }
                 when Said(StepMessage.Field(output, headline.Field.Fields)) is { } value
                 => value + RoundLimitSuffix(last, headline.Field, output),
+            { Finished.Outcome: StepOutcomes.Completed } when FieldOf(last, headline) is null => HeadlineNoAnswer,
             _ => HeadlineNoValue,
         };
         return HiddenCharacters.Replace(headline.Title + HeadlineSeparator + outcome + NoCommandSuffix());
@@ -407,16 +408,31 @@ public sealed class StagesFold
     private ReportHeadline? LastHeadline() => _definition.AllBlocks().OfType<ReportBlock>().LastOrDefault(report => report.Headline is not null)?.Headline;
 
     /// <summary>
-    /// DQ-207: the headline's value is against the change: "requires_changes", a value the returned block draws in danger, or any with which its loop ended at
-    /// its limit. One that is skipped, not run or has no value is not marked (DQ-478).
+    /// Whether the headline has the triangle (DQ-207, DQ-478; infosec H-S23 and H-S24): its value is against the change ("requires_changes", or one the returned block draws in
+    /// danger), says that the step is blocked or needs the user, stands beside a reason why the step is blocked, or is one with which its loop ended at its limit; or there is no value, whatever the reason. A headline
+    /// without it is not an approval: Saffron knows of nothing against it, and no more.
     /// </summary>
-    private bool HeadlineWarns() =>
-        LastHeadline() is { } headline
-        && _lastByStep.GetValueOrDefault(headline.Field.Name) is
-        { IsSkip: false, Finished: { Outcome: StepOutcomes.Completed, Output: { ValueKind: JsonValueKind.Object } output } } last
-        && StepMessage.Field(output, headline.Field.Fields) is { } value
-        && ((value.ValueKind == JsonValueKind.String && value.GetString() is { } word && (word == RequiresChanges || EventProjection.MeaningOf(word) == ReturnedMeaning.Danger))
-            || RoundLimitSuffix(last, headline.Field, output).Length > 0);
+    private bool HeadlineWarns()
+    {
+        if (LastHeadline() is not { } headline)
+        {
+            return false;
+        }
+
+        return _lastByStep.GetValueOrDefault(headline.Field.Name) is not { IsSkip: false, Finished: { Outcome: StepOutcomes.Completed, Output: { ValueKind: JsonValueKind.Object } output } } last
+            || FieldOf(last, headline) is not { } value
+            || Said(value) is null
+            || (value.ValueKind == JsonValueKind.String && IsAgainst(value.GetString()!))
+            || Definitions.BlockedField.Of(output) is not null
+            || RoundLimitSuffix(last, headline.Field, output).Length > 0;
+
+        static bool IsAgainst(string word) =>
+            word is StepWords.RequiresChanges or Definitions.BlockedField.Name || EventProjection.MeaningOf(word) is ReturnedMeaning.Danger or ReturnedMeaning.NeedsYou;
+    }
+
+    // What the headline's field was returned as, also a JSON null; null when it wasn't.
+    private static JsonElement? FieldOf(StageExecution execution, ReportHeadline headline) =>
+        execution.Finished?.Output is { ValueKind: JsonValueKind.Object } output ? StepMessage.Field(output, headline.Field.Fields) : null;
 
     /// <summary>
     /// ", no tests ran" for a check, ", no &lt;name&gt; command" for any other, for each optional command skipped for want of
@@ -492,15 +508,6 @@ public sealed class StagesFold
         SkippedCondition skipped => skipped.StepId == step,
         _ => false,
     };
-
-    /// <summary>What a clause reads, from the one step's output it was given: any other step's value is unknown.</summary>
-    private sealed class OneStepValues(string step, JsonElement output) : IWorkflowValues
-    {
-        public JsonElement? Resolve(Reference reference) =>
-            reference.Kind == ReferenceKind.Step && reference.Name == step ? StepMessage.Field(output, reference.Fields) : null;
-
-        public bool IsSkipped(string stepId) => false;
-    }
 
     /// <summary>The block a frame path points at, by the path, or by the step's id when the path does not resolve against the copy.</summary>
     internal WorkflowBlock? BlockAt(IReadOnlyList<CursorFrame> frames, string? step)

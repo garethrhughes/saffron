@@ -630,7 +630,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             else if (replaces)
             {
                 ConnectionFileRow row = Groups.SelectMany(each => each.FileRows).Single(each => each.ProjectId == group.ProjectId);
-                Announce($"{File.Title}: {row.State}" + (row.Reason.Length > 0 ? $". {row.Reason}" : string.Empty));
+                Announce($"{File.Title}: {row.State}" + (row.More.Length > 0 ? $". {row.More}" : string.Empty));
             }
         }
 

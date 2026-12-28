@@ -31,6 +31,45 @@ public sealed class WholeThreadTests : IDisposable
         _harness.Ui.Run(() => (thread.Rows.Count, thread.HasOlder)).ShouldBe((Messages, false));
     }
 
+    /// <summary>DQ-465: "the whole thread" only after Ctrl+A, while it is that.</summary>
+    [Theory]
+    [InlineData("nothing", true)]
+    [InlineData("an end was moved", false)]
+    [InlineData("a message came", false)]
+    [InlineData("taken by hand", false)]
+    public async Task A_copy_of_the_whole_thread_says_that_it_is(string since, bool saysWhole)
+    {
+        using ThreadViewModel thread = await OpenedAsync();
+        await _harness.Ui.RunAsync(() => thread.Selection.SelectAllAsync());
+        _harness.Ui.Run(() =>
+        {
+            TranscriptRow last = thread.Rows[thread.Rows.Count - 1];
+            switch (since)
+            {
+                case "an end was moved":
+                    thread.Selection.Extend(new SelectionEnd(last, new TextPlace(0, 2)));
+                    break;
+                case "a message came":
+                    thread.Apply(new ThreadDeltaBatch([new ItemsAppended([new UserMessageItem(last.Seq + 1, "another")])]));
+                    break;
+                case "taken by hand":
+                    thread.Selection.Select(new SelectionEnd(thread.Rows[0], TextPlace.Start), new SelectionEnd(last, TextPlace.End));
+                    break;
+                default:
+                    break;
+            }
+
+            return 0;
+        });
+
+        await _harness.Ui.RunAsync(() => thread.Selection.CopyAsync(isMoreThanShown: true));
+        await _harness.Ui.Until(() => _harness.Copied.Count > 0);
+
+        int lines = _harness.Copied[0].Split('\n').Length;
+        thread.Selection.Notice.ShouldBe(saysWhole ? SelectionSentences.CopiedWholeThread(lines) : SelectionSentences.CopiedMoreThanShown(lines));
+        SelectionSentences.CopiedWholeThread(5120).ShouldBe("Copied the whole thread, 5,120 lines.");
+    }
+
     /// <summary>What was loaded isn't all of the thread: it is neither copied nor counted, and the next Ctrl+C asks again for what didn't come.</summary>
     [Theory]
     [InlineData(1)]

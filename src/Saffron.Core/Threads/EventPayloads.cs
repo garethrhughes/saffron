@@ -212,7 +212,7 @@ public sealed record ToolCallPayload(string CallId, string Tool, string Effect, 
     /// <summary>Feature 0040, AC-22: for a project's connection, whose it is (<c>ConnectionScope.Of</c>). Without it the connection is the user's.</summary>
     public string? Scope { get; init; }
 
-    /// <summary>Feature 0047, DQ-276: for a search with a filter, where it begins in <paramref name="Target"/>; left out for any other call, and on every call written before it.</summary>
+    /// <summary>Feature 0047, DQ-276: for a search, where its filter begins in <paramref name="Target"/>, or its end without one (since DQ-432); left out for any other call, and on every call written before it.</summary>
     public int? FilterAt { get; init; }
 
     /// <summary>How many characters at the target's end Saffron added to leave git folders out; left out when none.</summary>

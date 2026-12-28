@@ -232,6 +232,12 @@ public sealed record ConnectionRow(ConnectionRef Ref, string Command, IReadOnlyL
     /// <summary>Why it is in its state, as a sentence; null when there is nothing to say.</summary>
     public string? Problem { get; init; }
 
+    /// <summary>
+    /// <see cref="Problem"/> as a clause for the list, without a capital or a full stop (feature 0047, H-S19): one of Saffron's own for the code, never the server's words, a
+    /// path, an address or a value.
+    /// </summary>
+    public string? ShortProblem { get; init; }
+
     /// <summary>The code of <see cref="Problem"/>.</summary>
     public string? ProblemCode { get; init; }
 

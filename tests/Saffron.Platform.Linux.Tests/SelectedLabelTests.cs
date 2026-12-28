@@ -152,6 +152,44 @@ public sealed partial class SelectedLabelTests
         boxes.ShouldAllBe(box => box.Y == Math.Round(box.Y) && box.Height == Math.Round(box.Height));
     }
 
+    /// <summary>Feature 0047, DQ-466: a small label in a line is selected as high as the highest one in it, where that stands; one alone, or of more lines, as high as its own.</summary>
+    [Fact]
+    public void The_ground_of_a_small_label_is_as_high_as_its_line()
+    {
+        SelectedText high = new() { Text = "npm test", FontSize = 20, IsPartOfSelection = true };
+        SelectedText low = new() { Text = "done", FontSize = 9, IsPartOfSelection = true };
+        (Gtk.Label one, Gtk.Label other) = (Native(high), Native(low));
+        low.SelectedPart = high.SelectedPart = new TextPart(0, 4);
+        Gtk.Window window = Gtk.Window.New();
+        Gtk.Fixed line = Gtk.Fixed.New();
+        one.SetWrap(false);
+        other.SetWrap(false);
+        line.Put(one, 0, 10);
+        line.Put(other, 200, 17);
+        window.SetChild(line);
+        window.Present();
+        try
+        {
+            Lay(window);
+            TextPartBox own = SelectionEndsWithItsLabel.Boxes(other, new TextPart(0, 4)).ShouldHaveSingleItem();
+            TextPartBox highest = SelectionEndsWithItsLabel.Boxes(one, new TextPart(0, 4)).ShouldHaveSingleItem();
+            highest.Height.ShouldBeGreaterThan(own.Height + 5);
+
+            low.InItsLine = high.InItsLine = [high, low];
+
+            TextPartBox all = SelectionEndsWithItsLabel.Boxes(other, new TextPart(0, 4)).ShouldHaveSingleItem();
+            (all.X, all.Width, all.Height, Math.Round(all.Y + 17, 3)).ShouldBe((own.X, own.Width, highest.Height, highest.Y + 10));
+            SelectionEndsWithItsLabel.Boxes(one, new TextPart(0, 4)).ShouldHaveSingleItem().ShouldBe(highest);
+
+            low.Text = "done\nand more";
+            SelectionEndsWithItsLabel.Boxes(other, new TextPart(0, 4)).ShouldHaveSingleItem().Height.ShouldBe(own.Height);
+        }
+        finally
+        {
+            window.Destroy();
+        }
+    }
+
     /// <summary>In a line of two directions a range of letters is in more than one place.</summary>
     [Fact]
     public void Letters_of_both_directions_have_a_box_for_each_run()
@@ -323,6 +361,8 @@ public sealed partial class SelectedLabelTests
         private static readonly BindableProperty SelectedPartProperty = BindableProperty.Create(nameof(SelectedPart), typeof(TextPart?), typeof(SelectedText), null);
 
         public bool IsPartOfSelection { get; init; }
+
+        public IReadOnlyList<IPartOfSelection> InItsLine { get; set; } = [];
 
         public TextPart? SelectedPart
         {

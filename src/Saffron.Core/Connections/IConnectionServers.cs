@@ -381,7 +381,7 @@ public static class ConnectionCodes
     };
 
     /// <summary>
-    /// Why a turn goes without a connection, as the end of "notes was left out: ..." in the thread (review 0003, answer 4): a clause of its own for each, none of them
+    /// Why a turn goes without a connection, as the end of "notes was left out: ..." in the thread (review 0003, answer 4), and why its row in the list stands as it does (DQ-413): a clause of its own for each, none of them
     /// <see cref="Sentence"/> cut short. What there is to do, and what it risks, is on the page the line leads to.
     /// </summary>
     public static string Reason(string code) => code switch
@@ -422,7 +422,7 @@ public static class ConnectionCodes
         AccessNotRenewed => "its sign-in couldn't be renewed now",
         AccessNotRead => "its sign-in can't be read from the keychain",
         WantsMoreAccess => "its site wants more access than you gave it",
-        AccessRefused => "its site doesn't allow you this",
+        AccessRefused => "its site doesn't let you do this",
         KeyRefused => "its site refused the key",
         TooOften => "its site was asked too often",
         SiteError => "its site answered with an error",

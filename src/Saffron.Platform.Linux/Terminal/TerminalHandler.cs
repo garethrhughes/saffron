@@ -487,13 +487,13 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
         return true;
     }
 
-    private void OnKeyReleased(Gtk.EventControllerKey sender, Gtk.EventControllerKey.KeyReleasedSignalArgs args)
+    private void OnKeyReleased(Gtk.EventControllerKey sender, Gtk.EventControllerKey.KeyReleasedSignalArgs args) => _typing.Released(args.Keycode, args.Keyval, () =>
     {
         if (sender.GetCurrentEvent() is { } released)
         {
             _method?.FilterKeypress(released);
         }
-    }
+    });
 
     private void OnCommit(Gtk.IMContext sender, Gtk.IMContext.CommitSignalArgs args)
     {

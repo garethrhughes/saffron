@@ -129,7 +129,25 @@ internal sealed class SaidLabels(Func<double> width) : IDrawsSelection
         }
 
         _texts = texts;
+        FindLines();
         this.Draw(_said?.Selected);
+    }
+
+    // What plain text has beside each other, and not under it, stands in one line.
+    private void FindLines()
+    {
+        RowText? said = _said?.TextAt(width());
+        List<SelectableLabel> line = [];
+        foreach (PartLabel text in _texts)
+        {
+            if (said?.Find(text.Part)?.Before is not { Length: > 0 } before || before.Contains('\n', StringComparison.Ordinal))
+            {
+                line = [];
+            }
+
+            line.Add(text.Label);
+            text.Label.InItsLine = line;
+        }
     }
 
     private void OnSaidChanged(object? sender, PropertyChangedEventArgs args)

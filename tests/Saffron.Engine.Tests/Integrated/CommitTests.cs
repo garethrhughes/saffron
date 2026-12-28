@@ -533,7 +533,7 @@ public sealed class CommitTests : IAsyncDisposable
         (committed.Commit.WithoutHooks, committed.Commit.HooksRan, committed.Commit.WithoutReview).ShouldBe((true, false, false));
         Directory.GetFiles(_world.Markers).ShouldBeEmpty();
         CommitState after = await Commits.ReadStateAsync(thread, Token);
-        (after.Hooks, after.LastCommit!.WithoutHooks).ShouldBe((HooksAnswer.Run, true));
+        (after.Hooks, after.LastCommit!.WithoutHooks, after.EarlierCommits).ShouldBe((HooksAnswer.Run, true, 0));
         await using (ThreadView reopened = Fixture.Observe(thread))
         {
             await reopened.WaitForAsync(view => view.Items.OfType<CommitItem>().Any());
@@ -544,6 +544,10 @@ public sealed class CommitTests : IAsyncDisposable
         state = await Commits.ReadStateAsync(thread, Token);
         (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message), Token))
             .ShouldBe(new CommitRefused(CommitRefusal.HooksChanged) { OffersWithoutHooks = true });
+
+        // DQ-445: a second commit has one before it.
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { WithoutHooks = true }, Token)).ShouldBeOfType<Committed>();
+        (await Commits.ReadStateAsync(thread, Token)).EarlierCommits.ShouldBe(1);
     }
 
     [Fact]
@@ -560,9 +564,9 @@ public sealed class CommitTests : IAsyncDisposable
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Hooks_that_did_not_change_are_not_left_out_whatever_the_projects_answer(bool runs)
+    [InlineData(true, CommitRefusal.HooksNotChanged)]
+    [InlineData(false, CommitRefusal.HooksAnswerChanged)]
+    public async Task Hooks_that_did_not_change_are_not_left_out_and_the_two_causes_are_told_apart(bool runs, CommitRefusal cause)
     {
         _world.MakeRepository();
         _world.MarkerScript("tracked-hook", Path.Combine(_world.Repository, ".githooks", "pre-commit"));
@@ -574,7 +578,7 @@ public sealed class CommitTests : IAsyncDisposable
 
         CommitResult result = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { WithoutHooks = true }, Token);
 
-        result.ShouldBe(new CommitRefused(CommitRefusal.HooksNotChanged));
+        result.ShouldBe(new CommitRefused(cause));
         Directory.GetFiles(_world.Markers).ShouldBeEmpty();
     }
 

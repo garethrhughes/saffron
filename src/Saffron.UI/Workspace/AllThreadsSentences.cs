@@ -73,7 +73,7 @@ public static class AllThreadsSentences
     {
         AllThreadsFilter.NeedsYou => "Nothing needs you.",
         AllThreadsFilter.Working => "No thread is working.",
-        AllThreadsFilter.Done => "No thread is done yet.",
+        AllThreadsFilter.Done => "No thread has finished or been stopped yet.",
         _ => "No threads yet.",
     };
 

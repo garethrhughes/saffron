@@ -19,7 +19,7 @@
         </Style>
         <DataTemplate x:Key="Row" x:DataType="s:ConnectionsRow">
             <c:ContentButton Variant="SidePanelRow" d:DesignId.Id="{Binding DesignId}"
-                             SemanticProperties.Description="{Binding AccessibleName}" Command="{Binding SelectCommand}">
+                             SemanticProperties.Description="{Binding AccessibleName}" c:Tooltip.Text="{Binding Tooltip}" Command="{Binding SelectCommand}">
                 <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Connections.RowPadding}">
                     <Border.StrokeShape>
                         <RoundRectangle CornerRadius="{x:Static d:Metrics+Connections.RowRadius}" />
@@ -36,7 +36,7 @@
                         </Grid>
                         <VerticalStackLayout Grid.Column="1" Spacing="0">
                             <Label Text="{Binding Name}" Style="{StaticResource Text.BodyMedium}" LineBreakMode="TailTruncation" TextColor="{DynamicResource Color.TitleInk}" />
-                            <Label Text="{Binding State}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}">
+                            <Label Text="{Binding Line}" Style="{StaticResource Text.Caption}" LineBreakMode="TailTruncation" TextColor="{DynamicResource Color.TextSecondary}">
                                 <Label.Triggers>
                                     <DataTrigger TargetType="Label" Binding="{Binding NeedsYou}" Value="True">
                                         <Setter Property="TextColor" Value="{DynamicResource Color.Warn}" />
@@ -94,15 +94,20 @@
                             <BindableLayout.ItemTemplate>
                                 <DataTemplate x:DataType="s:ConnectionListGroup">
                                     <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.ListGap}">
-                                        <Label d:DesignId.Id="{Binding DesignId}" Text="{Binding Heading}" IsVisible="{Binding HasHeading}" Style="{StaticResource Text.EyebrowWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" WidthRequest="{x:Static d:Metrics+Connections.HeadingWidth}"
-                                               Margin="{x:Static d:Metrics+Connections.HeadingMargin}" TextColor="{DynamicResource Color.TextSecondary}"
-                                               SemanticProperties.Description="{Binding HeadingName}" SemanticProperties.HeadingLevel="Level2">
-                                            <Label.Triggers>
-                                                <DataTrigger TargetType="Label" Binding="{Binding IsProjects}" Value="True">
+                                        <Grid d:DesignId.Id="{Binding DesignId}" IsVisible="{Binding HasHeading}" ColumnDefinitions="Auto,Auto,*" ColumnSpacing="{x:Static d:Metrics+Connections.HeadingGap}"
+                                              Margin="{x:Static d:Metrics+Connections.HeadingMargin}">
+                                            <Grid.Triggers>
+                                                <DataTrigger TargetType="Grid" Binding="{Binding IsProjects}" Value="True">
                                                     <Setter Property="Margin" Value="{x:Static d:Metrics+Connections.ProjectHeadingMargin}" />
                                                 </DataTrigger>
-                                            </Label.Triggers>
-                                        </Label>
+                                            </Grid.Triggers>
+                                            <Label Text="{Binding Word}" Style="{StaticResource Text.Eyebrow}" VerticalOptions="Start" TextColor="{DynamicResource Color.TextSecondary}"
+                                                   AutomationProperties.IsInAccessibleTree="{Binding ReadsWord}" SemanticProperties.Description="{Binding WordName}" SemanticProperties.HeadingLevel="Level2" />
+                                            <Label Grid.Column="1" Text="·" IsVisible="{Binding HasHeadingProject}" Style="{StaticResource Text.HeadingMark}" VerticalOptions="Start" TextColor="{DynamicResource Color.TextSecondary}"
+                                                   AutomationProperties.IsInAccessibleTree="False" />
+                                            <Label Grid.Column="2" Text="{Binding HeadingProject}" IsVisible="{Binding HasHeadingProject}" Style="{StaticResource Text.HeadingName}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens"
+                                                   VerticalOptions="Start" TextColor="{DynamicResource Color.TextSecondary}" SemanticProperties.Description="{Binding HeadingName}" SemanticProperties.HeadingLevel="Level2" />
+                                        </Grid>
                                         <VerticalStackLayout BindableLayout.ItemsSource="{Binding FileRows}" BindableLayout.ItemTemplate="{StaticResource Row}" IsVisible="{Binding IsProjects}" />
                                         <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.ListGap}" BindableLayout.ItemsSource="{Binding Rows}" BindableLayout.ItemTemplate="{StaticResource Row}">
                                             <VerticalStackLayout.Triggers>

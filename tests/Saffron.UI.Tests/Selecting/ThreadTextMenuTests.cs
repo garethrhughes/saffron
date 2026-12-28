@@ -290,6 +290,7 @@ public sealed class ThreadTextMenuTests : IDisposable
         (await thread.ChooseCopyAsync("Copy output")).ShouldBe("one\ntwo\nthree");
 
         thread.Selection.Notice.ShouldBe("Copied 3 lines, more than the screen shows. The output was cut: some of it isn't in the copy.");
+        thread.Selection.NoticeWarns.ShouldBeTrue("not all of it is in the copy");
         ((ToolCallRow)thread.Row(0)).IsOpen.ShouldBeFalse();
     }
 

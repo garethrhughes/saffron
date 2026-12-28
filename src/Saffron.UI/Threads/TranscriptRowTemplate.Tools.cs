@@ -224,6 +224,7 @@ public sealed partial class TranscriptRowTemplate
             _lines.Add(_targetCell, 1, 0);
             _outcome = new HorizontalStackLayout { Spacing = Metrics.ToolBox.StatusMarkGap, TranslationY = Metrics.ToolBox.StatusDrop, Children = { _workingDot, _waitingDiamond, _status } };
             _lines.Add(_outcome, 2, 0);
+            (_name.InItsLine, _target.InItsLine, _network.InItsLine, _status.InItsLine) = ([_name, _target], [_name, _target], [_name, _target], [_name, _target]);
             _lines.Add(_tailBlock, 0, 1);
             Grid.SetColumnSpan(_tailBlock, 3);
             DesignId.SetId(_whyFirst, ToolWhyId);

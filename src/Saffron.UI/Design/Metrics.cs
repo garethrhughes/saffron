@@ -291,8 +291,9 @@ public static class Metrics
         public const double HeadingMarginTop = 6;
         public const double HeadingMarginBottom = 4;
 
-        /// <summary>The frame's heading is 14.5 high; one that can wrap is measured in whole pixels, 15, and gives the half back below it.</summary>
-        public const double HeadingRounding = 0.5;
+        /// <summary>Between "PROJECT", the dot and the name (DQ-412).</summary>
+        public const double HeadingGap = 6;
+
         public const double RowGap = 10;
         public const double RowRadius = 7;
         public const double RowPaddingVertical = 7;
@@ -452,13 +453,10 @@ public static class Metrics
 
         /// <summary>Left over, under the list and over the footer.</summary>
         public static readonly Thickness LeftOverMargin = new(ListPaddingHorizontal, 0, ListPaddingHorizontal + ListBorder, ListGap);
-        public static readonly Thickness HeadingMargin = new(RowPaddingHorizontal, HeadingMarginTop, RowPaddingHorizontal, HeadingMarginBottom - HeadingRounding);
-
-        /// <summary>A heading's own width, given: GTK measures a tracked label that wraps at the width of its letters without the tracking, and one line would be given two.</summary>
-        public const double HeadingWidth = ListWidth - (2 * (ListPaddingHorizontal + RowPaddingHorizontal)) - ListBorder;
+        public static readonly Thickness HeadingMargin = new(RowPaddingHorizontal, HeadingMarginTop, RowPaddingHorizontal, HeadingMarginBottom);
 
         /// <summary>A project's name over its connections, with the frame's space over a second heading.</summary>
-        public static readonly Thickness ProjectHeadingMargin = new(RowPaddingHorizontal, LeftoversMarginTop, RowPaddingHorizontal, HeadingMarginBottom - HeadingRounding);
+        public static readonly Thickness ProjectHeadingMargin = new(RowPaddingHorizontal, LeftoversMarginTop, RowPaddingHorizontal, HeadingMarginBottom);
         public static readonly Thickness RowPadding = new(RowPaddingHorizontal, RowPaddingVertical);
         public static readonly Thickness FooterMargin = new(FooterPadding, FooterPadding, FooterPadding, 0);
         public static readonly Thickness FooterPlace = new(ListPaddingHorizontal, 0, ListPaddingHorizontal + ListBorder, ListPaddingVertical);
@@ -1190,9 +1188,16 @@ public static class Metrics
         public const double ScrollSpeedPerPixel = 16;
         public const double ScrollSpeedMost = 4800;
 
-        /// <summary>What Saffron says of a copy, over the thread: from its bottom, and its shape.</summary>
+        /// <summary>What Saffron says of a copy (DQ-463), over the end of the place it was made in: the mark is 13 at stroke 2.2, 8 before the words.</summary>
         public static readonly Thickness NoticeMargin = new(16, 0, 16, 12);
-        public static readonly Thickness NoticePadding = new(12, 6);
+
+        /// <summary>In a thread it is 8 above the message box, which is what the box has above it.</summary>
+        public static readonly Thickness NoticeOverMessageMargin = new(16, 0, 16, NoticeOverMessage - Composer.OuterPaddingTop);
+        public static readonly Thickness NoticePadding = new(12, 7);
+        public const double NoticeOverMessage = 8;
+        public const double NoticeGap = 8;
+        public const double NoticeMark = 13;
+        public const double NoticeMarkStroke = 2.2;
         public const double NoticeBorder = 1;
         public const double NoticeRadius = 8;
     }
@@ -1210,8 +1215,8 @@ public static class Metrics
         public const double PaddingHorizontal = 14;
         public const double Gap = 3;
 
-        /// <summary>From a box to what comes after it (DELTA-2026-12-27-tool-rows).</summary>
-        public const double GapUnder = 16;
+        /// <summary>From a box to what comes after it, as over it (DQ-431).</summary>
+        public const double GapUnder = Transcript.RowGap;
 
         /// <summary>
         /// How far a row that goes on from another lies over it. The rows meet at whole pixels, which are parts of the screen's own at 125 and 150%: two edges that
@@ -1348,10 +1353,17 @@ public static class Metrics
     {
         /// <summary>
         /// What a blocked agent said (LoopsAndStages, DQ-236): its label 5 over the box, a <see cref="ReadBox"/> with no border and no heading of its own. At most eight and
-        /// a half lines are shown at once: it stands over Saffron's sentence and the buttons, and must not push them out of a 960 by 640 window (DQ-479).
+        /// a half lines are shown at once, and as many as in any other such box where the window is <see cref="HighWindow"/> or higher (feature 0047, DQ-479). It stands over Saffron's
+        /// sentence and the buttons, which have to be in view with it: it gives way to them, down to three lines.
         /// </summary>
         public const double SaidGap = 5;
         public const double SaidMostHeight = 188;
+        public const double SaidMostInAHighWindow = ReadBox.MostHeight;
+        public const double SaidLeastHeight = ReadBox.TextBottom + (3 * SaidLine);
+        public const double HighWindow = 800;
+
+        /// <summary>12.5px at line height 1.6.</summary>
+        private const double SaidLine = 20;
 
         /// <summary>A command to accept (CommandCards, DQ-237): under a 1px line, padding 6, its name in 58 and its line 10 after that.</summary>
         public const double CommandRule = 1;
@@ -1411,6 +1423,9 @@ public static class Metrics
         /// <summary>A connection's card (ConnectionsUse): "Tool" and its name, 10 apart; its input's box.</summary>
         public const double ToolGap = 10;
         public static readonly Thickness InputPadding = new(12, 9);
+
+        /// <summary>Between "Input" with its Copy and the box under it (DQ-421).</summary>
+        public const double InputHeadingGap = 5;
 
         public const double Border = 1;
         public const double Radius = 10;
@@ -2558,6 +2573,9 @@ public static class Metrics
         public const double GlyphSize = 11;
         public const double Gap = 8;
         public const double LiteralSize = 12;
+
+        /// <summary>A line without a mark, under the words of the others (DQ-445).</summary>
+        public static readonly Thickness UnderWords = new(MarkWidth + Gap, 0, 0, 0);
     }
 
     /// <summary>

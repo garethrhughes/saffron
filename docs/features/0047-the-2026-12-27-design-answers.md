@@ -14,7 +14,7 @@
 | E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Built 2026-12-28; code review PASS WITH COMMENTS, infosec APPROVED (499b2b46) |
 | F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of c892495e: see "As built" below |
 | G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Built 2026-12-28; code review BLOCK (two Majors) and infosec APPROVED WITH COMMENTS, both of aa692fbf, their points fixed; then code review PASS WITH COMMENTS and infosec APPROVED WITH COMMENTS, both of 1d61cb73: see "Round G: as built" below |
-| H, what building the answers brought up | [DELTA-2026-12-28-build-questions](../design/DELTA-2026-12-28-build-questions.md) | DQ-412 to DQ-485 | Queued, arrived 2026-12-28: starts when rounds D and G and feature 0048 part 3 are merged |
+| H, what building the answers brought up | [DELTA-2026-12-28-build-questions](../design/DELTA-2026-12-28-build-questions.md) | DQ-412 to DQ-485 | Built 2026-12-29 in two halves: reviewer and infosec passed both; the notification of DQ-438 is a commit of its own, waiting for the owner on the addition to PIA 0006 |
 | Tool rows | [DELTA-2026-12-27-tool-rows](../design/DELTA-2026-12-27-tool-rows.md) | none: a fault from the owner's screenshot | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, their points fixed: see "As built" below |
 
 ## For every round
@@ -676,7 +676,7 @@ For a push: "Nothing was pushed yet: …" and "Press Push again. …".
 
 **DQ-458, Escape in the shell's menu.** Confirmed.
 
-- **H-S11.** Where the keys were is noted before `OpenMenu` moves them. They go back there: to the shell only if that shell had them, else to where they were.
+- **H-S11.** Where the keys were is noted before `OpenMenu` moves them. They go back there: to the shell only if that shell had them, else to where they were, and only if the menu, or the bar where they wait for it, still has them; what else has them keeps them, and if nothing has, they wait on the bar.
 - **H-S12.** The shell gets them only if it is the same shell, still running and in view, with no dialog open. Otherwise they wait on the bar.
 - **H-S13.** Only Escape does this. A press beside the menu, the menu closing by itself or a change of tab keeps today's rule (the bar).
 - **H-S14.** The shell gets 0 bytes from the Escape's press, its repeats and its release, with an input method on too. A new Escape after the release reaches it. Tested with a program that prints each byte, and once with real GTK keys.
@@ -714,6 +714,106 @@ Made before its code, 2026-12-29.
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is derived |
 
 **Result:** an addition to PIA [0006](../privacy/0006-thread-titles-in-notifications.md), not yet confirmed by the owner. The part is built last in the round, and doesn't ship before the answer.
+
+### Round H: as built, the first half (connections, tool rows, many threads, committing)
+
+2026-12-29. DQ-438 is a commit by itself, the last one, and waits for the owner's answer on the addition to PIA 0006.
+
+| What | Where | Held by |
+|---|---|---|
+| A project's name in its own letters in a heading (DQ-412) | `ConnectionRow.HeadingProject`, styles `Text.HeadingName` and `Text.HeadingMark` | `ConnectionsViewTests`, `TextStylesTests` |
+| The reason in a row (DQ-413, DQ-425; H-S19) | `ConnectionCodes.Reason(code)`, which Core sends as `ConnectionRow.ShortProblem` | `ConnectionSettingsServiceTests`, `ConnectionsPageTests`, `ConnectionsViewTests` |
+| "Input" and Copy on the plain card (DQ-421) | `ApprovalCardView`; the heading is a part of the card's text, so it can be selected | `ApprovalCardViewTests`, `CardSelectionTests` |
+| Who allowed a call leads (DQ-424; H-S20) | the call's outcome word, only from a recorded decision | `ConnectionCallViewTests` |
+| "•" for every point (DQ-429) | `PointList` | `ConnectionsViewTests` |
+| 14 above and under a box (DQ-431) | `Metrics.ToolBox.GapUnder` | `ToolRowTests` |
+| A pattern is cut at its end (DQ-432) | `FolderToolPolicy` says how long a search's pattern is, with or without a filter | `FolderPolicyTests`, `ToolRowTests` |
+| A call's lines go while it is open (DQ-462) | `ToolCallRow.TailLines` | `CommandOutputRowTests`, `ConnectionCallViewTests` |
+| The square in the side panel, "Stopped by you" in the header (DQ-433) | `StoppedByUser` on the thread's row and header, from the one place that All threads reads | `AllThreadsRows` (gate, rounds, publish, a failed thread's Stop; now and after a restart), `PublishInThreadTests` |
+| The empty Done list's words (DQ-434) | `AllThreadsSentences` | `AllThreadsViewModelTests` |
+| "Not drafted yet." under the pull request's fields (DQ-437) | `CommitViewModel.PullRequestHint` | `PullRequestPanelTests` |
+| Why there is no way without hooks (DQ-440; H-S7) | `CommitRefusals` | `CommitRefusalsTests`; `CommitTests` and `PushTests` of Saffron.Git, with the hook in the user's and in the repository's settings |
+| Nothing left to leave out (DQ-441; H-S8 to H-S10) | `HooksAnswerChanged` beside the refusal there was, from the engine to the panel | `CommitTests` and `PublishTests` of the engine, `CommitPanelTests`, `PushPanelTests` |
+| "2 earlier commits" (DQ-445) | `CommitState.EarlierCommits` | `CommitPanelTests` |
+
+- **What `Row.Problem` can hold, infosec's open point.** Only a sentence of Saffron's own: `ConnectionCodes.Sentence(code)`, or for a sign-in `SignInCodes.Sentence`. A code that neither knows gives "It didn't
+  work.". It never has a server's text, a path, an address or a value. It is empty for a server that starts, runs or isn't running, also when its code says that the file changed or wasn't accepted.
+- **A row's reason is left out** where it only repeats the state: a value or a key that is missing, and a sign-in. A project's file that changed says so in the row's accessible name.
+- **The sentence about hooks follows its button (infosec over 42441341, L-2).** It is made again when the button's name changes, and goes once a read says that the button is gone: Commit without review when the rule is met, Push
+  when files change. Refused with the button gone already, it says what happened and names no button.
+- **An open call's lines go only when they are the very ones** that Saffron made of the answer's last lines (L-3): "It didn't work." stays, whatever the server wrote.
+- **"always allowed · done" replaces "allowed · done"** in a connection's call, as in a command's row.
+- **A pattern in a thread from before this change** is cut as it was: its record doesn't say how long the pattern is.
+- **An open call keeps what its opened part doesn't have:** "may have taken effect", and the two lines of a refusal.
+- **DQ-435 and DQ-436** are as built; nothing was changed.
+- **The square in the side panel is named "Stopped by you"** to a screen reader; on All threads it stays "Stopped", as the frame has it, with the words beside it.
+- **Frames.** Older ones that the answers change, none drawn again: `ConnectionsServers` (the headings in capitals, rows without a reason), `ConnectionsUse` ("allowed · done", the plain card without its heading) and
+  `ManyThreads` (the empty Done list). The guards of `tests/fidelity` that moved with them: `ConnectionApproval`, `ConnectionRows` and `WsTerminalMinimum` (2 px, DQ-431), `ConnectionRows` (22 more, the plain card's heading),
+  `ConnectionsSignInDialogLongest` (8 more, the longest name there can be, over 13 lines) and `AllThreadsEmpty` (a longer sentence). `RunView` and `WsTerminal` moved out of `docs/design/queued/round-h/` with the other half.
+
+For the designer:
+
+- **DQ-533.** With nothing to commit there is no message box, so "Not drafted yet." under the pull request's fields has no "Draft a message" beside it to start both. What should start the pull request's text there?
+- **DQ-534.** A refused call keeps its two lines (why, and what to do) while its row is open, as the opened part doesn't have the second. Should they go too, and the opened part say both?
+- **DQ-535.** A connection's row has "always allowed · done" where the sheet of the round before had "allowed · done". Is the longer word right when nothing went wrong?
+
+### Round H: as built, the terminal, selecting and copying, loops and stages
+
+2026-12-29. The other four parts have their own section. Nothing changed for DQ-451, 453 to 457, 459, 461, 469 to 477 and 480 to 483: the app drew them already.
+
+| What | Where | Held by |
+|---|---|---|
+| A shell's oldest lines are gone (DQ-452) | `ShellTabItem.SaysCut`; the heading has the folder and the state | `ShellPageTests`, `ShellsViewModelTests` |
+| Escape in the shell's menu (H-S11 to H-S15) | `ShellsViewModel`, `TerminalDrawer`; `TerminalTyping.Released`: an input method hears nothing of the release of a key that was pressed elsewhere (tested without a display; that GTK's signal gets there, `check-shell-page.sh` holds) | `ShellPageTests`, `TerminalInputTests`, `check-shell-page.sh` |
+| "> " before a copied quote (DQ-460) | `PlainText`, `RowTexts` | `PlainTextTests` |
+| The notice (DQ-463 to DQ-465) | `CopyNotice`, `SelectionSentences` | `ThreadSelectionTests`, `WholeThreadTests` |
+| One height in a line (DQ-466) | `SelectableLabel.InItsLine`, `SelectionEndsWithItsLabel` | `SelectedLabelTests`, `check-text-selection.sh` in the pixels |
+| Shift with an arrow begins (H-S21, H-S22) | `ThreadSelector.Begins`, `HoldByKeys` | `ThreadSelectorTests`, `CardSelectionTests`, `check-text-selection.sh` |
+| Tab after a press (DQ-468) | `ThreadSelector.OnTab`, `TabBeginsAtTheFirstStop` | `TabFromAPressTests`, `check-text-selection.sh` |
+| The headline's words and triangle (H-S23, H-S24; DQ-485) | `StagesProjection.HeadlineWarns`, `SkipReasons` | `StagesProjectionTests` |
+| "What it said" (H-S16 to H-S18) | `QuestionCardView.FitWhatItSaid`, `ReadBox.MostHeight` | `WhatItSaidTests`, `check-said-box.sh` |
+| The agent's own word (H-S25, H-S26) | `StepWords`, a pure function of the thread's copy of the workflow and of what the step returned | `StepWordsTests`, `WorkflowBlocksRunTests`, `LoopEscapeTests`, `StepHeaderRowTests` |
+
+**What infosec had not verified:**
+
+- **A held Escape after the focus moves (H-S14).** With real keys on X11 (KWin), an Escape held 1.5 s after it closed the menu gives the shell nothing: not its press, a repeat or its release. A new Escape after it arrives. Only
+  the release could have reached an input method, which is told of it no more. On Wayland it is held by the unit tests alone, and no run had an input method of its own (GTK's simple one).
+  **Owed, by hand:** a held Escape on Wayland, and one with a real input method.
+- **The room that the rest of the card takes (H-S17)**, from the title to the buttons, without what the box has. With it the title, the sentence and every button are in view in each:
+
+| Window | The thread's view | The rest | The box |
+|---|---|---|---|
+| 960x640 | 429 | 148 | 188 |
+| 1440x799 | 588 | 126 | 188 |
+| 1440x800 | 589 | 126 | 320 |
+| 1440x900 | 689 | 126 | 320 |
+| 1440x900, the drawer open | 457 | 126 | 285 |
+
+**Decided on the way:**
+
+- **Where the delta and infosec differ, infosec's is built.** Not the first `one_of` field is the word, but one that the workflow reads; "gave no answer" is said only for a step that completed.
+- **"Blocked" is drawn for the reserved field `blocked` too** (ADR 0069), which every agent has and which ends the loop, not only for a value `blocked`: it is the same outcome in the loop's card. Its reason is never on the header.
+- **Only the step's own share of a condition decides on `ok`**: with `all: [reviewer.verdict == "approved", check.exit_code == 0]` an approval is an approval, also when the check of that round failed. So the word never waits for a later step, nor changes with it.
+- **"Handed off" beside a word.** The word takes its place; the check mark stands only before one in `ok`.
+- **A fault of feature 0048, fixed: Shift+Down and Shift+Up were stuck in a paragraph of several lines.** GTK's letters are lower than their line (18.2 of 21.7 px), and the key looked 1 px beside the letter,
+  which is still in that line: it stayed where it was. This round's first correction made that worse, going on to the next paragraph instead (found by its review). Now it looks half a line further, and takes a
+  place only if it is drawn on another line (code in a sentence has a lower place in the same line). The column is kept while Shift is down, as before. Where the label breaks a line itself, the place after its last letter is drawn on the next line: past such a line's end it is the letter before. The tests' stand-in for a label
+  has the gap now, and `drive_key_selection.py` goes both ways through three lines, a wrapped paragraph, a heading, code, code in a sentence, one from right to left, an empty one, a table and a message.
+- **The shell's menu closes at a press anywhere outside it, and as the keys leave it** (code review of this round, a security fault of its first build: Escape took the keys out of the message box into a live shell). Covers lie over the
+  thread and its panels, as for the ⋯ menu; for the side panel, `KeyboardFocus.Moved` tells of it. Escape gives the keys back only if the menu has them as it comes: what else has them keeps them, and if nothing has, they wait on
+  the bar. The other menus over a shell can't do it: a terminal takes the keyboard only by its own way (`SetFocusable`), so the ⋯ menu, the thread's text menu, the permission list and a dialog never give it to one. A shell's tab has no menu. The menu goes with its drawer
+  too, and when another thread comes.
+- **Part of a quote** that is selected by itself has no "> "; all of a quoted paragraph has it.
+- **DQ-468 isn't applied in a dialog**, which has its own round of stops.
+- **Older frames that this changes:** `RoundsBlockedLong` (its box is 320 for 188). The words of a step's header, of the headline and of the notice change in the frames that show them, `WorkflowRows`, `Main`, `RunView`, `StagesDetails`
+  and `ThreadStates`, only where an agent gives such a value; the fixtures that measure those have none.
+
+For the designer:
+
+- Which mark stands before an agent's word that isn't an approval? Built is none; the check is `ok`'s alone.
+- An agent whose own value is "failed" has "Handed off" or "Done", as "Failed" is Saffron's to say. Should its word be shown in another way?
+- Should a part of a quote that is copied by itself have "> " before it?
+- Should Tab go on from a pressed text in a dialog too?
 
 ## Tool rows: one box for each run
 

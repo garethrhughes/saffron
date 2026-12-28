@@ -147,7 +147,7 @@ public sealed class AllThreadsViewModelTests : IDisposable
 
         Choose(AllThreadsFilter.Done);
 
-        _harness.Ui.Run(() => (_all.IsEmpty, _all.EmptyText)).ShouldBe((true, "No thread is done yet."));
+        _harness.Ui.Run(() => (_all.IsEmpty, _all.EmptyText)).ShouldBe((true, "No thread has finished or been stopped yet."));
     }
 
     [Fact]

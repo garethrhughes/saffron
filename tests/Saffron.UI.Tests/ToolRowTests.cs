@@ -68,8 +68,8 @@ public sealed class ToolRowTests : IDisposable
 
         thread.Apply(Reset(Call(1), Call(2), Call(3), Text(4), Call(5)));
 
-        // Border 1 + padding 10 at the box's top and bottom; 3 between rows; 16 to what is under the box (DELTA-2026-12-27-tool-rows).
-        ToolRows(thread).Select(row => row.Height).ShouldBe([11 + 20 + 3, 20 + 3, 20 + 11 + 16, 11 + 20 + 11 + 16]);
+        // Border 1 + padding 10 at the box's top and bottom; 3 between rows; 14 to what is under the box, as over it (DQ-431).
+        ToolRows(thread).Select(row => row.Height).ShouldBe([11 + 20 + 3, 20 + 3, 20 + 11 + 14, 11 + 20 + 11 + 14]);
         ToolRows(thread)[0].Height.ShouldBe(Metrics.ToolBox.Inset + Metrics.ToolBox.LineHeight + Metrics.ToolBox.Gap);
     }
 
@@ -199,7 +199,7 @@ public sealed class ToolRowTests : IDisposable
 
         row.HasTail.ShouldBeTrue();
         row.TailText.ShouldBe("Path is outside the thread's folder. Nothing was read.");
-        row.Height.ShouldBe(11 + 20 + OneTailLine + 11 + 16);
+        row.Height.ShouldBe(11 + 20 + OneTailLine + 11 + 14);
     }
 
     [Theory]
@@ -211,7 +211,7 @@ public sealed class ToolRowTests : IDisposable
         ToolCallRow row = new(Call(1, status: status, tail: "something"), GroupPosition.Only);
 
         row.HasTail.ShouldBeFalse();
-        row.Height.ShouldBe(11 + 20 + 11 + 16);
+        row.Height.ShouldBe(11 + 20 + 11 + 14);
     }
 
     [Fact]
@@ -306,7 +306,7 @@ public sealed class ToolRowTests : IDisposable
         row.HasTail.ShouldBeTrue();
         row.TailLines.ShouldBe(["added 12 packages", "found 0 vulnerabilities"]);
         row.Lines.ShouldBe(3);
-        row.Height.ShouldBe(11 + 20 + TwoTailLines + 11 + 16);
+        row.Height.ShouldBe(11 + 20 + TwoTailLines + 11 + 14);
     }
 
     [Fact]
@@ -323,7 +323,7 @@ public sealed class ToolRowTests : IDisposable
         ToolCallRow row = new(Call(1, "Bash", ToolCallStatus.Denied, "rm -rf build", "Denied by you", ToolKind.Command), GroupPosition.Only);
 
         row.TailLines.ShouldBe(["Denied by you"]);
-        row.Height.ShouldBe(11 + 20 + OneTailLine + 11 + 16);
+        row.Height.ShouldBe(11 + 20 + OneTailLine + 11 + 14);
     }
 
     [Theory]
