@@ -447,6 +447,29 @@ public sealed class DialogSelectionTests : IDisposable
         IsSelected.ShouldBeTrue();
     }
 
+    /// <summary>The platform moved the keyboard since, by itself: the menu gives it back to where it was, not to the button that had it before that.</summary>
+    [Fact]
+    public void The_menu_gives_the_keyboard_back_to_what_had_it_when_it_opened()
+    {
+        List<VisualElement> given = [];
+        KeyboardFocus.GiveToFieldInPlatform = field =>
+        {
+            given.Add(field);
+            return true;
+        };
+        _ = Ask(Token);
+        _shown.Drag(_shown.PointOf("GitHub"), _shown.PointOf("keychain"));
+        _shown.Do(() => _harness.Dialogs.FocusMoved(1));
+
+        KeyboardFocus.IsInPlatform = view => ReferenceEquals(view, _host.Field);
+        _shown.PressSecond(_shown.PointOf("needs")).ShouldBeTrue();
+        KeyboardFocus.IsInPlatform = static view => view is PopupMenuView;
+        given.Clear();
+        _shown.Key(KeyModifiers.None, "Escape").ShouldBeTrue();
+
+        given.ShouldBe([_host.Field!]);
+    }
+
     [Fact]
     public void A_new_dialog_has_nothing_of_the_one_before()
     {

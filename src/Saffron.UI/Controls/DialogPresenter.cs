@@ -368,6 +368,12 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
     /// <summary>The dialog is to have the keys (<see cref="TakeKeys"/>).</summary>
     public event Action? KeysAsked;
 
+    /// <summary>
+    /// Has the host say which stop has the keyboard, through <see cref="FocusMoved"/> and its like: asked before a key or a press is answered. GTK moves it by itself, with an arrow
+    /// or a press, and tells nobody; the button that shows the ring is the one that answers.
+    /// </summary>
+    internal Action? FocusAsked { get; set; }
+
     /// <summary>The places of the window whose text can be selected (feature 0048, AC-19).</summary>
     internal Selecting.SelectionPlaces Places { get; } = new();
 
@@ -522,6 +528,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
                 return;
             }
 
+            FocusAsked?.Invoke();
             if (FieldFocused && request.Field is { } field)
             {
                 PressByKey(field.SubmitButton);
@@ -542,7 +549,11 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
         if (request.Check is not null)
         {
             // Space turns the checkbox while it has focus; elsewhere it is left to the focused button.
-            _keys.Add(keyboard.Register(Space, () => CheckFocused && Take(ToggleCheck)));
+            _keys.Add(keyboard.Register(Space, () =>
+            {
+                FocusAsked?.Invoke();
+                return CheckFocused && Take(ToggleCheck);
+            }));
         }
         else
         {
@@ -660,8 +671,8 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
 
     /// <summary>
     /// A press of a button begins, by the pointer or by a key. Whether it counts is settled now, for any but the cancel button (D-37): one that began before the dialog could be read
-    /// doesn't, however long it is held, nor does a key that is only still held. False when the keyboard must be put back where it is here (<see cref="FocusIsBack"/>):
-    /// a pointer gives it to the button it presses, wherever it is let go.
+    /// doesn't, however long it is held, nor does a key that is only still held. False for a pointer's that doesn't. After any of a pointer's the keyboard is put back where it is
+    /// here (<see cref="FocusIsBack"/>): a pointer gives it to the button it presses, wherever it is let go, and a press that is dragged off must not leave it on a yes.
     /// </summary>
     public bool PressBegan(int index, bool isPointer)
     {
@@ -670,13 +681,14 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
             return true;
         }
 
+        FocusAsked?.Invoke();
         bool counts = !_isHeld && _guard.AcceptsPointerPress() && (isPointer || !keyboard.IsRepeat);
         _press = (index, counts);
-        _focusGoesBack = isPointer && !counts;
-        return !_focusGoesBack;
+        _focusGoesBack = isPointer;
+        return counts || !isPointer;
     }
 
-    /// <summary>The keyboard was put back after a press that doesn't count: where it goes from now on is the user's choice again.</summary>
+    /// <summary>The keyboard was put back after a press: where it goes from now on is the user's choice again.</summary>
     public void FocusIsBack() => _focusGoesBack = false;
 
     /// <summary>
@@ -701,8 +713,8 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
     }
 
     /// <summary>
-    /// Keyboard focus moved to a button by other means (a click that focused it): Enter now chooses that one. Not when a press that doesn't count moved it: a later key
-    /// would answer with that button.
+    /// Keyboard focus moved to a button by other means (a click that focused it): Enter now chooses that one. Not when a press of an answer that waits moved it: a
+    /// later key would answer with that button.
     /// </summary>
     public void FocusMoved(int index)
     {
@@ -740,6 +752,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
             return;
         }
 
+        FocusAsked?.Invoke();
         int fields = request.Field is null ? 0 : 1;
         int findings = request.FindingRows.Count;
         int checks = request.Check is null ? 0 : 1;

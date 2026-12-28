@@ -185,6 +185,10 @@ elif PLACE == "token":
         drag(middle(button["box"]), start)
         now = ask()
         check(f"one that begins on {button['name']} selects nothing and answers nothing", DIALOG in now["ids"] and not selected(now), selected(now))
+    # The presses above left the keyboard on Cancel, which answers at once.
+    xinput.click(*middle(field))
+    time.sleep(0.3)
+    check("the keyboard is in the field again", ask()["keys"] == "Text", ask()["keys"])
     # Enter as the button comes up, with the keyboard still in the field: it would send what is typed.
     xinput.move(*start)
     xinput.button(1, True)
@@ -235,6 +239,51 @@ elif PLACE == "token":
         xinput.key("Return")
         told = wait_for(lambda t: len(t["dialogs"]) > answered, 5)
         check(f"{kind}: and a while later Enter does", told["dialogs"][answered:] not in ([], [0]), told["dialogs"])
+
+    def dialog_buttons(told):
+        return [b for b in told["buttons"] if (b["id"] or "").startswith("button:dialog ")]
+
+    # The button with the ring is the one that answers, however the keyboard came to it. Cancel is the first button, Push the last.
+    def left_on(index):
+        """A press of a button that is let go of above it."""
+        x, y = middle(dialog_buttons(ask())[index]["box"])
+        xinput.move(x, y)
+        xinput.button(1, True)
+        for step in range(1, 9):
+            xinput.move(x, y - step * 12, 0.015)
+        xinput.button(1, False)
+
+    def arrow(name):
+        return lambda: xinput.key(name)
+
+    WAYS = {
+        "Right": ([arrow("Right")], 1),
+        "Tab, then Left": ([arrow("Tab"), arrow("Left")], 0),
+        "a press of Push that is dragged off": ([lambda: left_on(1)], 0),
+        "Tab, then a press of Cancel that is dragged off": ([arrow("Tab"), lambda: left_on(0)], 0),
+        "Tab, a press of Cancel and then one of Push, both dragged off": ([arrow("Tab"), lambda: left_on(0), lambda: left_on(1)], 0),
+        "a click on Push": ([lambda: xinput.click(*middle(dialog_buttons(ask())[1]["box"]))], None),
+    }
+    for way, (steps, expected) in WAYS.items():
+        for name in ("Return", "space") if expected is not None else (None,):
+            answered = len(ask("dialog:push")["dialogs"])
+            wait_for(lambda t: DIALOG in t["ids"], 5)
+            still()
+            time.sleep(0.6)
+            for step in steps:
+                step()
+                time.sleep(0.2)
+            told = ask()
+            if name is None:
+                told = wait_for(lambda t: len(t["dialogs"]) > answered, 5)
+                check(f"{way} answers with it", told["dialogs"][answered:] == [1], told["dialogs"][answered:])
+                continue
+            names = [b["name"] for b in dialog_buttons(told)]
+            check(f"after {way} nothing is answered, and {names[expected]} has the keyboard", (told["dialogButton"], len(told["dialogs"])) == (names[expected], answered), (told["dialogButton"], told["dialogs"][answered:]))
+            time.sleep(0.5)
+            xinput.key(name)
+            told = wait_for(lambda t: len(t["dialogs"]) > answered, 5)
+            check(f"and {name} answers with it", told["dialogs"][answered:] == [expected], told["dialogs"][answered:])
 
 elif PLACE == "large":
     told = wait_for(lambda t: len(t["texts"]) > 40, 60)

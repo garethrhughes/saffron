@@ -163,6 +163,7 @@ public sealed class DialogHost : ContentView
             before.ScrollRequested -= ScrollFile;
             before.KeysAsked -= TakeKeys;
             before.HasMenu = null;
+            before.FocusAsked = null;
         }
 
         if (after is not null)
@@ -171,6 +172,7 @@ public sealed class DialogHost : ContentView
             after.ScrollRequested += ScrollFile;
             after.KeysAsked += TakeKeys;
             after.HasMenu = () => _menu.IsOpen;
+            after.FocusAsked = SayWhatHasTheKeyboard;
         }
 
         Show(after?.Current);
@@ -322,6 +324,8 @@ public sealed class DialogHost : ContentView
         _menuCover.IsVisible = _menuView.IsVisible = _menu.IsOpen;
         if (_menu.IsOpen && Presenter is { } presenter)
         {
+            // Before the menu takes the keyboard: it is given back to where it is here.
+            SayWhatHasTheKeyboard();
             TextMenuCorner.Show(_menu, _menuView, this, _box, presenter.Keyboard);
         }
     }
@@ -965,7 +969,8 @@ public sealed class DialogHost : ContentView
         {
             PressStart.SetBegan(button, isPointer =>
             {
-                if (Presenter?.PressBegan(index, isPointer) == false)
+                Presenter?.PressBegan(index, isPointer);
+                if (isPointer)
                 {
                     // Not at the click, as a press can end elsewhere and bring none, and not at Focused, which GTK4's backend raises for no button. On the next
                     // turn, as the platform moves the focus only after this: GTK4's backend runs a plain Dispatch from the UI thread at once.
@@ -985,6 +990,32 @@ public sealed class DialogHost : ContentView
         }
 
         return button;
+    }
+
+    // Nothing is said while the keyboard is on none of the stops: the dialog keeps the one it has.
+    private void SayWhatHasTheKeyboard()
+    {
+        if (Presenter is not { Current: not null } presenter)
+        {
+            return;
+        }
+
+        if (_field is not null && KeyboardFocus.IsIn(_field))
+        {
+            presenter.FieldFocusMoved();
+        }
+        else if (_check is not null && KeyboardFocus.IsIn(_check.Button))
+        {
+            presenter.CheckFocusMoved();
+        }
+        else if (_findings.FindIndex(static finding => KeyboardFocus.IsIn(finding.Button)) is >= 0 and int finding)
+        {
+            presenter.FindingFocusMoved(finding);
+        }
+        else if (_buttons.FindIndex(KeyboardFocus.IsIn) is >= 0 and int button)
+        {
+            presenter.FocusMoved(button);
+        }
     }
 
     private void FocusButton()

@@ -100,6 +100,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **Enter answers a dialog with the button that has the ring.** After an arrow key, or a press dragged off a button, Enter could answer with another: Push while the ring was on Cancel. A press of an answer that you drag off no longer leaves the keyboard on it.
 - **A large copy no longer freezes Saffron.** When Saffron copied a very long text, from about 256 KB on X11 and more on Wayland, such as a long reply or a shell's output, the whole app froze once another program read it. What you select in a text field, such as the message box, can still do so.
 - **Hidden characters in your own messages and in failed calls are drawn.** A character that can't be seen, or that turns text around, shows as a mark in a message you sent, and as its code in the last lines of a failed or denied call. What was sent isn't changed.
 - **Run again uses your fish shell after less or vim.** Once you had typed into a program, an empty Return at fish 4's prompt didn't count, and Run again opened a new shell until another command had run. Now that Return is enough, as in bash.
