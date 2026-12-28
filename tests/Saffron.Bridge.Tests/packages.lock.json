@@ -393,6 +393,12 @@
           "Saffron.Core": "[0.1.0, )"
         }
       },
+      "saffron.git": {
+        "type": "Project",
+        "dependencies": {
+          "Saffron.Core": "[0.1.0, )"
+        }
+      },
       "saffron.platform.linux": {
         "type": "Project",
         "dependencies": {

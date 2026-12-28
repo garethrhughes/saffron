@@ -51,7 +51,7 @@ Called *the checker* here. The name the user sees is for the designer.
 11. **The model is a setting of each provider, never a name in Saffron's core** (Gareth Hughes, 2026-12-27: "You are thinking too anthropic based, if
    we add another provider that isn't anthropic we need a way to configure this").
    - Each provider in Settings has its own choice of the model that answers approvals, from the models that provider lists. The adapter may
-     name a default only if that exact model has passed; otherwise there is none until the user chooses. None has passed yet.
+     name a default only if that exact model has passed; otherwise there is none until the user chooses. One pass so far, 2026-12-28 (full run 2): claude-sonnet-5-6 through Claude Code, instructions 9cbe1c95dc6e (feature 0046, AC-20).
    - A thread's requests go to the model of the thread's own provider, so what a thread holds never goes to a provider it doesn't use.
    - A provider that can't make such a call, or has no model set, doesn't offer the switch: the user is asked, as today.
    - The question, its three answers and the test set are the same for every provider. An adapter turns its own ways to fail, a reply its provider
