@@ -18,13 +18,14 @@ internal sealed record CommandsFileRead(LoadedCommands? File, string? Problem);
 /// <param name="readFile">Reads the commands file of a project's folder.</param>
 /// <param name="myCheckout">Which projects' new threads start in the checkout (<see cref="PushSwitches.MyCheckoutPrefix"/>).</param>
 internal sealed class ProjectSettingsService(
-    IThreadStore store, ProjectService projects, Func<string, CancellationToken, Task<CommandsFileRead>> readFile, PushSwitches myCheckout) : IProjectSettings
+    IThreadStore store, ProjectService projects, Func<string, CancellationToken, Task<CommandsFileRead>> readFile, PushSwitches myCheckout, TimeProvider time) : IProjectSettings
 {
     internal const string Empty = "Type the command first.";
     internal const string OneLine = "Type one line. A command can't have a line break.";
     internal const string Hidden = "This line has a character that can't be seen. Type the command instead of pasting it.";
     internal const string NotAName = "This name can't have a command.";
     internal const string CouldNotDetect = "Saffron couldn't look at this project's files. Its commands are as they were.";
+    internal const string CouldNotRead = "Couldn't read this project's settings.";
     internal static readonly string TooLong = $"A command can have {CommandsFile.MaxCommandLength:N0} characters at most.";
 
     public Task<ProjectSettings?> ReadAsync(string projectId, CancellationToken cancellationToken) => ViewAsync(projectId, problem: null, cancellationToken);
@@ -47,8 +48,8 @@ internal sealed class ProjectSettingsService(
 
     public async Task<ProjectSettings?> DetectAgainAsync(string projectId, CancellationToken cancellationToken)
     {
-        bool looked = projects.Find(projectId) is ProjectRecord project && projects.IsAvailable(project)
-            && await projects.DetectAgainAsync(project, cancellationToken).ConfigureAwait(false);
+        bool looked = projects.Find(projectId) is ProjectRecord project
+            && await LookAsync(async stop => projects.IsAvailable(project) && await projects.DetectAgainAsync(project, stop).ConfigureAwait(false), late: false, cancellationToken).ConfigureAwait(false);
         return await ViewAsync(projectId, looked ? null : CouldNotDetect, cancellationToken).ConfigureAwait(false);
     }
 
@@ -83,6 +84,25 @@ internal sealed class ProjectSettingsService(
         return await ViewAsync(projectId, problem: null, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Looks in a project's folder, for <see cref="IProjectSettings.FolderLimit"/> at most (infosec N-1): on a network folder that is gone a read may never end, and may not
+    /// heed a cancellation either, so it is left behind, told to stop.
+    /// </summary>
+    private async Task<T> LookAsync<T>(Func<CancellationToken, Task<T>> look, T late, CancellationToken cancellationToken)
+    {
+        using CancellationTokenSource limit = new(IProjectSettings.FolderLimit, time);
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
+        try
+        {
+            CancellationToken stopped = stop.Token;
+            return await Task.Run(() => look(stopped), stopped).WaitAsync(stopped).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            return late;
+        }
+    }
+
     private async Task<ProjectSettings?> ViewAsync(string projectId, string? problem, CancellationToken cancellationToken)
     {
         if (projects.Find(projectId) is not ProjectRecord project)
@@ -91,7 +111,9 @@ internal sealed class ProjectSettingsService(
         }
 
         StoredProjectCommands stored = await projects.ReadCommandsAsync(projectId, cancellationToken).ConfigureAwait(false);
-        CommandsFileRead read = projects.IsAvailable(project) ? await readFile(project.Path, cancellationToken).ConfigureAwait(false) : new CommandsFileRead(null, null);
+        CommandsFileRead read = await LookAsync(
+            async stop => projects.IsAvailable(project) ? await readFile(project.Path, stop).ConfigureAwait(false) : new CommandsFileRead(null, null),
+            new CommandsFileRead(null, CouldNotRead), cancellationToken).ConfigureAwait(false);
         ProjectCommandSet set = ProjectCommandSets.Effective(stored, read.File);
         return new ProjectSettings(
             projectId,

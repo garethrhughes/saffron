@@ -300,6 +300,12 @@ public sealed class RunStepTests : IAsyncDisposable
         (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
         await view.WaitForStateAsync(ThreadState.Failed);
         WhyLines why = view.Items.OfType<ToolCallItem>().Single().Why!;
+        string[] owns = [heldBy, HeldSocket.Name, why.First, why.Second!];
+
+        // The next agent, a report and Stages read a step from these events: only the result's `tail` and `why`, which are the row's, hold the user's words.
+        string recorded = string.Join('\n', _fixture.Column("SELECT json_remove(payload_json, '$.tail', '$.why') FROM event"));
+        recorded.ShouldContain(reason);
+        owns.ShouldAllBe(own => !recorded.Contains(own, StringComparison.Ordinal));
 
         (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
         await view.WaitForAsync(seen => seen.Approval is not null);
@@ -309,10 +315,7 @@ public sealed class RunStepTests : IAsyncDisposable
         Steps()[^1].ShouldBe("fixer");
         string handed = _fixture.Provider.Requests[^1].UserMessage;
         handed.ShouldContain("checked");
-        foreach (string own in (string[])[heldBy, HeldSocket.Name, why.First, why.Second!])
-        {
-            handed.ShouldNotContain(own);
-        }
+        owns.ShouldAllBe(own => !handed.Contains(own, StringComparison.Ordinal));
     }
 
     [Fact]

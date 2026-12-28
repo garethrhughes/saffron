@@ -15,7 +15,14 @@ namespace Saffron.UI.Settings;
 /// <summary>What Settings, Projects works with.</summary>
 /// <param name="Agents">The agents of a project, for its review rule's list of them.</param>
 public sealed record ProjectsServices(
-    IProjectSettings Settings, IReviewRules Rules, IProjectList Projects, Func<string, CancellationToken, Task<IReadOnlyList<AgentChoice>>> Agents, DialogPresenter Dialogs, IUiDispatcher Ui);
+    IProjectSettings Settings, IReviewRules Rules, IProjectList Projects, Func<string, CancellationToken, Task<IReadOnlyList<AgentChoice>>> Agents, DialogPresenter Dialogs, IUiDispatcher Ui)
+{
+    /// <summary>The clock of the limit on reading a project's folder.</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
+
+    /// <summary>What asks the engine, off the UI thread. A test gives one that runs what it is given in order.</summary>
+    public TaskScheduler Work { get; init; } = TaskScheduler.Default;
+}
 
 /// <summary>
 /// Settings, Projects (SettingsProjectCommands; feature 0047, round D): the Workspace's projects, where the new threads of each run, and, for the one that is open, its
@@ -316,7 +323,7 @@ public sealed partial class ProjectSettingsItem : ObservableObject
         ProjectSettings? answer;
         try
         {
-            answer = await Task.Run(() => ask(_services.Settings)).ConfigureAwait(false);
+            answer = await Task.Factory.StartNew(() => ask(_services.Settings), CancellationToken.None, TaskCreationOptions.DenyChildAttach, _services.Work).Unwrap().ConfigureAwait(false);
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
@@ -418,11 +425,13 @@ public sealed partial class OpenedProject : ObservableObject
     // The stored rule; null when it could not be read, which the row then says.
     private async Task<ReviewRuleView?> AskRuleAsync()
     {
+        // The rule's read looks at the project's folder too, and a network folder that is gone may never answer.
+        using CancellationTokenSource limit = new(IProjectSettings.FolderLimit, _services.Time);
         try
         {
-            return await Task.Run(() => _services.Rules.ReadAsync(Project.Id, CancellationToken.None)).ConfigureAwait(false);
+            return await Task.Run(() => _services.Rules.ReadAsync(Project.Id, limit.Token)).WaitAsync(limit.Token).ConfigureAwait(false);
         }
-        catch (Exception failure) when (failure is not OperationCanceledException)
+        catch (Exception failure) when (failure is not OperationCanceledException || limit.IsCancellationRequested)
         {
             _services.Ui.Post(() => RuleProblem = ProjectSentences.CouldNotRead);
             return null;

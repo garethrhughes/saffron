@@ -27,7 +27,7 @@ public static class GivenValues
     public const string UnnamedLoop = "the loop";
 
     /// <summary>
-    /// (DQ-241; feature 0034, AC-11): the first line of a passed-over step's value from a loop inside another. {0}
+    /// The first line (DQ-241; feature 0034, AC-11) of a passed-over step's value from a loop inside another. {0}
     /// and {1} are as in <see cref="PassedOverFormat"/> for the innermost loop; {2} is every loop around it, innermost first,
     /// each as <see cref="EnclosingRoundFormat"/> and joined by <see cref="EnclosingRoundSeparator"/>. Every enclosing round
     /// is given, not only the next one out: a round of a middle loop is as ambiguous without its own outer round as the

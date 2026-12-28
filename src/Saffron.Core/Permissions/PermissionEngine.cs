@@ -164,7 +164,7 @@ public static class PermissionRules
     public const string Network = "ask:network";
 
     /// <summary>
-    /// (DQ-230; feature 0026, round 3, infosec R2-3): the card's rule line for an agent's run of a listed line, whose
+    /// The card's rule line (DQ-230; feature 0026, round 3, infosec R2-3) for an agent's run of a listed line, whose
     /// rule is the project's command's, so it covers the workflow's run of the same line in the thread too.
     /// </summary>
     public const string ListedLineSentence =

@@ -10,6 +10,9 @@ namespace Saffron.Contracts.Workspace;
 /// <remarks>Each call answers with the settings as they then are, or null when the project is no longer there. A change that could not be saved throws and changes nothing.</remarks>
 public interface IProjectSettings
 {
+    /// <summary>How long a project's folder has to answer: one on a network drive that is gone may never do.</summary>
+    static readonly TimeSpan FolderLimit = TimeSpan.FromSeconds(5);
+
     Task<ProjectSettings?> ReadAsync(string projectId, CancellationToken cancellationToken);
 
     /// <summary>

@@ -22,6 +22,9 @@ public sealed class ProjectsPageTests : IDisposable
     private readonly WorkspaceViewModel _workspace;
     private readonly ProjectsSettingsViewModel _page;
 
+    // Starts what it is given one after another, in order.
+    private readonly TaskScheduler _work = new ConcurrentExclusiveSchedulerPair().ExclusiveScheduler;
+
     public ProjectsPageTests()
     {
         _harness.World.Workspace.Publish(new WorkspaceReset(new WorkspaceSnapshot(
@@ -40,7 +43,11 @@ public sealed class ProjectsPageTests : IDisposable
         _workspace = new WorkspaceViewModel(_harness.World.Workspace, _harness.Services, _harness.Folders);
         _harness.Ui.Post(() => _workspace.Apply(new WorkspaceDeltaBatch([new WorkspaceReset(_harness.World.Workspace.Snapshot)])));
         _page = new ProjectsSettingsViewModel(new ProjectsServices(
-            _settings, _harness.World.ReviewRules, _workspace, (_, _) => Task.FromResult<IReadOnlyList<AgentChoice>>([]), _harness.Dialogs, _harness.Ui));
+            _settings, _harness.World.ReviewRules, _workspace, (_, _) => Task.FromResult<IReadOnlyList<AgentChoice>>([]), _harness.Dialogs, _harness.Ui)
+        {
+            Time = _harness.Time,
+            Work = _work,
+        });
     }
 
     private TestDispatcher Ui => _harness.Ui;
@@ -182,6 +189,21 @@ public sealed class ProjectsPageTests : IDisposable
         Ui.Run(() => _page.Opened!.Commands.Count).ShouldBe(6);
     }
 
+    /// <summary>Infosec N-1: a folder that never answers.</summary>
+    [Fact]
+    public async Task A_rule_whose_read_never_ends_is_given_up_after_the_limit()
+    {
+        _harness.World.ReviewRules.ReadHold = new TaskCompletionSource();
+        await Ui.RunAsync(_page.RefreshAsync);
+        Task opened = Ui.Run(() => Saffron.ToggleCommand.ExecuteAsync(null));
+        await _harness.World.ReviewRules.ReadHeld.Task;
+
+        _harness.Time.Advance(IProjectSettings.FolderLimit);
+        await opened;
+
+        Ui.Run(() => _page.Opened!.RuleProblem).ShouldBe("Couldn't read this project's settings.");
+    }
+
     [Fact]
     public async Task Changing_a_rule_that_could_not_be_read_says_so_and_the_next_press_opens_it()
     {
@@ -219,7 +241,10 @@ public sealed class ProjectsPageTests : IDisposable
         Task clear = Ui.Run(() => Row("build").ClearCommand.ExecuteAsync(null));
         await _settings.Held.Task;
         Task detect = Ui.Run(() => _page.Opened!.DetectAgainCommand.ExecuteAsync(null));
-        _settings.Calls.Count.ShouldBe(before);
+
+        // This is given to the scheduler after the press, so a request that didn't wait would have arrived before it runs.
+        await Task.Factory.StartNew(() => { }, CancellationToken.None, TaskCreationOptions.None, _work);
+        _settings.DetectArrived.Task.IsCompleted.ShouldBeFalse();
 
         hold.SetResult();
         await Task.WhenAll(clear, detect);

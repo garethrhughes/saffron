@@ -25,6 +25,9 @@ public sealed class FakeProjectSettings : IProjectSettings
     /// <summary>Completed when a held call was made.</summary>
     public TaskCompletionSource Held { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    /// <summary>Completed when a call to detect again was made, held or not.</summary>
+    public TaskCompletionSource DetectArrived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     /// <summary>What was asked, in order: the call, the project and the command's name.</summary>
     public IReadOnlyList<string> Calls
     {
@@ -78,6 +81,11 @@ public sealed class FakeProjectSettings : IProjectSettings
 
     private async Task<ProjectSettings?> AnswerAsync(string call, string projectId, Func<ProjectSettings, ProjectSettings> change)
     {
+        if (call == "detect")
+        {
+            DetectArrived.TrySetResult();
+        }
+
         if (HoldNext is { } hold)
         {
             HoldNext = null;

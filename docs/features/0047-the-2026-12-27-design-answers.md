@@ -381,32 +381,35 @@ Made before its code, 2026-12-28 (D-S30).
 - **Withdraw acceptance is the last row of the opened project's commands**, shown only while something is accepted. It takes back the file's and the agent's together, for this project only, and says so in infosec's words (C-2). The designer hasn't drawn it.
 - **A reviewer the repository suggests isn't offered on this page.** DQ-201 puts Add it there; D-S2 says that Settings has no Accept. The Commit panel still offers it.
 - **New threads in** sets where the new-thread form starts; both places stay offered there. The setting is Saffron's own, for each project. A form already open on the project follows it.
+- **A project's folder has 5 seconds to answer** (infosec, N-1): a look at a network folder that is gone may never end. The page then says "Couldn't read this project's settings.", or that it couldn't look for commands, what is in Saffron's own store is shown and changed all the same, and the next request goes on.
 - **Remove… asks once**, with DQ-52's words, and Cancel has the focus.
 - **Infosec's open points.** (1) A command already running keeps its registry access after the switch goes off: `RegistryProxy` keeps the list it was made with. The page says so (infosec, C-1). (2) ADRs 0038, 0059 and 0072 weren't read in full here either. (3) "Output cut at 4 MiB." isn't in the code: the row's foot is "The rest of the output wasn't kept.", for the record's cap of 4 MiB or 100,000 lines. (4) At 960x640 the network card's four points and its buttons show together (the render of `NetworkApprovalMinimum`).
 
-**Geometry** (2026-12-28, three themes): every compared box of SettingsProjectCommands and SettingsSandbox is within 1 px, but the text-sized Change button at 1.5 px in x (3 px are allowed). The rows under a sentence that infosec made longer are judged from an anchor, or by x, width and height. Both pages and the network card have a regression guard at 960x640; `NetworkCard` and `CommandsCard` compare the cards' buttons with CommandCards.
+**The owner's answer** (Gareth Hughes, 2026-12-28, "1. yes"): a command typed in Settings may be told to the project's agents, and so to their provider ([PIA 0010](../privacy/0010-your-own-commands-in-settings.md)). The lawful basis still needs legal review, and R-085 stays open.
+
+**Geometry** (2026-12-28, three themes): every compared box of SettingsProjectCommands and SettingsSandbox is within 1 px, but the text-sized Change button at 1.5 px in x (3 px are allowed). The rows under a sentence that infosec made longer are judged from an anchor, or by x, width and height. Judged without their height position: on SettingsProjectCommands, Detect again, build's Change and Clear (1.3 px off from lint's field), lint's field, Cancel and Save, install's Set, check's Use my own, and Open squirrel-notes; on SettingsSandbox, the registries' switch, the field for a registry, and the folders' section with its heading. In the full run 9 of the 489 results didn't pass: three from a wrong anchor on SettingsProjectCommands (40 of 40 in each theme after), and six known ones, WorkflowStrip and StagesStrip in each theme. Both pages and the network card have a regression guard at 960x640; `NetworkCard` and `CommandsCard` compare the cards' buttons with CommandCards.
 
 **Lesson:** a page's column is held to 760 by the space at its right, never by a width asked for: the GTK backend measures at the width there is, and a sentence that wraps only at the smaller one lies over what is under it. The first render of both pages showed it.
 
-**For the designer** (numbers to come):
+**Open questions for the designer, DQ-497 to DQ-513** (built as said here):
 
-1. Withdraw acceptance has no drawing. Built: a last row under the commands, "You accepted commands from this project's file or an agent. Withdraw takes back both, and the next thread asks again. Threads that have begun keep theirs."
-2. Infosec's sentences are longer than the frames': the switch's and the Commands heading's now take two lines. Shorter ones that say the same?
-3. `check` shows its real source, and "Joined from the stages Saffron detected. Your own commands above aren't in it." while the user has a line of their own, in place of "Joined from the ones above".
-4. "Use my own" starts with an empty field for a repository's or an agent's line. Should it say why?
-5. Does the repository's reviewer suggestion (DQ-201) belong in the project's card, when Settings accepts nothing?
-6. What does "New threads in" offer for a folder that is no repository, where New worktree isn't possible? Built: both places.
-7. The words of the Remove… dialog, and of an empty list ("No projects yet. Open a folder to add one.").
-8. Where does the error of a project's change stand? Built: under its row, in danger.
-9. Sandbox: where do the defaults, detected and empty sentences stand? Built: in the switch's row, and as the folders' first row.
-10. The refusals with no drawn pair show Saffron's whole sentence, wrapped. Pairs for them?
-11. "Saffron couldn't tell what this command does with git, so it didn't run it." is over 74 characters and wraps in the row. A shorter one?
-12. Does the row of an unknown result get the same two Geist lines as a refusal?
-13. A row that git's guard refused opens to the text the agent read. Is that right?
-14. The accept card has two source headings when it holds the file's and an agent's commands. Is that wanted?
-15. The finder's row: what does it say when commands were found and the required check wasn't? Built: "Found N" counts the named commands without the joined check.
-16. A search row that is too long is cut at its end. Or in its middle?
-17. The network card keeps its start folder and last-commit note, which the frame leaves out. Where should they stand?
+- **DQ-497.** Withdraw acceptance has no drawing. Built: a last row under the commands, "You accepted commands from this project's file or an agent. Withdraw takes back both, and the next thread asks again. Threads that have begun keep theirs."
+- **DQ-498.** Infosec's sentences are longer than the frames': the switch's and the Commands heading's now take two lines. Shorter ones that say the same?
+- **DQ-499.** `check` shows its real source, and "Joined from the stages Saffron detected. Your own commands above aren't in it." while the user has a line of their own, in place of "Joined from the ones above".
+- **DQ-500.** "Use my own" starts with an empty field for a repository's or an agent's line. Should it say why?
+- **DQ-501.** Does the repository's reviewer suggestion (DQ-201) belong in the project's card, when Settings accepts nothing?
+- **DQ-502.** What does "New threads in" offer for a folder that is no repository, where New worktree isn't possible? Built: both places.
+- **DQ-503.** The words of the Remove… dialog, and of an empty list ("No projects yet. Open a folder to add one.").
+- **DQ-504.** Where does the error of a project's change stand? Built: under its row, in danger.
+- **DQ-505.** Sandbox: where do the defaults, detected and empty sentences stand? Built: in the switch's row, and as the folders' first row.
+- **DQ-506.** The refusals with no drawn pair show Saffron's whole sentence, wrapped. Pairs for them?
+- **DQ-507.** "Saffron couldn't tell what this command does with git, so it didn't run it." is over 74 characters and wraps in the row. A shorter one?
+- **DQ-508.** Does the row of an unknown result get the same two Geist lines as a refusal?
+- **DQ-509.** A row that git's guard refused opens to the text the agent read. Is that right?
+- **DQ-510.** The accept card has two source headings when it holds the file's and an agent's commands. Is that wanted?
+- **DQ-511.** The finder's row: what does it say when commands were found and the required check wasn't? Built: "Found N" counts the named commands without the joined check.
+- **DQ-512.** A search row that is too long is cut at its end. Or in its middle?
+- **DQ-513.** The network card keeps its start folder and last-commit note, which the frame leaves out. Where should they stand?
 
 ## Round E: loops, stages and workflows
 

@@ -57,10 +57,9 @@ legal review needed
 ## Residual risk and decision
 
 - **Residual risk:** R-013, R-080.
-- **Not decided yet.** The decision below is a proposal, for Gareth Hughes to make.
 - **Decision:** proceed with conditions
-- **Conditions proposed:** infosec's criteria D-S1 to D-S10 pass
-- **Decided by:** pending, Gareth Hughes
+- **Conditions:** infosec's criteria D-S1 to D-S10 pass
+- **Decided by:** Gareth Hughes, 2026-12-28 ("1. yes"), asked whether a command typed in Settings may be told to the project's agents, and so to their provider. He was told that a password or key typed into a command would reach the provider and that Saffron doesn't look for secrets; that the command is kept in Saffron's own database, never in the repository; and that threads already begun keep the old one
 
 ## Review
 

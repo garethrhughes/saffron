@@ -1,6 +1,6 @@
 {
   "frame": "SettingsProjectCommands.dc.html",
-  "note": "Feature 0047, round D. Infosec's sentences are longer than the frame's, and Withdraw acceptance and the note under check are not in it, so what lies under them is judged from an anchor, or by x, width and height.",
+  "note": "Feature 0047, round D. Infosec's sentences are longer than the frame's, and Withdraw acceptance and the note under check are not in it, so what lies under them is judged from an anchor, or by x, width and height. Build's buttons have no height position here: the row is one of those with a sentence of infosec's, and stands 1.3 px further from lint's field than the frame's.",
   "elements": [
     {
       "id": "header:top-bar",
@@ -127,11 +127,7 @@
     {
       "id": "button:Use my own test command",
       "reference": "button:Use my own",
-      "compare": [
-        "x",
-        "w",
-        "h"
-      ]
+      "anchor": "input:Your own lint command"
     },
     {
       "id": "input:Your own lint command",

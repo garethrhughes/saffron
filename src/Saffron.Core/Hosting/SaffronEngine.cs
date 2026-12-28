@@ -360,7 +360,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         });
         _changes = new Changes.ChangesService(catalog, _git, options.Paths, time, options.Changes, loggers.CreateLogger<Changes.ChangesService>());
         _projectSettings = new Projects.ProjectSettingsService(
-            store, _projects, _threads.ReadCommandsFileAsync, new Saffron.Core.Commits.PushSwitches(store, time, Saffron.Core.Commits.PushSwitches.MyCheckoutPrefix));
+            store, _projects, _threads.ReadCommandsFileAsync, new Saffron.Core.Commits.PushSwitches(store, time, Saffron.Core.Commits.PushSwitches.MyCheckoutPrefix), time);
         _workspace = new WorkspaceService(store, catalog, _settings, _threads, _projects, _connectionsPage.Answers.RemoveProjectAsync, _git, _notices, _lifecycle, time, loggers.CreateLogger<WorkspaceService>());
     }
 
