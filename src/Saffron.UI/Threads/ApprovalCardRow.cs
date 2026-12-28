@@ -21,7 +21,7 @@ public sealed partial class ApprovalCardRow : TranscriptRow
 
     internal override RowText TextAt(double width) => CardTexts.Of(this);
 
-    internal override bool Follows(TranscriptRow before) => before is ApprovalCardRow card && card.Card.RequestSeq == Card.RequestSeq;
+    internal override bool Follows(TextRow before) => before is ApprovalCardRow card && card.Card.RequestSeq == Card.RequestSeq;
 
     private readonly Func<ApprovalCardRow, ApprovalAnswer, Task> _answer;
     private CardPointerGuard _guard;

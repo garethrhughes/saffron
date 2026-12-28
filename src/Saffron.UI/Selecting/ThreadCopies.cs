@@ -16,7 +16,7 @@ internal sealed class ThreadCopies(VirtualRows<TranscriptRow> rows, ThreadSelect
     public IReplyMarkdown? Markdown => markdown;
 
     /// <summary>Nothing is there any more of what the menu was opened on.</summary>
-    public Task SayChangedAsync() => selection.CopyAsync(static () => Changed);
+    public Task SayChangedAsync() => selection.SayChangedAsync();
 
     /// <summary>The command as it was approved: whole, with codes for hidden characters, and only of one that began (AC-4a).</summary>
     /// <param name="command">What the menu was opened on.</param>

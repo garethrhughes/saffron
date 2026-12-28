@@ -344,6 +344,12 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
     /// <summary>The dialog is to have the keys (<see cref="TakeKeys"/>).</summary>
     public event Action? KeysAsked;
 
+    /// <summary>The places of the window whose text can be selected (feature 0048, AC-19).</summary>
+    internal Selecting.SelectionPlaces Places { get; } = new();
+
+    /// <summary>What selecting a dialog's text needs of the desktop (feature 0048, AC-22), set once by the head; null: it can't be selected.</summary>
+    public Selecting.SelectionServices? Selecting { get; set; }
+
     /// <summary>The dialog on screen, or null.</summary>
     [ObservableProperty]
     public partial DialogRequest? Current { get; private set; }

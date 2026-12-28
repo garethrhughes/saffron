@@ -29,7 +29,7 @@ internal static class MarkdownParts
             }
 
             reply = null;
-            if (row.Text.Shape != RowShape.Call)
+            if (row.Text.Shape is not (RowShape.Call or RowShape.Line))
             {
                 // Without the mark of the item it is: it isn't all of it.
                 foreach (RowPart[] run in Runs(row.Text.Parts))
@@ -49,9 +49,9 @@ internal static class MarkdownParts
                 continue;
             }
 
-            // Calls that follow each other are one block, as they are one box.
+            // Calls that follow each other are one block, as they are one box; so are the lines of a file, and those of a diff with what it leaves out between them.
             int first = index;
-            while (index + 1 < rows.Count && rows[index + 1] is { Text.Shape: RowShape.Call, FollowsTheLast: true })
+            while (index + 1 < rows.Count && rows[index + 1].Text.Shape == row.Text.Shape && (rows[index + 1].FollowsTheLast || row.Text.Shape == RowShape.Line))
             {
                 index++;
             }

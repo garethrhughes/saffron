@@ -158,10 +158,24 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     {
         _services = services;
         Id = id;
-        Selection = new ThreadSelection(Rows, services.Ui, services.Time, services.Clipboard, services.PrimarySelection) { LoadAll = LoadAllOlderAsync, Failed = services.Failed };
+        Selection = new ThreadSelection(Rows, services.Ui, services.Time, services.Clipboard, services.PrimarySelection)
+        {
+            LoadAll = LoadAllOlderAsync,
+            Failed = services.Failed,
+            Places = services.Dialogs.Places,
+        };
         Selection.Announced += OnChangesAnnounced;
         TextMenu.Announced += OnChangesAnnounced;
         Copies = new ThreadCopies(Rows, Selection, services.Markdown, seq => KeptOutputAsync(seq, _filesStopped.Token));
+        Selectable = new SelectablePlace(Selection, TextMenu, services.Keyboard, services.Dialogs.Places)
+        {
+            Time = services.Time,
+            Markdown = services.Markdown,
+            Copies = Copies,
+            Dialogs = services.Dialogs,
+            IsUnderAnother = () => IsMoreMenuOpen || Composer?.IsAllowanceListOpen == true || services.Dialogs.Current is not null,
+            IsMain = true,
+        };
         ChangesPanel = changesPanel ?? new ChangesPanelState();
         Changes = new ChangesViewModel(services.Changes, services.Ui, services.Time, id);
         Changes.Announced += OnChangesAnnounced;
@@ -226,6 +240,27 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>What that menu copies.</summary>
     internal ThreadCopies Copies { get; }
+
+    /// <summary>The transcript as a place whose text can be selected.</summary>
+    internal SelectablePlace Selectable { get; }
+
+    /// <summary>
+    /// Another place of the thread, its Changes or a page of a stage, with a selection of its own (AC-19 to AC-21). It shares the thread's menu, which has nothing there but
+    /// what is of the selection. The caller disposes the selection with the place.
+    /// </summary>
+    /// <param name="rows">What is read there, from top to bottom.</param>
+    internal SelectablePlace PlaceFor(IVirtualListSource rows)
+    {
+        ThreadSelection selection = new(rows, _services.Ui, _services.Time, _services.Clipboard, _services.PrimarySelection) { Failed = _services.Failed, Places = _services.Dialogs.Places };
+        selection.Announced += OnChangesAnnounced;
+        return new SelectablePlace(selection, TextMenu, _services.Keyboard, _services.Dialogs.Places)
+        {
+            Time = _services.Time,
+            Markdown = _services.Markdown,
+            Dialogs = _services.Dialogs,
+            IsUnderAnother = Selectable.IsUnderAnother,
+        };
+    }
 
     /// <summary>The keys of the window, for what the thread's view does with them.</summary>
     internal IKeyboardService Keyboard => _services.Keyboard;

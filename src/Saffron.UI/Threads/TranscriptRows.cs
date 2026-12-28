@@ -9,35 +9,10 @@ namespace Saffron.UI.Threads;
 /// One row of a thread's transcript. A row is a block, not a message (feature brief 0001, section 6.3
 /// rule 1): a user bubble, each block of an agent message, an error row.
 /// </summary>
-public abstract class TranscriptRow(long seq) : ObservableObject
+public abstract class TranscriptRow(long seq) : TextRow
 {
     /// <summary>The sequence number of the item this row belongs to.</summary>
     public long Seq { get; } = seq;
-
-    /// <summary>The row takes no room (<see cref="ToolRuns"/>): it is of a reply that has no words.</summary>
-    internal bool DrawsNothing { get; set; }
-
-    /// <summary>There is text in it that a selection goes through (feature 0048); one without is passed over.</summary>
-    internal virtual bool HasText => false;
-
-    /// <summary>That text never changes.</summary>
-    internal virtual bool IsTextFixed => true;
-
-    /// <summary>What it draws in a thread so wide, as it is now; null when there is no text in it.</summary>
-    internal virtual RowText? TextAt(double width) => null;
-
-    /// <summary>
-    /// It stands where <paramref name="before"/> did and is about the same: the same block of a reply, the same request's card. A selection goes over to it when what is selected
-    /// is still the same, and never to another request's (AC-16).
-    /// </summary>
-    internal virtual bool Follows(TranscriptRow before) => false;
-
-    /// <summary>Which of its letters are in the thread's selection. Set by <see cref="ThreadSelection"/> alone; a view draws it.</summary>
-    internal RowSelection? Selected
-    {
-        get;
-        set => SetProperty(ref field, value);
-    }
 }
 
 public sealed class UserMessageRow(long seq, string text) : TranscriptRow(seq)
@@ -127,7 +102,7 @@ public sealed partial class AgentBlockRow : TranscriptRow
 
     internal override RowText? TextAt(double width) => !HasText ? null : Block is { } block ? ReplyTexts.Of(block, OpenLink is not null) : ReplyTexts.OfTail(Kind, TailText);
 
-    internal override bool Follows(TranscriptRow before) => before is AgentBlockRow block && block.Seq == Seq && block.BlockIndex == BlockIndex;
+    internal override bool Follows(TextRow before) => before is AgentBlockRow block && block.Seq == Seq && block.BlockIndex == BlockIndex;
 
     /// <summary>Appends streamed text. A closed block ignores it.</summary>
     public void Append(string text)

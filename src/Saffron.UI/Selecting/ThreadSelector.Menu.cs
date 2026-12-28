@@ -23,15 +23,15 @@ internal sealed partial class ThreadSelector
     /// <summary>The second button went down. True: nothing else has the press.</summary>
     private bool PressSecond(PointerSpot spot)
     {
-        if (_thread is not { } thread || Selection is not { } selection)
+        if (_place is not { } place || Selection is not { } selection)
         {
             return false;
         }
 
         // Beside its menu: that press only closes it (AC-6b).
-        if (thread.TextMenu.IsOpen)
+        if (place.Menu.IsOpen)
         {
-            thread.TextMenu.Close();
+            place.Menu.Close();
             return true;
         }
 
@@ -42,64 +42,66 @@ internal sealed partial class ThreadSelector
         }
 
         Point at = new(spot.X, spot.Y);
-        TranscriptRow? row = _screen.RowAt(at.Y) is { } on && on.Row.HasText && on.View is IDrawsSelection
-            && at.Y >= on.View.Y - _list.ScrollY && at.Y <= on.View.Y + on.View.Height - _list.ScrollY ? on.Row : null;
+        TextRow? row = TextUnder(at)?.Row;
         if (selection.Exists && (row is null || !IsSelectedAt(selection, row, at)))
         {
             LetGo();
         }
 
-        if (row is null || (!selection.Exists && HasEntries(row) != true))
+        if (row is null || (!selection.Exists && !HasOwnEntries(place, row)))
         {
             return false;
         }
 
-        Open(thread, selection, row, at);
+        place.Places.Pressed = place;
+        Open(place, selection, row, at);
         return true;
     }
 
     // The nearest letter is a selected one, or the place right after the last.
-    private bool IsSelectedAt(ThreadSelection selection, TranscriptRow row, Point at) =>
+    private bool IsSelectedAt(ThreadSelection selection, TextRow row, Point at) =>
         row.Selected is { } selected && _screen.At(at, selection) is { } hit && ReferenceEquals(hit.End.Row, row) && selection.TextOf(row)?.Find(hit.End.Place.Part) is { } part
         && (selected.Passes(part.Id) || (selected.In(part.Id, part.Text.Length) is { } letters && hit.On >= letters.Start && hit.End.Place.Letter <= letters.Start + letters.Length));
 
     private bool OnMenuKey()
     {
-        if (_thread is { TextMenu.IsOpen: true })
+        if (_place is { Menu.IsOpen: true })
         {
             return true;
         }
 
-        if (_thread is not { } thread || Selection is not { } selection || _pressed is not null || !IsForThread(thread) || HasKeysElsewhere())
+        if (_place is not { } place || Selection is not { } selection || _pressed is not null || !HasTheKeys(place) || HasKeysElsewhere(place))
         {
             return false;
         }
 
         if (selection.Exists)
         {
-            Open(thread, selection, row: null, PlaceOfEnd(selection));
+            Open(place, selection, row: null, PlaceOfEnd(selection));
             return true;
         }
 
-        if (RowForKeys() is not { } on)
+        if (place.Copies is null || RowForKeys() is not { } on)
         {
             return false;
         }
 
-        double under = Math.Clamp(on.View.Y + on.View.Height - _list.ScrollY, 0, _list.Height);
-        Open(thread, selection, on.Row, new Point(on.View.X + Metrics.Transcript.PaddingHorizontal, under));
+        double under = Math.Clamp(on.Bounds.Bottom, 0, _surface.Root.Height);
+        Open(place, selection, on.Row, new Point(on.Bounds.X + Metrics.Transcript.PaddingHorizontal, under));
         return true;
     }
 
-    private bool HasKeysElsewhere() => !KeyboardFocus.IsIn(_list) && (KeyboardFocus.HolderInPlatform is { } holder ? holder() is not null : ContentButton.KeyboardFocused is not null);
+    // The buttons of a dialog are around its text, and are where the keyboard always is.
+    private bool HasKeysElsewhere(SelectablePlace place) => !place.IsDialog && !KeyboardFocus.IsIn(_surface.Root) && (KeyboardFocus.HolderInPlatform is { } holder ? holder() is not null : ContentButton.KeyboardFocused is not null);
 
     /// <summary>The row the keyboard is in; with it nowhere, the newest one with text on the screen, as a reply is no stop of its own. None when it is on a card.</summary>
-    private (TranscriptRow Row, View View)? RowForKeys()
+    private (TextRow Row, Rect Bounds)? RowForKeys()
     {
-        (TranscriptRow Row, View View)[] shown = [.. _list.RealisedRows.Select(one => one.View).Where(view => view.BindingContext is TranscriptRow
-            && view.Y + view.Height > _list.ScrollY && view.Y < _list.ScrollY + _list.Height).Select(view => ((TranscriptRow)view.BindingContext, view))];
-        (TranscriptRow Row, View View)[] on = KeyboardFocus.IsIn(_list) ? [.. shown.Where(one => KeyboardFocus.IsIn(one.View))] : shown;
-        return on.Where(one => one.Row.HasText && HasEntries(one.Row) == true && one.View is IDrawsSelection).Select(one => ((TranscriptRow, View)?)one).LastOrDefault();
+        double height = _surface.Root.Height;
+        (TextRow Row, View View, Rect Bounds)[] shown = [.. _surface.Areas.SelectMany(static area => area.Rows).Select(one => (one.Row, one.View, Bounds: _screen.BoundsOf(one.View)))
+            .Where(one => one.Bounds.Bottom > 0 && one.Bounds.Top < height)];
+        (TextRow Row, View View, Rect Bounds)[] on = KeyboardFocus.IsIn(_surface.Root) ? [.. shown.Where(one => KeyboardFocus.IsIn(one.View))] : shown;
+        return on.Where(one => one.Row.HasText && HasEntries(one.Row) == true && one.View is IDrawsSelection).Select(one => ((TextRow, Rect)?)(one.Row, one.Bounds)).LastOrDefault();
     }
 
     // Under the end that was moved last; in the middle where it isn't on the screen.
@@ -109,14 +111,14 @@ internal sealed partial class ThreadSelector
         {
             foreach (ShownText text in Shown(end.Row).Where(text => text.Text.Part == settled.Text.Parts[settled.Index].Id))
             {
-                if (TextOnScreen.PlaceOf(text, settled.Letter) is { } place && place.Bottom >= 0 && place.Bottom <= _list.Height)
+                if (TextOnScreen.PlaceOf(text, settled.Letter) is { } place && place.Bottom >= 0 && place.Bottom <= _surface.Root.Height)
                 {
                     return new Point(place.Left, place.Bottom);
                 }
             }
         }
 
-        return new Point(_list.Width / 2, _list.Height / 2);
+        return new Point(_surface.Root.Width / 2, _surface.Root.Height / 2);
     }
 
     // ---- What is in it ----
@@ -125,7 +127,7 @@ internal sealed partial class ThreadSelector
     /// Whether the menu has something of its own for a row when nothing is selected (AC-17). Each kind is named: one that isn't has nothing, so that what a new card says is never
     /// offered as a message or a command.
     /// </summary>
-    internal static bool? HasEntries(TranscriptRow row) => row switch
+    internal static bool? HasEntries(TextRow row) => row switch
     {
         UserMessageRow or AgentBlockRow or ToolCallRow => true,
         ApprovalCardRow or GateCardRow or RoundsCardRow or FailureCardRow => false,
@@ -135,35 +137,39 @@ internal sealed partial class ThreadSelector
         _ => null,
     };
 
+    // Only a thread's menu has something of a row's own: a diff, a file or a dialog has none (AC-17, AC-21).
+    private static bool HasOwnEntries(SelectablePlace place, TextRow row) => place.Copies is not null && HasEntries(row) == true;
+
     /// <param name="row">What the menu is for when nothing is selected.</param>
-    private void Open(ThreadViewModel thread, ThreadSelection selection, TranscriptRow? row, Point at)
+    private void Open(SelectablePlace place, ThreadSelection selection, TextRow? row, Point at)
     {
-        PopupMenuItem all = Entry(SelectionSentences.SelectAll, SelectAll) with { KeyCap = thread.Keyboard.Describe(KeyboardStop.SelectAll), StartsGroup = true };
-        IReadOnlyList<PopupMenuItem> items = selection.Exists ? [.. OfSelection(thread, selection), all]
-            : row is null ? [all]
-            : [.. OfRow(thread.Copies, row), all];
+        PopupMenuItem all = Entry(SelectionSentences.SelectAll, SelectAll) with { KeyCap = place.Keyboard.Describe(KeyboardStop.SelectAll), StartsGroup = true };
+        IReadOnlyList<PopupMenuItem> items = selection.Exists ? [.. OfSelection(place, selection), all]
+            : row is TranscriptRow own && place.Copies is { } copies ? [.. OfRow(copies, own), all]
+            : [all];
 
         // Where the keyboard is, before the menu takes it; and nothing of the list is seen from before the menu is drawn until after it has gone.
         _giveKeysBack = DialogHost.CaptureFocus?.Invoke();
-        _keysWere = KeyboardPlace.Around(_list);
-        _list.HasMenu = true;
-        thread.TextMenu.Open(items, at);
+        _keysWere = KeyboardPlace.Around(_surface.Root);
+        _hasMenu = true;
+        TellHeld();
+        place.Menu.Open(items, at, _surface.Root);
     }
 
     private static PopupMenuItem Entry(string words, Action act, string? dimmed = null) => new(words, new RelayCommand(act)) { DimmedBecause = dimmed };
 
-    private IEnumerable<PopupMenuItem> OfSelection(ThreadViewModel thread, ThreadSelection selection)
+    private IEnumerable<PopupMenuItem> OfSelection(SelectablePlace place, ThreadSelection selection)
     {
         (int, int) version = selection.Version;
-        yield return Entry(SelectionSentences.Copy, () => Copy(markdown: null)) with { KeyCap = thread.Keyboard.Describe(KeyboardStop.Copy) };
-        if (thread.Copies.Markdown is { } markdown)
+        yield return Entry(SelectionSentences.Copy, () => Copy(markdown: null)) with { KeyCap = place.Keyboard.Describe(KeyboardStop.Copy) };
+        if (place.Markdown is { } markdown)
         {
             yield return Entry(SelectionSentences.CopyAsMarkdown, () => Copy(markdown));
         }
 
         // What the menu was opened on, and not what may be selected by now (AC-4f).
         void Copy(Contracts.Threads.IReplyMarkdown? markdown) =>
-            _ = selection.Exists && selection.Version == version ? selection.CopyAsync(IsMoreThanShown(selection), markdown) : thread.Copies.SayChangedAsync();
+            _ = selection.Exists && selection.Version == version ? selection.CopyAsync(IsMoreThanShown(selection), markdown) : selection.SayChangedAsync();
     }
 
     private IEnumerable<PopupMenuItem> OfRow(ThreadCopies copies, TranscriptRow row)
@@ -195,33 +201,52 @@ internal sealed partial class ThreadSelector
         }
     }
 
-    private bool AreShown(IReadOnlyList<TranscriptRow> rows) => Selection is { } selection
-        && !IsMoreThanShown((selection.IndexOf(rows[0]), selection.IndexOf(rows[^1])), row => rows.Contains(row) ? AllOfIt : null);
+    private bool AreShown(IReadOnlyList<TranscriptRow> rows) => !IsMoreThanShown(rows.Count, row => rows.Contains(row) ? AllOfIt : null);
 
-    private bool AreLinesShown(ToolCallRow call) => Selection is { } selection && selection.IndexOf(call) is >= 0 and int index
-        && !IsMoreThanShown((index, index), row => AllOfIt with { From = new TextPlace(((ToolCallRow)row).FirstLinePart, 0) });
+    private bool AreLinesShown(ToolCallRow call) =>
+        !IsMoreThanShown(1, row => ReferenceEquals(row, call) ? AllOfIt with { From = new TextPlace(call.FirstLinePart, 0) } : null);
 
     // ---- As it closes ----
 
     private void OnDialog(object? sender, PropertyChangedEventArgs args)
     {
         // It takes the keyboard itself, and gives it back to what had it.
-        if (_thread is { Dialogs.Current: not null } thread)
+        if (_hasMenu && _place is { Dialogs.Current: not null } place)
         {
-            thread.TextMenu.Close(givesKeysBack: false);
+            place.Menu.Close(givesKeysBack: false);
+        }
+    }
+
+    private void CloseMenu()
+    {
+        if (_hasMenu)
+        {
+            _place?.Menu.Close(givesKeysBack: true);
         }
     }
 
     // Before the menu goes: GTK gives the keyboard of what is hidden to the next that takes it, which may be a card's button (AC-6c).
     private void OnMenuCloses(bool givesKeysBack)
     {
-        _list.HasMenu = false;
+        if (_place?.Menu.Over is { } over ? !ReferenceEquals(over, _surface.Root) : _place is not { IsMain: true })
+        {
+            // Another place's.
+            return;
+        }
+
+        _hasMenu = false;
+        TellHeld();
         _wasInMenu = true;
         (Func<bool>? restore, KeyboardPlace? place) = (_giveKeysBack, _keysWere);
         (_giveKeysBack, _keysWere) = (null, null);
 
         // The user has gone elsewhere with it, as to another thread in the side panel.
-        if (_thread?.TextMenu.HasKeys?.Invoke() == false)
+        if (_place?.Menu.HasKeys?.Invoke() == false)
+        {
+            return;
+        }
+
+        if (givesKeysBack && _place?.GivesKeysBack?.Invoke() == true)
         {
             return;
         }

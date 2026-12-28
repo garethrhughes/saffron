@@ -39,7 +39,7 @@ public abstract partial class QuestionCardRow : TranscriptRow
 
     internal override RowText TextAt(double width) => CardTexts.Of(this, width);
 
-    internal override bool Follows(TranscriptRow before) => before is QuestionCardRow card && card.GetType() == GetType() && card.RequestSeq == RequestSeq;
+    internal override bool Follows(TextRow before) => before is QuestionCardRow card && card.GetType() == GetType() && card.RequestSeq == RequestSeq;
 
     private readonly Func<QuestionCardRow, string, Task> _answer;
     private CardPointerGuard _guard;

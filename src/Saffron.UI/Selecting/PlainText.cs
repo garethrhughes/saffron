@@ -60,7 +60,7 @@ internal static partial class PlainText
             int before = text.Length;
             if (last is { } shape)
             {
-                text.Append(follows && shape == row.Shape && shape != RowShape.Block ? BetweenRows : BetweenBlocks);
+                text.Append(!follows || shape != row.Shape || shape == RowShape.Block ? BetweenBlocks : row.GoesOn ? string.Empty : BetweenRows);
             }
 
             if (!Add(text, row, selection, isAlone: rows.Count == 1, most, ref holdsCodes))
@@ -128,7 +128,7 @@ internal static partial class PlainText
             }
 
             ReadOnlySpan<char> own = part.Text.AsSpan(letters?.Start ?? 0, letters?.Length ?? 0);
-            holdsCodes |= part.MayHoldCodes && Code.IsMatch(own);
+            holdsCodes |= (part.HoldsCodes && own.Length > 0) || (part.MayHoldCodes && Code.IsMatch(own));
             string indent = rowIndent + (isIn ? part.Indent : string.Empty);
             if (!isFirst && indent.Length > 0 && part.Before.EndsWith('\n'))
             {
