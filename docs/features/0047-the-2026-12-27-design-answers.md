@@ -722,7 +722,7 @@ Made before its code, 2026-12-29.
 | What | Where | Held by |
 |---|---|---|
 | A shell's oldest lines are gone (DQ-452) | `ShellTabItem.SaysCut`; the heading has the folder and the state | `ShellPageTests`, `ShellsViewModelTests` |
-| Escape in the shell's menu (H-S11 to H-S15) | `ShellsViewModel`, `TerminalDrawer`; `TerminalTyping.Released`: an input method hears nothing of the release of a key that was pressed elsewhere | `ShellPageTests`, `TerminalInputTests`, `check-shell-page.sh` |
+| Escape in the shell's menu (H-S11 to H-S15) | `ShellsViewModel`, `TerminalDrawer`; `TerminalTyping.Released`: an input method hears nothing of the release of a key that was pressed elsewhere (tested without a display; that GTK's signal gets there, `check-shell-page.sh` holds) | `ShellPageTests`, `TerminalInputTests`, `check-shell-page.sh` |
 | "> " before a copied quote (DQ-460) | `PlainText`, `RowTexts` | `PlainTextTests` |
 | The notice (DQ-463 to DQ-465) | `CopyNotice`, `SelectionSentences` | `ThreadSelectionTests`, `WholeThreadTests` |
 | One height in a line (DQ-466) | `SelectableLabel.InItsLine`, `SelectionEndsWithItsLabel` | `SelectedLabelTests`, `check-text-selection.sh` in the pixels |
@@ -752,7 +752,13 @@ Made before its code, 2026-12-29.
 - **"Blocked" is drawn for the reserved field `blocked` too** (ADR 0069), which every agent has and which ends the loop, not only for a value `blocked`: it is the same outcome in the loop's card. Its reason is never on the header.
 - **Only the step's own share of a condition decides on `ok`**: with `all: [reviewer.verdict == "approved", check.exit_code == 0]` an approval is an approval, also when the check of that round failed. So the word never waits for a later step, nor changes with it.
 - **"Handed off" beside a word.** The word takes its place; the check mark stands only before one in `ok`.
-- **A fault of feature 0048, fixed:** Shift+Down on a paragraph's last line could stay on that line, as GTK's label has a few pixels under it.
+- **A fault of feature 0048, fixed: Shift+Down and Shift+Up were stuck in a paragraph of several lines.** GTK's letters are lower than their line (18.2 of 21.7 px), and the key looked 1 px beside the letter,
+  which is still in that line: it stayed where it was. This round's first correction made that worse, going on to the next paragraph instead (found by its review). Now it looks half a line further, and takes a
+  place only if it is drawn on another line (code in a sentence has a lower place in the same line). The column is kept while Shift is down, as before. Where the label breaks a line itself, the place after its last letter is drawn on the next line: past such a line's end it is the letter before. The tests' stand-in for a label
+  has the gap now, and `drive_key_selection.py` goes both ways through three lines, a wrapped paragraph, a heading, code, code in a sentence, one from right to left, an empty one, a table and a message.
+- **The shell's menu closes at a press anywhere outside it, and as the keys leave it** (code review of this round, a security fault of its first build: Escape took the keys out of the message box into a live shell). Covers lie over the
+  thread and its panels, as for the ⋯ menu; for the side panel, `KeyboardFocus.Moved` tells of it. Escape gives the keys back only if the menu has them as it comes: what else has them keeps them, and if nothing has, they wait on
+  the bar. The other menus over a shell can't do it: a terminal takes the keyboard only by its own way (`SetFocusable`), so the ⋯ menu, the thread's text menu, the permission list and a dialog never give it to one. A shell's tab has no menu.
 - **Part of a quote** that is selected by itself has no "> "; all of a quoted paragraph has it.
 - **DQ-468 isn't applied in a dialog**, which has its own round of stops.
 - **Older frames that this changes:** `RoundsBlockedLong` (its box is 320 for 188). The words of a step's header, of the headline and of the notice change in the frames that show them, `WorkflowRows`, `Main`, `RunView`, `StagesDetails`
