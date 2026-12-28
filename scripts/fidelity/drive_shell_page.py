@@ -233,6 +233,12 @@ def nothing_reaches(since, what):
     check(what, not keys_since(since) and "1 focus" not in acts()[since:], acts()[since:])
 
 
+def empties_message():
+    xinput.key("a", ("Control",))
+    xinput.key("BackSpace")
+    check("the message is empty again", wait_for(lambda: message() == "", 5.0), message())
+
+
 since = opens_from_shell()
 field = Atspi.Component.get_extents(node_of(MESSAGE), Atspi.CoordType.WINDOW)
 xinput.click(field.x + field.width / 2, field.y + field.height / 2)
@@ -241,19 +247,19 @@ xinput.key("Escape")
 type_text("rm")
 nothing_reaches(since, "Escape and what is typed after it reach no shell")
 check("Escape on the shell's bar goes to the message, which has the letters", message() == "rm", message())
-xinput.key("a", ("Control",))
-xinput.key("BackSpace")
-check("the message is empty again", wait_for(lambda: message() == "", 5.0), message())
+empties_message()
 press_shell(1)
 since = opens_from_shell()
-project = next(name for name in names() if name.startswith("squirrel-notes"))
-x, y, width, height = box_of(project)
+# The row of the thread that is open: another's, or a project's, would take the shell out of the window.
+x, y, width, height = next(box for box in (box_of(name) for name in names() if name.startswith("Model calls behind a Provider")) if box[0] < 300)
 xinput.click(x + width / 2, y + height / 2)
 goes("Select all", "the menu goes as a press in the side panel takes the keys")
-check("and not to the shell or its bar", not (focused() or "").startswith(("Shell", "Your shell")), focused())
+check("and they wait on the shell's bar, as the thread is shown again", wait_for(lambda: (focused() or "").startswith("Your shell, Shell 1"), 6.0), focused())
 xinput.key("Escape")
 type_text("rm")
-nothing_reaches(since, "and no shell gets what is typed there")
+nothing_reaches(since, "Escape and what is typed after it reach no shell there either")
+check("they went to the message", message() == "rm", message())
+empties_message()
 press_shell(1)
 
 # In a drawer this low the menu fits under a press at the top alone; lower down it ends at the drawer's foot, as near the press as it can be.
