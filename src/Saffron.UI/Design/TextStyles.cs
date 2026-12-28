@@ -205,6 +205,12 @@ public static class TextStyles
     /// <summary>A tooltip's name (DQ-92, Details): 12 px at 1.35. Its keys are <see cref="Mono11"/>.</summary>
     public const string Tooltip = "Text.Tooltip";
 
+    /// <summary>A link's site in a tooltip (ReplyMarkdown, DQ-369): Geist Mono 11.5 on the line of its 12 px box, wrapped.</summary>
+    public const string TooltipSite = "Text.TooltipSite";
+
+    /// <summary>The site in Open this link? (ReplyMarkdown, DQ-370): Geist Mono 13 at 600 on the row's 1.5 line, wrapped.</summary>
+    public const string LinkSite = "Text.LinkSite";
+
     /// <summary>A note at a popover row's end, a branch's age (DQ-48): 11 px.</summary>
     public const string PopoverTrailing = "Text.PopoverTrailing";
 
@@ -361,6 +367,8 @@ public static class TextStyles
         new(DialogTitle, Fonts.Geist600, 15, InheritedLineHeight),
         new(PopoverDetail, Fonts.Geist400, 12, PopoverDetailLineHeight, SingleLine: false),
         new(Tooltip, Fonts.Geist400, 12, TooltipLineHeight),
+        new(TooltipSite, Fonts.GeistMono400, 11.5, InheritedLineHeight * 12 / 11.5, SingleLine: false),
+        new(LinkSite, Fonts.GeistMono600, 13, LooseLineHeight, SingleLine: false),
         new(PopoverTrailing, Fonts.Geist400, 11, InheritedLineHeight),
         new(NoticeTitle, Fonts.Geist600, 14, InheritedLineHeight),
         new(CaptionSemibold, Fonts.Geist600, 12, InheritedLineHeight),

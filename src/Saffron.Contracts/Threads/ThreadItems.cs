@@ -1,3 +1,4 @@
+using System.Globalization;
 using Saffron.Contracts.Connections;
 
 namespace Saffron.Contracts.Threads;
@@ -9,8 +10,10 @@ namespace Saffron.Contracts.Threads;
 /// </summary>
 public enum TextBlockKind { Paragraph, Heading, ListItem, Code, Table, Rule }
 
+/// <remarks><c>Quiet</c> is of words that Core put beside the reply's own: "Image:" before an image, and the address of a link that may not be opened (DQ-344, DQ-368). It says how they
+/// are drawn and nothing else: an agent can write the same words itself, so nothing may take them for a proof.</remarks>
 [Flags]
-public enum SpanStyle { None = 0, Strong = 1, Emphasis = 2, Code = 4, Strikethrough = 8 }
+public enum SpanStyle { None = 0, Strong = 1, Emphasis = 2, Code = 4, Strikethrough = 8, Quiet = 16 }
 
 /// <summary>What a block sits in.</summary>
 public enum TextContainer { Quote, ListItem }
@@ -29,6 +32,12 @@ public sealed record TextLink(string Address, string Host, string? ReadableHost 
 {
     /// <summary>The port, when it isn't the usual one for the address.</summary>
     public int? Port { get; init; }
+
+    /// <summary>
+    /// Where it leads, as every place says it: the host in ASCII, and the port when it isn't the usual one (feature 0047, G-S5). The tooltip, the dialog's line and
+    /// what a screen reader hears all take it from here.
+    /// </summary>
+    public string Site => Port is { } port ? string.Create(CultureInfo.InvariantCulture, $"{Host}:{port}") : Host;
 
     /// <summary>False for <c>http</c>.</summary>
     public bool IsEncrypted { get; init; }

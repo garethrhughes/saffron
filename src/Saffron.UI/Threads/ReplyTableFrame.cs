@@ -88,9 +88,9 @@ internal sealed class ReplyTableFrame : Border, IHoldsStops, ISelectionBox
 
     private bool HandleKey(KeyChord chord)
     {
-        if (chord == KeyboardStop.Copy && _row is { CopyText: { } copy, Block: { } block })
+        if (chord == KeyboardStop.Copy && _row is { CopyTable: { } copy, Block: { } block })
         {
-            copy(string.Concat(block.Spans.Select(span => span.Text)));
+            copy(_row, string.Concat(block.Spans.Select(span => span.Text)));
             return true;
         }
 

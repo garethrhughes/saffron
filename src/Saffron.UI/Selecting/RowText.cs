@@ -42,7 +42,7 @@ internal sealed record RowPart(int Id, string Text, string Before = "", string I
     /// <summary>A triple press takes a line of it, not all of it: code, the user's own message.</summary>
     public bool HasLines { get; init; }
 
-    /// <summary>A triple press takes it with its neighbours of the same row: a call's line.</summary>
+    /// <summary>A triple press takes it with its neighbours on the same line: a call's line, a caption and what stands beside it.</summary>
     public bool IsOfLine { get; init; }
 
     /// <summary>What is written as it is, a command, an input, a file's name: in Markdown it is in a block that nothing in it can end (AC-26).</summary>

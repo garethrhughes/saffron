@@ -4,6 +4,7 @@ using Microsoft.Maui.Graphics;
 using Saffron.Contracts.Connections;
 using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Input;
+using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Settings;
@@ -124,6 +125,30 @@ public sealed class SignInDialogViewTests
         ((IView)_host).Arrange(new Rect(0, 0, large.Width, large.Height));
         ManualDispatch.Pump();
         Wide().ShouldBe(Metrics.Dialog.WideWidth);
+    }
+
+    /// <summary>A link's dialog asks more room for its address than others do for what scrolls in them, and that ends with it.</summary>
+    [Fact]
+    public void After_a_links_dialog_this_one_is_as_it_always_is()
+    {
+        TextLink link = new("https://docs.example.com/guide", "docs.example.com") { IsEncrypted = true };
+        for (double height = Metrics.MinimumWindow.Height; height <= 900; height += 4)
+        {
+            Size window = new(Metrics.MinimumWindow.Width, height);
+            (double, double) alone = Shape(window);
+            _ = _dialogs.ShowAsync(ReplyLinkSentences.DialogFor(link, "the guide"));
+            _dialogs.Choose(0);
+
+            Shape(window).ShouldBe(alone, $"{height} high");
+        }
+
+        (double, double) Shape(Size window)
+        {
+            _ = Show(Fixtures.LongestSignInQuestion, isUsers: false, window: window, letters: LaidOut.Letters.Geist13);
+            (double, double) shape = (((IVisualTreeElement)_host).GetVisualTreeDescendants().OfType<Border>().First().WidthRequest, _host.AddressArea!.HeightRequest);
+            _dialogs.Choose(0);
+            return shape;
+        }
     }
 
     /// <summary>In a large window the details stop growing: the dialog stays one that is taken in at a glance.</summary>

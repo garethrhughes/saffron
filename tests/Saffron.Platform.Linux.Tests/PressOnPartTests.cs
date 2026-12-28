@@ -68,5 +68,9 @@ public sealed class PressOnPartTests
         public void Press(int part)
         {
         }
+
+        public void Over(int part)
+        {
+        }
     }
 }

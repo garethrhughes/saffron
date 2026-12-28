@@ -1,0 +1,13 @@
+{
+ "frame": "ReplyCopied",
+ "note": "Feature 0047, round G, against reference/ReplyMarkdown.geometry.json: the size of Copied. The sheet's table is at another place.",
+ "elements": [
+  {
+   "id": "span:Copied",
+   "compare": [
+    "w",
+    "h"
+   ]
+  }
+ ]
+}

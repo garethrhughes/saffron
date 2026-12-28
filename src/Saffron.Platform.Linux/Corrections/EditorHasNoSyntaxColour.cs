@@ -135,7 +135,7 @@ public static class EditorHasNoSyntaxColour
             Colourings.Add(view, new Colouring(view, bindable, coloursOf));
         });
 
-    private sealed class Colouring
+    internal sealed class Colouring
     {
         private const string FenceTagName = "saffron-front-matter-fence";
         private const string KeyTagName = "saffron-front-matter-key";
@@ -208,7 +208,7 @@ public static class EditorHasNoSyntaxColour
             });
         }
 
-        private void Apply()
+        internal void Apply()
         {
             Gtk.TextBuffer buffer = _view.GetBuffer();
             int lines = buffer.GetLineCount();

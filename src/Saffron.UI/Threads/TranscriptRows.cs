@@ -86,8 +86,12 @@ public sealed partial class AgentBlockRow : TranscriptRow
     [ObservableProperty]
     public partial bool EndsList { get; set; }
 
-    /// <summary>Puts text on the clipboard, for a table's Ctrl+C; null where there is none.</summary>
-    public Action<string>? CopyText { get; init; }
+    /// <summary>Puts a table's source on the clipboard, for its Ctrl+C, and says on its row that it did (<see cref="IsCopied"/>); null where there is none.</summary>
+    public Action<AgentBlockRow, string>? CopyTable { get; init; }
+
+    /// <summary>The clipboard has just taken this table (DQ-367). It never changes the row's height.</summary>
+    [ObservableProperty]
+    public partial bool IsCopied { get; set; }
 
     /// <summary>What a press on one of its links does, told the link and its words; null where links can't be opened, and are text with their address.</summary>
     public Action<TextLink, string>? OpenLink { get; init; }

@@ -869,6 +869,11 @@ public static class Metrics
         /// </summary>
         public const double MaxWidth = 360;
 
+        /// <summary>A link's site (ReplyMarkdown, DQ-369): radius 8, padding 5 10.</summary>
+        public const double SiteRadius = 8;
+
+        public static readonly Thickness SitePadding = new(10, 5);
+
         public static readonly Thickness Padding = new(PaddingHorizontal, PaddingVertical);
     }
 
@@ -1124,7 +1129,7 @@ public static class Metrics
         public static readonly Thickness ListPadding = new(0, PaddingTop, 0, 0);
     }
 
-    /// <summary>What a reply's blocks add to the thread's own sizes (feature 0041). Provisional, for the designer from DQ-360.</summary>
+    /// <summary>What a reply's blocks add to the thread's own sizes (feature 0041; ReplyMarkdown, DQ-360 to DQ-365).</summary>
     public static class Reply
     {
         /// <summary>A quote's bar, and how far what is in the quote is moved for it.</summary>
@@ -1148,7 +1153,7 @@ public static class Metrics
         public static double CodeSizeInHeading(int level) => level switch { 1 => CodeInHeading1, 2 => CodeInHeading2, _ => Transcript.InlineCodeSize };
     }
 
-    /// <summary>A table in a reply (feature 0041, AC-10). Provisional, for the designer from DQ-360.</summary>
+    /// <summary>A table in a reply (feature 0041, AC-10; ReplyMarkdown, DQ-366 and DQ-367).</summary>
     public static class ReplyTable
     {
         public const double CellPaddingHorizontal = 10;
@@ -1166,6 +1171,12 @@ public static class Metrics
 
         /// <summary>How far Left and Right scroll it.</summary>
         public const double SidewaysStep = 60;
+
+        /// <summary>"Copied" over its top right (ReplyMarkdown, DQ-367).</summary>
+        public const double CopiedRight = 8;
+        public const double CopiedTop = 7;
+        public const double CopiedRadius = 6;
+        public static readonly Thickness CopiedPadding = new(8, 1);
     }
 
     /// <summary>Selecting text across a thread (DELTA-2026-12-27-text-selection).</summary>
@@ -2218,27 +2229,49 @@ public static class Metrics
     }
 
     /// <summary>
-    /// The dialog before a reply's link is opened (feature 0041, AC-11; provisional, DQ-369): the wide dialog's width; a caption 2 over what it names; the
-    /// address on term-bg, 8 by 10 inside, radius 8, at most ten lines high and never under two, whatever else there is to say.
+    /// The dialog before a reply's link is opened (feature 0041, AC-11; ReplyMarkdown, DQ-370): the wide dialog's width; a caption 5 over the
+    /// address on term-bg, 9 by 12 inside, radius 8, at most ten lines high and never under two, whatever else there is to say.
     /// </summary>
     public static class LinkDialog
     {
         public const double Width = 600;
-        public const double CaptionWidth = 72;
-        public const double AddressBorder = 1;
-        public const double CaptionGap = 2;
-        public const double AddressRadius = 8;
-        public const double AddressPaddingVertical = 8;
-        public const double AddressPaddingHorizontal = 10;
-        public const double AddressLine = 16;
 
-        /// <summary>What a page keeps of the one before: a line as it is drawn, 17.4 high, or one could be cut in both.</summary>
-        public const double AddressPageKeeps = 18;
+        /// <summary>Only where nothing less leaves the buttons in the window: the smallest window has 64 on each side of it.</summary>
+        public const double WidestWidth = 832;
+
+        /// <summary>ReplyMarkdown, DQ-370: the parts are 12 apart with the buttons among them; a caption beside its words has 84 and 10 after it.</summary>
+        public const double Gap = 12;
+        public const double TightGap = 10;
+        public const double CaptionWidth = 84;
+        public const double CaptionColumnGap = 10;
+
+        /// <summary>A line of 13 at 1.5.</summary>
+        public const double RowLine = 19.5;
+        public const double AddressBorder = 1;
+        public const double CaptionGap = 5;
+        public const double AddressRadius = 8;
+        public const double AddressPaddingVertical = 9;
+        public const double AddressPaddingHorizontal = 12;
+        public const double AddressLine = 20;
+
+        /// <summary>The mark before a warning and before why the browser wasn't opened: 13, 3 down.</summary>
+        public const double MarkSize = 13;
+        public static readonly Thickness MarkMargin = new(0, 3, 0, 0);
+
+        /// <summary>What a page keeps of the one before: a line as it is drawn, 20 high, or one could be cut in both.</summary>
+        public const double AddressPageKeeps = 21;
 
         public const double AddressMost = (10 * AddressLine) + (2 * AddressPaddingVertical);
         public const double AddressLeast = (2 * AddressLine) + (2 * AddressPaddingVertical);
 
+        /// <summary>The same for any other text a dialog scrolls, and the gap to what is said under it.</summary>
+        public const double TextLeast = 48;
+        public const double TextGap = 2;
+
         public static readonly Thickness AddressPadding = new(AddressPaddingHorizontal, AddressPaddingVertical);
+
+        /// <summary>How the dialog is laid out, the sheet's way first: the next is for when the address has less room than its least, as in the smallest window.</summary>
+        public static readonly IReadOnlyList<(double Width, double Gap, double AddressLeast)> Fits = [(Width, Gap, AddressLeast), (Width, TightGap, TextLeast), (WidestWidth, TightGap, TextLeast)];
     }
 
     /// <summary>The dialog before a sign-in opens the browser (feature 0043; ConnectionsUse, DQ-380): 520 wide, with its details in a framed area of their own.</summary>

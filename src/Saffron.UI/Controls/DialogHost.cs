@@ -32,6 +32,7 @@ public sealed class DialogHost : ContentView
     private View? _address;
     private Label? _addressCount;
     private double _addressMost;
+    private double _addressLeast;
 
     // It has warnings that must stay in the window with its buttons, whatever their length.
     private bool _fitsWider;
@@ -507,7 +508,7 @@ public sealed class DialogHost : ContentView
         }
 
         _box.Padding = Metrics.Dialog.Padding;
-        _parts.Spacing = Metrics.Dialog.Gap;
+        _parts.Spacing = request.Link is null ? Metrics.Dialog.Gap : Metrics.LinkDialog.Gap;
         Label title = TitleFor(request);
         _parts.Add(title);
         if (request.Caption is { } caption)
@@ -596,12 +597,17 @@ public sealed class DialogHost : ContentView
             ShowCheck();
         }
 
+        if (request.Problem is { } problem)
+        {
+            _parts.Add(OfLink(ProblemRow(problem, DialogWords.Alone)));
+        }
+
         // WorkflowCards' refusal (DQ-194) sets its buttons straight under the sentence, without the frame Dialogs' 6.
         HorizontalStackLayout row = new()
         {
             Spacing = Metrics.Dialog.ButtonGap,
             HorizontalOptions = LayoutOptions.End,
-            Margin = request.LiteralTitle ? new Thickness(0) : Metrics.Dialog.ButtonsMargin,
+            Margin = request.LiteralTitle || request.Link is not null ? new Thickness(0) : Metrics.Dialog.ButtonsMargin,
         };
         for (int index = 0; index < request.Buttons.Count; index++)
         {
@@ -673,32 +679,68 @@ public sealed class DialogHost : ContentView
     /// </summary>
     private void AddLink(DialogRequest request, DialogLink link)
     {
-        _parts.Add(Named("Site", () => Literal(link.Host, TextStyles.ProposedName, "Color.TitleInk")));
+        _parts.Add(Beside("Site", () => Literal(link.Host, TextStyles.LinkSite, "Color.TitleInk", SaidParts.Beside, isOfLine: true)));
         if (link.ReadableHost is { } readable)
         {
-            _parts.Add(Named("Reads as", () => Literal(readable, TextStyles.ProposedName, "Color.TitleInk", isOutside: true)));
+            _parts.Add(Beside("Reads as", () => Literal(readable, TextStyles.LinkSite, "Color.TitleInk", SaidParts.Beside, isOutside: true, isOfLine: true)));
         }
 
         if (link.Note is { } note)
         {
-            _parts.Add(Paragraph([new DialogRun(note)]));
+            _parts.Add(Loose(Paragraph([new DialogRun(note)])));
         }
 
-        AddWarnings(request);
-        VerticalStackLayout address = Named("Address", () => Scrolled(
-            () => Literal(link.Address, TextStyles.Mono12Wrap, "Color.TextPrimary"), string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{link.Address.Length:N0} characters"), Metrics.LinkDialog.AddressMost, Metrics.LinkDialog.AddressPadding));
+        foreach (IReadOnlyList<DialogRun> warning in request.Warnings)
+        {
+            _parts.Add(OfLink(WarningRow(warning)));
+        }
+
+        VerticalStackLayout address = Named("Address", () =>
+        {
+            Border area = Scrolled(
+                () => Literal(link.Address, TextStyles.OutsideText, "Color.TitleInk"), string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{link.Address.Length:N0} characters"), Metrics.LinkDialog.AddressMost, Metrics.LinkDialog.AddressPadding);
+            // No edge (DQ-370). A thickness of 0 alone still draws one of 1 on GTK.
+            area.RemoveDynamicResource(Border.StrokeProperty);
+            (area.Stroke, area.StrokeThickness) = (null, 0);
+            return area;
+        });
         address.Add(_addressCount);
         _parts.Add(address);
-        _parts.Add(Paragraph(request.Body));
+        _parts.Add(Loose(Paragraph(request.Body)));
         if (link.Text is { } text)
         {
-            _parts.Add(Beside("Link text", text));
+            _parts.Add(BesideOneLine("Link text", text));
         }
 
         if (link.Title is { } title)
         {
-            _parts.Add(Beside("Title", title));
+            _parts.Add(BesideOneLine("Title", title));
         }
+    }
+
+    /// <summary>The sheet's sizes for a row with a mark (ReplyMarkdown): the mark 13 and 3 down, the words 12.5 with a line of 1.5.</summary>
+    private static Grid OfLink(Grid row)
+    {
+        foreach (IView part in row.Children)
+        {
+            if (part is Label words)
+            {
+                words.SetDynamicResource(StyleProperty, TextStyles.SaidWrap);
+            }
+            else if (part is Microsoft.Maui.Controls.Shapes.Path mark)
+            {
+                Icon.SetSize(mark, Metrics.LinkDialog.MarkSize);
+                mark.Margin = Metrics.LinkDialog.MarkMargin;
+            }
+        }
+
+        return row;
+    }
+
+    private static Label Loose(Label words)
+    {
+        words.SetDynamicResource(StyleProperty, TextStyles.BodyLoose);
+        return words;
     }
 
     /// <summary>The one part of the dialog that scrolls (<see cref="FitAddress"/>).</summary>
@@ -735,7 +777,7 @@ public sealed class DialogHost : ContentView
         area.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
         area.SetDynamicResource(BackgroundColorProperty, "Color.Surface");
         DesignId.SetId(area, DetailsId);
-        VerticalStackLayout part = new() { Spacing = Metrics.LinkDialog.CaptionGap, Children = { area, _addressCount! } };
+        VerticalStackLayout part = new() { Spacing = Metrics.LinkDialog.TextGap, Children = { area, _addressCount! } };
         _parts.Add(part);
 
         VerticalStackLayout Lines()
@@ -791,18 +833,32 @@ public sealed class DialogHost : ContentView
     }
 
     /// <summary>What matters least here has one line, with its caption on it: the longest address there is must leave the buttons in the smallest window.</summary>
-    private Grid Beside(string caption, string words)
+    // One line of the sheet, which GTK would make a whole number of pixels.
+    private Grid BesideOneLine(string caption, string words)
     {
-        Label what = Caption(caption, DialogWords.Alone);
-        SelectableLabel text = _said.Say(
-            new SelectableLabel { StyleClass = [ControlClasses.NoHyphens] }, new RowPart(0, words, SaidParts.Beside) { IsOfLine = true, MayHoldCodes = true },
-            static (words, width) => DrawnLetters.CutEnd(words, width, TextStyles.SizeOf(TextStyles.BodyWrap)));
-        text.SetDynamicResource(StyleProperty, TextStyles.BodyWrap);
-        text.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
-        text.LineBreakMode = LineBreakMode.TailTruncation;
-        Grid named = new() { ColumnDefinitions = [new ColumnDefinition(Metrics.LinkDialog.CaptionWidth), new ColumnDefinition(GridLength.Star)] };
-        named.Add(what, 0);
-        named.Add(text, 1);
+        Grid named = Beside(caption, () =>
+        {
+            SelectableLabel text = _said.Say(
+                new SelectableLabel { StyleClass = [ControlClasses.NoHyphens] }, new RowPart(0, words, SaidParts.Beside) { IsOfLine = true, MayHoldCodes = true },
+                static (words, width) => DrawnLetters.CutEnd(words, width, TextStyles.SizeOf(TextStyles.BodyLoose)));
+            text.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
+            text.LineBreakMode = LineBreakMode.TailTruncation;
+            return Loose(text);
+        });
+        named.RowDefinitions = [new RowDefinition(Metrics.LinkDialog.RowLine)];
+        return named;
+    }
+
+    private Grid Beside(string caption, Func<Label> words)
+    {
+        Grid named = new()
+        {
+            ColumnSpacing = Metrics.LinkDialog.CaptionColumnGap,
+            ColumnDefinitions = [new ColumnDefinition(Metrics.LinkDialog.CaptionWidth), new ColumnDefinition(GridLength.Star)],
+        };
+        // In the order it is read: the caption is said first.
+        named.Add(Loose(Captioned(_said.Say(new SelectableLabel(), new RowPart(0, caption, DialogWords.Alone) { IsOfLine = true }))), 0);
+        named.Add(words(), 1);
         return named;
     }
 
@@ -842,15 +898,28 @@ public sealed class DialogHost : ContentView
         {
             // What a dialog warns of is never scrolled to, and its buttons are always in the window: where the longest hosts leave no room for both, it is wider.
             _box.WidthRequest = Metrics.Dialog.WideWidth;
-            if (RoomAt(Metrics.Dialog.WideWidth - frame) < Metrics.LinkDialog.AddressLeast)
+            if (RoomAt(Metrics.Dialog.WideWidth - frame) < _addressLeast)
             {
                 _box.WidthRequest = Metrics.LinkDialog.Width;
             }
         }
 
+        if (Presenter?.Current?.Link is not null)
+        {
+            // The longest hosts with all there is to warn of are higher than the smallest window: the parts stand closer, and then the dialog is wider. No word goes.
+            foreach ((double width, double gap, double least) in Metrics.LinkDialog.Fits)
+            {
+                (_box.WidthRequest, _parts.Spacing, _addressLeast) = (width, gap, least);
+                if (RoomAt(width - frame) >= least)
+                {
+                    break;
+                }
+            }
+        }
+
         double inner = _box.WidthRequest - frame;
-        double needed = HeightOf(_address, inner - _addressPadding.HorizontalThickness - (2 * Metrics.LinkDialog.AddressBorder)) + _addressPadding.VerticalThickness;
-        double room = Math.Clamp(RoomAt(inner), Metrics.LinkDialog.AddressLeast, _addressMost);
+        double needed = HeightOf(_address, inner - _addressPadding.HorizontalThickness - (2 * ((Border)area.Parent).StrokeThickness)) + _addressPadding.VerticalThickness;
+        double room = Math.Clamp(RoomAt(inner), _addressLeast, _addressMost);
         count.IsVisible = needed > room;
         area.HeightRequest = Math.Min(needed, room);
 
@@ -896,7 +965,7 @@ public sealed class DialogHost : ContentView
         double inner = _box.WidthRequest - Metrics.Dialog.Padding.HorizontalThickness - (2 * Metrics.Dialog.Border);
         double rest = _parts.Children.Where(part => !ReferenceEquals(part, text.Parent)).Sum(part => Math.Ceiling(part.Measure(inner, double.PositiveInfinity).Height))
             + (_parts.Spacing * (_parts.Count - 1)) + Metrics.Dialog.Padding.VerticalThickness + (2 * Metrics.Dialog.Border) + (2 * Metrics.LinkDialog.AddressBorder);
-        double room = Math.Clamp(Height - (2 * Metrics.Dialog.WindowMargin) - rest, Metrics.LinkDialog.AddressLeast, Metrics.TextDialog.TextMost);
+        double room = Math.Clamp(Height - (2 * Metrics.Dialog.WindowMargin) - rest, Metrics.LinkDialog.TextLeast, Metrics.TextDialog.TextMost);
         text.HeightRequest = Math.Min(text.Extent, room);
     }
 
@@ -904,6 +973,7 @@ public sealed class DialogHost : ContentView
     {
         _address = null;
         _addressCount = null;
+        _addressLeast = Metrics.LinkDialog.TextLeast;
         AddressArea = null;
     }
 
@@ -1231,7 +1301,7 @@ public sealed class DialogHost : ContentView
         return part;
     }
 
-    private Grid ProblemRow(string problem)
+    private Grid ProblemRow(string problem, string before = DialogWords.Under)
     {
         Microsoft.Maui.Controls.Shapes.Path icon = new() { VerticalOptions = LayoutOptions.Start, Margin = Metrics.Dialog.WarningIconMargin };
         Icon.SetData(icon, IconPaths.Cross);
@@ -1239,7 +1309,7 @@ public sealed class DialogHost : ContentView
         Icon.SetStrokeWidth(icon, Metrics.Dialog.ProblemIconStroke);
         icon.SetDynamicResource(Microsoft.Maui.Controls.Shapes.Shape.StrokeProperty, "Color.Danger");
         AutomationProperties.SetIsInAccessibleTree(icon, false);
-        SelectableLabel words = Said(new SelectableLabel(), problem, DialogWords.Under);
+        SelectableLabel words = Said(new SelectableLabel(), problem, before);
         words.SetDynamicResource(StyleProperty, TextStyles.RefusalWrap);
         words.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
         Grid row = new()

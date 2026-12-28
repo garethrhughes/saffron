@@ -4,6 +4,7 @@ using Saffron.Core.Text;
 namespace Saffron.Core.Tests.Text;
 
 /// <summary>Writes parsed blocks as one line each, so that a test states a whole reply and two parses compare by value.</summary>
+/// <remarks>That words are quiet isn't written: a copy doesn't say it, and <see cref="ReplyInlineTests"/> has tests of its own for it.</remarks>
 internal static class ReplyText
 {
     public static string[] Lines(string message) => [.. BlockParser.ParseMessage(message).Select(Line)];

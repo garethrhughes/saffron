@@ -644,6 +644,9 @@ internal sealed class InlineParser
     /// <summary>Writes the pieces as spans, one for each stretch of one style and one link.</summary>
     private sealed class Writer(List<Piece> pieces, StepCount steps)
     {
+        /// <summary>Before an image, which is drawn as a link: told from what was parsed, and outside the link (DQ-344, G-S1). It proves nothing: a reply can have the same word.</summary>
+        private const string BeforeImage = "Image: ";
+
         private readonly List<TextSpan> _spans = [];
         private readonly StringBuilder _run = new();
         private readonly List<char> _shown = [];
@@ -677,6 +680,12 @@ internal sealed class InlineParser
                         _styles += piece.Opens;
                         break;
                     case PieceKind.LinkStart:
+                        // An image in a link is part of that link and has no word of its own (G-S4).
+                        if (_links.Count == 0 && piece.Target!.IsImage)
+                        {
+                            Show(BeforeImage, _styles.Style | SpanStyle.Quiet, null);
+                        }
+
                         _link = _links.Count == 0 ? piece.Target!.Link : _link;
                         _links.Push((_shown.Count, _visible, _spans.Count));
                         break;
@@ -720,7 +729,8 @@ internal sealed class InlineParser
             }
             else if ((target.Link is null || target.IsImage) && (title.Length > 0 || !IsShown(address, start)))
             {
-                Show($" ({address}{title})", _styles.Style, _link);
+                // In a link it is pressed with the rest and drawn as the rest; beside a text that is no link it is quieter (DQ-368).
+                Show($" ({address}{title})", _link is null ? _styles.Style | SpanStyle.Quiet : _styles.Style, _link);
             }
 
             if (_links.Count == 0)

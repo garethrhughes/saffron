@@ -245,8 +245,10 @@ public sealed class ThreadSelectionTests
         bench.Selection.HasNotice.ShouldBeFalse();
     }
 
-    [Fact]
-    public async Task A_copy_still_being_made_does_not_take_the_place_of_a_later_one()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_copy_still_being_made_does_not_take_the_place_of_a_later_one(bool isTable)
     {
         AgentBlockRow row = Paragraph(1, "abc");
         using SelectionBench bench = new(row);
@@ -257,11 +259,88 @@ public sealed class ThreadSelectionTests
             Task queued = bench.Ui.QueuedAsync();
             late = bench.Selection.CopyAsync(false);
             await queued;
-            bench.Selection.CopyInstead("a table");
+            if (isTable)
+            {
+                bench.Selection.CopyTable(row, "a table");
+            }
+            else
+            {
+                bench.Selection.CopyInstead("a table");
+            }
         }
 
         await late;
         bench.Copied.ShouldBe(["a table"]);
+    }
+
+    /// <summary>Feature 0047, DQ-367 and G-S17: "Copied" is there once the clipboard has the text, for a second and a half.</summary>
+    [Fact]
+    public void A_copied_table_says_so_for_a_moment()
+    {
+        AgentBlockRow one = Paragraph(1, "a"), other = Paragraph(2, "b");
+        using SelectionBench bench = new(one, other);
+
+        bench.Selection.CopyTable(one, "source one");
+        (one.IsCopied, other.IsCopied).ShouldBe((true, false));
+        bench.Time.Advance(ThreadSelection.CopiedStays - TimeSpan.FromMilliseconds(1));
+        bench.Selection.CopyTable(other, "source two");
+        (one.IsCopied, other.IsCopied).ShouldBe((false, true), "one at a time");
+        bench.Time.Advance(ThreadSelection.CopiedStays - TimeSpan.FromMilliseconds(1));
+        other.IsCopied.ShouldBeTrue("its time is its own");
+        bench.Time.Advance(TimeSpan.FromMilliseconds(1));
+        other.IsCopied.ShouldBeFalse();
+
+        ThreadSelection.CopiedStays.ShouldBe(TimeSpan.FromSeconds(1.5));
+        bench.Copied.ShouldBe(["source one", "source two"]);
+        bench.Said.ShouldBe(["Copied", "Copied"]);
+    }
+
+    [Fact]
+    public void A_table_that_was_not_copied_does_not_say_it_was()
+    {
+        AgentBlockRow table = Paragraph(1, "a");
+        using SelectionBench bench = new(table);
+        bench.Selection.MostCharacters = 6;
+        bench.Selection.CopyTable(table, "source");
+        table.IsCopied.ShouldBeTrue();
+
+        bench.Selection.CopyTable(table, "sources");
+
+        table.IsCopied.ShouldBeFalse();
+        bench.Copied.ShouldBe(["source"]);
+        bench.Said[^1].ShouldBe(SelectionSentences.TooLarge);
+    }
+
+    [Fact]
+    public void A_table_the_clipboard_refuses_does_not_say_it_was_copied()
+    {
+        AgentBlockRow table = Paragraph(1, "a");
+        using SelectionBench bench = new(table);
+        bench.Clipboard.Throws = true;
+
+        bench.Selection.CopyTable(table, Canary);
+
+        table.IsCopied.ShouldBeFalse();
+        bench.Said.ShouldBe([SelectionSentences.NotCopied]);
+        bench.Failures.ShouldBe([nameof(InvalidOperationException)]);
+    }
+
+    /// <summary>The end of the first copy was on its way to the UI thread when the same table was copied again: the second has its own time.</summary>
+    [Fact]
+    public void A_table_copied_again_keeps_saying_so_when_the_first_ends()
+    {
+        AgentBlockRow table = Paragraph(1, "a");
+        using SelectionBench bench = new(table);
+        bench.Selection.CopyTable(table, "source");
+        using (bench.Ui.Hold())
+        {
+            bench.Time.Advance(ThreadSelection.CopiedStays);
+            bench.Selection.CopyTable(table, "source");
+        }
+
+        table.IsCopied.ShouldBeTrue();
+        bench.Time.Advance(ThreadSelection.CopiedStays);
+        table.IsCopied.ShouldBeFalse();
     }
 
     [Fact]
