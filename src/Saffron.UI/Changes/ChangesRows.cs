@@ -400,7 +400,7 @@ public sealed partial class DiffFileRow : DiffLineRow
         return new RowText(RowShape.Line, () =>
         {
             RowPart path = new(PathPart, Path) { IsOfLine = true, IsLiteral = true, IsCode = true };
-            return missing.Length == 0 ? [path] : [path, new RowPart(MissingPart, missing, "\n") { IsCode = true, ComesAndGoes = true }];
+            return missing.Length == 0 ? [path] : [path, new RowPart(MissingPart, missing, "\n") { IsCode = true, ComesAndGoes = true, SaysWhatIsLeftOut = true }];
         })
         {
             BeginsAnew = true,

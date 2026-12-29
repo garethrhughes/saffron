@@ -213,6 +213,27 @@ public sealed class LongViewDrawnTests : IDisposable
         _shown.Drawn.ShouldContain(Line(first - 1, LinesInAFile));
     }
 
+    /// <summary>AC-13a: the user is in the space kept for a file's lines as they come. Its header stays where it was over the view, so what is seen is as far into the file as before.</summary>
+    [Fact]
+    public async Task In_the_space_kept_for_a_file_the_place_stays_as_its_lines_come()
+    {
+        Lists(12);
+        await OpensAsync();
+        int next = Of(() => Panel.Sections.First(static file => file.State == DiffFileState.NotRead).Ordinal);
+        TaskCompletionSource hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Changes.OpenWaitsFor = hold.Task;
+        Scrolls(Of(() => _diff.ScrollY) + TopOf(next) + 150);
+        Top().Text.ShouldBe(ChangesSentences.ReadingFile);
+        TopOf(next).ShouldBe(-150, 1);
+
+        hold.SetResult();
+        await ReadAsync();
+
+        Of(() => Panel.Sections[next].State).ShouldBe(DiffFileState.Read);
+        TopOf(next).ShouldBe(-150, 1);
+        Top().Text.ShouldContain(string.Create(CultureInfo.InvariantCulture, $"of file {next:D2}"));
+    }
+
     [Fact]
     public async Task Folding_the_file_in_view_brings_its_header_to_the_top_and_opening_it_goes_nowhere()
     {
@@ -457,11 +478,94 @@ public sealed class LongViewDrawnTests : IDisposable
         await ReadAsync();
 
         Scrolls(400);
+        await ReadAsync();
         _shown.Drag(_shown.PointOf(Line(0, 28)), _shown.PointOf(Line(2, 2), Line(2, 2).Length));
         string copied = await _shown.CopyAsync();
 
         copied.ShouldBe(string.Join('\n', Enumerable.Range(28, 3).Select(static number => Line(0, number))) + $"\n\n{Path(1)}\n(Folded: 30 lines not copied.)\n\n{Path(2)}\n{Line(2, 1)}\n{Line(2, 2)}");
         Of(() => Panel.Selectable!.Selection.Notice).ShouldContain(ChangesSentences.CopyLeavesOut);
+    }
+
+    /// <summary>The notice is of the copy: a file that is read after it, under what is selected, changes nothing of either.</summary>
+    [Fact]
+    public async Task The_notice_of_a_copy_stays_as_another_file_is_read()
+    {
+        Lists(12);
+        await OpensAsync();
+        Do(() => Panel.Sections[1].ToggleCommand.Execute(null));
+        await ReadAsync();
+        Scrolls(400);
+        await ReadAsync();
+        _shown.Drag(_shown.PointOf(Line(0, 28)), _shown.PointOf(Line(2, 2), 4));
+        TaskCompletionSource hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Changes.OpenWaitsFor = hold.Task;
+        int far = Of(() => Panel.Sections.First(static file => file.State == DiffFileState.NotRead).Ordinal);
+        Do(() => Panel.ShowsRows(0, Panel.Sections[far].First, 0, 0));
+        await _shown.CopyAsync();
+        string notice = Of(() => Panel.Selectable!.Selection.Notice);
+        notice.ShouldContain(ChangesSentences.CopyLeavesOut);
+
+        hold.SetResult();
+        await _harness.Ui.Until(() => Panel.Sections[far].State == DiffFileState.Read);
+
+        Of(() => (Panel.Selectable!.Selection.Exists, Panel.Selectable!.Selection.Notice)).ShouldBe((true, notice));
+    }
+
+    /// <summary>All of it is selected, and then the user goes to a file whose lines don't come: it is deleted or long, and is counted; or it can't be read.</summary>
+    [Theory]
+    [InlineData("deleted", 5)]
+    [InlineData("deleted", 11)]
+    [InlineData("long", 5)]
+    [InlineData("long", 11)]
+    [InlineData("fails", 5)]
+    [InlineData("fails", 11)]
+    public async Task All_of_it_stays_selected_as_a_file_is_counted_or_cannot_be_read(string what, int ordinal)
+    {
+        Lists(12);
+        ChangedFile[] files = [.. Enumerable.Range(0, 12).Select(at => new ChangedFile(string.Create(CultureInfo.InvariantCulture, $"a:b:{at}"), ChangeKind.Modified, Path(at)))];
+        const int lines = ChangesViewModel.MostOpenLines + 200;
+        files[ordinal] = files[ordinal] with { Kind = what == "deleted" ? ChangeKind.Deleted : ChangeKind.Modified, Id = what == "fails" ? "a:b:gone" : files[ordinal].Id };
+        if (what != "fails")
+        {
+            Changes.SetFile(
+                new FileDiffHeader(files[ordinal].Id, Path(ordinal), files[ordinal].Kind, FileDiffKind.Text, 1, 1, IsLink: false, "100644", "100644", Lines: lines),
+                [new DiffLine(DiffLineKind.Hunk, "@@ -1 +1 @@"), .. Enumerable.Range(1, lines).Select(number => new DiffLine(DiffLineKind.Added, Line(ordinal, number), NewNumber: number))]);
+        }
+
+        Changes.Set(Fixtures.MainThread, FakeChangesService.Listing(ChangesScope.ThisRound, files));
+        await OpensAsync();
+        _shown.Press(_shown.PointOf(Line(0, 1)));
+        _shown.Release();
+        _shown.Key(KeyModifiers.Primary, "A").ShouldBeTrue();
+        Of(() => Panel.Sections[ordinal].State).ShouldBe(DiffFileState.NotRead);
+
+        Do(() => Panel.Select(Panel.Files[ordinal]));
+        await ReadAsync();
+
+        Of(() => Panel.Sections[ordinal].State).ShouldBe(what == "fails" ? DiffFileState.Failed : DiffFileState.Counted);
+        Of(() => Panel.Selectable!.Selection.Exists).ShouldBeTrue();
+        string copied = await _shown.CopyAsync();
+        copied.ShouldStartWith("M  " + Path(0));
+        copied.ShouldContain($"{Path(ordinal)}\n{(what == "fails" ? "(Couldn't be read: its lines aren't copied.)" : "(Folded: 1,200 lines not copied.)")}");
+        copied.ShouldContain(Path(11));
+        Of(() => Panel.Selectable!.Selection.Notice).ShouldContain(ChangesSentences.CopyLeavesOut);
+    }
+
+    /// <summary>All of it goes on to the lines of the last file, which are read only once the user comes to them (AC-13f).</summary>
+    [Fact]
+    public async Task All_of_it_has_the_last_files_lines_once_they_are_read()
+    {
+        Lists(12);
+        await OpensAsync();
+        _shown.Press(_shown.PointOf(Line(0, 1)));
+        _shown.Release();
+        _shown.Key(KeyModifiers.Primary, "A").ShouldBeTrue();
+        Of(() => Panel.Sections[11].State).ShouldBe(DiffFileState.NotRead);
+
+        Do(() => Panel.Select(Panel.Files[11]));
+        await ReadAsync();
+
+        (await _shown.CopyAsync()).ShouldEndWith($"{Path(11)}\n{string.Join('\n', Enumerable.Range(1, LinesInAFile).Select(static number => Line(11, number)))}");
     }
 
     [Fact]

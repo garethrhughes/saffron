@@ -5,7 +5,9 @@ using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Changes;
 using Saffron.UI.Controls;
+using Saffron.UI.Selecting;
 using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
 using Shouldly;
 using Xunit;
 
@@ -391,6 +393,58 @@ public sealed class LongViewTests : IDisposable
         Shows(0, 1);
         await ReadAsync();
         TextsOf(0).Length.ShouldBe(lines + 1);
+    }
+
+    /// <summary>What is selected isn't taken from under the user, however much is kept.</summary>
+    [Fact]
+    public async Task Files_under_a_selection_are_not_let_go()
+    {
+        const int lines = ChangesViewModel.MostOpenLines;
+        const int files = (ChangesViewModel.MostKeptLines / lines) + 3;
+        Lists(Files(files, lines));
+        using ThreadViewModel thread = new(_harness.Services, Thread);
+        ChangesViewModel panel = thread.Changes;
+        ThreadSelection selection = panel.Selectable!.Selection;
+        Do(panel.Open);
+        await Read();
+        Do(panel.UserMoved);
+        await _harness.Ui.RunAsync(selection.SelectAllAsync);
+
+        for (int ordinal = 0; ordinal < files; ordinal++)
+        {
+            await Goes(ordinal);
+        }
+
+        Of(() => selection.Exists).ShouldBeTrue();
+        Of(() => panel.Sections.Count(static file => file.State == DiffFileState.Read)).ShouldBe(files);
+
+        async Task Goes(int ordinal)
+        {
+            Do(() => panel.ShowsRows(panel.Sections[ordinal].First, panel.Sections[ordinal].First, panel.Sections[ordinal].First, 0));
+            await Read();
+        }
+
+        Task Read() => _harness.Ui.Until(() => panel.IsLoaded && !panel.IsFileLoading);
+    }
+
+    /// <summary>A deleted file is folded and being counted; opened meanwhile, its lines are wanted, and the count that was on its way doesn't fold it again.</summary>
+    [Fact]
+    public async Task A_deleted_file_opened_while_it_is_counted_shows_its_lines()
+    {
+        ChangedFile gone = File(0, kind: ChangeKind.Deleted);
+        Has(gone, 3);
+        Lists(gone);
+        TaskCompletionSource hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Changes.OpenWaitsFor = hold.Task;
+        Do(_panel.Open);
+        await _harness.Ui.Until(() => _panel.IsLoaded && _panel.Sections[0].State == DiffFileState.Reading);
+
+        Do(() => Header(0).ToggleCommand.Execute(null));
+        hold.SetResult();
+        await ReadAsync();
+
+        (Header(0).State, Header(0).IsFolded).ShouldBe((DiffFileState.Read, false));
+        TextsOf(0).ShouldBe([Path(0), "+ line 1 of " + Path(0), "+ line 2 of " + Path(0), "+ line 3 of " + Path(0)]);
     }
 
     /// <summary>A line of a file can't pass for a header: a header is a row of its own kind, whatever the text says.</summary>

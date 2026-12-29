@@ -153,6 +153,11 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         _turn++;
         (_anchor, _moving) = (anchor, moving);
         Show();
+        if (Exists)
+        {
+            // It was of a copy of what was selected before. Rows that change under a selection leave it: a file that is read is no reason to take it from the user.
+            Notice = string.Empty;
+        }
     }
 
     /// <summary>Moves the end that was moved last.</summary>
@@ -516,11 +521,6 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         {
             OnPropertyChanged(nameof(Exists));
         }
-
-        if (Exists)
-        {
-            Notice = string.Empty;
-        }
     }
 
     private void Forget(TextRow row)
@@ -720,6 +720,11 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
                     return null;
                 }
 
+                continue;
+            }
+
+            if (part.SaysWhatIsLeftOut && !isEnd && part.Id != selection.From.Part)
+            {
                 continue;
             }
 
