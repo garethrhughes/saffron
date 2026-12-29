@@ -10,11 +10,27 @@ namespace Saffron.Platform.Linux.Notifications;
 /// <param name="IconName">The themed icon it shows: the app's own, which the desktop entry installs under the application id (DQ-40).</param>
 public sealed record GioNotification(string Id, string Title, string Body, string Action, string Target, string IconName);
 
+/// <summary>Why the desktop can't be sent a notification (feature 0049, AC-5): the whole set, as the log says it.</summary>
+public static class NotificationObstacles
+{
+    /// <summary>The process has no default GApplication.</summary>
+    public const string NoApplication = "no_application";
+
+    public const string NoApplicationId = "no_application_id";
+
+    /// <summary>The default application is not registered: it is not the one that runs the window.</summary>
+    public const string NotRegistered = "not_registered";
+
+    /// <summary>The application has no connection to a session bus.</summary>
+    public const string NoBus = "no_bus";
+}
+
 /// <summary>The few GApplication calls the notifier needs; <see cref="LibGio"/> on a real desktop.</summary>
 public interface IGioNotificationApi
 {
-    /// <summary>False when no GApplication runs in the process; otherwise its registered id, or null when it has none.</summary>
-    bool TryGetApplicationId(out string? applicationId);
+    /// <summary>Why no notification can reach the desktop now, one of <see cref="NotificationObstacles"/>; null when one can.</summary>
+    /// <param name="applicationId">The id the application is registered with; empty when there is an obstacle.</param>
+    string? WhyNot(out string applicationId);
 
     void Send(GioNotification notification);
 
@@ -29,8 +45,8 @@ public interface IGioNotificationApi
 /// <c>GApplication</c> the GTK head already runs, by <c>libgio</c>, with no package. Its title is the thread's short title, or
 /// "Saffron" when it has none; its body one fixed sentence for the kind; its icon the app's (DQ-40). It is sent only while the
 /// window does not have focus (DQ-40): with the window in front, the pill and the card already say it. Clicking it activates
-/// <c>app.open-thread</c> with the thread id; the head serves that action (<see cref="OpenThreadAction"/>). A dev build with no
-/// registered application id sends nothing (log 2202); the in-app diamond and card remain.
+/// <c>app.open-thread</c> with the thread id; the head serves that action (<see cref="OpenThreadAction"/>). Where none can be
+/// sent, the log says why once in a run (2201), as a code; the in-app diamond and card remain.
 /// <para>
 /// The desktop knows it by the thread's id, so a later one takes the place of an earlier, and one an earlier run of the app
 /// left up can still be withdrawn.
@@ -47,6 +63,7 @@ public sealed partial class GioNotifications : IUserNotifier
 
     private readonly NotificationSlots _slots = new();
     private bool _closed;
+    private int _hasSaidWhyNot;
     private readonly IGioNotificationApi _gio;
     private readonly ILogger<GioNotifications> _logger;
     private readonly Func<bool> _windowFocused;
@@ -140,7 +157,7 @@ public sealed partial class GioNotifications : IUserNotifier
             up = _slots.TakeAll();
         }
 
-        if (up.Count == 0 || !_gio.TryGetApplicationId(out string? registered) || string.IsNullOrEmpty(registered))
+        if (up.Count == 0 || _gio.WhyNot(out _) is not null)
         {
             return;
         }
@@ -168,21 +185,17 @@ public sealed partial class GioNotifications : IUserNotifier
 
     private bool CanNotify(out string applicationId)
     {
-        applicationId = string.Empty;
-        if (!_gio.TryGetApplicationId(out string? registered))
+        if (_gio.WhyNot(out applicationId) is not { } code)
         {
-            LogFailed(_logger, "no_application");
-            return false;
+            return true;
         }
 
-        if (string.IsNullOrEmpty(registered))
+        if (Interlocked.Exchange(ref _hasSaidWhyNot, 1) == 0)
         {
-            LogNoApplicationId(_logger);
-            return false;
+            LogFailed(_logger, code);
         }
 
-        applicationId = registered;
-        return true;
+        return false;
     }
 
     // Feature 0037, AC-14: the kind, never the title. "Queued" is all this proves: the desktop is asked on the main loop.
@@ -192,9 +205,6 @@ public sealed partial class GioNotifications : IUserNotifier
     [LoggerMessage(EventId = 2203, Level = LogLevel.Information, Message = "Notifications withdrawn as the app closes: {Count}")]
     private static partial void LogClosed(ILogger logger, int count);
 
-    [LoggerMessage(EventId = 2201, Level = LogLevel.Warning, Message = "Notification failed: {Code}")]
+    [LoggerMessage(EventId = 2201, Level = LogLevel.Warning, Message = "Notifications can't be sent: {Code}. Said once in a run")]
     private static partial void LogFailed(ILogger logger, string code);
-
-    [LoggerMessage(EventId = 2202, Level = LogLevel.Warning, Message = "The application has no registered id; notifications are off")]
-    private static partial void LogNoApplicationId(ILogger logger);
 }

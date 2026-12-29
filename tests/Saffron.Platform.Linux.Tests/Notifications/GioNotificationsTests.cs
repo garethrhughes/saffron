@@ -231,27 +231,24 @@ public sealed class GioNotificationsTests
         }
     }
 
-    [Fact]
-    public void Nothing_is_sent_when_the_app_has_no_registered_id()
+    /// <summary>Feature 0049, AC-5: nothing is sent, and the log says why once in a run, as a code and nothing more.</summary>
+    [Theory]
+    [InlineData(NotificationObstacles.NoApplication, "no_application")]
+    [InlineData(NotificationObstacles.NoApplicationId, "no_application_id")]
+    [InlineData(NotificationObstacles.NotRegistered, "not_registered")]
+    [InlineData(NotificationObstacles.NoBus, "no_bus")]
+    public void What_cannot_be_sent_is_not_and_the_log_says_why_once(string obstacle, string code)
     {
-        _gio.ApplicationId = null;
-
-        Create().Send(Thread, "request-1", NotificationKind.NeedsYou, title: null);
-
-        _gio.Sent.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public void Nothing_is_sent_when_no_application_runs()
-    {
-        _gio.HasApplication = false;
+        _gio.Obstacle = obstacle;
         GioNotifications notifications = Create();
 
-        notifications.Send(Thread, "request-1", NotificationKind.NeedsYou, title: null);
+        notifications.Send(Thread, "request-1", NotificationKind.NeedsYou, ThreadTitle);
+        notifications.Send(new ThreadId("thread-8"), "request-2", NotificationKind.Failed, ThreadTitle);
         notifications.Withdraw(Thread, "request-1");
+        notifications.Close();
 
-        _gio.Sent.ShouldBeEmpty();
-        _gio.Withdrawn.ShouldBeEmpty();
+        (_gio.Sent.Count, _gio.Withdrawn.Count, _gio.Closed.Count).ShouldBe((0, 0, 0));
+        _log.Lines.ShouldBe([$"Notifications can't be sent: {code}. Said once in a run"]);
     }
 
     [Fact]
@@ -286,7 +283,7 @@ public sealed class GioNotificationsTests
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            if (eventId.Id == 2200)
+            if (eventId.Id is 2200 or 2201)
             {
                 Lines.Add(formatter(state, exception));
             }
@@ -295,18 +292,16 @@ public sealed class GioNotificationsTests
 
     private sealed class RecordingGio : IGioNotificationApi
     {
-        public bool HasApplication { get; set; } = true;
-
-        public string? ApplicationId { get; set; } = "dev.saffron.app";
+        public string? Obstacle { get; set; }
 
         public List<GioNotification> Sent { get; } = [];
 
         public List<string> Withdrawn { get; } = [];
 
-        public bool TryGetApplicationId(out string? applicationId)
+        public string? WhyNot(out string applicationId)
         {
-            applicationId = ApplicationId;
-            return HasApplication;
+            applicationId = Obstacle is null ? "dev.saffron.app" : string.Empty;
+            return Obstacle;
         }
 
         public void Send(GioNotification notification) => Sent.Add(notification);
