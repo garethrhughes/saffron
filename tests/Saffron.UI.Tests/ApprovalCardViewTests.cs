@@ -2,6 +2,7 @@ using Microsoft.Maui.Controls;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Settings;
 using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
 using Shouldly;
@@ -56,7 +57,7 @@ public sealed class ApprovalCardViewTests
         DesignId.GetId(Button(view, "Allow once")).ShouldBe("button:Allow once");
         DesignId.GetId(Button(view, "Always allow this exact command")).ShouldBe("button:Always allow this exact command");
         DesignId.GetId(Button(view, "Deny")).ShouldBe("button:Deny");
-        DesignId.GetId(Tree(view).OfType<StatusMark>().Single()).ShouldBe("span:card-needs-you");
+        Tree(view).OfType<StatusMark>().Select(DesignId.GetId).ShouldContain("span:card-needs-you");
     }
 
     [Fact]
@@ -93,7 +94,7 @@ public sealed class ApprovalCardViewTests
     {
         View view = Bound(CardRow(reason: null));
 
-        Tree(view).OfType<Label>().Where(label => label.IsVisible).Select(label => label.Text).ShouldNotContain(string.Empty);
+        Tree(view).OfType<Label>().Where(label => label.IsVisible && !Tree(view).OfType<MarkedLine>().Any(line => !line.IsVisible && Tree(line).Contains(label))).Select(label => label.Text).ShouldNotContain(string.Empty);
     }
 
     [Fact]

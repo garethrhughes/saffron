@@ -231,27 +231,78 @@ public sealed class GioNotificationsTests
         }
     }
 
+    /// <summary>Feature 0049, AC-6: the reminder of one that was skipped is sent while the window has the focus, with the same words, once.</summary>
     [Fact]
-    public void Nothing_is_sent_when_the_app_has_no_registered_id()
+    public void A_reminder_is_sent_though_the_window_has_the_focus()
     {
-        _gio.ApplicationId = null;
-
-        Create().Send(Thread, "request-1", NotificationKind.NeedsYou, title: null);
-
+        GioNotifications notifications = Create(() => true);
+        notifications.Send(Thread, "request-1", NotificationKind.NeedsYou, ThreadTitle);
         _gio.Sent.ShouldBeEmpty();
+
+        notifications.Remind(Thread, "request-2", ThreadTitle).ShouldBeTrue();
+        notifications.Remind(Thread, "request-3", ThreadTitle).ShouldBeFalse();
+
+        _gio.Sent.ShouldHaveSingleItem().ShouldBe(new GioNotification("thread-7", ThreadTitle, "Needs you", "app.open-thread", "thread-7", "dev.saffron.app"));
+        _log.Lines.ShouldBe(["Notification skipped_focused: needs_you", "Notification reminder_queued: needs_you"]);
+        notifications.Withdraw(Thread, "request-2");
+        _gio.Withdrawn.ShouldBe(["thread-7"]);
     }
 
     [Fact]
-    public void Nothing_is_sent_when_no_application_runs()
+    public void No_reminder_is_added_to_one_that_is_up()
     {
-        _gio.HasApplication = false;
         GioNotifications notifications = Create();
-
         notifications.Send(Thread, "request-1", NotificationKind.NeedsYou, title: null);
-        notifications.Withdraw(Thread, "request-1");
+
+        notifications.Remind(Thread, "request-2", title: null).ShouldBeFalse();
+
+        _gio.Sent.Count.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("withdrawn")]
+    [InlineData("closed")]
+    public void A_reminder_that_comes_too_late_is_not_shown(string how)
+    {
+        GioNotifications notifications = Create();
+        if (how == "closed")
+        {
+            notifications.Close();
+        }
+        else
+        {
+            notifications.Withdraw(Thread, "request-2");
+        }
+
+        notifications.Remind(Thread, "request-2", title: null).ShouldBe(how == "closed", "one that was taken down on its way can be asked for again later");
 
         _gio.Sent.ShouldBeEmpty();
-        _gio.Withdrawn.ShouldBeEmpty();
+        _log.Lines.ShouldBeEmpty();
+    }
+
+    /// <summary>AC-7: Do not disturb and the lock screen's own setting hold, as nothing here can ask for more than any notification has.</summary>
+    [Fact]
+    public void No_notification_can_raise_its_priority() =>
+        LibGio.Functions.Select(function => function.Function).ShouldNotContain(function => function.Contains("priority", StringComparison.Ordinal) || function.Contains("urgent", StringComparison.Ordinal));
+
+    /// <summary>Feature 0049, AC-5: nothing is sent, and the log says why once in a run, as a code and nothing more.</summary>
+    [Theory]
+    [InlineData(NotificationObstacles.NoApplication, "no_application")]
+    [InlineData(NotificationObstacles.NoApplicationId, "no_application_id")]
+    [InlineData(NotificationObstacles.NotRegistered, "not_registered")]
+    [InlineData(NotificationObstacles.NoBus, "no_bus")]
+    public void What_cannot_be_sent_is_not_and_the_log_says_why_once(string obstacle, string code)
+    {
+        _gio.Obstacle = obstacle;
+        GioNotifications notifications = Create();
+
+        notifications.Send(Thread, "request-1", NotificationKind.NeedsYou, ThreadTitle);
+        notifications.Send(new ThreadId("thread-8"), "request-2", NotificationKind.Failed, ThreadTitle);
+        notifications.Withdraw(Thread, "request-1");
+        notifications.Close();
+
+        (_gio.Sent.Count, _gio.Withdrawn.Count, _gio.Closed.Count).ShouldBe((0, 0, 0));
+        _log.Lines.ShouldBe([$"Notifications can't be sent: {code}. Said once in a run"]);
     }
 
     [Fact]
@@ -286,7 +337,7 @@ public sealed class GioNotificationsTests
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            if (eventId.Id == 2200)
+            if (eventId.Id is 2200 or 2201)
             {
                 Lines.Add(formatter(state, exception));
             }
@@ -295,18 +346,16 @@ public sealed class GioNotificationsTests
 
     private sealed class RecordingGio : IGioNotificationApi
     {
-        public bool HasApplication { get; set; } = true;
-
-        public string? ApplicationId { get; set; } = "dev.saffron.app";
+        public string? Obstacle { get; set; }
 
         public List<GioNotification> Sent { get; } = [];
 
         public List<string> Withdrawn { get; } = [];
 
-        public bool TryGetApplicationId(out string? applicationId)
+        public string? WhyNot(out string applicationId)
         {
-            applicationId = ApplicationId;
-            return HasApplication;
+            applicationId = Obstacle is null ? "dev.saffron.app" : string.Empty;
+            return Obstacle;
         }
 
         public void Send(GioNotification notification) => Sent.Add(notification);

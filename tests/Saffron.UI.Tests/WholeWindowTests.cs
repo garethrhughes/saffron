@@ -496,4 +496,53 @@ public sealed class WholeWindowTests
 
         opened.ShouldBe([("/reports/r.md", FileViewReason.ToRead)]);
     }
+
+    /// <summary>
+    /// Feature 0049, AC-15, with AC-6: the thread's end reads its commit, and the panel opens on it. In the whole window the user reads a diff: that stays, at its file, and
+    /// Commit is in its header.
+    /// </summary>
+    [Fact]
+    public async Task The_end_of_a_thread_leaves_the_file_that_is_read_in_the_whole_window()
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.WsDone)!;
+        ThreadHeader done = world.Threads.HeaderOf(Fixtures.MainThread)!;
+        world.Threads.AddThread(done with { State = ThreadState.Working }, [], new ComposerState(SendBlock.None, []));
+        using Harness harness = new(world);
+        using ThreadViewModel thread = new(harness.Services, Fixtures.MainThread);
+        harness.Ui.Post(() => thread.Activate());
+        await harness.Ui.Until(() => thread.State == ThreadState.Working);
+        harness.Ui.Post(() => thread.ToggleWholeWindowCommand.Execute(null));
+        await harness.Ui.Until(() => thread.Changes.HasFiles);
+        harness.Ui.Post(() => thread.Changes.Select(thread.Changes.Files[1]));
+        object file = harness.Ui.Run(() => thread.Changes.Selected!);
+
+        world.Threads.Publish(Fixtures.MainThread, new HeaderChanged(done));
+        await harness.Ui.Until(() => thread.State == ThreadState.Done);
+        await harness.Ui.Run(() => thread.CommitRead).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        harness.Ui.Run(() => (thread.IsWholeWindow, thread.ShowsChangesList, thread.ShowsCommit, thread.OffersCommitInWhole)).ShouldBe((true, true, false, true));
+        harness.Ui.Run(() => thread.Changes.Selected).ShouldBeSameAs(file);
+
+        // No word is drafted for a panel that isn't shown; Commit there goes to it.
+        harness.Ui.Run(() => thread.Commit.IsDrafting).ShouldBeFalse();
+        harness.Ui.Post(() => thread.CommitFromWholeCommand.Execute(null));
+        harness.Ui.Run(() => (thread.IsWholeWindow, thread.ShowsCommit)).ShouldBe((false, true));
+    }
+
+    /// <summary>Feature 0049, AC-6: the changes in the whole window are the thread's own, so a press there takes its reminder down as one beside the thread does.</summary>
+    [Fact]
+    public async Task A_press_in_the_whole_window_is_told_as_the_threads()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        using WorkspaceViewModel workspace = new(harness.World.Workspace, harness.Services, harness.Folders);
+        harness.Ui.Post(() => workspace.Apply(new WorkspaceDeltaBatch([new WorkspaceReset(harness.World.Workspace.Snapshot)])));
+        await harness.Ui.Until(() => workspace.OpenThread is { Title.Length: > 0 });
+        harness.Ui.Post(() => workspace.OpenThread!.ToggleWholeWindowCommand.Execute(null));
+        harness.Ui.Run(() => workspace.OpenThread!.IsWholeWindow).ShouldBeTrue();
+        harness.Ui.Post(() => harness.Presence.Told.Clear());
+
+        harness.Ui.Post(() => workspace.UserActed());
+
+        harness.Ui.Run(() => harness.Presence.Told.ToList()).ShouldBe([null, Fixtures.MainThread]);
+    }
 }

@@ -24,7 +24,7 @@ public static partial class Fixtures
     /// <summary>As <see cref="TerminalWaitingLong"/>, with a command of so many lines that the card is 435 px high in the smallest window: higher than the thread can be there.</summary>
     public const string TerminalWaitingTall = "terminal-waiting-tall";
 
-    /// <summary>As <see cref="TerminalWaitingLong"/>, with a command higher than the thread can be in any window: nothing allows it before all of it was in view (infosec M-4).</summary>
+    /// <summary>As <see cref="TerminalWaitingLong"/>, with a command higher than the thread can be in any window: the card says how long it is (feature 0049, AC-13).</summary>
     public const string TerminalWaitingUnseen = "terminal-waiting-unseen";
 
     /// <summary>How many rows <see cref="TerminalWaitingLong"/> has more, of different heights.</summary>

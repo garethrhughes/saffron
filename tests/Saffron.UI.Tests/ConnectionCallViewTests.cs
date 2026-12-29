@@ -244,52 +244,44 @@ public sealed class ConnectionCallViewTests : IDisposable
         (box.IsVisible, box.Text, TextOf(box).Text, box.IsScrolling, box.Pane.Height).ShouldBe((true, longest, longest, true, 320.0));
         SemanticProperties.GetDescription(box).ShouldBe("Input, 65,536 characters");
         ((View)Part<Border>(view, TranscriptRowTemplate.CardPlainInputId).Parent).IsVisible.ShouldBeFalse();
-        Part<MarkedLine>(view, TranscriptRowTemplate.CardInputLengthId).Text.ShouldBe("The input is 65,536 characters on 1 line. Read all of it before you allow it.");
+        Part<MarkedLine>(view, TranscriptRowTemplate.CardLengthId).Text.ShouldBe("The input is 65,536 characters on 1 line. Read all of it before you allow it.");
     }
 
-    /// <summary>Review 0003, answer 3: said whenever a box scrolls, also where the text is short and has many lines.</summary>
-    [Fact]
-    public void The_length_is_said_whenever_a_box_scrolls()
+    /// <summary>Review 0003, answer 3: said whenever a box scrolls, also where the text is short and has many lines, and not beside one that shows it all.</summary>
+    [Theory]
+    [InlineData(15, null)]
+    [InlineData(400, "The input is 799 characters on 400 lines. Read all of it before you allow it.")]
+    public void The_length_is_said_whenever_a_box_scrolls(int lines, string? says)
     {
-        Card().InputLength.ShouldBeNull();
-        Card(input: string.Join('\n', Enumerable.Repeat("a", 15))).InputLength.ShouldBeNull();
-        Card(input: string.Join('\n', Enumerable.Repeat("a", 400))).InputLength.ShouldBe("The input is 799 characters on 400 lines. Read all of it before you allow it.");
-        Asking(ask => ask with { AfterCutOff = true }).InputLength.ShouldBeNull();
+        View view = Bound(Asking(ask => ask with { AfterCutOff = true }, string.Join('\n', Enumerable.Repeat("a", lines))));
 
-        // In the narrowest thread it is on more lines than the box shows.
-        Asking(ask => ask with { AfterCutOff = true }, new string('a', (15 * 24) + 1)).InputLength.ShouldBe("The input is 361 characters on 1 line. Read all of it before you allow it.");
-        View scrolls = Bound(Card(input: string.Join('\n', Enumerable.Repeat("a", 400))));
-        Part<ReadBox>(scrolls, TranscriptRowTemplate.CardInputId).IsScrolling.ShouldBeTrue();
-        Part<MarkedLine>(scrolls, TranscriptRowTemplate.CardInputLengthId).IsVisible.ShouldBeTrue();
+        Part<ReadBox>(view, TranscriptRowTemplate.CardInputId).IsScrolling.ShouldBe(says is not null);
+        MarkedLine line = Part<MarkedLine>(view, TranscriptRowTemplate.CardLengthId);
+        (line.IsVisible, line.Text).ShouldBe((says is not null, says ?? string.Empty));
     }
 
-    /// <summary>Infosec L-3: the reckoning can be short of what is laid out, as in a narrower thread or larger letters; the box that scrolls says it then.</summary>
+    /// <summary>Infosec L-3: a narrower thread or larger letters make a box scroll that didn't: it is measured anew then, and says it with the same layout.</summary>
     [Fact]
-    public void The_length_is_said_of_a_box_that_scrolls_though_it_was_not_reckoned_to()
+    public void The_length_is_said_as_a_box_comes_to_scroll()
     {
-        string input = new('a', 15 * 24);
-        ApprovalCardRow row = Asking(ask => ask with { AfterCutOff = true }, input);
-        row.InputLength.ShouldBeNull();
-        int measured = 0;
-        row.HeightChanged = () => measured++;
-        View view = TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(row));
-        view.BindingContext = row;
-        MarkedLine line = Part<MarkedLine>(view, TranscriptRowTemplate.CardInputLengthId);
+        ApprovalCardRow row = Asking(ask => ask with { AfterCutOff = true }, new string('a', 15 * 24));
+        View view = Bound(row);
+        MarkedLine line = Part<MarkedLine>(view, TranscriptRowTemplate.CardLengthId);
+        (line.IsVisible, row.Length).ShouldBe((false, null));
 
-        SeenCard.Lay(view);
-        (Part<ReadBox>(view, TranscriptRowTemplate.CardInputId).IsScrolling, line.IsVisible, measured).ShouldBe((false, false, 0));
         SeenCard.Lay(view, 180);
 
         Part<ReadBox>(view, TranscriptRowTemplate.CardInputId).IsScrolling.ShouldBeTrue();
-        (line.IsVisible, line.Text, measured).ShouldBe((true, "The input is 360 characters on 1 line. Read all of it before you allow it.", 1));
+        (line.IsVisible, line.Text, row.Length).ShouldBe((true, line.Text, "The input is 360 characters on 1 line. Read all of it before you allow it."));
+        line.Text.ShouldBe(row.Length);
 
-        // It stays, also in the row that takes this one's place; and goes with the input.
         SeenCard.Lay(view);
-        view.BindingContext = new ApprovalCardRow(row.Card with { MoreWaiting = 1 }, (_, _) => Task.CompletedTask, new TestKeyboard());
-        line.IsVisible.ShouldBeTrue();
-        view.BindingContext = Asking(ask => ask with { AfterCutOff = true });
         line.IsVisible.ShouldBeFalse();
     }
+
+    /// <summary>Feature 0049, AC-13: until it is known whether all of it is on screen, it is said.</summary>
+    [Fact]
+    public void Before_a_card_is_laid_out_its_length_is_said() => Card(input: "{}").Length.ShouldBe("The input is 2 characters on 1 line. Read all of it before you allow it.");
 
     /// <summary>Security, M-1: the server's words are in a box of their own under Saffron's heading, as text, and whole.</summary>
     [Fact]
@@ -350,7 +342,7 @@ public sealed class ConnectionCallViewTests : IDisposable
         copies[1].Activate();
 
         copied.ShouldBe([drawn, Input]);
-        (row.IsPending, row.Sight.IsWhole).ShouldBe((true, false));
+        row.IsPending.ShouldBeTrue();
     }
 
     /// <summary>Review 0003, answer 1: a server can write the words of a mark; only where Core says one is, is it in the quieter ink.</summary>
@@ -441,6 +433,7 @@ public sealed class ConnectionCallViewTests : IDisposable
         View view = Bound(Changed("Finds", cut: true, takes: "{}"));
 
         view.BindingContext = new ApprovalCardRow(new ApprovalCard(6, 5, "run", ToolKind.Command, "ls", null, "Rule.", ApprovalOfferKind.None, null, 0), (_, _) => Task.CompletedTask, new TestKeyboard());
+        SeenCard.Lay(view);
 
         Buttons(view).ShouldBe(["Allow once", "Deny"]);
         ((View)Part<Label>(view, TranscriptRowTemplate.CardToolId).Parent.Parent.Parent).IsVisible.ShouldBeFalse("all that a connection's card has is in one place");

@@ -43,10 +43,9 @@ public sealed partial class ApprovalCardRow : TranscriptRow
         AllowForThreadCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.AllowForThread), () => IsPending && (OffersAllowance || OffersToolInThread));
         IsPending = true;
         Presses = presses;
-        Time = time ?? TimeProvider.System;
     }
 
-    /// <summary>What the user has had in view of the card (infosec M-4 over feature 0044): the thread's own for the request, so that it outlives this row.</summary>
+    /// <summary>Where the user last saw the card's buttons (feature 0044, L-4): the thread's own for the request, so that it outlives this row.</summary>
     public CardSight Sight { get; init; } = new();
 
     /// <summary>What <see cref="Sight"/> is of: everything the card asks about that isn't Saffron's own.</summary>
@@ -55,18 +54,7 @@ public sealed partial class ApprovalCardRow : TranscriptRow
         card.Connection?.Tool, card.Connection?.Description, card.Connection?.Takes,
         card.Checker?.Why, card.Checker?.Reason, string.Join('\0', card.Checker?.Refused.Select(refused => refused.Command + '\0' + refused.Reason) ?? []));
 
-    /// <summary>Said while a part of it was never in view.</summary>
-    public string OutOfView => Card.Connection is null && Card.Kind == ToolKind.Command ? RunSentences.CommandOutOfView : RunSentences.CallOutOfView;
-
-    /// <summary>What the card says of it, over its buttons; null when all of it was in view.</summary>
-    internal string? HeldSentence => Sight.IsHeld ? OutOfView : null;
-
-    /// <summary>The view was told that <see cref="Sight"/> changed: what the card says did too. The sight outlives the row, so the row doesn't listen to it.</summary>
-    internal void TellSight() => OnPropertyChanged(nameof(HeldSentence));
-
     internal IPressTiming Presses { get; }
-
-    internal TimeProvider Time { get; }
 
     /// <summary>The view changed its height by itself; the thread has it measured again.</summary>
     internal Action? HeightChanged { get; set; }
@@ -153,15 +141,19 @@ public sealed partial class ApprovalCardRow : TranscriptRow
         : ask.Origin != ConnectionAskOrigin.None ? RunSentences.AsksForProject(ask.Origin)
         : Warnings.Count == 0 ? RunSentences.ToolAsks : string.Empty;
 
-    /// <summary>How long the input is, with the warn mark, when its box can scroll (review 0003, answer 3); null otherwise. Reckoned, so before the first paint.</summary>
-    public string? InputLength => HasBoxes && (InputScrolls || IsLongAt(NarrowWidth, Card.Input)) ? LengthOfInput : null;
+    /// <summary>
+    /// How long the command or the input is, as it is drawn, over the buttons; null where all of the card is on screen at once (feature 0049, AC-13; DQ-306, DQ-310).
+    /// </summary>
+    public string? Length => MayNotFit ? LengthOfText : null;
 
-    /// <summary>The input's box turned out to scroll once it was laid out, and wasn't reckoned to (infosec L-3): said of it from then on.</summary>
+    /// <summary>Not all of it may be on screen at once: the card is higher than the thread's view, or a box of it scrolls. So until the view has found out.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(InputLength))]
-    internal partial bool InputScrolls { get; set; }
+    [NotifyPropertyChangedFor(nameof(Length))]
+    internal partial bool MayNotFit { get; set; } = true;
 
-    private string LengthOfInput => RunSentences.LongInput(Card.Input.Length, Lines(Card.Input));
+    internal string LengthOfText => Card.Connection is null
+        ? RunSentences.LongCommand(Card.Input.Length, Lines(Card.Input))
+        : RunSentences.LongInput(Card.Input.Length, Lines(Card.Input));
 
     /// <summary>The same of the server's text: always on a card that accepts a tool (security, L-3; row 28).</summary>
     public string? ServerLength => Card.Connection is ConnectionAsk ask ? ServerTextLength(ask) : null;
@@ -213,9 +205,8 @@ public sealed partial class ApprovalCardRow : TranscriptRow
 
     public bool DescriptionIsCut => Card.Connection is { DescriptionIsCut: true };
 
-    /// <summary>The characters on a line of a box in a thread at the smallest window with nothing beside it, and in the narrowest thread a user makes with the panels.</summary>
+    /// <summary>The characters on a line of a box in a thread at the smallest window with nothing beside it.</summary>
     private const int OrdinaryWidth = 60;
-    private const int NarrowWidth = 24;
 
     /// <summary>The lines a box shows at once: with more it scrolls.</summary>
     private const int LinesOfBox = 15;
@@ -289,7 +280,7 @@ public sealed partial class ApprovalCardRow : TranscriptRow
         if (previous.Card.RequestSeq == Card.RequestSeq)
         {
             _guard = previous._guard;
-            InputScrolls = previous.InputScrolls;
+            MayNotFit = previous.MayNotFit;
         }
     }
 
@@ -298,12 +289,6 @@ public sealed partial class ApprovalCardRow : TranscriptRow
 
     /// <summary>False for a key that is held, and while the card has only just moved or got the keyboard: it was pressed for something else.</summary>
     public bool AcceptsKeyPress() => !Sight.MayMove && _guard.AcceptsKeyPress();
-
-    /// <summary>As <see cref="AcceptsPointerPress"/>, for a button that allows: nothing does before the user has had all of it in view (infosec M-4).</summary>
-    public bool AllowsPointerPress() => Sight.IsWhole && AcceptsPointerPress();
-
-    /// <summary>As <see cref="AcceptsKeyPress"/>, for a button that allows.</summary>
-    public bool AllowsKeyPress() => Sight.IsWhole && AcceptsKeyPress();
 
     /// <summary>Takes the card's one answer. Returns false, and changes nothing, when an answer was already sent.</summary>
     public bool TryTakeAnswer(ApprovalAnswer answer)

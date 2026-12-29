@@ -141,7 +141,7 @@ jobs:
           apt-get update
           apt-get install --yes --no-install-recommends \
             ca-certificates curl git libicu-dev procps util-linux \
-            libgtk-4-1 libwebkitgtk-6.0-4 xvfb xauth dbus-daemon x11-apps ffmpeg clang zlib1g-dev
+            libgtk-4-1 libwebkitgtk-6.0-4 xvfb xauth dbus-daemon x11-apps ffmpeg clang zlib1g-dev python3-gi
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -166,6 +166,12 @@ jobs:
               Saffron.Platform.Linux.Tests.SelectedLabelTests Saffron.Platform.Linux.Tests.TabFromAPressTests Saffron.Platform.Linux.Tests.PrimarySelectionTests Saffron.Platform.Linux.Tests.ClipboardWritingTests Saffron.Platform.Linux.Tests.Terminal.TerminalPainterTests | tee real-label.txt
           grep -Eq "succeeded: [1-9]" real-label.txt && grep -q "skipped: 0" real-label.txt
 
+      # The desktop's notifications from the real head, on a private session bus (feature 0049, AC-4). It has no way to skip: what can't run fails.
+      # In one of the three jobs: the theme changes nothing of what is sent.
+      - name: Notifications from the real head on a private bus
+        if: matrix.theme == 'dark'
+        run: scripts/fidelity/check-notifications.sh out/notifications Debug
+
       # WsNew, Main, MainMinimum, Providers, WsFailed and WsApproval on the in-memory fakes, in each of the three themes:
       # element boxes within 1 px of the reference, and sampled colours equal to the generated roles (ADR 0015).
       - name: Launch the Linux head under Xvfb and compare element boxes and colours
@@ -185,6 +191,7 @@ jobs:
             out/fidelity/**/colours.json
             out/fidelity/**/colours.md
             out/fidelity/**/app.log
+            out/notifications/*.log
           if-no-files-found: warn
 
   # OFF: decided by Gareth Hughes, 2026-12-03, "Disable the mac and windows builds for now": Windows and macOS are

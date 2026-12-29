@@ -333,28 +333,6 @@ public sealed class WaitingCardRevealTests : IDisposable
         });
     }
 
-    /// <summary>Infosec M-4: on the way to a card's top its end goes by, for a few frames that nobody can read: that is not what the user was shown.</summary>
-    [Fact]
-    public void What_goes_by_while_the_card_is_brought_into_view_counts_as_not_seen()
-    {
-        // It came under something: nothing of it was seen before.
-        _list.IsCovered = true;
-        Opened("steps", messages: 30, height: 200);
-        _harness.Ui.Run(() =>
-        {
-            Bring();
-            _list.IsCovered = false;
-            return true;
-        });
-        while (Frame())
-        {
-        }
-
-        _shown.ShouldHaveSingleItem();
-        CardSight sight = _harness.Ui.Run(() => ((ApprovalCardRow)_thread.Rows.Rows[^1]).Sight);
-        (sight.IsWhole, sight.IsHeld).ShouldBe((false, true));
-    }
-
     /// <summary>All is laid out, but the platform has not scrolled there: asked for is not shown.</summary>
     [Fact]
     public void A_card_the_platform_has_not_scrolled_to_is_not_told_of()
@@ -408,7 +386,7 @@ public sealed class WaitingCardRevealTests : IDisposable
         _shown.ShouldBeEmpty();
     }
 
-    /// <summary>However it ends, what is in view counts again: a card could be allowed never more otherwise.</summary>
+    /// <summary>However it ends, what is in view counts again: no key would ever answer the card otherwise.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -444,7 +422,7 @@ public sealed class WaitingCardRevealTests : IDisposable
         {
         }
 
-        _harness.Ui.Run(() => ((ApprovalCardRow)_thread.Rows.Rows[^1]).Sight.IsWhole).ShouldBeTrue();
+        _harness.Ui.Run(() => ((ApprovalCardRow)_thread.Rows.Rows[^1]).Sight.Places!.All(place => place.Seen > 0)).ShouldBeTrue();
     }
 
     private void Bring() => _reveal.Bring(_harness.Keyboard, _needs.Add, card =>

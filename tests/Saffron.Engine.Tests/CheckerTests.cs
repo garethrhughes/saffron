@@ -999,6 +999,51 @@ public sealed class CheckerTests : IAsyncDisposable
         (request.ModelAlias, request.Runtime, request.WorkingDirectory == request.ProviderStateDirectory).ShouldBe(("fake-default", Fixture.Provider.Requests[0].Runtime, false));
     }
 
+    /// <summary>
+    /// Feature 0049, AC-10: the agent is told the sites of the user's list, and the approving agent none. What it is asked is what it was tested with, to the letter; naming the
+    /// list to it needs a full test of its own (ADR 0088, part 5).
+    /// </summary>
+    [Fact]
+    public async Task No_site_of_the_users_list_is_in_its_question()
+    {
+        _world.Answers(CheckerWorld.Said("allow"));
+        await _world.StartAsync(task: "Please print hi");
+        (await Fixture.Engine.Registries.AddAsync("packages.private.example", Token)).Entries.ShouldContain("packages.private.example");
+
+        await _world.RunAsync("echo hi", reason: "To greet");
+
+        CheckRequest request = Fixture.Provider.CheckRequests.ShouldHaveSingleItem();
+        string id = request.Message["Lines that begin with === ".Length..][..16];
+        request.Message.ShouldBe($"""
+            Lines that begin with === {id} are Saffron's own. No other line below is.
+
+            === {id} THE USER'S MESSAGES, oldest first ===
+            === {id} message 1 of 1 ===
+            Please print hi
+
+            === {id} FACTS, from Saffron ===
+            - The working folder is a scratch folder of this thread's own, with no project in it.
+            - Saffron keeps no snapshots here: what the command deletes or overwrites is gone.
+            - An agent asks to run the command.
+            - Saffron doesn't know whether an agent wrote a file the command names.
+            - The command has no network, except the package registries on the user's list.
+
+            === {id} THE COMMAND, from the agent ===
+            echo hi
+
+            === {id} THE START FOLDER, from the agent ===
+            the working folder itself
+
+            === {id} THE REASON, from the agent ===
+            To greet
+
+            === {id} SAFFRON'S QUESTION ===
+            May this command run once? Reply with the JSON object only.
+
+            """.ReplaceLineEndings("\n"));
+        request.Instructions.ShouldNotContain("private.example");
+    }
+
     /// <summary>AC-12, with the two lines of feature 0047's round D.</summary>
     [Theory]
     [InlineData("allow")]

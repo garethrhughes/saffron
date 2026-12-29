@@ -634,6 +634,13 @@ public static class RunSentences
     /// <summary>DQ-306, DQ-310: over the buttons beside an input whose box scrolls.</summary>
     public static string LongInput(int characters, int lines) => $"The input is {Length(characters, lines)}. Read all of it before you allow it.";
 
+    /// <summary>Feature 0049, AC-13 (provisional words), as <see cref="LongInput"/>: over the buttons of a command's card that isn't all on screen at once.</summary>
+    public static string LongCommand(int characters, int lines) => $"The command is {Length(characters, lines)}. Read all of it before you allow it.";
+
+    /// <inheritdoc cref="LongCommand"/>
+    public static string LongList(int commands, int characters, int lines) => string.Create(
+        CultureInfo.InvariantCulture, $"The list is {commands:N0} {(commands == 1 ? "command" : "commands")}, {Length(characters, lines)}. Read all of it before you accept it.");
+
     private static string Length(int characters, int lines) => string.Create(
         CultureInfo.InvariantCulture, $"{characters:N0} {(characters == 1 ? "character" : "characters")} on {lines:N0} {(lines == 1 ? "line" : "lines")}");
 
@@ -678,18 +685,6 @@ public static class RunSentences
     public const string InputAndResultShown = "input and result shown";
 
     public const string AllowOnce = "Allow once";
-
-    /// <summary>PLACEHOLDER (infosec M-4 over feature 0044): over a card's buttons while a part of what it asks about was never in view.</summary>
-    public const string CommandOutOfView = "Part of this command is out of view.";
-    public const string CallOutOfView = "Part of this call is out of view.";
-    public const string ListOutOfView = "Part of this list is out of view.";
-
-    /// <summary>PLACEHOLDER: the button that brings it into view, and what a screen reader says after its name.</summary>
-    public const string ShowUnseen = "Show it";
-    public const string ShowUnseenHint = "Shows the next part that has not been in view.";
-
-    /// <summary>PLACEHOLDER: what a screen reader says after the name of a button that allows, meanwhile.</summary>
-    public static string HeldUntilSeen(string outOfView) => outOfView + " It can be pressed once all of it has been shown.";
 
     public const string Deny = "Deny";
     /// <summary>Always allow, which stores the exact command (section 4.3, DQ-37/47).</summary>

@@ -63,7 +63,7 @@ public sealed class ShellsViewModelTests : IDisposable
         _threads.Add(thread);
         thread.Terminal.FocusMoves += _moves.Add;
         Ui(thread.Activate);
-        await _harness.Ui.Until(() => thread.Terminal.Shells.HasArrived && thread.Terminal.Tabs.Count == Math.Min(1, commands?.Length ?? 0));
+        await _harness.Ui.Until(() => thread.Title.Length > 0 && thread.Terminal.Shells.HasArrived && thread.Terminal.Tabs.Count == Math.Min(1, commands?.Length ?? 0));
         await _harness.Ui.Until(() => rounds is null || thread.Rows.Rows.OfType<RoundsCardRow>().Any());
         if (open)
         {

@@ -15,7 +15,7 @@ because its next step can't start. None is sent for a thread that the user pause
 Built 2026-12-29, as a commit by itself: `ThreadEngine.OweNotification`, held by `StoppedNotificationTests`. Gareth Hughes accepted it on 2026-12-29 ("Yes to all").
 
 **Addition, 2026-12-29 ([feature 0049](../features/0049-leave-it-and-come-back.md), AC-6):** the first notification isn't sent while the window has focus. After two minutes without an answer or a press, one reminder is sent even then. The data is the same.
-It can now also appear on a screen that is being shared or presented, on the lock screen, or on a paired phone while Saffron is in front. The switch turns it off. The reminder was accepted by the owner (Gareth Hughes), 2026-12-29 ("Yes to all"). Not built yet.
+It can now also appear on a screen that is being shared or presented, on the lock screen, or on a paired phone while Saffron is in front. The switch turns it off. The reminder was accepted by the owner (Gareth Hughes), 2026-12-29 ("Yes to all"). Built 2026-12-29.
 
 ## Data
 

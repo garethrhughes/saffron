@@ -741,9 +741,9 @@ public sealed class ThreadSelectorTests : IDisposable
         Drawn(thread.Row(0)).ShouldBe(new TextPart(0, 4));
     }
 
-    /// <summary>AC-6: a card isn't read under a held selection, and its 250 ms and 400 ms begin when that is over.</summary>
+    /// <summary>AC-6: a card that comes under a held selection takes no press, and its 400 ms begin when that is over.</summary>
     [Fact]
-    public async Task Nothing_of_a_card_is_seen_while_a_selection_is_held()
+    public async Task A_card_takes_no_press_while_a_selection_is_held()
     {
         using ShownThread thread = new(High, Message(1, "before"));
         thread.Press(thread.PointOf(0, 0));
@@ -754,17 +754,12 @@ public sealed class ThreadSelectorTests : IDisposable
         thread.Settle();
         ApprovalCardRow card = (ApprovalCardRow)thread.Row(1);
 
-        card.Sight.IsWhole.ShouldBeFalse();
         thread.Harness.TakesPress(() => card.AcceptsPointerPress()).ShouldBe((false, false));
         thread.Harness.TakesPress(() => card.AcceptsKeyPress()).ShouldBe((false, false));
 
         await thread.ReleaseAsync();
-        thread.Frame();
-        thread.Frame();
-        card.Sight.IsWhole.ShouldBeFalse("its 250 ms begin now");
         thread.Settle();
-        card.Sight.IsWhole.ShouldBeTrue();
-        thread.Harness.Ui.Run(card.AcceptsPointerPress).ShouldBeFalse("and its 400 ms");
+        thread.Harness.Ui.Run(card.AcceptsPointerPress).ShouldBeFalse("its 400 ms begin now");
         thread.Harness.Time.Advance(CardPointerGuard.Length);
         thread.Harness.Ui.Run(card.AcceptsPointerPress).ShouldBeTrue();
     }

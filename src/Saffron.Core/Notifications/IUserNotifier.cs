@@ -8,7 +8,7 @@ public enum NotificationKind { NeedsYou, Finished, Failed }
 /// <summary>
 /// The system notification for a thread that needs the user, finished or failed (feature 0003, section 6.5; feature 0037,
 /// AC-14). It carries the thread's short title and one fixed sentence for its kind, never a reason, a step, a command or
-/// task text, and is shown only while the window does not have focus. A thread has at most one. Platforms without one do
+/// task text, and is shown only while the window does not have focus, but for <see cref="Remind"/>. A thread has at most one. Platforms without one do
 /// nothing.
 /// </summary>
 public interface IUserNotifier
@@ -20,6 +20,13 @@ public interface IUserNotifier
     /// </summary>
     /// <param name="title">The title the small model gave the thread, or null for one that has none: its first-line title is task text and is never passed.</param>
     void Send(ThreadId thread, string notificationId, NotificationKind kind, string? title);
+
+    /// <summary>
+    /// The one reminder of a thread that still needs the user (feature 0049, AC-6): shown even while the window has the focus, unless a
+    /// notification of the thread's is up already. Like any other it isn't shown once it, or a later one, was withdrawn.
+    /// </summary>
+    /// <returns>False when it was not shown for one of these. True also where nothing can be shown at all: asking again would change nothing.</returns>
+    bool Remind(ThreadId thread, string notificationId, string? title);
 
     /// <summary>
     /// Removes the thread's notification once it is answered, runs again, is opened or is deleted. Harmless when it is gone,

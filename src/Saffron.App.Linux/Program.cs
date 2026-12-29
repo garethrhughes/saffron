@@ -75,7 +75,7 @@ public sealed class Program : GtkMauiApplication
         GLib.Module.Initialize();
         GLib.Functions.SetPrgname(app.ApplicationId);
 
-        // One Saffron per session: a second launch brings the first one's window forward and ends. It must
+        // One Saffron per session: a second launch asks the first to come forward and ends. It must
         // never reach the first as an activation, which would build a second engine on the same database.
         Gio.Module.Initialize();
         string runtimeDirectory = Environment.GetEnvironmentVariable(RuntimeDirectoryVariable) is { Length: > 0 } directory ? directory : Path.GetTempPath();
@@ -83,7 +83,7 @@ public sealed class Program : GtkMauiApplication
         if (Gtk4SingleInstance.TryPresentRunningInstance(app.ApplicationId))
         {
             _startupLock?.Dispose();
-            Console.Error.WriteLine("Saffron is already running; its window was brought forward.");
+            Console.Error.WriteLine("Saffron is already running; it was asked to come forward.");
             return 0;
         }
 

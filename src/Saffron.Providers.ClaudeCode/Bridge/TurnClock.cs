@@ -3,16 +3,24 @@ using Saffron.Core.Timing;
 namespace Saffron.Providers.ClaudeCode.Bridge;
 
 /// <summary>
-/// The turn's deadline (feature 0003, section 5.4; D-12), shared by the stream loop and the permission tool. While a
-/// request waits for the user there is no deadline at all; a call that was allowed has the tool ceiling from the moment
-/// it was allowed; otherwise idle, as before. Every change completes <see cref="Changed"/>, so a wait is woken to
-/// compute its deadline again.
+/// The turn's deadline (feature 0003, section 5.4; D-12; feature 0049, AC-1), shared by the stream loop and the permission tool.
+/// Each call open in the stream has one ceiling, and its counted time only adds up: nothing sets it back, so nothing the runtime
+/// writes can give a call more. No time counts while a request waits for Core. A call Core has not been asked about yet is in line,
+/// and its time doesn't count either while a call that is open in the stream and that Core allowed is running. With no call open, the
+/// idle limit runs from the last line. Every answer completes <see cref="Changed"/>, so a wait is woken to compute its deadline again.
 /// </summary>
 public sealed class TurnClock(TimeProvider time)
 {
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, long> _allowedAt = new(StringComparer.Ordinal);
+
+    /// <summary>The counted time of each call that is open in the stream, up to <see cref="_countedTo"/>.</summary>
+    private readonly Dictionary<string, long> _spent = new(StringComparer.Ordinal);
+
+    /// <summary>What Core answered, by call id: true for allowed. An id here need not be open: the answer can come before its line is read.</summary>
+    private readonly Dictionary<string, bool> _answered = new(StringComparer.Ordinal);
     private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private long _countedTo = time.GetTimestamp();
+    private long _idleSpent;
     private int _waiting;
 
     /// <summary>A deadline that never comes.</summary>
@@ -42,28 +50,36 @@ public sealed class TurnClock(TimeProvider time)
         }
     }
 
-    /// <summary>A request was handed to Core: every timer stops until it is answered.</summary>
+    /// <summary>A request was handed to Core: no time counts until it is answered.</summary>
     public void RequestStarted()
     {
         lock (_gate)
         {
+            Count();
             _waiting++;
             Signal();
         }
     }
 
-    /// <summary>A request was answered (or given up). An allowed call's ceiling runs from now.</summary>
+    /// <summary>A request was answered (or given up): time counts again.</summary>
     public void RequestEnded(string callId, bool allowed)
     {
         lock (_gate)
         {
+            Count();
             _waiting--;
-            if (allowed)
-            {
-                _allowedAt[callId] = time.GetTimestamp();
-            }
-
+            _answered[callId] = allowed;
             Signal();
+        }
+    }
+
+    /// <summary>The stream loop read the line that carries the call.</summary>
+    public void Opened(string callId)
+    {
+        lock (_gate)
+        {
+            Count();
+            _spent.TryAdd(callId, 0);
         }
     }
 
@@ -72,37 +88,38 @@ public sealed class TurnClock(TimeProvider time)
     {
         lock (_gate)
         {
-            _allowedAt.Remove(callId);
+            Count();
+            _spent.Remove(callId);
+            _answered.Remove(callId);
         }
     }
 
-    /// <summary>
-    /// The deadline now: <see cref="Never"/> while a request waits; with calls open, the oldest one's ceiling, from when it
-    /// was allowed (or, for a call the hub never saw, from when it arrived); otherwise <paramref name="idleDeadline"/>.
-    /// </summary>
-    public long Deadline(IEnumerable<(string Id, long OpenedAt)> open, long idleDeadline, TimeSpan ceiling)
+    /// <summary>The stream loop read a line: the idle limit begins again. It gives no call more time.</summary>
+    public void Heard()
     {
-        ArgumentNullException.ThrowIfNull(open);
         lock (_gate)
         {
-            return DeadlineHeld(open, idleDeadline, ceiling);
+            Count();
+            _idleSpent = 0;
         }
     }
 
     /// <summary>
-    /// <see cref="Deadline"/> and <see cref="Changed"/> read together, under one lock: any change not in the deadline
-    /// completes the returned task, and it is complete by the time the change returns (only its continuations run later). A waiter whose timer fires asks <see cref="Reading.Stale"/> to tell a deadline that has passed from one that
-    /// went stale first.
+    /// The deadline now, and the change signal that makes it stale, read together under one lock: any change not in the deadline
+    /// completes the returned task, and it is complete by the time the change returns (only its continuations run later). The deadline
+    /// is <see cref="Never"/> while a request waits; with calls open, when the first of those whose time counts reaches
+    /// <paramref name="ceiling"/>; otherwise when <paramref name="idle"/> has passed since the last line. A waiter whose timer fires asks
+    /// <see cref="Reading.Stale"/> to tell a deadline that has passed from one that went stale first.
     /// </summary>
-    public Reading Read(IEnumerable<(string Id, long OpenedAt)> open, long idleDeadline, TimeSpan ceiling, Task? lost)
+    public Reading Read(TimeSpan idle, TimeSpan ceiling, Task? lost)
     {
-        ArgumentNullException.ThrowIfNull(open);
         lock (_gate)
         {
             // The change task is taken first: a change made while the deadline is worked out (on this thread, as the
             // lock lets it in again) completes it, so it is never missed.
             Task changed = _changed.Task;
-            return new Reading(DeadlineHeld(open, idleDeadline, ceiling), changed, lost);
+            Count();
+            return new Reading(DeadlineHeld(idle, ceiling), changed, lost);
         }
     }
 
@@ -121,23 +138,49 @@ public sealed class TurnClock(TimeProvider time)
         public bool Stale => Changed is { IsCompleted: true } || Lost is { IsCompleted: true };
     }
 
-    /// <summary><see cref="Deadline"/> itself, called with the lock held: it takes no lock of its own.</summary>
-    private long DeadlineHeld(IEnumerable<(string Id, long OpenedAt)> open, long idleDeadline, TimeSpan ceiling)
+    /// <summary>Called under the lock, with the time counted up to now.</summary>
+    private long DeadlineHeld(TimeSpan idle, TimeSpan ceiling)
     {
         if (_waiting > 0)
         {
             return Never;
         }
 
-        long? oldest = null;
-        foreach ((string id, long openedAt) in open)
+        if (_spent.Count == 0)
         {
-            long from = _allowedAt.TryGetValue(id, out long allowed) ? allowed : openedAt;
-            oldest = oldest is long earlier ? Math.Min(earlier, from) : from;
+            return _countedTo + Core.Timing.Deadline.Ticks(time, idle) - _idleSpent;
         }
 
-        return oldest is long start ? start + Core.Timing.Deadline.Ticks(time, ceiling) : idleDeadline;
+        // One counts at least: the allowed one that runs, or, with none, every one.
+        bool running = IsRunning();
+        long most = _spent.Where(call => Counts(call.Key, running)).Max(call => call.Value);
+        return _countedTo + Core.Timing.Deadline.Ticks(time, ceiling) - most;
     }
+
+    /// <summary>Called under the lock before anything changes: the time since the last change goes to those whose time counted in it.</summary>
+    private void Count()
+    {
+        long now = time.GetTimestamp();
+        long passed = now - _countedTo;
+        _countedTo = now;
+        if (_waiting > 0 || passed <= 0)
+        {
+            return;
+        }
+
+        _idleSpent += passed;
+        bool running = IsRunning();
+        foreach (string id in _spent.Keys.Where(id => Counts(id, running)).ToList())
+        {
+            _spent[id] += passed;
+        }
+    }
+
+    /// <summary>A call that is open in the stream and that Core allowed: an allowed id that is not open stops nobody's time.</summary>
+    private bool IsRunning() => _spent.Keys.Any(id => _answered.GetValueOrDefault(id));
+
+    /// <summary>A call Core has answered counts; one it has not been asked about is in line while another runs.</summary>
+    private bool Counts(string id, bool running) => !running || _answered.ContainsKey(id);
 
     /// <summary>Called under the lock.</summary>
     private void Signal()

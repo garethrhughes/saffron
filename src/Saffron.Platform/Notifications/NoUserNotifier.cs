@@ -10,6 +10,8 @@ public sealed class NoUserNotifier : IUserNotifier
     {
     }
 
+    public bool Remind(ThreadId thread, string notificationId, string? title) => true;
+
     public void Close()
     {
     }

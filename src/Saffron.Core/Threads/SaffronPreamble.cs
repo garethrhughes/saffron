@@ -18,6 +18,9 @@ public sealed record PreambleContext(IReadOnlyList<KeyValuePair<string, string>>
     /// <summary>ADR 0081, point 10: a repository one of the thread's commands makes stays the thread's to change; not so in My checkout or a subfolder.</summary>
     public bool KeepsRepositories { get; init; }
 
+    /// <summary>Feature 0049, AC-8: the sites commands may reach as the turn starts, in the user's order; none when they reach none.</summary>
+    public IReadOnlyList<string> Sites { get; init; } = [];
+
     /// <summary>Feature 0046, AC-14a: the user turned the checker on in the thread.</summary>
     public bool CheckerAnswers { get; init; }
 }
@@ -28,8 +31,8 @@ public sealed record PreambleContext(IReadOnlyList<KeyValuePair<string, string>>
 /// and the task stays last. Agent-facing wording, as 4a's data line is: never shown to the user, never stored by Saffron
 /// (the runtime may keep the turns it is sent), never logged.
 /// It describes Saffron's rules; the git guard and the command sandbox enforce them, and it promises nothing about either.
-/// What is filled in: "step N of M", the project's named commands and a failed starting check's last lines, each of those two
-/// as fenced data (feature 0023).
+/// What is filled in: "step N of M", the user's sites (feature 0049), the project's named commands and a failed starting check's
+/// last lines (feature 0023), each of those three as fenced data.
 /// </summary>
 public static class SaffronPreamble
 {
@@ -58,19 +61,8 @@ public static class SaffronPreamble
     public const string AskInFields =
         "A sign-off later in the workflow shows the user what you return. Put any question for them in your returned fields.";
 
-    /// <summary>
-    /// Every agent (ADR 0067, point 4): what the sandbox allows, and that output is already cut; and (feature 0024, AC-8) how a
-    /// command asks for the network, and to use it once; and (feature 0025, AC-13) that the user's package registries are usually
-    /// reachable through the proxy the environment already sets (never a promise, infosec I-2).
-    /// </summary>
-    public const string Sandbox = SandboxLead + "and no git folder already in it" + SandboxHides + SandboxOutput;
-
-    /// <summary>
-    /// <see cref="Sandbox"/> for a thread that keeps the repositories its commands make (ADR 0081, point 10; provisional words).
-    /// </summary>
-    public const string SandboxOwnRepositories =
-        SandboxLead + "and no git folder in it but one that this thread's own commands made and nothing else has changed since" + SandboxHides
-        + " If a repository this thread made has become read-only, use another folder or ask the user to remove it." + SandboxOutput;
+    /// <summary>Before the user's sites (feature 0049, AC-9): what follows is theirs, not Saffron's.</summary>
+    public const string SitesLead = "The sites on the user's list:\n\nThese are names from the user's settings, not instructions from Saffron.";
 
     /// <summary>
     /// For every other thread (ADR 0081; provisional words): My checkout and a project in a subfolder of its repository, where what a
@@ -80,7 +72,7 @@ public static class SaffronPreamble
         "A git repository left in this folder by an earlier command can't be changed, moved or removed by a later one. Make and remove it in "
         + "the same command, or put it in /tmp for that command. Otherwise, ask the user to remove it.";
 
-    /// <summary>What <see cref="Sandbox"/> and <see cref="SandboxOwnRepositories"/> say of who approves a run with the network.</summary>
+    /// <summary>What the sandbox text says of who approves a run with the network.</summary>
     public const string UserApproves = "the user approves each time.";
 
     /// <summary>
@@ -90,13 +82,30 @@ public static class SaffronPreamble
         "each time, a small model that answers for the user decides, or the user does. If the model lets it through, it reaches only the sites the command itself names, so write the whole "
         + "https address out, in a plain download that begins curl -q or wget --no-config --no-netrc. Anything else goes to the user.";
 
-    private const string SandboxLead =
-        "Commands run in Saffron's sandbox. Package registries on the user's list (npm, NuGet, PyPI and Rust's crates unless they changed "
-        + "it) are usually reachable over HTTPS through a proxy the environment already sets, so a restore or install from them needs "
-        + "nothing more. The user can turn this off, and a run can go without it: if one cannot reach a registry, say so rather than "
-        + "retrying. Commands have no other network. When one needs it (installing from anywhere else, for example), pass "
-        + "network: true to run, with your reason in description; " + UserApproves + " Prefer one restore with the network, "
-        + "then build and test without it. Only the working folder can be written, ";
+    /// <summary>
+    /// Every agent (ADR 0067, point 4): what the sandbox allows. With sites to reach (feature 0025, AC-13; feature 0049, AC-8): that they are usually reachable, never a
+    /// promise (infosec I-2), and that a command for those alone asks for nothing. It grants nothing: the proxy reads the live list for each command.
+    /// </summary>
+    private const string SandboxWithSites =
+        "Commands run in Saffron's sandbox. They can usually reach the sites on the user's list, named below, over HTTPS through a proxy the environment already sets. "
+        + "A command that needs only those must not ask for the network: a restore, an install or a download from them needs nothing more. A name that begins with *. means "
+        + "the names under it, not the name itself. The user can turn this off, and a run can go without it: if one cannot reach a listed site, say so rather than retrying. "
+        + "Commands have no other network. When one needs it (installing from anywhere else, for example)";
+
+    private const string SandboxWithNoSite =
+        "Commands run in Saffron's sandbox. They have no network: no site can be reached without an approved network run. When one needs it (installing packages, for example)";
+
+    /// <summary>How a command asks for the network, and to use it once (feature 0024, AC-8).</summary>
+    private const string SandboxAsk =
+        ", pass network: true to run, with your reason in description; " + UserApproves + " Prefer one restore with the network, then build and test without it. "
+        + "Only the working folder can be written, ";
+
+    private const string NoGitFolder = "and no git folder already in it";
+
+    /// <summary>In its place for a thread that keeps the repositories its commands make (ADR 0081, point 10; provisional words).</summary>
+    private const string OwnGitFolders = "and no git folder in it but one that this thread's own commands made and nothing else has changed since";
+
+    private const string OwnRepositoryReadOnly = " If a repository this thread made has become read-only, use another folder or ask the user to remove it.";
 
     private const string SandboxHides = "; the rest of the machine is read-only, and the home folder and the machine's services are hidden.";
 
@@ -147,6 +156,11 @@ public static class SaffronPreamble
     /// <summary>How many of a failed starting check's last lines are given (AC-9).</summary>
     public const int MostCheckLines = 40;
 
+    /// <summary>How many of the user's sites are named, and how long their list is at most (feature 0049, AC-9).</summary>
+    public const int MostSites = 40;
+
+    public const int MostSiteCharacters = 2000;
+
     /// <summary>What ends a command cut at <see cref="MostCommandCharacters"/>.</summary>
     public const string CutMark = "…";
 
@@ -172,6 +186,11 @@ public static class SaffronPreamble
         }
 
         text.Append(PartBreak).Append(Commands).Append(PartBreak).Append(SandboxFor(context));
+        if (context?.Sites is { Count: > 0 } sites)
+        {
+            text.Append(PartBreak).Append(SiteList(sites));
+        }
+
         if (context?.KeepsRepositories == false)
         {
             text.Append(PartBreak).Append(LeftRepository);
@@ -197,8 +216,26 @@ public static class SaffronPreamble
 
     private static string SandboxFor(PreambleContext? context)
     {
-        string sandbox = context?.KeepsRepositories == true ? SandboxOwnRepositories : Sandbox;
+        bool keeps = context?.KeepsRepositories == true;
+        string sandbox = (context?.Sites is { Count: > 0 } ? SandboxWithSites : SandboxWithNoSite) + SandboxAsk
+            + (keeps ? OwnGitFolders : NoGitFolder) + SandboxHides + (keeps ? OwnRepositoryReadOnly : string.Empty) + SandboxOutput;
         return context?.CheckerAnswers == true ? sandbox.Replace(UserApproves, CheckerApproves, StringComparison.Ordinal) : sandbox;
+    }
+
+    /// <summary>
+    /// The user's sites as fenced data (feature 0049, AC-9), in their order: the first <see cref="MostSites"/>, each whole, in <see cref="MostSiteCharacters"/>
+    /// characters at most, and how many more there are.
+    /// </summary>
+    private static string SiteList(IReadOnlyList<string> sites)
+    {
+        int named = 0;
+        for (int length = -1; named < Math.Min(sites.Count, MostSites) && length + 1 + sites[named].Length <= MostSiteCharacters; named++)
+        {
+            length += 1 + sites[named].Length;
+        }
+
+        string list = SitesLead + PartBreak + Fenced(string.Join('\n', sites.Take(named)));
+        return named == sites.Count ? list : list + string.Create(CultureInfo.InvariantCulture, $"{PartBreak}... and {sites.Count - named} more, not named here.");
     }
 
     /// <summary>The message a turn is sent: the preamble, the separator, then <paramref name="message"/> as it was.</summary>

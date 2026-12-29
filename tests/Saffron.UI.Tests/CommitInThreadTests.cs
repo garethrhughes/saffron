@@ -17,6 +17,8 @@ namespace Saffron.UI.Tests;
 /// </summary>
 public sealed class CommitInThreadTests
 {
+    private TaskCompletionSource? _held;
+
     private static ThreadViewModel Shown(Harness harness, ChangesPanelState? panel = null, ThreadId? id = null)
     {
         ThreadViewModel thread = new(harness.Services, id ?? Fixtures.MainThread, panel);
@@ -68,6 +70,203 @@ public sealed class CommitInThreadTests
         await harness.Ui.Until(() => thread.ShowsCommit);
 
         harness.Ui.Run(() => (thread.IsChangesOpen, thread.ChangesButtonText)).ShouldBe((true, CommitSentences.Title));
+    }
+
+    /// <summary>
+    /// The same with a workflow's report, which makes the panel "offered" while the thread still works (the review of feature 0049): what
+    /// the end adds changes no yes to a no, and the panel opens on it all the same, with a draft.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task With_a_report_there_already_the_end_of_the_thread_opens_its_commit(bool leftFromBefore, bool publishStop)
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.WsDone)!;
+        ThreadHeader done = world.Threads.HeaderOf(Fixtures.MainThread)!;
+        ThreadHeader ended = publishStop ? done with { State = ThreadState.NeedsYou, Reason = ThreadStateReason.HeldPublish, PublishStep = "publish" } : done;
+        CommitState state = await world.Commits.ReadStateAsync(Fixtures.MainThread, TestContext.Current.CancellationToken);
+        world.Commits.Set(publishStop ? state with { Files = [], PublishStep = "publish" } : state);
+        world.Threads.AddThread(done with { State = ThreadState.Working }, [], new ComposerState(SendBlock.None, []));
+        StagesView report = StagesView.None with { ReportPath = "/data/reports/0123/report.md" };
+        if (leftFromBefore)
+        {
+            world.Stages.Publish(Fixtures.MainThread, report);
+        }
+
+        using Harness harness = new(world);
+        using ThreadViewModel thread = Shown(harness);
+        await harness.Ui.Until(() => thread.State == ThreadState.Working);
+        if (!leftFromBefore)
+        {
+            world.Stages.Publish(Fixtures.MainThread, report);
+        }
+
+        await harness.Ui.Until(() => thread.Commit.HasReport);
+        harness.Ui.Run(() => (thread.IsPanelOpen, thread.ChangesButtonText)).ShouldBe((false, CommitSentences.Title));
+
+        world.Threads.Publish(Fixtures.MainThread, new HeaderChanged(ended));
+        await harness.Ui.Until(() => thread.State == ended.State);
+        await harness.Ui.RunAsync(() => thread.CommitRead);
+
+        harness.Ui.Run(() => (thread.ShowsCommit, thread.Commit.IsDrafting || thread.Commit.DraftLine == CommitSentences.Drafted)).ShouldBe((true, !publishStop));
+    }
+
+    /// <summary>The same with the panel open on the whole diff, seen while the thread still worked: the end goes to the commit.</summary>
+    [Fact]
+    public async Task The_end_of_the_thread_goes_from_the_whole_diff_to_its_commit_with_a_report_there_already()
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.WsDone)!;
+        ThreadHeader done = world.Threads.HeaderOf(Fixtures.MainThread)!;
+        world.Threads.AddThread(done with { State = ThreadState.Working }, [], new ComposerState(SendBlock.None, []));
+        world.Stages.Publish(Fixtures.MainThread, StagesView.None with { ReportPath = "/data/reports/0123/report.md" });
+        using Harness harness = new(world);
+        using ThreadViewModel thread = Shown(harness, new ChangesPanelState { IsOpen = true });
+        await harness.Ui.Until(() => thread.State == ThreadState.Working && thread.ShowsCommit);
+        harness.Ui.Post(() => thread.Commit.ViewWholeDiffCommand.Execute(null));
+
+        world.Threads.Publish(Fixtures.MainThread, new HeaderChanged(done));
+        await harness.Ui.Until(() => thread.State == ThreadState.Done);
+        await harness.Ui.RunAsync(() => thread.CommitRead);
+
+        harness.Ui.Run(() => (thread.ShowsCommit, thread.Commit.IsDrafting || thread.Commit.DraftLine == CommitSentences.Drafted)).ShouldBe((true, true));
+    }
+
+    /// <summary>A report alone is offered, but there is nothing to commit or publish: the end of the thread opens nothing.</summary>
+    [Fact]
+    public async Task A_report_alone_opens_no_panel_at_the_end_of_the_thread()
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.WsDone)!;
+        ThreadHeader done = world.Threads.HeaderOf(Fixtures.MainThread)!;
+        world.Commits.Set(await world.Commits.ReadStateAsync(Fixtures.MainThread, TestContext.Current.CancellationToken) with { Files = [] });
+        world.Threads.AddThread(done with { State = ThreadState.Working }, [], new ComposerState(SendBlock.None, []));
+        world.Stages.Publish(Fixtures.MainThread, StagesView.None with { ReportPath = "/data/reports/0123/report.md" });
+        using Harness harness = new(world);
+        using ThreadViewModel thread = Shown(harness);
+        await harness.Ui.Until(() => thread.State == ThreadState.Working && thread.Commit.HasReport);
+
+        world.Threads.Publish(Fixtures.MainThread, new HeaderChanged(done));
+        await harness.Ui.Until(() => thread.State == ThreadState.Done);
+        await harness.Ui.RunAsync(() => thread.CommitRead);
+
+        harness.Ui.Run(() => (thread.Commit.IsOffered, thread.Commit.HasChanges, thread.IsPanelOpen)).ShouldBe((true, false, false));
+    }
+
+    /// <summary>
+    /// A second read overtakes the one the thread's end began: the panel opens on what the newer one says, once. Closed by the user, it stays
+    /// closed when the first one ends after all.
+    /// </summary>
+    [Fact]
+    public async Task A_read_that_overtakes_the_one_of_the_threads_end_opens_the_commit_once()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        using ThreadViewModel thread = await EndingAsync(harness);
+
+        await harness.Ui.RunAsync(thread.Commit.RefreshAsync);
+        harness.Ui.Run(() => thread.ShowsCommit).ShouldBeTrue();
+        harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
+        harness.Ui.Run(() => thread.IsPanelOpen).ShouldBeFalse();
+
+        await LetEndAsync(harness, thread);
+        await harness.Ui.RunAsync(thread.Commit.RefreshAsync);
+        harness.Ui.Run(() => thread.IsPanelOpen).ShouldBeFalse();
+    }
+
+    /// <summary>The second read fails, and says nothing: the panel opens on the first one's word.</summary>
+    [Fact]
+    public async Task A_second_read_that_fails_leaves_the_panel_to_the_first()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        using ThreadViewModel thread = await EndingAsync(harness);
+        harness.World.Commits.ReadFailure = new IOException("The fake was told to fail.");
+        await harness.Ui.RunAsync(thread.Commit.RefreshAsync);
+        harness.Ui.Run(() => thread.IsPanelOpen).ShouldBeFalse();
+
+        await LetEndAsync(harness, thread);
+
+        harness.Ui.Run(() => thread.ShowsCommit).ShouldBeTrue();
+    }
+
+    /// <summary>Sent on before its end was read: that end opens nothing any more, whichever read is shown next.</summary>
+    [Fact]
+    public async Task A_thread_sent_on_before_its_end_was_read_opens_no_panel()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        using ThreadViewModel thread = await EndingAsync(harness);
+        harness.World.Threads.Publish(Fixtures.MainThread, new HeaderChanged(harness.World.Threads.HeaderOf(Fixtures.MainThread)! with { State = ThreadState.Working }));
+        await harness.Ui.Until(() => thread.State == ThreadState.Working);
+
+        await LetEndAsync(harness, thread);
+        await harness.Ui.RunAsync(thread.Commit.RefreshAsync);
+
+        harness.Ui.Run(() => (thread.Commit.HasChanges, thread.IsPanelOpen)).ShouldBe((true, false));
+    }
+
+    /// <summary>A thread seen working that has come to its end, whose read is held.</summary>
+    private async Task<ThreadViewModel> EndingAsync(Harness harness)
+    {
+        FakeWorld world = harness.World;
+        ThreadHeader done = world.Threads.HeaderOf(Fixtures.MainThread)!;
+        world.Threads.AddThread(done with { State = ThreadState.Working }, [], new ComposerState(SendBlock.None, []));
+        ThreadViewModel thread = Shown(harness);
+        await harness.Ui.Until(() => thread.State == ThreadState.Working);
+        world.Commits.ReadHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _held = world.Commits.ReadHold;
+        world.Threads.Publish(Fixtures.MainThread, new HeaderChanged(done));
+        await world.Commits.ReadHeld.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        return thread;
+    }
+
+    private async Task LetEndAsync(Harness harness, ThreadViewModel thread)
+    {
+        _held!.SetResult();
+        await harness.Ui.RunAsync(() => thread.CommitRead);
+    }
+
+    /// <summary>A report that comes while the thread works, with nothing to commit: the header's button and the open panel take it at once.</summary>
+    [Fact]
+    public async Task A_report_that_comes_while_the_thread_works_is_shown_at_once()
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.WsDone)!;
+        world.Threads.AddThread(world.Threads.HeaderOf(Fixtures.MainThread)! with { State = ThreadState.Working }, [], new ComposerState(SendBlock.None, []));
+        using Harness harness = new(world);
+        using ThreadViewModel thread = Shown(harness, new ChangesPanelState { IsOpen = true });
+        await harness.Ui.Until(() => thread.State == ThreadState.Working && thread.Strip.HasArrived);
+        List<string?> changed = [];
+        harness.Ui.Post(() => thread.PropertyChanged += (_, change) => changed.Add(change.PropertyName));
+
+        world.Stages.Publish(Fixtures.MainThread, StagesView.None with { ReportPath = "/data/reports/0123/report.md" });
+        await harness.Ui.Until(() => thread.Commit.HasReport);
+
+        harness.Ui.Run(() => changed.ToList()).ShouldContain(nameof(ThreadViewModel.ChangesButtonText));
+        harness.Ui.Run(() => changed.ToList()).ShouldContain(nameof(ThreadViewModel.ShowsCommit));
+    }
+
+    /// <summary>A thread that ended with nothing to commit has had its look: what comes to be offered later opens nothing by itself.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_thread_that_ended_with_nothing_to_open_for_opens_no_panel_later(bool readFails)
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.WsDone)!;
+        ThreadHeader done = world.Threads.HeaderOf(Fixtures.MainThread)!;
+        CommitState state = await world.Commits.ReadStateAsync(Fixtures.MainThread, TestContext.Current.CancellationToken);
+        world.Commits.Set(state with { Files = [] });
+        world.Threads.AddThread(done with { State = ThreadState.Working }, [], new ComposerState(SendBlock.None, []));
+        using Harness harness = new(world);
+        using ThreadViewModel thread = Shown(harness);
+        await harness.Ui.Until(() => thread.State == ThreadState.Working);
+        world.Commits.ReadFailure = readFails ? new IOException("The fake was told to fail.") : null;
+        world.Threads.Publish(Fixtures.MainThread, new HeaderChanged(done));
+        await harness.Ui.Until(() => thread.State == ThreadState.Done);
+        await harness.Ui.RunAsync(() => thread.CommitRead);
+
+        world.Commits.ReadFailure = null;
+        world.Commits.Set(state);
+        await harness.Ui.RunAsync(thread.Commit.RefreshAsync);
+
+        harness.Ui.Run(() => (thread.Commit.HasChanges, thread.IsPanelOpen)).ShouldBe((true, false));
     }
 
     /// <summary>Issue #65: the read after a run failed, so the panel has no commit to show; opening it reads again.</summary>
@@ -170,6 +369,97 @@ public sealed class CommitInThreadTests
         harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
 
         await harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Feature 0049, AC-15: paused with the panel open (a draft is made), sent on, and finished without the thread being left: the
+    /// message is drafted from what there is then. A workflow's report, written during the second run, made the panel "offered"
+    /// before there was anything to commit; the end of the thread then changed nothing the panel was told of, and none was drafted.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_thread_paused_and_sent_on_drafts_a_message_when_it_finishes(bool writesReport)
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.WsDone)!;
+        ThreadHeader done = world.Threads.HeaderOf(Fixtures.MainThread)!;
+        using Harness harness = new(world);
+        using ThreadViewModel thread = Shown(harness);
+        await harness.Ui.Until(() => thread.Commit.HasArrived);
+        harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
+        await harness.Ui.Until(() => thread.Commit.DraftLine == CommitSentences.Drafted);
+        await PublishAsync(done with { State = ThreadState.Stopped, Reason = ThreadStateReason.Paused });
+        await harness.Ui.Until(() => thread.Commit.DraftLine == CommitSentences.Drafted);
+        int before = world.CommitDrafts.Asked.Count;
+
+        await PublishAsync(done with { State = ThreadState.Working, Reason = ThreadStateReason.None });
+        if (writesReport)
+        {
+            world.Stages.Publish(Fixtures.MainThread, StagesView.None with { ReportPath = "/data/reports/0123/report.md" });
+            await harness.Ui.Until(() => thread.Commit.HasReport);
+        }
+
+        world.CommitDrafts.Draft = "What the second run did";
+        await PublishAsync(done);
+        await harness.Ui.RunAsync(() => thread.CommitRead);
+
+        // Set on the UI thread as the draft starts; what it asks of the service comes after, off that thread.
+        harness.Ui.Run(() => thread.Commit.IsDrafting || thread.Commit.DraftLine == CommitSentences.Drafted).ShouldBeTrue();
+        await harness.Ui.Until(() => !thread.Commit.IsDrafting);
+        world.CommitDrafts.Asked.Count.ShouldBe(before + 1);
+        harness.Ui.Run(() => (thread.ShowsCommit, thread.Commit.Message)).ShouldBe((true, "What the second run did"));
+
+        async Task PublishAsync(ThreadHeader header)
+        {
+            world.Threads.Publish(Fixtures.MainThread, new HeaderChanged(header));
+            await harness.Ui.Until(() => thread.State == header.State);
+        }
+    }
+
+    /// <summary>
+    /// AC-15: nothing is sent for a draft while the panel is out of sight, though it is open: the window shows another destination, or
+    /// Stages has the panel's place, as when a workflow is paused (a finished one leaves Stages for its commit). Coming back to it drafts.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_thread_that_finishes_while_its_panel_is_out_of_sight_drafts_only_once_it_is_seen(bool stages)
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.WsDone)!;
+        ThreadHeader done = world.Threads.HeaderOf(Fixtures.MainThread)!;
+        world.Threads.AddThread(done with { State = ThreadState.Working }, [], new ComposerState(SendBlock.None, []));
+        world.Stages.Publish(Fixtures.MainThread, StagesView.None with { IsWorkflow = stages });
+        ThreadHeader ended = stages ? done with { State = ThreadState.Stopped, Reason = ThreadStateReason.Paused } : done;
+        // Kept from answering, or it could be drafted before the look at it.
+        world.CommitDrafts.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using Harness harness = new(world);
+        using ThreadViewModel thread = Shown(harness, new ChangesPanelState { IsOpen = true });
+        await harness.Ui.Until(() => thread.State == ThreadState.Working && thread.Strip.HasArrived);
+        harness.Ui.Post(() =>
+        {
+            if (stages)
+            {
+                thread.OpenStages(null);
+            }
+            else
+            {
+                thread.SetInView(false);
+            }
+        });
+
+        world.Threads.Publish(Fixtures.MainThread, new HeaderChanged(ended));
+        await harness.Ui.Until(() => thread.State == ended.State);
+        await harness.Ui.RunAsync(() => thread.CommitRead);
+        harness.Ui.Run(() => (thread.ShowsCommit, thread.Commit.HasChanges, thread.Commit.IsDrafting, thread.Commit.DraftLine)).ShouldBe((true, true, false, string.Empty));
+
+        harness.Ui.Post(() =>
+        {
+            thread.ShowConversation();
+            thread.SetInView(true);
+            thread.Commit.IsDrafting.ShouldBeTrue();
+        });
+
+        await world.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
     }
 
     [Fact]

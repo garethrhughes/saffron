@@ -118,122 +118,14 @@ public sealed class CardSelectionTests : IDisposable
         thread.Press(thread.PointOf(1, 1)).ShouldBe(TextPress.MayBecome);
     }
 
-    /// <summary>AC-12: a command longer than the window, selected from end to end, was read by nobody.</summary>
-    [Fact]
-    public async Task A_command_that_a_drag_scrolls_through_is_not_seen()
-    {
-        using ShownThread thread = new(300, Message(1, "before"));
-        thread.Apply(new ApprovalChanged(Command(50, string.Join('\n', Enumerable.Range(1, 60).Select(line => "line " + line)))));
-        thread.Settle();
-        ApprovalCardRow card = (ApprovalCardRow)thread.Row(1);
-        card.Sight.IsHeld.ShouldBeTrue();
-        thread.Do(() => thread.ScrollTo(0));
-        thread.Frame();
-        thread.Harness.Keyboard.FramePassed = () => thread.Harness.Time.Advance(TimeSpan.FromMilliseconds(16));
-        thread.Press(thread.PointOf(1, 0, CardTexts.Command));
-        thread.Move(new Point(ShownThread.Width, 420));
-        thread.Settle();
-        thread.List.ScrollY.ShouldBe(thread.List.Extent - thread.List.Height, 1);
-        await thread.ReleaseAsync();
-        thread.Settle();
-
-        (card.Sight.IsWhole, card.Sight.IsHeld).ShouldBe((false, true));
-        thread.Harness.Time.Advance(TimeSpan.FromSeconds(2));
-        thread.Harness.Ui.Run(card.AllowsPointerPress).ShouldBeFalse();
-        thread.Harness.Ui.Run(card.AllowsKeyPress).ShouldBeFalse();
-        (await thread.CopyAsync()).ShouldStartWith("line 1\nline 2\n");
-        NothingHappened(thread);
-    }
-
-    /// <summary>AC-12: nor is what a drag scrolled a box through.</summary>
-    [Fact]
-    public async Task A_box_that_a_drag_scrolls_to_its_end_is_not_seen()
-    {
-        using ShownThread thread = new(High, Message(1, "before"));
-        thread.Apply(AllCards["changed connection"]);
-        thread.Frame();
-        ApprovalCardRow card = (ApprovalCardRow)thread.Row(1);
-        ReadBox box = BoxesOf(thread, 1).Single(box => box.IsScrolling);
-        thread.Harness.Keyboard.FramePassed = () => thread.Harness.Time.Advance(TimeSpan.FromMilliseconds(16));
-
-        thread.Press(thread.PointOf(1, 0, CardTexts.Input));
-        thread.Move(new Point(ShownThread.Width, High - 10));
-        thread.Settle();
-        box.Offset.ShouldBe(box.ContentHeight - box.Pane.Height, 1);
-        thread.List.IsSelecting.ShouldBeTrue();
-        card.Sight.FirstUnseenIn(2).ShouldBe(0, "nothing of it was seen");
-        await thread.ReleaseAsync();
-        thread.Settle();
-
-        card.Sight.IsWhole.ShouldBeFalse();
-        thread.Harness.Time.Advance(TimeSpan.FromSeconds(2));
-        thread.Harness.Ui.Run(card.AllowsPointerPress).ShouldBeFalse();
-        (await thread.CopyAsync()).ShouldBe(MuchToRead(50).Input);
-    }
-
-    /// <summary>AC-12: the same way over the card and its box, and as long: read by who scrolls, and by nobody while a selection is held, by the pointer or by Shift.</summary>
-    [Theory]
-    [InlineData("command", "nothing", true)]
-    [InlineData("command", "pointer", false)]
-    [InlineData("command", "Shift", false)]
-    [InlineData("changed connection", "nothing", true)]
-    [InlineData("changed connection", "pointer", false)]
-    [InlineData("changed connection", "Shift", false)]
-    public async Task What_comes_by_while_a_selection_is_held_is_not_read(string kind, string held, bool isRead)
-    {
-        using ShownThread thread = new(200, Message(1, "before"));
-        thread.Apply(AllCards[kind]);
-        thread.Frame();
-        thread.Do(() => thread.ScrollTo(0));
-        thread.Frame();
-        CardSight sight = SightOf(thread);
-        sight.IsWhole.ShouldBeFalse();
-        if (held == "pointer")
-        {
-            thread.Press(thread.PointOf(0, 0));
-            thread.Move(thread.PointOf(0, 4));
-        }
-        else if (held == "Shift")
-        {
-            thread.Do(() => thread.Selection.Select(new SelectionEnd(thread.Row(0), new TextPlace(0, 0)), new SelectionEnd(thread.Row(0), new TextPlace(0, 3))));
-            thread.Key(KeyModifiers.Shift, KeyboardStop.Right).ShouldBeTrue();
-        }
-
-        for (double at = 0; at < thread.List.Extent; at += 60)
-        {
-            See(() => thread.ScrollTo(at));
-            foreach (ReadBox box in BoxesOf(thread, 1).Where(box => box.IsScrolling))
-            {
-                for (double inside = 0; inside < box.ContentHeight; inside += 60)
-                {
-                    See(() => ((IScrollViewController)box.Pane).SetScrolledPosition(0, Math.Min(inside, box.ContentHeight - box.Pane.Height)));
-                }
-            }
-        }
-
-        sight.IsWhole.ShouldBe(isRead);
-        thread.Do(thread.Harness.Keyboard.ReleaseShift);
-        await (held == "pointer" ? thread.ReleaseAsync() : Task.CompletedTask);
-        sight.IsWhole.ShouldBe(isRead);
-
-        void See(Action scroll)
-        {
-            thread.Do(scroll);
-            thread.Settle();
-            thread.Harness.Time.Advance(CardWatch.LongEnough);
-            thread.Settle();
-        }
-    }
-
-    /// <summary>AC-12: what is only highlighted is as high as before, and neither read by that nor to be read again.</summary>
+    /// <summary>AC-12: what is only highlighted is as high as before, and the buttons answer as they did.</summary>
     [Theory]
     [MemberData(nameof(Cards))]
-    public async Task A_highlight_changes_no_size_and_nothing_of_what_was_seen(string kind)
+    public async Task A_highlight_changes_no_size_and_no_button(string kind)
     {
         using ShownThread thread = Ready(kind);
         View view = thread.ViewOf(1);
         Size before = thread.Harness.Ui.Run(() => ((IView)view).Measure(ShownThread.Width, double.PositiveInfinity));
-        bool wasSeen = SightOf(thread).IsWhole;
         bool accepted = Accepts(thread);
 
         await thread.Harness.Ui.RunAsync(thread.Selection.SelectAllAsync);
@@ -241,7 +133,7 @@ public sealed class CardSelectionTests : IDisposable
 
         thread.Row(1).Selected.ShouldNotBeNull();
         thread.Harness.Ui.Run(() => ((IView)view).Measure(ShownThread.Width, double.PositiveInfinity)).ShouldBe(before);
-        (SightOf(thread).IsWhole, Accepts(thread)).ShouldBe((wasSeen, accepted));
+        Accepts(thread).ShouldBe(accepted);
     }
 
     /// <summary>AC-13: with the keyboard on a button that allows, the selection's keys press nothing and leave it where it is.</summary>
@@ -367,34 +259,34 @@ public sealed class CardSelectionTests : IDisposable
         thread.Selection.Exists.ShouldBeFalse();
     }
 
-    /// <summary>A card made again for the same request is as long to read as it was; another's isn't said to be before it is drawn.</summary>
+    /// <summary>A card made again for the same request fits as it did; of another's it isn't known before it is drawn, and in doubt its length is said (feature 0049, AC-13).</summary>
     [Theory]
-    [InlineData(50, true)]
-    [InlineData(60, false)]
-    public void Only_the_same_request_is_known_to_have_much_to_read(long seq, bool isKnown)
+    [InlineData(50, false)]
+    [InlineData(60, true)]
+    public void Only_the_same_request_is_known_to_fit(long seq, bool mayNot)
     {
         ApprovalCardRow before = Approval(Connection(50));
-        before.InputScrolls = true;
+        before.MayNotFit = false;
 
         ApprovalCardRow now = Approval(Connection(seq));
         now.KeepGuardOf(before);
 
-        now.InputScrolls.ShouldBe(isKnown);
+        now.MayNotFit.ShouldBe(mayNot);
     }
 
     /// <summary>The line over the buttons comes and goes by itself, and takes nothing with it.</summary>
     [Fact]
-    public async Task The_line_that_says_a_part_was_not_seen_comes_and_goes()
+    public async Task The_line_that_says_how_long_the_command_is_comes_and_goes()
     {
         ApprovalCardRow row = Approval(Command(50));
+        row.MayNotFit = false;
         using SelectionBench bench = new(SelectionBench.Paragraph(1, "before"), row);
         bench.Selection.Select(SelectionBench.StartOf(bench.Rows[0]), SelectionBench.EndOf(row));
         string? before = await bench.CopyAsync();
 
-        row.Sight.Hold();
-        row.TellSight();
+        row.MayNotFit = true;
 
-        (await bench.CopyAsync()).ShouldBe(before!.Replace("\n\nThe agent is paused", "\n\nPart of this command is out of view.\n\nThe agent is paused", StringComparison.Ordinal));
+        (await bench.CopyAsync()).ShouldBe(before!.Replace("\n\nThe agent is paused", "\n\nThe command is 11 characters on 1 line. Read all of it before you allow it.\n\nThe agent is paused", StringComparison.Ordinal));
     }
 
     // ---- AC-17 ----
@@ -483,7 +375,7 @@ public sealed class CardSelectionTests : IDisposable
 
     private static CardSight SightOf(ShownThread thread) => thread.Row(1) is ApprovalCardRow approval ? approval.Sight : ((QuestionCardRow)thread.Row(1)).Sight;
 
-    private static bool Accepts(ShownThread thread) => thread.Harness.Ui.Run(() => thread.Row(1) is ApprovalCardRow approval ? approval.AllowsPointerPress() : ((QuestionCardRow)thread.Row(1)).AllowsPointerPress());
+    private static bool Accepts(ShownThread thread) => thread.Harness.Ui.Run(() => thread.Row(1) is ApprovalCardRow approval ? approval.AcceptsPointerPress() : ((QuestionCardRow)thread.Row(1)).AcceptsPointerPress());
 
     private static IEnumerable<ContentButton> ButtonsOf(ShownThread thread, int row) =>
         ((IVisualTreeElement)thread.ViewOf(row)).GetVisualTreeDescendants().OfType<ContentButton>().Where(button => IsShown(button, thread.ViewOf(row)));

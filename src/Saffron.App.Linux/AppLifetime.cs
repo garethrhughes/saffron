@@ -128,9 +128,11 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
             Clipboard = services.GetRequiredService<IClipboardWriter>(),
             PrimarySelection = services.GetService<IPrimarySelection>(),
             Failed = type => ThreadViewLog.Failed(logger, type),
+            DraftNotStarted = (thread, code) => ThreadViewLog.DraftNotStarted(logger, thread.Value, code),
             Markdown = new Saffron.Core.Text.MarkdownWriter(),
             WindowSizes = services.GetRequiredService<IWindowSizes>(),
             LinkOpener = services.GetRequiredService<IReplyLinkOpener>(),
+            Presence = services.GetService<IUserPresence>(),
             Shells = services.GetService<IUserShells>(),
             ShellScreens = services.GetService<IShellScreens>(),
         };

@@ -776,6 +776,7 @@ internal sealed partial class ThreadEngine
         }
 
         refused.Saved.TrySetResult(false);
+        Signals.RequestTakenBack?.Invoke();
         DropNotification(entry, owed);
         if (row is not null)
         {

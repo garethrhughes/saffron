@@ -62,8 +62,6 @@ internal static class CardTexts
     public const int PlainInput = 13;
     public const int InputHeading = 14;
     public const int Input = 15;
-    public const int InputLength = 16;
-    public const int ServerLength = 17;
     public const int Why = 18;
     public const int AcceptGives = 19;
     public const int ThreadGives = 20;
@@ -103,21 +101,22 @@ internal static class CardTexts
     private const int UnderFields = ReturnedTexts.Most;
     public const int Hint = UnderFields;
     public const int Problem = UnderFields + 1;
-    public const int Held = UnderFields + 2;
-    public const int Paused = UnderFields + 3;
-    public const int TakenOver = UnderFields + 4;
+    public const int Length = UnderFields + 2;
+    public const int ServerLength = UnderFields + 3;
+    public const int Paused = UnderFields + 4;
+    public const int TakenOver = UnderFields + 5;
 
     public static RowText Of(ApprovalCardRow row)
     {
         // What changes, as it is now; the rest is of the request, which never does.
-        (string? held, string? inputLength) = (row.HeldSentence, row.InputLength);
+        string? length = row.Length;
         return new RowText(RowShape.Block, () =>
         {
             SaidParts parts = new();
             parts.Add(new RowPart(Title, row.Title) { MayHoldCodes = true });
             if (row.Card.Connection is not null)
             {
-                AddConnection(parts, row, inputLength);
+                AddConnection(parts, row);
             }
             else
             {
@@ -150,14 +149,15 @@ internal static class CardTexts
                 ]);
             }
 
-            return parts.Add(new RowPart(Held, held ?? string.Empty, "\n\n") { ComesAndGoes = true })
+            return parts.Add(new RowPart(Length, length ?? string.Empty, "\n\n") { ComesAndGoes = true })
+                .Add(ServerLength, row.ServerLength)
                 .AddFromOutside(Paused, row.FillerText).All;
         });
     }
 
     public static RowText Of(QuestionCardRow row, double width)
     {
-        (string? problem, string? held, string? takenOver) = (row.Problem, row.HeldSentence, (row as RoundsCardRow)?.TakenOver);
+        (string? problem, string? length, string? takenOver) = (row.Problem, row.Length, (row as RoundsCardRow)?.TakenOver);
         return new RowText(RowShape.Block, () =>
         {
             SaidParts parts = new();
@@ -177,7 +177,7 @@ internal static class CardTexts
             ReturnedTexts.Add(parts, row.Fields, Fields, FieldsRoom(width));
             return parts.Add(Hint, (row as GateCardRow)?.Hint)
                 .Add(new RowPart(Problem, problem ?? string.Empty, "\n\n") { ComesAndGoes = true })
-                .Add(new RowPart(Held, held ?? string.Empty, "\n\n") { ComesAndGoes = true })
+                .Add(new RowPart(Length, length ?? string.Empty, "\n\n") { ComesAndGoes = true })
                 .Add(Paused, row.FillerText)
                 .Add(new RowPart(TakenOver, takenOver ?? string.Empty, "\n\n") { ComesAndGoes = true }).All;
         });
@@ -199,7 +199,7 @@ internal static class CardTexts
     private static double FieldsRoom(double width) => width <= 0 ? 0
         : width - (2 * (Metrics.Transcript.PaddingHorizontal + Metrics.ApprovalCard.Border + Metrics.ApprovalCard.Padding));
 
-    private static void AddConnection(SaidParts parts, ApprovalCardRow row, string? inputLength)
+    private static void AddConnection(SaidParts parts, ApprovalCardRow row)
     {
         parts.AddFromOutside(Project, row.WholeProject)
             .Add(ToolLabel, RunSentences.ToolLabel)
@@ -222,9 +222,7 @@ internal static class CardTexts
             parts.Add(PlainInputHeading, RunSentences.InputHeading).Add(new RowPart(PlainInput, row.Input.Text, "\n") { IsLiteral = true, HasLines = true, IsCode = true, MayHoldCodes = true });
         }
 
-        parts.Add(new RowPart(InputLength, inputLength ?? string.Empty, "\n\n") { ComesAndGoes = true })
-            .Add(ServerLength, row.ServerLength)
-            .Add(Why, row.Why)
+        parts.Add(Why, row.Why)
             .Add(AcceptGives, row.OffersAcceptTool ? $"{RunSentences.AllowToolFromNowOn} {RunSentences.ToolFromNowOnGives}" : null)
             .Add(ThreadGives, row.OffersToolInThread ? $"{RunSentences.AllowToolInThread} {RunSentences.ToolInThreadGives}" : null);
 

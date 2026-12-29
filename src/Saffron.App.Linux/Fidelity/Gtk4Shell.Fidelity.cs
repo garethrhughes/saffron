@@ -260,6 +260,7 @@ public sealed partial class Gtk4Shell
 
             // Issues #83 and #84: the box the drive types in, and its text set from code when the drive asks.
             WatchMessageBox(shell, options.FidelityFixture);
+            NotifyWhenAsked(shell, options);
             ShowTerminal(shell, world, options.FidelityFixture);
             ShowUserShell(page, shell, world, options);
             ShowShellPage(shell, world, options.FidelityFixture);

@@ -357,6 +357,7 @@ internal sealed partial class ThreadEngine
         private readonly CommandsAsked? _asked = entry.CommandsAsked;
         private readonly ProjectCommandSet _set = entry.CommandSet;
         private readonly string? _notification = entry.Notification;
+        private readonly UserWait? _wait = entry.Wait;
         private readonly FailureCard? _failure = entry.Failure;
 
         public void Apply()
@@ -369,6 +370,7 @@ internal sealed partial class ThreadEngine
             entry.CommandsAsked = _asked;
             entry.CommandSet = _set;
             entry.Notification = _notification;
+            TakeUpWait(entry, _wait);
             entry.Failure = _failure;
             entry.Turn = null;
         }

@@ -274,7 +274,13 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
     public void UserActed()
     {
         _openedUnasked = false;
-        (Current as ThreadViewModel)?.Commit.AllowDrafts();
+        ThreadViewModel? thread = Current as ThreadViewModel;
+        thread?.Commit.AllowDrafts();
+        _services.Presence?.Acted();
+        if (_isShown && thread is not null)
+        {
+            _services.Presence?.Saw(thread.Id);
+        }
     }
 
     /// <summary>The footer row: the whole row opens Providers (delta 2026-12-01, footer when not connected).</summary>
@@ -669,6 +675,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
     public void SetShown(bool shown)
     {
         _isShown = shown;
+        (Current as ThreadViewModel)?.SetInView(shown);
         if (IsAllThreads && shown)
         {
             AllThreads.Activate();
@@ -910,7 +917,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
 
                 break;
             case ThreadSelected selected:
-                ThreadViewModel thread = new(_services, selected.Id, ChangesPanel, _memories.Of(selected.Id), TerminalSize, PanelSize) { OpenAgent = OpenAgent, IsAtFront = () => _isShown };
+                ThreadViewModel thread = new(_services, selected.Id, ChangesPanel, _memories.Of(selected.Id), TerminalSize, PanelSize) { OpenAgent = OpenAgent };
                 thread.Removed += () =>
                 {
                     _memories.Forget(thread.Id);
@@ -933,6 +940,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
                 }
 
                 Current = thread;
+                thread.SetInView(_isShown);
                 thread.Activate();
                 break;
             case NewThreadSelected fresh:

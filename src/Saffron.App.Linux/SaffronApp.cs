@@ -83,7 +83,7 @@ public sealed class SaffronApp : Application
     /// <summary>
     /// The app was activated again from outside (a second launch of Saffron itself never gets this far). The
     /// backend insists on a window for every activation, so it is given an empty one that closes as soon as
-    /// it exists, and the real window is brought forward. Nothing else is built: one window, one engine.
+    /// it exists, and the real window is asked to come forward. Nothing else is built: one window, one engine.
     /// </summary>
     private Window PresentInsteadOfOpening()
     {

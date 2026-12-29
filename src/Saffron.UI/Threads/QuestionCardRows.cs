@@ -54,33 +54,29 @@ public abstract partial class QuestionCardRow : TranscriptRow
         _answer = answer;
         IsPending = true;
         Presses = presses;
-        Time = time ?? TimeProvider.System;
     }
 
-    /// <summary>What the user has had in view of the card (infosec M-4 over feature 0044): the thread's own for the request, so that it outlives this row.</summary>
+    /// <summary>Where the user last saw the card's buttons (feature 0044, L-4): the thread's own for the request, so that it outlives this row.</summary>
     public CardSight Sight { get; init; } = new();
 
-    /// <summary>Said while a part of what the card asks to allow was never in view; null for a card that allows nothing a repository or an agent wrote.</summary>
-    public virtual string? OutOfView => null;
+    /// <summary>What the card says over its buttons of how long its text is; null for a card that allows nothing a repository or an agent wrote (feature 0049, AC-13).</summary>
+    internal virtual string? LengthOfText => null;
 
-    /// <summary>What the card says of it, over its buttons; null when all of it was in view.</summary>
-    internal string? HeldSentence => Sight.IsHeld ? OutOfView : null;
+    /// <inheritdoc cref="ApprovalCardRow.Length"/>
+    public string? Length => MayNotFit ? LengthOfText : null;
 
-    /// <summary>The view was told that <see cref="Sight"/> changed: what the card says did too. The sight outlives the row, so the row doesn't listen to it.</summary>
-    internal void TellSight() => OnPropertyChanged(nameof(HeldSentence));
+    /// <inheritdoc cref="ApprovalCardRow.MayNotFit"/>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Length))]
+    internal partial bool MayNotFit { get; set; } = true;
 
     /// <summary>What <see cref="Sight"/> is of.</summary>
     internal static string ContentOf(GateCard card) => string.Join('\0', card.Commands.Select(command => $"{command.Name}\0{command.Line}\0{command.Origin}\0{command.ShadowedBy}"));
 
     internal IPressTiming Presses { get; }
 
-    internal TimeProvider Time { get; }
-
     /// <summary>The view changed its height by itself; the thread has it measured again.</summary>
     internal Action? HeightChanged { get; set; }
-
-    /// <summary>Whether <paramref name="button"/> allows what <see cref="OutOfView"/> is about.</summary>
-    internal bool Allows(QuestionButton button) => OutOfView is not null && button.Word == GateAnswers.Accept;
 
     /// <summary>Whether something goes on with <paramref name="button"/>: every answer but Stop and Not now. Taking over in the terminal is none.</summary>
     internal static bool GoesOn(QuestionButton button) => button.Word is not (GateAnswers.Stop or GateAnswers.NotNow or nameof(RoundsAnswer.Stop) or RoundsCardRow.TakeOverWord);
@@ -137,6 +133,7 @@ public abstract partial class QuestionCardRow : TranscriptRow
         if (previous.GetType() == GetType() && previous.RequestSeq == RequestSeq)
         {
             _guard = previous._guard;
+            MayNotFit = previous.MayNotFit;
         }
     }
 
@@ -145,12 +142,6 @@ public abstract partial class QuestionCardRow : TranscriptRow
 
     /// <summary>False for a key that is held, and while the card has only just moved or got the keyboard: it was pressed for something else.</summary>
     public bool AcceptsKeyPress() => !Sight.MayMove && _guard.AcceptsKeyPress();
-
-    /// <summary>As <see cref="AcceptsPointerPress"/>, for a button that allows: nothing does before the user has had all of it in view (infosec M-4).</summary>
-    public bool AllowsPointerPress() => Sight.IsWhole && AcceptsPointerPress();
-
-    /// <summary>As <see cref="AcceptsKeyPress"/>, for a button that allows.</summary>
-    public bool AllowsKeyPress() => Sight.IsWhole && AcceptsKeyPress();
 
     /// <summary>Takes the card's one answer. Returns false, and changes nothing, when an answer is already on its way.</summary>
     public bool TryTakeAnswer(string word)
@@ -318,7 +309,8 @@ public sealed class GateCardRow : QuestionCardRow
 
     public GateCard Card { get; }
 
-    public override string? OutOfView => Card.Kind == GateCardKind.ProjectCommands ? RunSentences.ListOutOfView : null;
+    internal override string? LengthOfText => Card.Kind != GateCardKind.ProjectCommands ? null
+        : RunSentences.LongList(Card.Commands.Count, Card.Commands.Sum(command => command.Name.Length + command.Line.Length), Card.Commands.Sum(command => ApprovalCardRow.Lines(command.Line)));
 
     public override long RequestSeq => Card.RequestSeq;
 

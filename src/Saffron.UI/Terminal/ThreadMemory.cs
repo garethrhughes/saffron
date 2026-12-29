@@ -47,7 +47,7 @@ public sealed class ThreadMemory
     // One for each kind of card: a request's goes with the next.
     private readonly Dictionary<Type, (long Request, string Content, CardSight Sight)> _sights = [];
 
-    /// <summary>What the user has had in view of the card that asks <paramref name="request"/> with <paramref name="content"/> (infosec M-4): another request, or another text, begins anew.</summary>
+    /// <summary>Where the user last saw the buttons of the card that asks <paramref name="request"/> with <paramref name="content"/>: another request, or another text, begins anew.</summary>
     public CardSight SightOf<TCard>(long request, string content)
         where TCard : TranscriptRow
     {
