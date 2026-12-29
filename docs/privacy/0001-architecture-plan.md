@@ -28,7 +28,7 @@ them as it keeps the rest of a turn. Telling agents the list was accepted by the
 every turn, so that they know where each command runs. A name can tell of a client, a person or an unannounced product. Until now the provider saw such a name only when an agent listed or read the folder, or when the user or a command's output gave it. Only the
 folder's path below the project's own goes, for at most 16 folders: never the path of the project on the computer. The names are also in a check's result, which later steps of a workflow are given. The provider keeps them as it keeps the rest of a turn. Saffron keeps
 them in its database until the project is removed, and a thread's copy and events until the thread is deleted. They are in no log and no notification. The user sees them in Settings, Projects. Leaving a folder out there keeps it out of the check, not out of what agents
-are told. **Awaiting the owner (Gareth Hughes).** Not built.
+are told. Accepted by the owner (Gareth Hughes), 2026-12-30 ("Yes to all"). Not built yet.
 
 ## Data
 

@@ -1,7 +1,7 @@
 # 0051 — A check that covers the project
 
 **Date:** 2026-12-30
-**Status:** Planned. Infosec's design review (2026-12-30): REQUIRES CHANGES, 4 High, 5 Medium, 1 Low, all taken in below; then APPROVED WITH COMMENTS, taken in. The owner's answers are awaited.
+**Status:** Planned. Infosec's design review (2026-12-30): REQUIRES CHANGES, 4 High, 5 Medium, 1 Low, all taken in below; then APPROVED WITH COMMENTS, taken in. The owner (Gareth Hughes) answered all five questions, 2026-12-30 ("Yes to all"): a lost project keeps the check from passing until accepted; a project can be left out in Settings; folder names go to the provider; the addition to R-084; the user is asked until part 5. Being built, in three pieces.
 **Decision:** [ADR 0088](../decisions/0088-the-fixes-from-the-first-real-run-come-before-slice-8.md), part 3; [ADR 0089](../decisions/0089-a-check-covers-the-projects-of-a-repository.md) · **Issue:** #105 · **Design:** DQ-552, frame `RunAnswers`
 
 ## Summary
