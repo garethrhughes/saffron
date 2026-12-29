@@ -100,6 +100,9 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     private int _newestShown;
     private int _outdatedRead;
 
+    // What the thread wants done once the panel has what this read, or a newer one, says (RefreshAsync).
+    private (int Read, Action Then)? _whenApplied;
+
     // A commit was made and no read begun since has ended well: what the panel has is from before it, so it offers no commit and drafts nothing.
     private bool _awaitsRead;
 
@@ -924,21 +927,28 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// Reads the thread's commit state again, off the UI thread. Nothing leaves the machine here: the draft is asked for only while
     /// the panel is shown (<see cref="SetShown"/>; reviewer, Major 1).
     /// </summary>
-    public Task RefreshAsync() => RefreshAsync(applied: null);
+    public Task RefreshAsync() => ReadAsync(BeginRead());
 
+    /// <summary>The same for a new state of the thread, on the UI thread. What an earlier one wished done is dropped.</summary>
     /// <param name="applied">
-    /// Called on the UI thread once the panel has what this read says; never for one that failed, was overtaken by a newer one or began before
-    /// the thread last worked. Before a draft is started, so a panel that is opened for what was read asks for its draft at once.
+    /// Called once, on the UI thread, when the panel has what a read says: this one, or one that overtook it. Never once this one has failed or
+    /// the thread works again. Before a draft is started, so a panel that is opened for what was read asks for its draft at once.
     /// </param>
-    internal async Task RefreshAsync(Action? applied)
+    internal Task RefreshAsync(Action? applied)
+    {
+        ReadMark mark = BeginRead();
+        _whenApplied = applied is null ? null : (mark.Read, applied);
+        return ReadAsync(mark);
+    }
+
+    /// <param name="mark">Noted before the read begins: what changed by then is in it, and what changes from here on may not be.</param>
+    private async Task ReadAsync(ReadMark mark)
     {
         if (_commits is null || _disposed)
         {
             return;
         }
 
-        // Noted before the read begins: what changed by then is in it, and what changes from here on may not be.
-        ReadMark mark = BeginRead();
         CommitState? state = null;
         ReviewRuleView? rule = null;
         HostTokenState? tokenState = null;
@@ -981,6 +991,11 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             FollowReadFailed();
             if (state is null)
             {
+                if (_whenApplied?.Read == mark.Read)
+                {
+                    _whenApplied = null;
+                }
+
                 return;
             }
 
@@ -996,7 +1011,11 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 FollowReadFailed();
                 NoteSwitchesSaved(state, mark);
                 Apply(WithNewer(state, mark));
-                applied?.Invoke();
+                if (_whenApplied is { } wish && mark.Read >= wish.Read)
+                {
+                    _whenApplied = null;
+                    wish.Then();
+                }
             }
 
             if (!_ruleChanges.Since(mark.Rule))
@@ -1119,6 +1138,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     public void Withdraw()
     {
         _outdatedRead = Volatile.Read(ref _reads);
+        _whenApplied = null;
         CommittedLine = string.Empty;
         _committed = null;
         Refusal = null;
