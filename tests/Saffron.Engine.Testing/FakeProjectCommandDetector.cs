@@ -57,7 +57,7 @@ public sealed class FakeProjectCommandDetector : IProjectCommandDetector
     /// <summary>Completed each time a fingerprint begins.</summary>
     public TaskCompletionSource FingerprintBegan { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public async Task<string> FingerprintAsync(string projectRoot, CancellationToken cancellationToken)
+    public async Task<ProjectFingerprint> FingerprintAsync(string projectRoot, CancellationToken cancellationToken)
     {
         FingerprintBegan.TrySetResult();
         if (FingerprintHeld is Task held)
@@ -65,7 +65,7 @@ public sealed class FakeProjectCommandDetector : IProjectCommandDetector
             await held.ConfigureAwait(false);
         }
 
-        return FingerprintFails is Exception failure ? throw failure : For(projectRoot).Fingerprint;
+        return FingerprintFails is Exception failure ? throw failure : new ProjectFingerprint(For(projectRoot).Fingerprint, For(projectRoot).Look);
     }
 
     public async Task<ProjectCommandDetection> DetectAsync(string projectRoot, CancellationToken cancellationToken)

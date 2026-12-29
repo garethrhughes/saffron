@@ -1,0 +1,284 @@
+using System.Diagnostics;
+using Saffron.Core.Git;
+using Saffron.Core.Projects;
+using Saffron.Platform.Linux.Files;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Git.Tests;
+
+/// <summary>Feature 0051, AC-1 to AC-8: a project's parts and their commands, in real repositories and folders.</summary>
+public sealed class ProjectPartFinderTests : IDisposable
+{
+    private const string Node = """{ "scripts": { "test": "x" } }""";
+    private const string NodeCheck = "npm install --no-package-lock && npm test";
+
+    private readonly GitSandbox _sandbox = new();
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    public void Dispose() => _sandbox.Dispose();
+
+    [Fact]
+    public async Task Each_folder_with_project_files_has_its_own_commands()
+    {
+        string repository = Repository(("App.slnx", "<Solution><Project Path=\"src/App.Tests/App.Tests.csproj\" /></Solution>"), ("src/App.Tests/App.Tests.csproj", "<Project />"),
+            ("web/package.json", Node), ("infra/package.json", Node), ("docs/readme.md", "x"));
+
+        ProjectCommandDetection found = await (await DetectorAsync()).DetectAsync(repository, Token);
+
+        found.Parts.ShouldBe([new ProjectPart("", "dotnet"), new ProjectPart("infra", "node"), new ProjectPart("web", "node")]);
+        found.Commands.Where(command => command.Name == "check").Select(command => (command.Folder, command.Line)).ShouldBe(
+            [("", "dotnet build App.slnx && dotnet test App.slnx"), ("infra", NodeCheck), ("web", NodeCheck)]);
+        found.Look.Write().ShouldBe(ProjectPartsLook.Whole.Write());
+    }
+
+    [Fact]
+    public async Task The_top_folder_is_not_a_part_when_it_has_no_project_files()
+    {
+        string repository = Repository(("backend/go.mod", "module x"));
+
+        (await (await DetectorAsync()).DetectAsync(repository, Token)).Parts.ShouldBe([new ProjectPart("backend", "go")]);
+    }
+
+    [Fact]
+    public async Task No_name_of_a_repository_is_in_any_line()
+    {
+        string[] folders = ["-rf", "a b", "$(id)", "a;b", "ü", "x\u202Ey"];
+        string repository = Repository([.. folders.Select(folder => (folder + "/package.json", """{ "name": "marked-text", "scripts": { "test": "marked-text", "build": "marked-text" } }""")), ("n/marked name.sln", "")]);
+
+        ProjectCommandDetection found = await (await DetectorAsync()).DetectAsync(repository, Token);
+
+        found.Parts.Select(part => part.Folder).ShouldBe([.. folders.Append("n").Order(StringComparer.Ordinal)]);
+        string[] allowed = ["npm install --no-package-lock", "npm run build", "npm test", "npm install --no-package-lock && npm run build && npm test", "dotnet build"];
+        found.Commands.Select(command => command.Line).Distinct().ShouldBe(allowed, ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task What_is_not_committed_is_no_part_but_the_top_folder_is_read_as_it_is()
+    {
+        string repository = Repository(("web/package.json", Node));
+        Write(repository, "new/package.json", Node);
+        Write(repository, "go.mod", "module x");
+
+        (await (await DetectorAsync()).DetectAsync(repository, Token)).Parts.Select(part => part.Folder).ShouldBe(["", "web"]);
+    }
+
+    [Fact]
+    public async Task A_ci_file_chooses_only_for_the_top_folder()
+    {
+        string repository = Repository(("package.json", Node), ("web/package.json", Node), (".github/workflows/ci.yml", "run: pnpm install\n"), ("web/.github/workflows/ci.yml", "run: pnpm install\n"));
+
+        ProjectCommandDetection found = await (await DetectorAsync()).DetectAsync(repository, Token);
+
+        found.Commands.Where(command => command.Name == "test").Select(command => command.Line).ShouldBe(["pnpm test", "npm test"]);
+    }
+
+    [Fact]
+    public async Task A_workspaces_member_is_no_part_and_is_named_as_not_known_to_be_covered()
+    {
+        string repository = Repository(("package.json", """{ "scripts": { "test": "x" }, "workspaces": ["packages/*"] }"""), ("packages/api/package.json", Node), ("other/package.json", Node));
+
+        ProjectCommandDetection found = await (await DetectorAsync()).DetectAsync(repository, Token);
+
+        found.Parts.Select(part => part.Folder).ShouldBe(["", "other"]);
+        found.Look.Members.ShouldBe([new PartMember("packages/api", "")]);
+    }
+
+    [Fact]
+    public async Task A_makefile_or_a_python_project_is_a_part_only_by_what_it_holds()
+    {
+        string repository = Repository(
+            ("docs/Makefile", "html:\n\tx\n"), ("tool/Makefile", "test:\n\tx\n"), ("py/pyproject.toml", "[tool.pytest]\n"), ("lib/pyproject.toml", "[build]\n"),
+            ("py/app/tests/test_a.py", "x"), ("svc/tests/test_b.py", "x"));
+
+        (await (await DetectorAsync()).DetectAsync(repository, Token)).Parts.ShouldBe([new ProjectPart("py", "python"), new ProjectPart("svc", "python"), new ProjectPart("tool", "make")]);
+    }
+
+    [Fact]
+    public async Task A_link_on_the_way_is_never_followed()
+    {
+        string repository = Repository(("web/app/package.json", Node), ("api/package.json", Node));
+        string elsewhere = _sandbox.Combine("elsewhere");
+        Write(elsewhere, "app/package.json", Node);
+        Directory.Delete(Path.Combine(repository, "web"), recursive: true);
+        Directory.CreateSymbolicLink(Path.Combine(repository, "web"), elsewhere);
+        File.Delete(Path.Combine(repository, "api", "package.json"));
+        File.CreateSymbolicLink(Path.Combine(repository, "api", "package.json"), Path.Combine(elsewhere, "app", "package.json"));
+
+        (await (await DetectorAsync()).DetectAsync(repository, Token)).Parts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Sixteen_parts_have_commands_and_the_rest_are_counted()
+    {
+        string repository = Repository([.. Enumerable.Range(10, 20).Select(number => ($"p{number}/package.json", Node))]);
+
+        ProjectCommandDetection found = await (await DetectorAsync()).DetectAsync(repository, Token);
+
+        found.Parts.Count(part => !part.PastCap).ShouldBe(ProjectPartFinder.MostParts);
+        found.Parts.Where(part => part.PastCap).Select(part => (part.Folder, part.Kind)).ShouldBe([("p26", "node"), ("p27", "node"), ("p28", "node"), ("p29", "node")]);
+        found.Look.Over.ShouldBe(4);
+        found.Commands.ShouldAllBe(command => string.CompareOrdinal(command.Folder, "p26") < 0);
+    }
+
+    [Fact]
+    public async Task Five_hundred_and_twelve_files_are_read_and_a_part_that_is_not_read_whole_is_counted()
+    {
+        // Each part takes 64 files that say what they hold, so the ninth can't be read whole.
+        List<(string, string)> files = [];
+        foreach (int part in Enumerable.Range(1, 9))
+        {
+            files.AddRange(Enumerable.Range(0, 64).Select(number => ($"p{part}/a{number}.csproj", "<Project />")));
+        }
+
+        ProjectCommandDetection found = await (await DetectorAsync()).DetectAsync(Repository([.. files]), Token);
+
+        (found.Parts.Count(part => !part.PastCap), found.Look.Over).ShouldBe((8, 1));
+    }
+
+    [Fact]
+    public async Task A_list_that_was_cut_is_not_used_in_part_and_the_fingerprint_is_the_top_folders()
+    {
+        string repository = Repository(("go.mod", "module x"), ("a/package.json", Node), ("b/package.json", Node));
+        GitTool tool = await _sandbox.ToolAsync();
+        ProjectPartFinder cut = new(new StatxFileIdentityReader(), tool) { ListBytes = 20 };
+
+        FoundParts found = await cut.FindAsync(repository, Token);
+
+        found.Parts.Select(part => part.Folder).ShouldBe([""]);
+        found.Look.State.ShouldBe(PartsLookState.Cut);
+    }
+
+    [Fact]
+    public async Task With_no_git_the_files_on_the_disk_are_walked()
+    {
+        string folder = _sandbox.Combine("plain");
+        Write(folder, "web/package.json", Node);
+        Write(folder, "node_modules/x/package.json", Node);
+        Write(folder, "examples/x/package.json", Node);
+        string elsewhere = _sandbox.Combine("elsewhere");
+        Write(elsewhere, "package.json", Node);
+        Directory.CreateSymbolicLink(Path.Combine(folder, "linked"), elsewhere);
+
+        ProjectCommandDetection found = await (await DetectorAsync()).DetectAsync(folder, Token);
+
+        found.Parts.Select(part => part.Folder).ShouldBe(["web"]);
+        found.Look.State.ShouldBe(PartsLookState.Whole);
+    }
+
+    [Fact]
+    public async Task A_walk_over_its_cap_is_not_used_in_part()
+    {
+        string folder = _sandbox.Combine("plain");
+        Write(folder, "a/package.json", Node);
+        Write(folder, "b/package.json", Node);
+        ProjectPartFinder finder = new(new StatxFileIdentityReader(), await _sandbox.ToolAsync()) { EntriesWalked = 3 };
+
+        FoundParts found = await finder.FindAsync(folder, Token);
+
+        (found.Parts.Count, found.Look.State).ShouldBe((0, PartsLookState.Cut));
+    }
+
+    [Fact]
+    public async Task The_fingerprint_of_a_project_of_one_part_is_the_one_it_always_had()
+    {
+        string repository = Repository(("package.json", Node), ("examples/x/package.json", Node));
+        ProjectCommandDetector detector = await DetectorAsync();
+
+        ProjectFingerprint found = await detector.FingerprintAsync(repository, Token);
+
+        found.Value.ShouldBe(CommandDetection.Fingerprint(await new MarkerFileReader(new StatxFileIdentityReader()).ReadAsync(repository, Token)));
+        found.Look.Skipped.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task The_fingerprint_changes_when_a_part_is_added_changed_or_removed()
+    {
+        string repository = Repository(("package.json", Node));
+        ProjectCommandDetector detector = await DetectorAsync();
+        List<string> seen = [(await detector.FingerprintAsync(repository, Token)).Value];
+        Write(repository, "web/package.json", Node);
+        _sandbox.Commit(repository, "added");
+        seen.Add((await detector.FingerprintAsync(repository, Token)).Value);
+        Write(repository, "web/package.json", """{ "scripts": { "build": "x" } }""");
+        seen.Add((await detector.FingerprintAsync(repository, Token)).Value);
+        (await detector.DetectAsync(repository, Token)).Fingerprint.ShouldBe(seen[^1]);
+        Directory.Delete(Path.Combine(repository, "web"), recursive: true);
+
+        (await detector.FingerprintAsync(repository, Token)).Value.ShouldBe(seen[0]);
+        seen.Distinct().Count().ShouldBe(3);
+    }
+
+    /// <summary>AC-5: measured, and said in the brief. Not held to a time: a shared machine is not a clock.</summary>
+    [Fact]
+    public async Task Parts_are_found_among_fifty_thousand_files()
+    {
+        string repository = _sandbox.Repository();
+        string blob = _sandbox.Git(repository, "rev-parse", "HEAD:README.md").Trim();
+        string node = _sandbox.Combine("package.json");
+        File.WriteAllText(node, Node);
+        string package = _sandbox.Git(repository, "hash-object", "-w", node).Trim();
+        string list = _sandbox.Combine("import");
+        using (StreamWriter into = new(list))
+        {
+            for (int number = 0; number < 50_000; number++)
+            {
+                into.Write($"100644 {blob} 0\tsrc/d{number / 100}/s{number % 10}/file{number}.cs\n");
+            }
+
+            foreach (int number in Enumerable.Range(10, 12))
+            {
+                into.Write($"100644 {package} 0\tapp{number}/package.json\n");
+                Write(repository, $"app{number}/package.json", Node);
+            }
+        }
+
+        Shell("git -C \"$0\" update-index --add --index-info < \"$1\" && git -C \"$0\" -c user.name=x -c user.email=x@example.invalid commit -q -m many", repository, list);
+        ProjectCommandDetector detector = await DetectorAsync();
+        await detector.DetectAsync(repository, Token);
+
+        Stopwatch watch = Stopwatch.StartNew();
+        ProjectCommandDetection found = await detector.DetectAsync(repository, Token);
+        watch.Stop();
+
+        found.Parts.Count.ShouldBe(12);
+        TestContext.Current.TestOutputHelper?.WriteLine($"Parts among 50,000 files: {watch.ElapsedMilliseconds} ms");
+    }
+
+    private async Task<ProjectCommandDetector> DetectorAsync() => new(new StatxFileIdentityReader(), await _sandbox.ToolAsync());
+
+    private string Repository(params (string Path, string Text)[] files)
+    {
+        string repository = _sandbox.Repository();
+        foreach ((string path, string text) in files)
+        {
+            Write(repository, path, text);
+        }
+
+        _sandbox.Commit(repository, "files");
+        return repository;
+    }
+
+    private static void Write(string root, string path, string text)
+    {
+        string full = Path.Combine(root, path);
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        File.WriteAllText(full, text);
+    }
+
+    private void Shell(string script, params string[] arguments)
+    {
+        ProcessStartInfo start = new("/bin/sh") { UseShellExecute = false };
+        foreach (string argument in (string[])["-c", script, .. arguments])
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        start.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
+        start.Environment["HOME"] = _sandbox.Home;
+        using Process process = Process.Start(start)!;
+        process.WaitForExit();
+        process.ExitCode.ShouldBe(0);
+    }
+}

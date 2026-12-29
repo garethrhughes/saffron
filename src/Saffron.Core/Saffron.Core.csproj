@@ -21,6 +21,8 @@
     <InternalsVisibleTo Include="Saffron.Terminal" />
     <!-- Feature 0039: the schemas Core lets through are tried on the installed CLI. -->
     <InternalsVisibleTo Include="Saffron.Bridge.Tests" />
+    <!-- Feature 0051: the parts of a project, found in real repositories. -->
+    <InternalsVisibleTo Include="Saffron.Git.Tests" />
   </ItemGroup>
 
   <ItemGroup>

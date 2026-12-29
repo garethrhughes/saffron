@@ -257,7 +257,7 @@ internal sealed partial class ProjectService(
     {
         ArgumentNullException.ThrowIfNull(project);
         StoredProjectCommands stored = await ReadCommandsAsync(project.Id, cancellationToken).ConfigureAwait(false);
-        string fingerprint;
+        ProjectFingerprint fingerprint;
         try
         {
             // Infosec over feature 0034 (round 2, item 4): a reader stuck on the disk cannot hold a cancelled start.
@@ -269,7 +269,7 @@ internal sealed partial class ProjectService(
             return stored;
         }
 
-        if (string.Equals(fingerprint, stored.State.Fingerprint, StringComparison.Ordinal))
+        if (string.Equals(fingerprint.Value, stored.State.Fingerprint, StringComparison.Ordinal))
         {
             return stored;
         }

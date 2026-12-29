@@ -53,13 +53,33 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
     private static readonly string[] ProjectExtensions = [".csproj", ".fsproj"];
     private static readonly string[] WorkflowExtensions = [".yml", ".yaml"];
 
+    /// <summary>
+    /// Whether a file of this name, directly in a folder, may make the folder a part (feature 0051, AC-1). A lockfile and
+    /// <c>global.json</c> only choose a line. A Makefile and a Python project's file make one only by what they hold.
+    /// </summary>
+    internal static bool IsMarkerName(string name) => name switch
+    {
+        "package.json" or "Cargo.toml" or "go.mod" or "pyproject.toml" or "setup.cfg" or "pytest.ini" or "tox.ini" or "GNUmakefile" or "makefile" or "Makefile" => true,
+        _ => SolutionExtensions.Any(extension => name.EndsWith(extension, StringComparison.Ordinal)) || ProjectExtensions.Any(extension => name.EndsWith(extension, StringComparison.Ordinal)),
+    };
+
     public Task<MarkerFiles> ReadAsync(string projectRoot, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(projectRoot);
         return Task.Run(() => Read(projectRoot, cancellationToken), cancellationToken);
     }
 
-    private MarkerFiles Read(string root, CancellationToken cancellationToken)
+    /// <summary>One small file directly in <paramref name="root"/>, by the marker files' rules; null when it isn't there or can't be read so.</summary>
+    internal string? ReadText(string root, string name, ReadBudget budget)
+    {
+        List<MarkerFile> found = [];
+        return AddIfRegular(found, root, name, readContent: true, budget) ? MarkerFiles.TextOf(found[0]) : null;
+    }
+
+    internal bool IsRealFolder(string path) => files.Read(path) is { IsDirectory: true, IsLink: false };
+
+    /// <param name="budget">How many files may still be read (feature 0051, AC-3); null for the top folder alone, which has its own caps.</param>
+    internal MarkerFiles Read(string root, CancellationToken cancellationToken, ReadBudget? budget = null)
     {
         List<MarkerFile> found = [];
         if (!IsRealFolder(root))
@@ -76,21 +96,21 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
         foreach (string name in rootNames.Where(ReadByContent.Contains))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            AddIfRegular(found, root, name, readContent: true);
+            AddIfRegular(found, root, name, readContent: true, budget);
         }
 
         foreach (string name in rootNames.Where(ReadByName.Contains))
         {
-            AddIfRegular(found, root, name, readContent: false);
+            AddIfRegular(found, root, name, readContent: false, budget);
         }
 
-        AddKind(found, overflowed, MarkerKind.Solutions, (root, string.Empty), rootNames, SolutionExtensions, cancellationToken);
-        AddKind(found, overflowed, MarkerKind.Projects, (root, string.Empty), rootNames, ProjectExtensions, cancellationToken);
+        AddKind(found, overflowed, MarkerKind.Solutions, (root, string.Empty), rootNames, SolutionExtensions, budget, cancellationToken);
+        AddKind(found, overflowed, MarkerKind.Projects, (root, string.Empty), rootNames, ProjectExtensions, budget, cancellationToken);
         if (IsRealFolder(Path.Combine(root, ".github")) && IsRealFolder(Path.Combine(root, WorkflowsFolder)))
         {
             if (Names(Path.Combine(root, WorkflowsFolder), cancellationToken) is { } ciNames)
             {
-                AddKind(found, overflowed, MarkerKind.Workflows, (root, WorkflowsFolder + "/"), ciNames, WorkflowExtensions, cancellationToken);
+                AddKind(found, overflowed, MarkerKind.Workflows, (root, WorkflowsFolder + "/"), ciNames, WorkflowExtensions, budget, cancellationToken);
             }
             else
             {
@@ -105,7 +125,7 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
     /// <summary>Adds the kind's files, or, when more than <see cref="MaxFilesOpenedPerKind"/> names match, none and names it overflowed.</summary>
     private void AddKind(
         List<MarkerFile> found, HashSet<MarkerKind> overflowed, MarkerKind kind, (string Root, string Prefix) folder, List<string> names, string[] extensions,
-        CancellationToken cancellationToken)
+        ReadBudget? budget, CancellationToken cancellationToken)
     {
         List<string> matching = [.. names.Where(name => extensions.Any(extension => name.EndsWith(extension, StringComparison.Ordinal)))];
         if (matching.Count > MaxFilesOpenedPerKind)
@@ -118,7 +138,7 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
         foreach (string name in matching)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (AddIfRegular(found, folder.Root, folder.Prefix + name, readContent: read < MaxFilesReadPerKind))
+            if (AddIfRegular(found, folder.Root, folder.Prefix + name, readContent: read < MaxFilesReadPerKind, budget))
             {
                 read++;
             }
@@ -126,7 +146,7 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
     }
 
     /// <summary>Adds the file when it opens as a regular file beneath the root; true when it was added.</summary>
-    private bool AddIfRegular(List<MarkerFile> found, string root, string relative, bool readContent)
+    private bool AddIfRegular(List<MarkerFile> found, string root, string relative, bool readContent, ReadBudget? budget)
     {
         FileOpening opening;
         try
@@ -148,6 +168,11 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
             try
             {
                 long size = RandomAccess.GetLength(handle);
+                if (readContent && size <= MaxFileBytes && budget?.TryTake() == false)
+                {
+                    return false;
+                }
+
                 found.Add(new MarkerFile(relative, size, readContent && size <= MaxFileBytes ? ReadBounded(handle, size) : null));
                 return true;
             }
@@ -205,8 +230,6 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
         return false;
     }
 
-    private bool IsRealFolder(string path) => files.Read(path) is { IsDirectory: true, IsLink: false };
-
     /// <summary>
     /// The entry names directly in a folder, in ordinal order; none when it cannot be listed; null when it holds more than
     /// <see cref="MaxEntriesListed"/> entries, found by stopping at the next one.
@@ -237,5 +260,20 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
 
         names.Sort(StringComparer.Ordinal);
         return names;
+    }
+}
+
+/// <summary>How many marker files the look for a project's parts may still read, all parts together (feature 0051, AC-3). One thread uses it.</summary>
+internal sealed class ReadBudget(int most)
+{
+    private int _left = most;
+
+    /// <summary>A file was not read for it: what was being read is not whole.</summary>
+    public bool RanOut { get; private set; }
+
+    public bool TryTake()
+    {
+        RanOut |= _left == 0;
+        return !RanOut && _left-- > 0;
     }
 }

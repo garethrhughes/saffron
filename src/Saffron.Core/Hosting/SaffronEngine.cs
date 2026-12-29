@@ -268,7 +268,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         BlobStore blobs = new(options.Paths, loggers.CreateLogger<BlobStore>());
         IFileIdentityReader files = options.Files ?? new NoFileIdentityReader();
         _projects = new Projects.ProjectService(
-            store, options.Paths, files, _git, catalog, options.HomeDirectory, options.RuntimeFolders, time, options.CommandDetector ?? new Projects.ProjectCommandDetector(files),
+            store, options.Paths, files, _git, catalog, options.HomeDirectory, options.RuntimeFolders, time, options.CommandDetector ?? new Projects.ProjectCommandDetector(files, _git),
             loggers.CreateLogger<Projects.ProjectService>())
         {
             Signals = options.Signals,

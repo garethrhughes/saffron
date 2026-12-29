@@ -1,24 +1,35 @@
 using Saffron.Core.Diagnostics;
+using Saffron.Core.Git;
 
 namespace Saffron.Core.Projects;
 
 /// <summary>
-/// The engine's detector (feature 0034, ADR 0074 points 1 to 4): the project root's marker files, read through
-/// <see cref="MarkerFileReader"/> with the app's file identities, then <see cref="CommandDetection"/>'s fixed templates. The
-/// fingerprint and the commands come from one reading, so they always agree. Neither a line nor a file's content is logged.
+/// The engine's detector (feature 0034, ADR 0074 points 1 to 4; feature 0051): the parts <see cref="ProjectPartFinder"/> finds, their marker
+/// files read with the app's file identities, then <see cref="CommandDetection"/>'s fixed templates, the same in every folder. The fingerprint and
+/// the commands come from one reading, so they always agree. Neither a line, a folder nor a file's content is logged.
 /// </summary>
-internal sealed class ProjectCommandDetector(IFileIdentityReader files) : IProjectCommandDetector
+internal sealed class ProjectCommandDetector(IFileIdentityReader files, IGitTool git) : IProjectCommandDetector
 {
-    private readonly MarkerFileReader _reader = new(files);
+    private readonly ProjectPartFinder _finder = new(files, git);
 
-    public async Task<string> FingerprintAsync(string projectRoot, CancellationToken cancellationToken) =>
-        CommandDetection.Fingerprint(await _reader.ReadAsync(projectRoot, cancellationToken).ConfigureAwait(false));
+    public async Task<ProjectFingerprint> FingerprintAsync(string projectRoot, CancellationToken cancellationToken)
+    {
+        FoundParts found = await _finder.FindAsync(projectRoot, cancellationToken).ConfigureAwait(false);
+        return new ProjectFingerprint(FingerprintOf(found), found.Look);
+    }
 
     public async Task<ProjectCommandDetection> DetectAsync(string projectRoot, CancellationToken cancellationToken)
     {
-        MarkerFiles markers = await _reader.ReadAsync(projectRoot, cancellationToken).ConfigureAwait(false);
-        CommandDetectionResult result = CommandDetection.Detect(markers);
+        FoundParts found = await _finder.FindAsync(projectRoot, cancellationToken).ConfigureAwait(false);
         return new ProjectCommandDetection(
-            [.. result.Commands.Select(command => new ProjectCommandLine(command.Name, command.Line))], CommandDetection.Fingerprint(markers), string.Join('+', result.Toolchains));
+            [.. found.Parts.SelectMany(part => part.Detected.Commands.Select(command => new ProjectCommandLine(command.Name, command.Line) { Folder = part.Folder }))],
+            FingerprintOf(found), string.Join('+', found.Parts.SelectMany(part => part.Detected.Toolchains).Distinct(StringComparer.Ordinal)))
+        {
+            Parts = [.. found.Parts.Select(part => new ProjectPart(part.Folder, part.Kind) { PastCap = part.PastCap })],
+            Look = found.Look,
+        };
     }
+
+    private static string FingerprintOf(FoundParts found) =>
+        CommandDetection.Fingerprint(CommandDetection.Fingerprint(found.Top), [.. found.Parts.Where(part => part.Folder.Length > 0).Select(part => (part.Folder, part.Fingerprint))]);
 }

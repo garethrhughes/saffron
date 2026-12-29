@@ -122,6 +122,31 @@ public static partial class CommandDetection
         return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
+    /// <summary>
+    /// The fingerprint of a project with other parts than its top folder (feature 0051, AC-5): the top folder's, then each other part's
+    /// folder and own fingerprint, in their order. With none it is the top folder's, so a project of one part keeps the one it has.
+    /// </summary>
+    public static string Fingerprint(string top, IReadOnlyList<(string Folder, string Fingerprint)> others)
+    {
+        ArgumentNullException.ThrowIfNull(top);
+        ArgumentNullException.ThrowIfNull(others);
+        if (others.Count == 0)
+        {
+            return top;
+        }
+
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        Span<byte> number = stackalloc byte[sizeof(long)];
+        foreach (string text in others.SelectMany(part => (string[])[part.Folder, part.Fingerprint]).Prepend(top))
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(text);
+            AppendNumber(hash, number, bytes.Length);
+            hash.AppendData(bytes);
+        }
+
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
     private static void AppendNumber(IncrementalHash hash, Span<byte> buffer, long value)
     {
         BinaryPrimitives.WriteInt64BigEndian(buffer, value);
@@ -138,7 +163,7 @@ public static partial class CommandDetection
             return [];
         }
 
-        List<MarkerFile> solutions = [.. markers.AtRoot.Where(file => file.Path.EndsWith(".sln", StringComparison.Ordinal) || file.Path.EndsWith(".slnx", StringComparison.Ordinal))];
+        List<MarkerFile> solutions = SolutionsOf(markers);
         List<MarkerFile> projects = [.. markers.AtRoot.Where(file => IsProjectFile(file.Path))];
         if (ChooseTarget(markers, solutions, projects) is not { } target)
         {
@@ -194,6 +219,45 @@ public static partial class CommandDetection
         };
     }
 
+    /// <summary>The solution <c>dotnet build</c> and <c>dotnet test</c> are given, or find by themselves; null when there is none (feature 0051, AC-4).</summary>
+    internal static MarkerFile? ChosenSolution(MarkerFiles markers)
+    {
+        if (markers.Overflowed.Contains(MarkerKind.Solutions) || markers.Overflowed.Contains(MarkerKind.Projects))
+        {
+            return null;
+        }
+
+        return ChooseTarget(markers, SolutionsOf(markers), [.. markers.AtRoot.Where(file => IsProjectFile(file.Path))])?.Solution;
+    }
+
+    /// <summary>
+    /// The kinds of project its marker files say, by the brief's table (feature 0051, AC-1): a Makefile with neither target, or a Python
+    /// project's file that doesn't name pytest, is none. Joined by <see cref="PartKinds.Separator"/>; empty for none.
+    /// </summary>
+    internal static string KindOf(MarkerFiles markers)
+    {
+        List<string> kinds = [];
+        bool dotnet = markers.Overflowed.Contains(MarkerKind.Solutions) || markers.Overflowed.Contains(MarkerKind.Projects) || SolutionsOf(markers).Count > 0 || markers.AtRoot.Any(file => IsProjectFile(file.Path));
+        Add(PartKinds.Dotnet, dotnet);
+        Add(PartKinds.Node, markers.Has("package.json"));
+        Add(PartKinds.Rust, markers.Has("Cargo.toml"));
+        Add(PartKinds.Go, markers.Has("go.mod"));
+        Add(PartKinds.Python, PythonRow(markers).Count > 0);
+        Add(PartKinds.Make, MakeRow(markers).Count > 0);
+        return string.Join(PartKinds.Separator, kinds);
+
+        void Add(string kind, bool there)
+        {
+            if (there)
+            {
+                kinds.Add(kind);
+            }
+        }
+    }
+
+    private static List<MarkerFile> SolutionsOf(MarkerFiles markers) =>
+        [.. markers.AtRoot.Where(file => file.Path.EndsWith(".sln", StringComparison.Ordinal) || file.Path.EndsWith(".slnx", StringComparison.Ordinal))];
+
     internal static bool IsSafeSolutionName(string name) => name.Length <= MaxSolutionNameLength && Matches(SafeSolutionName(), name);
 
     /// <summary>A match that ran out of time is no match: detection chooses nothing rather than wait.</summary>
@@ -213,7 +277,7 @@ public static partial class CommandDetection
         path.EndsWith(".csproj", StringComparison.Ordinal) || path.EndsWith(".fsproj", StringComparison.Ordinal);
 
     /// <summary>The solution's text names a project file whose name says it is tests; the text only decides, never copied.</summary>
-    private static bool SolutionNamesTestProject(MarkerFile solution) =>
+    internal static bool SolutionNamesTestProject(MarkerFile solution) =>
         MarkerFiles.TextOf(solution) is { } text && NamesTestProject(text);
 
     /// <summary>A root project file named as tests, or referencing the test SDK or the testing platform.</summary>
