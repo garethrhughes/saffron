@@ -96,6 +96,16 @@ A check must cover the repository, or say what it left out. **It ends when**, in
 
 Piece 3's walker, cursor and Stages half may be built beside piece 1, against a made-up "a check is owed". Piece 2 defines the record of each part with its tree in it, so piece 3 changes no stored format but the cursor's flag.
 
+## As built
+
+**Piece 1 is built** (2026-12-30; not yet reviewed). The check still runs the top folder only, and Settings says so until piece 2.
+
+- **Finding (AC-1 to AC-7).** 50,000 files with 12 parts: 78 to 82 ms, three warm runs, Debug, load average about 5. At a thread's start it has 10 s (`ProjectService.StartLimit`); past it the thread starts with the parts from before, which Settings says. A folder whose only sign is `tests/test_*.py` is a part unless a Python part is above it. A Makefile and a Python project's file make a part only by what they hold. A folder is left to the part above only when that part's check runs its toolchain.
+- **Kept (AC-8 to AC-11, AC-13).** A part the user left out keeps that when it goes and comes back. Agent-named and repository lines are only ever the top folder's, held by the table. A folder shown with codes, a backslash too, is offered no rule for the thread. An earlier decision with no folder and line stored doesn't count for the approving agent's history.
+- **Told and shown (AC-23 to AC-25).** More than 20 commands are counted also in a project of one part.
+- **Until piece 2:** `command-finder` doesn't run when a part below the top has a `check` (AC-8), but only the top folder's check runs. A project with none there has no check in a workflow for now.
+- **A missing version (AC-26 to AC-29).** The note is one text of its own under the row's last lines, stored with the result. It is not told to the agent that ran the command; `summary` has it. Read are the output's last 20 lines, and the project's files only then. A version in the folder the command started in goes before the top folder's. With a `.tool-versions` there already, "Add a .tool-versions file" is left out. At most four versions are named, then "and others". pyenv's, rbenv's and nvm's lines name no program: the first of the line's programs that comes with Python, Ruby or Node is named.
+
 ## Out of scope
 
 Running parts side by side; working out which part depends on another; `command-finder` naming several folders; versions named in a Dockerfile; the approving agent running known checks without being asked (part 5); databases (issue #106).
