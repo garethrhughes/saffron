@@ -34,6 +34,9 @@ public static partial class Fixtures
     /// <summary>The changes in the whole window with a request waiting (frame ChangesWindow; feature 0050, AC-6 and AC-6a).</summary>
     public const string ChangesWindow = "changes-window";
 
+    /// <summary>The same, and the request goes, as one that something else answered, once the keyboard is on Show it.</summary>
+    public const string ChangesRequestGoes = "changes-request-goes";
+
     /// <summary>The line bound of section 8.3: what the cut fixture shows and the long one holds.</summary>
     public const int MostDiffLines = 20000;
 

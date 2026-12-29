@@ -21,10 +21,11 @@ STATUS=0
 
 for SIZE in ${SIZES:-1440x900 960x640}; do
   mkdir -p "$OUT/$SIZE"
-  for SCENARIO in ${SCENARIOS:-files long bar side agents skill tabs strip edge whole request view}; do
+  for SCENARIO in ${SCENARIOS:-files long bar side agents skill tabs strip edge whole request goes view}; do
     case "$SCENARIO" in
       agents|skill) FIXTURE=skills-more-than-fit ;;
       request) FIXTURE=changes-window ;;
+      goes) FIXTURE=changes-request-goes ;;
       long) FIXTURE=changes-many-files ;;
       view) FIXTURE=file-view-formatted ;;
       files|bar|side|tabs|strip|edge|whole) FIXTURE=changes-more-than-fits ;;

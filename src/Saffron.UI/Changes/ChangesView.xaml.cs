@@ -128,7 +128,7 @@ public sealed partial class ChangesView : ContentView
     /// <param name="hasRequest">A request waits: its bar shows in the whole window.</param>
     public void Arrange(bool whole, bool narrow, bool hasRequest)
     {
-        RequestSlot.IsVisible = whole && hasRequest;
+        ShowRequest(whole && hasRequest, whole);
         GridLength files = whole ? new GridLength(narrow ? Metrics.ChangesWindow.FilesWidthNarrow : Metrics.ChangesWindow.FilesWidth) : GridLength.Star;
         if (!FilesColumn.Width.Equals(files))
         {
@@ -169,6 +169,25 @@ public sealed partial class ChangesView : ContentView
         GoToPlace();
         ShowScope();
         FitHeader();
+    }
+
+    // Hidden with the keyboard on its button, a platform gives that to the window's next one, where Enter does something else: the files take it first, or with the whole
+    // window gone too nothing does, until it is given back to where it was.
+    private void ShowRequest(bool shows, bool whole)
+    {
+        if (RequestSlot.IsVisible && !shows && KeyboardFocus.IsIn(RequestSlot))
+        {
+            if (whole)
+            {
+                FocusFiles();
+            }
+            else
+            {
+                KeyboardFocus.LeaveInPlatform?.Invoke();
+            }
+        }
+
+        RequestSlot.IsVisible = shows;
     }
 
     // The same place (AC-6): the chosen file is in view again if it was, and the diff stays at its line until the user scrolls it. The whole window is higher, so that line can't

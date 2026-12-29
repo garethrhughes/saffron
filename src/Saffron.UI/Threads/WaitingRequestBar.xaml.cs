@@ -28,12 +28,16 @@ public sealed partial class WaitingRequestBar : ContentView
             {
                 // Hidden with the keyboard on it, the platform gives that to the window's next button, and Enter still held presses it.
                 KeyboardFocus.LeaveInPlatform?.Invoke();
+                KeyTaken?.Invoke();
             }
 
             _thread?.ShowRequest(byKey);
         };
         ShowIt.SizeChanged += (_, _) => FitTitle();
     }
+
+    /// <summary>Show it was pressed by key, before the whole window goes back: the keyboard is the card's from here, and goes nowhere else first (AC-6a).</summary>
+    public event Action? KeyTaken;
 
     protected override void OnBindingContextChanged()
     {

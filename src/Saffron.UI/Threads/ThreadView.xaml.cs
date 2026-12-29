@@ -61,6 +61,9 @@ public sealed partial class ThreadView : ContentView
         ChangesPanel.WholeButton = _wholeButton;
         ChangesPanel.CommitButton = _wholeCommit;
         ChangesPanel.RequestBar = _requestBar;
+
+        // The message box the window was opened from would answer the request with the next Enter, with its draft as the note.
+        _requestBar.KeyTaken += () => _focusBeforeWhole = null;
         Controls.KeyboardStop.SetKeys(PanelEdge, MoveEdge);
         Controls.PointerDrag.SetDrag(PanelEdge, new Controls.PointerDrag
         {

@@ -195,12 +195,22 @@ public sealed partial class Gtk4Shell
             }
 
             // ChangesWindow (feature 0050): the whole thread's changes, in the whole window.
-            if (world is not null && options.FidelityFixture == Fixtures.ChangesWindow && shell.Workspace is { } wholeWorkspace)
+            if (world is not null && options.FidelityFixture is Fixtures.ChangesWindow or Fixtures.ChangesRequestGoes && shell.Workspace is { } wholeWorkspace)
             {
                 WhenOpenThread(wholeWorkspace, thread =>
                 {
                     thread.Changes.SelectScope(Saffron.Contracts.Changes.ChangesScope.WholeThread);
                     thread.ToggleWholeWindowCommand.Execute(null);
+                    if (options.FidelityFixture == Fixtures.ChangesRequestGoes)
+                    {
+                        KeyboardFocus.Moved += () =>
+                        {
+                            if (thread.HasWaitingRequest && ((IVisualTreeElement)page).GetVisualTreeDescendants().OfType<WaitingRequestBar>().Any(KeyboardFocus.IsIn))
+                            {
+                                world.Threads.Publish(Fixtures.MainThread, new Saffron.Contracts.Threads.ApprovalChanged(null));
+                            }
+                        };
+                    }
                 });
             }
 

@@ -595,6 +595,26 @@ def scenario_view():
     check("Escape closes the file", wait_for(lambda: switch() is None), switch())
 
 
+def on_the_card():
+    """The keyboard is on the approval card itself: the part with its title, that has its buttons in it."""
+    seen = list(nodes())
+    card = next((at for _, has, at, role in seen if has and role not in ("frame", "window")), None)
+    allow = next((at for name, _, at, _ in seen if name == "Allow once"), None)
+    return card is not None and allow is not None and card[2] > 300 and card[1] < allow[1] and allow[1] + allow[3] <= card[1] + card[3] + 1
+
+
+def composer():
+    """What is written in the message box, and where that is."""
+    for index in range(Atspi.get_desktop(0).get_child_count()):
+        application = Atspi.get_desktop(0).get_child_at_index(index)
+        for node in walk(application) if application is not None and "affron" in (application.get_name() or "") else []:
+            if node.get_role_name() in ("text", "entry") and node.get_state_set().contains(Atspi.StateType.SHOWING):
+                at = Atspi.Component.get_extents(node, Atspi.CoordType.WINDOW)
+                if at.y > 150 and at.width > 200:
+                    return Atspi.Text.get_text(node, 0, Atspi.Text.get_character_count(node)), (at.x, at.y, at.width, at.height)
+    return None, None
+
+
 def scenario_request():
     check("the bar shows what waits", box("Show it") is not None and box("Allow once") is None, box("Show it"))
     check("its button takes the keyboard", tab_to("Show it"), focused())
@@ -604,8 +624,52 @@ def scenario_request():
     xinput.hold("Return", False)
     check("it goes to the thread, with the card in view", wait_for(lambda: inside(box("Allow once"), (304, 100, WIDTH - 304, HEIGHT - 100)), 5), box("Allow once"))
     check("Return held answered nothing", box("Allow once") is not None and box("Show it") is None)
-    check("the keyboard is on the card, which answers nothing", focused() not in ("Allow once", "Always allow", "Deny"), focused())
+    check("the keyboard is on the card, which answers nothing", wait_for(on_the_card, 3), focused())
     picture("card")
+
+    # From the message box, with something written in it: Enter there would be Deny with that as the note.
+    x, y, _, _ = composer()[1]
+    xinput.click(x + 20, y + 10)
+    xinput.text("not yet")
+    check("a draft is in the message box", composer()[0] == "not yet", composer())
+    xinput.key("f", ("Control", "Shift"))
+    check("the whole window is opened by its key", wait_for(lambda: box("Show it") is not None and focused() == "Changed files", 3), focused())
+    check("Show it takes the keyboard", tab_to("Show it"), focused())
+    xinput.key("Return", pause=0.03)
+    xinput.key("Return", pause=0.03)
+    check("pressed twice, the keyboard is on the card", wait_for(on_the_card, 3), focused())
+    time.sleep(0.5)
+    check("and stays there", on_the_card(), focused())
+    check("nothing is answered", box("Allow once") is not None, box("Allow once"))
+    check("and the draft is still there", composer()[0] == "not yet", composer())
+    picture("card-with-draft")
+
+    if WIDTH < 1180:
+        # Over the thread the panel closes while a request waits, so the window can't be opened from it.
+        return
+
+    # Opened from the panel there is nowhere outside it to go back to. The bar goes with the keyboard on it.
+    check("the panel is beside the thread", panel() is not None)
+    xinput.click(*middle(box("Whole window")))
+    wait_for(lambda: box("Show it") is not None, 3)
+    check("Show it takes the keyboard again", tab_to("Show it"), focused())
+    xinput.key("Escape")
+    check("Escape leaves", wait_for(lambda: box("Show it") is None, 3))
+    time.sleep(0.4)
+    check("with the keyboard on nothing", focused() is None, focused())
+    picture("left")
+
+
+def scenario_goes():
+    check("the bar shows what waits", wait_for(lambda: box("Show it") is not None, 3))
+    for _ in range(250):
+        if box("Show it") is None:
+            break
+        xinput.key("Tab")
+    check("the request goes once the keyboard is on Show it", box("Show it") is None)
+    time.sleep(0.4)
+    check("the whole window stays, with the keyboard on the files", box("Back to the thread") is not None and focused() == "Changed files", focused())
+    picture("goes")
 
 
 def turn(at, button, held=None):
