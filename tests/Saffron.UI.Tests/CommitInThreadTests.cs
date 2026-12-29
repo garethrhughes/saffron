@@ -172,6 +172,95 @@ public sealed class CommitInThreadTests
         await harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
     }
 
+    /// <summary>
+    /// Feature 0049, AC-15: paused with the panel open (a draft is made), sent on, and finished without the thread being left: the
+    /// message is drafted from what there is then. A workflow's report, written during the second run, made the panel "offered"
+    /// before there was anything to commit; the end of the thread then changed nothing the panel was told of, and none was drafted.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_thread_paused_and_sent_on_drafts_a_message_when_it_finishes(bool writesReport)
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.WsDone)!;
+        ThreadHeader done = world.Threads.HeaderOf(Fixtures.MainThread)!;
+        using Harness harness = new(world);
+        using ThreadViewModel thread = Shown(harness);
+        await harness.Ui.Until(() => thread.Commit.HasArrived);
+        harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
+        await harness.Ui.Until(() => thread.Commit.DraftLine == CommitSentences.Drafted);
+        await PublishAsync(done with { State = ThreadState.Stopped, Reason = ThreadStateReason.Paused });
+        await harness.Ui.Until(() => thread.Commit.DraftLine == CommitSentences.Drafted);
+        int before = world.CommitDrafts.Asked.Count;
+
+        await PublishAsync(done with { State = ThreadState.Working, Reason = ThreadStateReason.None });
+        if (writesReport)
+        {
+            world.Stages.Publish(Fixtures.MainThread, StagesView.None with { ReportPath = "/data/reports/0123/report.md" });
+            await harness.Ui.Until(() => thread.Commit.HasReport);
+        }
+
+        world.CommitDrafts.Draft = "What the second run did";
+        await PublishAsync(done);
+        await harness.Ui.RunAsync(() => thread.CommitRead);
+
+        // Set on the UI thread as the draft starts; what it asks of the service comes after, off that thread.
+        harness.Ui.Run(() => thread.Commit.IsDrafting || thread.Commit.DraftLine == CommitSentences.Drafted).ShouldBeTrue();
+        await harness.Ui.Until(() => !thread.Commit.IsDrafting);
+        world.CommitDrafts.Asked.Count.ShouldBe(before + 1);
+        harness.Ui.Run(() => (thread.ShowsCommit, thread.Commit.Message)).ShouldBe((true, "What the second run did"));
+
+        async Task PublishAsync(ThreadHeader header)
+        {
+            world.Threads.Publish(Fixtures.MainThread, new HeaderChanged(header));
+            await harness.Ui.Until(() => thread.State == header.State);
+        }
+    }
+
+    /// <summary>
+    /// AC-15: nothing is sent for a draft while the panel is out of sight, though it is open: the window shows another destination, or
+    /// Stages has the panel's place, as when a workflow is paused (a finished one leaves Stages for its commit). Coming back to it drafts.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_thread_that_finishes_while_its_panel_is_out_of_sight_drafts_only_once_it_is_seen(bool stages)
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.WsDone)!;
+        ThreadHeader done = world.Threads.HeaderOf(Fixtures.MainThread)!;
+        world.Threads.AddThread(done with { State = ThreadState.Working }, [], new ComposerState(SendBlock.None, []));
+        world.Stages.Publish(Fixtures.MainThread, StagesView.None with { IsWorkflow = stages });
+        ThreadHeader ended = stages ? done with { State = ThreadState.Stopped, Reason = ThreadStateReason.Paused } : done;
+        using Harness harness = new(world);
+        using ThreadViewModel thread = Shown(harness, new ChangesPanelState { IsOpen = true });
+        await harness.Ui.Until(() => thread.State == ThreadState.Working && thread.Strip.HasArrived);
+        harness.Ui.Post(() =>
+        {
+            if (stages)
+            {
+                thread.OpenStages(null);
+            }
+            else
+            {
+                thread.SetInView(false);
+            }
+        });
+
+        world.Threads.Publish(Fixtures.MainThread, new HeaderChanged(ended));
+        await harness.Ui.Until(() => thread.State == ended.State);
+        await harness.Ui.RunAsync(() => thread.CommitRead);
+        harness.Ui.Run(() => (thread.ShowsCommit, thread.Commit.HasChanges, thread.Commit.IsDrafting, thread.Commit.DraftLine)).ShouldBe((true, true, false, string.Empty));
+
+        harness.Ui.Post(() =>
+        {
+            thread.ShowConversation();
+            thread.SetInView(true);
+            thread.Commit.IsDrafting.ShouldBeTrue();
+        });
+
+        await world.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+    }
+
     [Fact]
     public async Task Save_report_names_the_report_by_its_file_alone()
     {

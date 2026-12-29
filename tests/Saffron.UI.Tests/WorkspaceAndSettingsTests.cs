@@ -664,6 +664,30 @@ public sealed class SettingsAndSessionTests
         harness.World.Workspace.Selections.ShouldContain(new ThreadSelected(Fixtures.WorkflowFileThread));
     }
 
+    /// <summary>Feature 0049, AC-15: a thread that is open while Settings is on screen drafts no commit message; back in the Workspace it does.</summary>
+    [Fact]
+    public async Task A_thread_drafts_its_commit_message_only_while_the_workspace_is_on_screen()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.Workspace?.Current is ThreadViewModel { Commit.HasArrived: true });
+        ThreadViewModel thread = harness.Ui.Run(() => (ThreadViewModel)shell.Workspace!.Current!);
+
+        harness.Ui.Post(() =>
+        {
+            shell.SelectedDestination = RailDestination.Settings;
+            thread.ChangesPanel.IsOpen = true;
+        });
+        harness.Ui.Run(() => (thread.ShowsCommit, thread.Commit.IsDrafting, thread.Commit.DraftLine)).ShouldBe((true, false, string.Empty));
+
+        harness.Ui.Run(() =>
+        {
+            shell.SelectedDestination = RailDestination.Workspace;
+            return thread.Commit.IsDrafting;
+        }).ShouldBeTrue();
+    }
+
     /// <summary>Feature 0037, AC-15: a click on a thread's notification, from whichever destination is on screen.</summary>
     [Fact]
     public async Task A_notifications_click_moves_to_the_workspace_and_opens_its_thread()

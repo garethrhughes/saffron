@@ -664,6 +664,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
     public void SetShown(bool shown)
     {
         _isShown = shown;
+        (Current as ThreadViewModel)?.SetInView(shown);
         if (IsAllThreads && shown)
         {
             AllThreads.Activate();
@@ -928,6 +929,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
                 }
 
                 Current = thread;
+                thread.SetInView(_isShown);
                 thread.Activate();
                 break;
             case NewThreadSelected fresh:

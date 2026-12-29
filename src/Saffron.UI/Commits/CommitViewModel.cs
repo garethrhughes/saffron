@@ -17,6 +17,24 @@ public sealed record CommitFileRow(string Mark, string Path, bool IsAdded)
     public string AccessibleName => CommitSentences.FileRowName(Mark, Path);
 }
 
+/// <summary>Why no commit message is being drafted (feature 0049, AC-16): the whole set, as the log says it.</summary>
+public enum DraftHeldBack { NotShown, AwaitingRead, NoChanges, Typed, AlreadyAsked, Held }
+
+public static class DraftHeldBackCodes
+{
+    /// <summary>The reason as the log says it.</summary>
+    public static string Code(this DraftHeldBack why) => why switch
+    {
+        DraftHeldBack.NotShown => "not_shown",
+        DraftHeldBack.AwaitingRead => "awaiting_read",
+        DraftHeldBack.NoChanges => "no_changes",
+        DraftHeldBack.Typed => "typed",
+        DraftHeldBack.AlreadyAsked => "already_asked",
+        DraftHeldBack.Held => "held",
+        _ => throw new ArgumentOutOfRangeException(nameof(why)),
+    };
+}
+
 /// <summary>One reviewer of the rule and where it stands, in plain words (AC-3).</summary>
 public sealed record ReviewerLine(string Text, bool Passed)
 {
@@ -47,6 +65,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     private CommitState? _state;
     private bool _draftAsked;
     private bool _shown;
+    private bool _offerTold;
+    private DraftHeldBack? _heldBack;
     private bool _draftsHeld;
     private bool _disposed;
     private bool _savingReport;
@@ -340,7 +360,6 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     private void ShowOpened(PullRequestView view)
     {
-        bool offered = IsOffered;
         _opened = view;
         if (!_removeTurns.IsUnderWay)
         {
@@ -354,10 +373,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         }
 
         ShowPullRequestPart();
-        if (offered != IsOffered)
-        {
-            OfferChanged?.Invoke();
-        }
+        TellOffer();
     }
 
     /// <summary>Saves the workflow's report into the project; null: the report row is not drawn.</summary>
@@ -386,6 +402,15 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasReport), nameof(IsOffered))]
     public partial string? ReportName { get; set; }
+
+    partial void OnReportNameChanged(string? value)
+    {
+        // Before the first read nothing is known of the thread's folder: a Scratchpad thread offers no commit panel (feature 0020, AC-9).
+        if (_state is not null)
+        {
+            TellOffer();
+        }
+    }
 
     public bool HasReport => ReportName is not null && ThreadFiles is not null && _state?.Unavailable is not (CommitUnavailable.Scratchpad or CommitUnavailable.NotARepository or CommitUnavailable.NotFound);
 
@@ -1139,14 +1164,27 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     private void StartDraftIfWanted()
     {
-        if (!_shown || _disposed || _awaitsRead || !HasChanges || _typed || _draftAsked || _drafts is null || _state?.Tree is not { } tree)
+        if (_disposed || _drafts is null)
         {
             ShowsDraftOffer = false;
             return;
         }
 
-        ShowsDraftOffer = _draftsHeld;
-        if (_draftsHeld)
+        DraftHeldBack? why = !_shown ? DraftHeldBack.NotShown
+            : _awaitsRead ? DraftHeldBack.AwaitingRead
+            : !HasChanges || _state?.Tree is null ? DraftHeldBack.NoChanges
+            : _typed ? DraftHeldBack.Typed
+            : _draftAsked ? DraftHeldBack.AlreadyAsked
+            : _draftsHeld ? DraftHeldBack.Held
+            : null;
+        ShowsDraftOffer = why == DraftHeldBack.Held;
+        if (why != _heldBack && why is { } reason)
+        {
+            DraftNotStarted?.Invoke(reason);
+        }
+
+        _heldBack = why;
+        if (why is not null || _state?.Tree is not { } tree)
         {
             return;
         }
@@ -1178,6 +1216,9 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>Told on the UI thread why no message is being drafted, once for each change of the reason, for the log (feature 0049, AC-16).</summary>
+    public Action<DraftHeldBack>? DraftNotStarted { get; init; }
+
     private static void Report(Exception failure)
     {
         if (failure is not OperationCanceledException and not ObjectDisposedException)
@@ -1188,7 +1229,6 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     private void Apply(CommitState state)
     {
-        bool offered = IsOffered;
         if (_draftAsked && !string.Equals(state.Tree, _draftTree, StringComparison.Ordinal))
         {
             DropDraft();
@@ -1214,10 +1254,23 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanGoWithoutHooks));
         FollowPressAgain(isRead: true);
         FollowRefusedHooks();
-        if (offered != IsOffered)
+        TellOffer();
+    }
+
+    /// <summary>
+    /// Tells the thread when what it was last told of the offer no longer holds (on the UI thread). Compared with what was told, never with
+    /// what was offered a moment before: a report that arrived in between made the offer true without a word, so the changes at the end of
+    /// the run told nothing either, the panel was taken as not shown and no message was drafted (feature 0049, AC-15).
+    /// </summary>
+    private void TellOffer()
+    {
+        if (_offerTold == IsOffered)
         {
-            OfferChanged?.Invoke();
+            return;
         }
+
+        _offerTold = IsOffered;
+        OfferChanged?.Invoke();
     }
 
     /// <summary>Feature 0035: the switch, its caption, the Push offer, the pre-push line and the publish stop, from the state read.</summary>

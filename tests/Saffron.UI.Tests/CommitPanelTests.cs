@@ -712,6 +712,37 @@ public sealed class CommitPanelTests : IDisposable
         _harness.World.CommitDrafts.Asked.Count.ShouldBe(2);
     }
 
+    /// <summary>Feature 0049, AC-16: why nothing is being drafted is told as a code, once for each change of the reason and not for each key.</summary>
+    [Fact]
+    public async Task Why_no_draft_is_started_is_told_once_for_each_change_of_the_reason()
+    {
+        List<string> told = [];
+        using CommitViewModel panel = new(_harness.World.Commits, _harness.World.CommitDrafts, _harness.Ui, _harness.Dialogs, Thread, new CardPointerGuard(_harness.Time, _harness.Keyboard))
+        {
+            DraftNotStarted = why => told.Add(why.Code()),
+        };
+        _harness.World.Commits.Set(State(met: true));
+        await _harness.Ui.RunAsync(panel.RefreshAsync);
+        await _harness.Ui.RunAsync(panel.RefreshAsync);
+        _harness.Ui.Post(panel.HoldDrafts);
+        _harness.Ui.Post(() => panel.SetShown(true, open: true));
+        _harness.Ui.Post(() =>
+        {
+            panel.Message = "M";
+            panel.Message = "Mi";
+            panel.Message = "Mine";
+        });
+        await _harness.Ui.RunAsync(panel.RefreshAsync);
+        _harness.Ui.Post(panel.Withdraw);
+        _harness.Ui.Post(() => panel.SetShown(true, open: true));
+        await _harness.Ui.RunAsync(panel.RefreshAsync);
+        _harness.Ui.Post(() => panel.Message = string.Empty);
+        await _harness.Ui.RunAsync(panel.RefreshAsync);
+        await _harness.Ui.RunAsync(panel.RefreshAsync);
+
+        _harness.Ui.Run(() => told.ToList()).ShouldBe(["not_shown", "held", "typed", "no_changes", "typed", "already_asked"]);
+    }
+
     [Fact]
     public async Task A_message_typed_before_the_thread_works_again_is_kept()
     {
