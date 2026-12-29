@@ -1,0 +1,59 @@
+{
+ "frame": "Main, the Changes panel's header beside the thread (no frame: feature 0050, AC-6; DQ-541)",
+ "title": "The panel at 1440 by 900 with no workflow strip, so 46 higher than Main draws it: the view switch and the scope group at the frame's sizes, the scope group 10 before Whole window (30 by 30), which is 16 from the right edge",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "aside",
+   "label": "Changes",
+   "x": 1020,
+   "y": 102,
+   "w": 420,
+   "h": 798
+  },
+  {
+   "tag": "div",
+   "label": "Panel view",
+   "x": 1037,
+   "y": 114,
+   "w": 128.5,
+   "h": 27.5
+  },
+  {
+   "tag": "div",
+   "label": "Diff scope",
+   "x": 1210.5,
+   "y": 114,
+   "w": 173.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "This round",
+   "x": 1212.5,
+   "y": 116,
+   "w": 76.5,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Whole thread",
+   "x": 1290.5,
+   "y": 116,
+   "w": 91.5,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Whole window",
+   "x": 1394,
+   "y": 112.75,
+   "w": 30,
+   "h": 30
+  }
+ ]
+}
