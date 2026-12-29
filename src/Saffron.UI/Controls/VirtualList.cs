@@ -178,12 +178,12 @@ public sealed class VirtualList : ScrollView
     /// <summary>Raised on the UI thread when <see cref="IsCutAtRight"/> changed.</summary>
     public event Action? CutAtRightChanged;
 
-    /// <summary>How wide the canvas is: the rows' width or the list's, whichever is wider.</summary>
     /// <summary>The widest a row gets: a wider list has them in its middle, and still scrolls over all of itself. 0: as wide as the list.</summary>
     public double MostRowWidth { get; set; }
 
     private double RowWidth => MostRowWidth > 0 ? Math.Min(CanvasWidth, MostRowWidth) : CanvasWidth;
 
+    /// <summary>How wide the canvas is: the rows' width or the list's, whichever is wider.</summary>
     private double CanvasWidth => ScrollsSideways ? Math.Max(Width, ContentWidth) : Width;
 
     public IVirtualRowTemplate? RowTemplate { get; set; }
@@ -327,12 +327,15 @@ public sealed class VirtualList : ScrollView
         // the rows are seen through (feature 0033).
         double target = _layout.OffsetAfter(key, ScrollY, Viewport, FixedRowHeight > 0 ? FixedRowHeight : RowEstimate);
         _layout.UserScrolledTo(target, Viewport);
-        _landingsToEnd = key == ListKey.End && !_layout.StickToBottom ? LandingsToEnd : 0;
+        _landingsToEnd = key == ListKey.End && !_layout.StickToBottom && !IsAtEnd ? LandingsToEnd : 0;
         _restore = _layout.StickToBottom ? null : _landingsToEnd > 0 ? EndAnchor() : AnchorAtScroll(target);
         TellFollowing();
         PostScroll();
         return true;
     }
+
+    // There no scroll is asked for, so none lands: what waits for one would take the view along with the next rows (review of feature 0050, Major 1).
+    private bool IsAtEnd => Extent - Height - ScrollY <= ScrollTolerance;
 
     // The place whose view ends with the last row and the space under it.
     private RowAnchor? EndAnchor() => _layout.Count == 0 ? null : new RowAnchor(_layout.Count - 1, _layout.HeightOf(_layout.Count - 1) + BottomInset - Height);
@@ -375,7 +378,7 @@ public sealed class VirtualList : ScrollView
     /// <summary>Goes to the end again: rows came there after End was pressed.</summary>
     internal void SeekEnd()
     {
-        if (Height > 0 && _layout.Count > 0)
+        if (Height > 0 && _layout.Count > 0 && !IsAtEnd)
         {
             _landingsToEnd = LandingsToEnd;
             _restore = EndAnchor();
@@ -931,7 +934,7 @@ public sealed class VirtualList : ScrollView
         Refresh();
         if (seeksEnd)
         {
-            bool isThere = Extent - Height - ScrollY <= ScrollTolerance;
+            bool isThere = IsAtEnd;
             _landingsToEnd = isThere ? 0 : Math.Abs(Extent - extent) > ScrollTolerance ? LandingsToEnd : _landingsToEnd - 1;
             _restore = _landingsToEnd > 0 ? EndAnchor() : null;
         }

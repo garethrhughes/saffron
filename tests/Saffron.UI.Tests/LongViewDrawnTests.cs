@@ -292,6 +292,31 @@ public sealed class LongViewDrawnTests : IDisposable
         Top().ShouldBe((Path(0), 0));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task After_End_a_file_that_is_opened_stays_where_it_is_and_what_is_added_moves_nothing(int presses)
+    {
+        Lists(12);
+        await OpensAsync();
+        Do(() => Panel.Sections[11].ToggleCommand.Execute(null));
+        for (int press = 0; press < presses; press++)
+        {
+            Press(KeyboardStop.End).ShouldBeTrue();
+            await ReadAsync();
+        }
+
+        double header = TopOf(11);
+        double at = Of(() => _diff.ScrollY);
+        header.ShouldBeGreaterThan(300);
+
+        Do(() => Panel.Sections[11].ToggleCommand.Execute(null));
+        await ReadAsync();
+
+        (Of(() => _diff.ScrollY), TopOf(11)).ShouldBe((at, header));
+        _shown.Drawn.ShouldContain(Line(11, 1));
+    }
+
     [Fact]
     public async Task The_place_and_the_folds_are_the_same_in_the_whole_window_and_back()
     {

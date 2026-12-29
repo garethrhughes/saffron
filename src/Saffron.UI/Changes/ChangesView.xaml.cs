@@ -215,6 +215,9 @@ public sealed partial class ChangesView : ContentView
         _changes?.UserMoved();
     }
 
+    // After End the view goes on to the end as the last files are read, and no longer once the user does something else.
+    private void OnFolding() => _seeksEnd = false;
+
     private void OnDiffScrolled(double y)
     {
         _goesUp = y < _scrollY || (y == _scrollY && _goesUp);
@@ -500,6 +503,7 @@ public sealed partial class ChangesView : ContentView
             _changes.FilePressed -= OnFilePressed;
             _changes.DiffPressed -= OnDiffPressed;
             _changes.PlaceWanted -= GoToPlace;
+            _changes.Folding -= OnFolding;
             _changes.BodyChanging -= OnBodyChanging;
             _changes.BodyChanged -= OnBodyChanged;
         }
@@ -518,6 +522,7 @@ public sealed partial class ChangesView : ContentView
             _changes.FilePressed += OnFilePressed;
             _changes.DiffPressed += OnDiffPressed;
             _changes.PlaceWanted += GoToPlace;
+            _changes.Folding += OnFolding;
             _changes.BodyChanging += OnBodyChanging;
             _changes.BodyChanged += OnBodyChanged;
 

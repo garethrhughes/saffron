@@ -1640,9 +1640,6 @@ public static class Metrics
         public static readonly Thickness FilterFieldPadding = new(FilterFieldPaddingHorizontal, FilterFieldPaddingVertical);
     }
 
-    /// <summary>
-    /// The Changes panel beside a thread (docs/design/Main.dc.html lines 189 to 218; feature 0005, section 10.1).
-    /// </summary>
     /// <summary>The changes in the whole window beside the rail (feature 0050, AC-6; DQ-541; frame ChangesWindow).</summary>
     public static class ChangesWindow
     {
@@ -1701,6 +1698,9 @@ public static class Metrics
         public static readonly Thickness ShowItPadding = new(10, 5);
     }
 
+    /// <summary>
+    /// The Changes panel beside a thread (docs/design/Main.dc.html lines 189 to 218; feature 0005, section 10.1).
+    /// </summary>
     public static class DiffPanel
     {
         /// <summary>The panel's width, its 1px left border included (line 189: box-sizing border-box): the default.</summary>

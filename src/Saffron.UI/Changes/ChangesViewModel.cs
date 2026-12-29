@@ -82,6 +82,9 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
     /// <summary>The view is to go to <see cref="Place"/>: a file was pressed, or the changes were read again.</summary>
     public event Action? PlaceWanted;
 
+    /// <summary>The user is about to fold or open a file, which moves nothing they see but what is under it.</summary>
+    internal event Action? Folding;
+
     /// <summary>What stands under a file is about to change, and has: the view keeps what it shows where it is.</summary>
     internal event Action<DiffFileRow>? BodyChanging;
 
@@ -686,6 +689,7 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
             return;
         }
 
+        Folding?.Invoke();
         _folds[file.Path] = !file.IsFolded;
         if (ReferenceEquals(_readingFile, file))
         {
