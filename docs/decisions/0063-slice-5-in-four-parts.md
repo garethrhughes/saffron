@@ -91,6 +91,14 @@ the queue touch the engine's scheduling and the launch screen, not git.
     passes. The Feature cycle gains a final review after its decision records, so the reviewer is the last step to
     touch the tree. Accepted on record.
 
+## Amendment, 2026-12-29: a file can be left out of a commit
+
+Accepted by the owner (Gareth Hughes), 2026-12-29: "Yes to both" (DQ-551). Until now a commit took everything the thread changed. In the Commit panel each file has a tick, all on at first, and what isn't ticked stays changed in the folder.
+
+- With anything left out, no review covers the commit. Core refuses it with `ReviewRequired`, and only Commit without review goes on; it is recorded so.
+- What was left out is offered again in the next commit's list.
+- The ten criteria are infosec's, in [feature 0047](../features/0047-the-2026-12-27-design-answers.md), "Round I", DQ-551. Built with part 6 of [ADR 0088](0088-the-fixes-from-the-first-real-run-come-before-slice-8.md); not built yet.
+
 ## Consequences
 
 - 5a needs no network. It is useful the day it lands, because today Saffron's own work is committed by hand.

@@ -14,7 +14,8 @@
 3. **A link opens only on the user's press, and only after its whole real address was shown.** Only `http` and `https`. A reply is text
    from outside: its link text can lie, and its address can carry the user's data to a stranger
    (R-096, PIA [0008](../privacy/0008-links-in-replies.md)).
-4. **Nothing is fetched to draw a reply.** An image is shown as its text and address, as a link.
+4. **Nothing is fetched to draw a reply.** An image is shown as its text and address, as a link. **Amended 2026-12-29** (DQ-515; the owner, Gareth Hughes: "Yes to both"): the address stands after the link, in brackets, whole, and isn't pressed; only the words are.
+   For an image inside a link the brackets say whose address it is, "(image: https://…)", and the link's dialog still compares its site with the image's address and warns when they differ. Built with round I of [feature 0047](../features/0047-the-2026-12-27-design-answers.md); not built yet.
 5. **HTML is text.**
 
 ## Consequences
