@@ -21,7 +21,7 @@ no notification was shown. No log on that machine since 2026-12-14 has one that 
    | 3 A check that covers the project | commands for each project of a repository (issue #105); a missing tool version said plainly | to be written |
    | 4 Fewer wasted commands | one `/tmp` for a thread; the folder said when it changed; `git status` in a list; edits through the file tools | to be written |
    | 5 The approving agent | points 4 and 5; its answers in a list, in the thread | to be written |
-   | 6 Reviews that finish, and the hand-over | earlier findings to the reviewer; what is the user's asked of the user; findings as cards; a file left out of a commit; a fuller pull request text | to be written |
+   | 6 Reviews that finish, and the hand-over | earlier findings to the reviewer; what is the user's asked of the user; findings as cards; a file left out of a commit; a fuller pull request text; `main` brought into a thread's branch on the user's press (owner, 2026-12-29; its shape is still to be agreed) | to be written |
    | 7 While it works | a message without a pause; tokens in the thread | to be written |
 
 2. **A reminder.** When a thread has waited two minutes for the user, a notification is sent even while the window has the focus. "Needs you" is also sent when Saffron itself stops a thread (PIA 0006).

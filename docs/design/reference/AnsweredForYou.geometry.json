@@ -1,0 +1,363 @@
+{
+ "frame": "AnsweredForYou.dc.html",
+ "title": "Answered for you",
+ "viewport": {
+  "w": 1440,
+  "h": 1684
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "Answered for youA model that answers command app",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 61
+  },
+  {
+   "tag": "h1",
+   "label": "Answered for you",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 35
+  },
+  {
+   "tag": "section",
+   "label": "DQ-525 · DQ-526The permission chipOff, on, on an",
+   "x": 48,
+   "y": 129,
+   "w": 656,
+   "h": 240.5
+  },
+  {
+   "tag": "h2",
+   "label": "The permission chip",
+   "x": 157,
+   "y": 129,
+   "w": 133.5,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Ask before commands",
+   "x": 69,
+   "y": 202,
+   "w": 161.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Answered for you",
+   "x": 238.5,
+   "y": 202,
+   "w": 134,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Answered for you · not tested",
+   "x": 380.5,
+   "y": 202,
+   "w": 203.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Asks you · needs your yes",
+   "x": 69,
+   "y": 243,
+   "w": 197.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Asks you · model failed",
+   "x": 274.5,
+   "y": 243,
+   "w": 182.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Asks you · no model",
+   "x": 465,
+   "y": 243,
+   "w": 164.5,
+   "h": 27.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-527Its listBefore it is on, and after.Who ans",
+   "x": 48,
+   "y": 397.5,
+   "w": 656,
+   "h": 800.5
+  },
+  {
+   "tag": "h2",
+   "label": "Its list",
+   "x": 97.5,
+   "y": 397.5,
+   "w": 41.5,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "Ask me each time",
+   "x": 76,
+   "y": 502,
+   "w": 346,
+   "h": 36
+  },
+  {
+   "tag": "div",
+   "label": "Answer for mesonnet. Passed Saffron's test on 28",
+   "x": 76,
+   "y": 537.5,
+   "w": 346,
+   "h": 50
+  },
+  {
+   "tag": "div",
+   "label": "Ask me each time",
+   "x": 76,
+   "y": 915.5,
+   "w": 346,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "Answer for mesonnet. Passed Saffron's test on 28",
+   "x": 76,
+   "y": 948,
+   "w": 346,
+   "h": 50
+  },
+  {
+   "tag": "button",
+   "label": "What is sent, and what it can't do",
+   "x": 88,
+   "y": 1002.5,
+   "w": 195,
+   "h": 17.5
+  },
+  {
+   "tag": "button",
+   "label": "What it answered: 14",
+   "x": 88,
+   "y": 1029,
+   "w": 116,
+   "h": 17.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-528 · DQ-529The setting and the warningOn the",
+   "x": 48,
+   "y": 1226.5,
+   "w": 656,
+   "h": 393.5
+  },
+  {
+   "tag": "h2",
+   "label": "The setting and the warning",
+   "x": 157,
+   "y": 1226.5,
+   "w": 185.5,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "sonnet",
+   "x": 593.5,
+   "y": 1316.5,
+   "w": 74.5,
+   "h": 27.5
+  },
+  {
+   "tag": "div",
+   "label": "Let an untested model answer?",
+   "x": 69,
+   "y": 1375,
+   "w": 480,
+   "h": 188.5
+  },
+  {
+   "tag": "h3",
+   "label": "Let an untested model answer?",
+   "x": 90,
+   "y": 1394,
+   "w": 438,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 341.5,
+   "y": 1512,
+   "w": 68.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Use it anyway",
+   "x": 418,
+   "y": 1512,
+   "w": 110,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-531A command's rowBashnpm run builddeciding f",
+   "x": 736,
+   "y": 129,
+   "w": 656,
+   "h": 293
+  },
+  {
+   "tag": "h2",
+   "label": "A command's row",
+   "x": 785.5,
+   "y": 129,
+   "w": 117.5,
+   "h": 20.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-530 · DQ-532A card that comes to you all the ",
+   "x": 736,
+   "y": 450,
+   "w": 656,
+   "h": 713
+  },
+  {
+   "tag": "h2",
+   "label": "A card that comes to you all the same",
+   "x": 845,
+   "y": 450,
+   "w": 251.5,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Allow once",
+   "x": 772,
+   "y": 832.5,
+   "w": 92.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Deny",
+   "x": 872.5,
+   "y": 832.5,
+   "w": 57,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Allow once",
+   "x": 772,
+   "y": 1016.5,
+   "w": 92.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Deny",
+   "x": 872.5,
+   "y": 1016.5,
+   "w": 57,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-548What it answeredA view of the right panel,",
+   "x": 736,
+   "y": 1191.5,
+   "w": 656,
+   "h": 442
+  },
+  {
+   "tag": "h2",
+   "label": "What it answered",
+   "x": 785.5,
+   "y": 1191.5,
+   "w": 116.5,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "Panel",
+   "x": 770,
+   "y": 1275,
+   "w": 394,
+   "h": 29.5
+  },
+  {
+   "tag": "button",
+   "label": "Changes",
+   "x": 772,
+   "y": 1277,
+   "w": 69.5,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Events",
+   "x": 843.5,
+   "y": 1277,
+   "w": 58,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Answers",
+   "x": 903.5,
+   "y": 1277,
+   "w": 68,
+   "h": 25.5
+  },
+  {
+   "tag": "div",
+   "label": "Filter",
+   "x": 770,
+   "y": 1341.5,
+   "w": 394,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "All",
+   "x": 772,
+   "y": 1343.5,
+   "w": 32.5,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Refused",
+   "x": 806.5,
+   "y": 1343.5,
+   "w": 65,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Left to you",
+   "x": 873.5,
+   "y": 1343.5,
+   "w": 78.5,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Network",
+   "x": 954,
+   "y": 1343.5,
+   "w": 66.5,
+   "h": 23.5
+  }
+ ]
+}

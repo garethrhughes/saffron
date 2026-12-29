@@ -1,6 +1,6 @@
 # 0006 — Privacy impact assessment: Thread titles in notifications
 
-**Feature:** [0037](../features/0037-slice-5d-many-threads.md) · **Proposal:** none
+**Feature:** [0049](../features/0049-leave-it-and-come-back.md), [0037](../features/0037-slice-5d-many-threads.md) · **Proposal:** none
 **Date:** 2026-12-22
 **Author:** the main session, planning slice 5d
 **Screening answers that triggered it:** 1, 2, 3
@@ -14,6 +14,9 @@ said only that an agent was waiting, with nothing from the thread.
 because its next step can't start. None is sent for a thread that the user paused or stopped. The data, its readers and how long it stays are unchanged.
 Built 2026-12-29, as a commit by itself: `ThreadEngine.OweNotification`, held by `StoppedNotificationTests`. Gareth Hughes accepted it on 2026-12-29 ("Yes to all").
 
+**Addition, 2026-12-29 ([feature 0049](../features/0049-leave-it-and-come-back.md), AC-6):** the first notification isn't sent while the window has focus. After two minutes without an answer or a press, one reminder is sent even then. The data is the same.
+It can now also appear on a screen that is being shared or presented, on the lock screen, or on a paired phone while Saffron is in front. The switch turns it off. The reminder was accepted by the owner (Gareth Hughes), 2026-12-29 ("Yes to all"). Not built yet.
+
 ## Data
 
 Built 2026-12-22: `src/Saffron.Core/Threads/ThreadEngine.Notifications.cs` (what is sent, and when it goes),
@@ -22,7 +25,7 @@ risk left is [R-089](../risk-register.md), accepted by the owner, 2026-12-22.
 
 | Field / record | Class | Source | Purpose | Who can read it | Where stored (service, region) | Retention and how it is deleted | Protection |
 |---|---|---|---|---|---|---|---|
-| The thread's short title | confidential (derived from the task by the small model, PIA 0003) | `thread.title`, only when `title_source` is `named` | to say which thread | the user; anyone who can see the screen, the lock screen or the notification history; programs the desktop lets read notifications | the desktop's notification service, this machine | until Saffron withdraws it (answered, run again, opened, deleted, the switch turned off, or Saffron closing) or the user dismisses it; after a crash or a kill one can stay, as the desktop may not let a later run withdraw it; a history the desktop keeps is its own | at most 60 characters; never a first-line title, nor a model's answer that repeats it or any start of it; not sent while the window has focus; a setting turns it off |
+| The thread's short title | confidential (derived from the task by the small model, PIA 0003) | `thread.title`, only when `title_source` is `named` | to say which thread | the user; anyone who can see the screen, the lock screen or the notification history; programs the desktop lets read notifications | the desktop's notification service, this machine | until Saffron withdraws it (answered, run again, opened, deleted, the switch turned off, or Saffron closing) or the user dismisses it; after a crash or a kill one can stay, as the desktop may not let a later run withdraw it; a history the desktop keeps is its own | at most 60 characters; never a first-line title, nor a model's answer that repeats it or any start of it; not sent while the window has focus, but for one reminder after two minutes (addition of 2026-12-29); a setting turns it off |
 | The state, as one fixed sentence | internal | the engine | to say why | as above | as above | as above | no reason, step, agent or command is named |
 | The thread's id, as the action's target | internal | `thread.id` | to open the thread on a click | as above | as above | as above | opens a thread; a draft that showing it would send to the model waits until the user acts in the window; already sent today |
 | `thread.title_source` | internal | set when the title call names the thread | to keep first-line titles out | the user | `saffron.db`, this machine | goes with the thread's row | `first_line` for every existing thread |
