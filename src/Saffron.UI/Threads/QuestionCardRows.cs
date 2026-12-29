@@ -277,7 +277,7 @@ public sealed record CommandGroup(string Source, IReadOnlyList<CommandToAcceptRo
 public sealed class GateCardRow : QuestionCardRow
 {
     /// <param name="openPath">Opens a shown path in the file view (AC-7).</param>
-    public GateCardRow(GateCard card, Func<QuestionCardRow, string, Task> answer, IPressTiming presses, Action<string>? openPath = null, TimeProvider? time = null)
+    public GateCardRow(GateCard card, Func<QuestionCardRow, string, Task> answer, IPressTiming presses, Action<string, FileViewReason>? openPath = null, TimeProvider? time = null)
         : base(answer, presses, time)
     {
         Card = card;
@@ -295,7 +295,7 @@ public sealed class GateCardRow : QuestionCardRow
 
         bool isCheck = card.Kind == GateCardKind.CheckFailsBefore;
         LastLines = isCheck ? string.Join('\n', card.Shown.SelectMany(field => (string[])[.. field.Note is string note ? [note] : Array.Empty<string>(), .. field.Lines])) : string.Empty;
-        Fields = isCheck ? [] : [.. card.Shown.Select(field => new ReturnedFieldRow(field, openPath))];
+        Fields = isCheck ? [] : [.. card.Shown.Select(field => new ReturnedFieldRow(field, FileViewReason.ToJudge, openPath))];
         List<(string, string, QuestionButtonLook)> buttons = [];
         if (card.Answers.Contains(GateAnswers.Accept, StringComparer.Ordinal))
         {

@@ -252,6 +252,12 @@ public sealed partial class Gtk4Shell
                 WhenOpenThread(fileWorkspace, thread => WhenGateCard(thread, card => card.Fields.SelectMany(field => field.Links).First().OpenCommand.Execute(null)));
             }
 
+            // The report opened to be read (feature 0050, AC-11): drawn, or its source with why.
+            if (world is not null && options.FidelityFixture is Fixtures.FileViewFormatted or Fixtures.FileViewNotFormatted && shell.Workspace is { } reportWorkspace)
+            {
+                WhenOpenThread(reportWorkspace, thread => WhenStagesArrive(thread, () => thread.Strip.OpenReportCommand.Execute(null)));
+            }
+
             // Issues #83 and #84: the box the drive types in, and its text set from code when the drive asks.
             WatchMessageBox(shell, options.FidelityFixture);
             ShowTerminal(shell, world, options.FidelityFixture);

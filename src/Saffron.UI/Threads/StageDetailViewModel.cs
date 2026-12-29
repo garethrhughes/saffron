@@ -34,7 +34,7 @@ public sealed class GivenLine(string text, bool isDiffLine, int cutCharacters = 
 public sealed partial class StageDetailViewModel : ObservableObject, IDisposable
 {
     private readonly Func<ThreadItem, IEnumerable<TranscriptRow>> _rowsFor;
-    private readonly Action<string>? _openPath;
+    private readonly Action<string, FileViewReason>? _openPath;
     private readonly ItemRows _toolItems;
     private readonly ItemRows _conversationItems;
     private readonly JoinedRows _givenReading;
@@ -44,7 +44,7 @@ public sealed partial class StageDetailViewModel : ObservableObject, IDisposable
     /// <param name="openPath">Opens a Result path in the file view (AC-7).</param>
     /// <param name="placeFor">Makes a tab a place with a selection of its own (feature 0048, AC-19).</param>
     internal StageDetailViewModel(
-        StageDetail detail, Func<ThreadItem, IEnumerable<TranscriptRow>> rowsFor, Action<string>? openPath = null, Func<IVirtualListSource, SelectablePlace>? placeFor = null)
+        StageDetail detail, Func<ThreadItem, IEnumerable<TranscriptRow>> rowsFor, Action<string, FileViewReason>? openPath = null, Func<IVirtualListSource, SelectablePlace>? placeFor = null)
     {
         _givenReading = new JoinedRows(WordsRow.Only(GivenWords), GivenRows);
         if (placeFor is not null)
@@ -189,7 +189,7 @@ public sealed partial class StageDetailViewModel : ObservableObject, IDisposable
         Key = detail.Row.Key;
         StepText = StageSentences.StepLine(detail.Row);
         Name = detail.Row.Name;
-        Fields = detail.Result is { } result ? [.. result.Fields.Select(field => new ReturnedFieldRow(field, _openPath))] : [];
+        Fields = detail.Result is { } result ? ReturnedFieldRow.OfResult(result.Fields, _openPath) : [];
         ResultNote = Fields.Count > 0 ? null : StageSentences.ResultNote(detail.Row);
         // Feature 0022, AC-8: beside the fields there is no toggle back to them, so a string with line ends is drawn as its lines.
         Json = detail.Result is { } returned ? (returned.JsonLines.Length > 0 ? returned.JsonLines : returned.Json) : string.Empty;

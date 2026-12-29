@@ -205,7 +205,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _eventsFromMenu = new RelayCommand(EventsFromMenu);
         _stagesKeyCap = services.Keyboard.Describe(StagesChord);
         _stagesFromMenu = new RelayCommand(StagesFromMenu);
-        _files = new FileViewer(services, id, _filesStopped.Token);
+        _files = new FileViewer(services, id, IsOnWaitingCard, CopyText, _filesStopped.Token);
         ReplyLinkDialog links = new(services, CopyText);
         _openLink = links.CanOpen ? (link, text) => _ = links.OpenAsync(link, text) : null;
         Strip = new WorkflowStripViewModel(OpenStages, ShowConversation, _files.Open);
@@ -1355,6 +1355,17 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ShowsThread));
         OnPropertyChanged(nameof(ShowsTerminal));
         SayRequest();
+    }
+
+    /// <summary>
+    /// Whether a card that waits for an answer shows <paramref name="path"/> (feature 0050, AC-11a, 3). By the file's name alone: the card can say the path another way, and one file
+    /// too many opened on its source is a press away from the other.
+    /// </summary>
+    internal bool IsOnWaitingCard(string path)
+    {
+        string name = path.TrimEnd('/').Split('/')[^1];
+        IEnumerable<string> shown = [.. _approval is { } approval ? [ApprovalCardRow.ContentOf(approval.Card)] : Array.Empty<string>(), .. _question?.TextAt(double.PositiveInfinity).Parts.Select(static part => part.Text) ?? []];
+        return name.Length > 0 && shown.Any(text => text.Contains(name, StringComparison.OrdinalIgnoreCase));
     }
 
     private bool LeavePanelByKey() => IsWholeWindow && LeavePanel();
@@ -2547,7 +2558,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// keeps the ordinary gap from it. What an open block sits in isn't known yet: until it closes, any that is no item ends the list.
     /// </summary>
     /// <param name="block">What <paramref name="row"/> shows, or is about to; null while it is open.</param>
-    private static void Follow(AgentBlockRow? previous, AgentBlockRow row, TextBlock? block)
+    internal static void Follow(AgentBlockRow? previous, AgentBlockRow row, TextBlock? block)
     {
         if (previous?.Block is not { } before)
         {

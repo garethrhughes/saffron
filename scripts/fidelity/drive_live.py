@@ -1414,7 +1414,7 @@ FILE_VIEW_TEXT_MAX = 900 * 0.8 - 52 - 1 - 2
 FILE_VIEW_INSETS = 12 + 16
 FILE_VIEW_LINE = 22
 FILE_VIEW_OVERSCAN = 300
-FILE_VIEW_WIDTH = 720
+FILE_VIEW_WIDTH = 1440 * 0.8
 TOKENS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "design", "tokens.css")
 
 
@@ -1499,6 +1499,10 @@ def s4c_file_view(report, text):
     xinput.key("Return")
     shown = wait_for(lambda: has_label("Read-only") and has_label(report), 10)
     shot("s4c-file-view")
+    # The report opens drawn as a reply is (feature 0050, AC-11); what follows reads its lines, so its source is shown. The switch is the stop before Close, which has the keyboard.
+    xinput.key("Tab", modifiers=("Shift",))
+    xinput.key("Right")
+    shown = shown and wait_for(lambda: find("Show as: Source") is not None, 5)
     # Page Down moves the file, not the thread behind the dialog (re-review of stream D, 10). The view moves by its own
     # height, so the lines before and after share nothing to match a shift on; the definite sign is a line of the report
     # that had no row before and has one after (the list makes rows only for the lines in view). A report that fits in one

@@ -89,7 +89,7 @@ internal static class SaidRows
         ["search that found none"] = () => new StepHeaderRow(Search(0)),
         ["search that found no check"] = () => new StepHeaderRow(Search(1) with { Outcome = StepOutcome.Failed }),
         ["returned"] = () => new ReturnedRow(new ReturnedItem(1, Fields, "{\n  \"a\": 1\n}")),
-        ["returned that opens files"] = () => new ReturnedRow(new ReturnedItem(1, Fields, "{}"), openPath: _ => { }),
+        ["returned that opens files"] = () => new ReturnedRow(new ReturnedItem(1, Fields, "{}"), openPath: (_, _) => { }),
         ["returned as JSON"] = () =>
         {
             ReturnedRow row = new(new ReturnedItem(1, Fields, "{\n  \"a\": \"" + Long + Long + Long + Long + Long + Long + "\"\n}"));
@@ -138,7 +138,7 @@ internal static class SaidRows
 
     public static ApprovalCardRow Approval(ApprovalCard card) => new(card, (_, _) => Task.CompletedTask, new TestKeyboard());
 
-    public static GateCardRow Question(GateCard card, bool opens = false) => new(card, (_, _) => Task.CompletedTask, new TestKeyboard(), opens ? _ => { } : null);
+    public static GateCardRow Question(GateCard card, bool opens = false) => new(card, (_, _) => Task.CompletedTask, new TestKeyboard(), opens ? (_, _) => { } : null);
 
     public static RoundsCardRow Question(RoundsCard card) => new(card, (_, _) => Task.CompletedTask, new TestKeyboard(), takeOver: () => { });
 

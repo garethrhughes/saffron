@@ -9,12 +9,14 @@
   strip    the workflow strip's steps, sideways
   edge     the panel's edge: dragged, moved with the arrow keys, no further than 360 and what leaves the thread its width, and a double click back; none on a panel over the thread
   whole    the changes in the whole window and back: the button, its key and Escape; the same file, the same place, and the keyboard where it was
+  view     a file drawn as a reply is: the wheel, the switch by key and by press, each form at its own place, Tab to its links, and a link's question and back
   request  a request that waits, over the whole window: Return held on "Show it" goes to the thread and answers nothing
 What is looked at is where the items are, inside their list's box. Writes <out-dir>/drive.json and pictures; exits non-zero when a check fails.
 """
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 
@@ -333,6 +335,87 @@ def scenario_whole():
     check("with the keyboard where it was", wait_for(lambda: focused() == had, 3), (focused(), had))
     check("and the file chosen there", opened() == 39, opened())
     picture("back")
+
+
+def switch():
+    return next((name for name, _, _, _ in nodes() if name.startswith("Show as: ")), None)
+
+
+def go_round():
+    """What has the keyboard on the way round the dialog, once."""
+    seen = []
+    for _ in range(30):
+        xinput.key("Tab")
+        time.sleep(0.15)
+        name = focused()
+        if name in seen:
+            break
+        seen.append(name)
+    return seen
+
+
+def step_to(words, *held):
+    for _ in range(30):
+        if words in (focused() or ""):
+            return True
+        xinput.key("Tab", held)
+        time.sleep(0.15)
+    return False
+
+
+def inner(name):
+    """The middle of a picture, as bytes: the dialog's text without the switch, the ring or the edges."""
+    wide, high = int(WIDTH * 0.5), int(HEIGHT * 0.5)
+    return subprocess.run(["ffmpeg", "-loglevel", "error", "-i", os.path.join(OUT, name + ".png"), "-vf", f"crop={wide}:{high}:{(WIDTH - wide) // 2}:{(HEIGHT - high) // 2}",
+                           "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
+
+
+def same(first, second):
+    return inner(first) == inner(second)
+
+
+def scenario_view():
+    check("the report opens drawn", wait_for(lambda: switch() == "Show as: Formatted"), switch())
+    picture("drawn")
+    seen = go_round()
+    check("Tab goes round the switch, Close and the links in view", "Show as: Formatted" in seen and "Close" in seen and any("the adapter notes" in (name or "") for name in seen), seen)
+    check("Tab reaches a link", step_to("the adapter notes"), focused())
+    picture("link-focus")
+    xinput.key("Return")
+    check("Enter on it asks first", wait_for(lambda: box("Open in browser") is not None), focused())
+    picture("asks")
+    xinput.key("Escape")
+    check("Escape goes back to the file, drawn as it was", wait_for(lambda: switch() == "Show as: Formatted" and box("Open in browser") is None), switch())
+    wheel((WIDTH / 2, HEIGHT / 2), 60)
+    picture("drawn-end")
+    check("the wheel scrolls it", not same("drawn", "drawn-end"))
+    seen = go_round()
+    check("Tab reaches the links that are in view now", any("adapters" in (name or "") for name in seen), seen)
+    check("Shift and Tab go back to the switch", step_to("Show as: ", "Shift"), focused())
+    xinput.key("Right")
+    check("Right shows the source", wait_for(lambda: switch() == "Show as: Source"), switch())
+    time.sleep(0.5)
+    picture("source")
+    xinput.key("End")
+    time.sleep(0.5)
+    picture("source-end")
+    check("End goes to its end", not same("source", "source-end"))
+    view = (WIDTH * 0.1, HEIGHT * 0.1 + 54, WIDTH * 0.8, HEIGHT * 0.8 - 54)
+    ends = [at for name, _, at, _ in nodes() if name == "| registry.ts | none |"]
+    check("with its last line in view", any(inside(at, view) and at[1] + at[3] <= view[1] + view[3] for at in ends), ends)
+    xinput.key("Left")
+    time.sleep(0.5)
+    picture("drawn-again")
+    check("Left shows it drawn again, where it was", switch() == "Show as: Formatted" and same("drawn-end", "drawn-again"), switch())
+    named = next((at for name, _, at, _ in nodes() if name.startswith("Source")), None)
+    check("Source is there to press", named is not None)
+    xinput.click(*middle(named))
+    check("a press on it shows the source", wait_for(lambda: switch() == "Show as: Source"), switch())
+    time.sleep(0.5)
+    picture("source-again")
+    check("where that was", same("source-end", "source-again"))
+    xinput.key("Escape")
+    check("Escape closes the file", wait_for(lambda: switch() is None), switch())
 
 
 def scenario_request():

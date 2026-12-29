@@ -32,14 +32,14 @@ public sealed class FileViewTests : IDisposable
 
     private async Task<DialogRequest> OpenedAsync(string path)
     {
-        FileViewer viewer = new(_harness.Services, Id, CancellationToken.None);
-        viewer.Open(path);
+        FileViewer viewer = new(_harness.Services, Id, _ => false, copy: null, CancellationToken.None);
+        viewer.Open(path, FileViewReason.ToRead);
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
         return _harness.Ui.Run(() => _harness.Dialogs.Current!);
     }
 
     [Fact]
-    public async Task A_file_opens_in_a_720_wide_dialog_titled_with_its_path_in_mono()
+    public async Task A_file_opens_in_the_files_dialog_titled_with_its_path_in_mono()
     {
         Files.Set(Id, "docs/plan.md", new FileViewText("# Plan", IsMarkdown: true));
 
@@ -53,7 +53,7 @@ public sealed class FileViewTests : IDisposable
     [InlineData(false)]
     public async Task The_dialog_holds_the_files_text_read_only_the_same_way_markdown_or_not(bool markdown)
     {
-        // DQ-198: every file, Markdown or not, is its raw text in one look.
+        // DQ-198: every file, Markdown or not, has its raw text in one look; DQ-544 adds the drawn one beside it.
         Files.Set(Id, "notes", new FileViewText("line one\nline two", markdown));
 
         DialogRequest dialog = await OpenedAsync("notes");
@@ -243,8 +243,8 @@ public sealed class FileViewTests : IDisposable
             list.RowTemplate = new MeasuredLines();
             ((IView)host).Arrange(new Rect(0, 0, 1440, 900));
             LaidOut.Attach(list);
-            ((IView)list).Measure(720, list.HeightRequest);
-            ((IView)list).Arrange(new Rect(0, 0, 720, list.HeightRequest));
+            ((IView)list).Measure(Metrics.FileView.LeastWidth, list.HeightRequest);
+            ((IView)list).Arrange(new Rect(0, 0, Metrics.FileView.LeastWidth, list.HeightRequest));
             return (list.HeightRequest, list.Extent);
         });
 
@@ -264,11 +264,11 @@ public sealed class FileViewTests : IDisposable
     public async Task A_second_open_while_one_shows_is_ignored()
     {
         Files.Set(Id, "a.md", new FileViewText("a", IsMarkdown: true));
-        FileViewer viewer = new(_harness.Services, Id, CancellationToken.None);
-        viewer.Open("a.md");
+        FileViewer viewer = new(_harness.Services, Id, _ => false, copy: null, CancellationToken.None);
+        viewer.Open("a.md", FileViewReason.ToRead);
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
 
-        viewer.Open("b.md");
+        viewer.Open("b.md", FileViewReason.ToRead);
 
         Files.Reads.Select(read => read.Path).ShouldBe(["a.md"]);
     }
@@ -346,7 +346,7 @@ public sealed class FileViewTests : IDisposable
     [Fact]
     public void A_path_field_is_a_link_per_path()
     {
-        ReturnedFieldRow field = new(new ReturnedField("files", ReturnedValueKind.Paths, ["src/a.cs", "b.md"], PathLines: 2), _ => { });
+        ReturnedFieldRow field = new(new ReturnedField("files", ReturnedValueKind.Paths, ["src/a.cs", "b.md"], PathLines: 2), FileViewReason.ToRead, (_, _) => { });
 
         field.Links.Select(link => link.Path).ShouldBe(["src/a.cs", "b.md"]);
     }
@@ -354,7 +354,7 @@ public sealed class FileViewTests : IDisposable
     [Fact]
     public void Only_the_lines_core_marks_as_paths_are_links_not_the_count_line()
     {
-        ReturnedFieldRow field = new(new ReturnedField("files", ReturnedValueKind.Paths, ["src/a.cs", "And 10 more."], PathLines: 1), _ => { });
+        ReturnedFieldRow field = new(new ReturnedField("files", ReturnedValueKind.Paths, ["src/a.cs", "And 10 more."], PathLines: 1), FileViewReason.ToRead, (_, _) => { });
 
         field.Links.Select(link => link.Path).ShouldBe(["src/a.cs"]);
     }
@@ -362,7 +362,7 @@ public sealed class FileViewTests : IDisposable
     [Fact]
     public void A_link_is_named_for_its_path()
     {
-        ReturnedFieldRow field = new(new ReturnedField("files", ReturnedValueKind.Paths, ["src/a.cs"], PathLines: 1), _ => { });
+        ReturnedFieldRow field = new(new ReturnedField("files", ReturnedValueKind.Paths, ["src/a.cs"], PathLines: 1), FileViewReason.ToRead, (_, _) => { });
 
         field.Links.Single().AccessibleName.ShouldBe("src/a.cs");
     }
@@ -371,7 +371,7 @@ public sealed class FileViewTests : IDisposable
     public void Activating_a_link_opens_its_path()
     {
         List<string> opened = [];
-        ReturnedFieldRow field = new(new ReturnedField("files", ReturnedValueKind.Paths, ["src/a.cs", "b.md"], PathLines: 2), opened.Add);
+        ReturnedFieldRow field = new(new ReturnedField("files", ReturnedValueKind.Paths, ["src/a.cs", "b.md"], PathLines: 2), FileViewReason.ToRead, (path, _) => opened.Add(path));
 
         field.Links[1].OpenCommand.Execute(null);
 
@@ -384,7 +384,7 @@ public sealed class FileViewTests : IDisposable
     [InlineData(ReturnedValueKind.Value)]
     public void A_field_that_is_not_a_path_has_no_links(ReturnedValueKind kind)
     {
-        ReturnedFieldRow field = new(new ReturnedField("summary", kind, ["src/a.cs"], PathLines: 1), _ => { });
+        ReturnedFieldRow field = new(new ReturnedField("summary", kind, ["src/a.cs"], PathLines: 1), FileViewReason.ToRead, (_, _) => { });
 
         field.Links.ShouldBeEmpty();
     }
@@ -392,7 +392,7 @@ public sealed class FileViewTests : IDisposable
     [Fact]
     public void A_path_field_the_reply_left_out_has_no_links()
     {
-        ReturnedFieldRow field = new(new ReturnedField("files", ReturnedValueKind.Paths, [], IsReturned: false), _ => { });
+        ReturnedFieldRow field = new(new ReturnedField("files", ReturnedValueKind.Paths, [], IsReturned: false), FileViewReason.ToRead, (_, _) => { });
 
         field.Links.ShouldBeEmpty();
     }

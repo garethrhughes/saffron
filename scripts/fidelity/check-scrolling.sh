@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Every list that has more in it than fits, scrolled with a real wheel and real keys in the real window (feature 0050, AC-1 to AC-3): the Changes panel's
 # files, the side panel, the agents, a skill's files, the terminal's tabs and the workflow strip; and the panel's own room (AC-5, AC-6 and AC-6a): its edge, the whole
-# window, and a request that waits there. On the fakes, in the isolated session run-headless.sh starts.
+# window, and a request that waits there; and a file drawn as a reply is (AC-11). On the fakes, in the isolated session run-headless.sh starts.
 #
 #   scripts/fidelity/check-scrolling.sh <empty out-dir> [Debug]
 #
@@ -21,10 +21,11 @@ STATUS=0
 
 for SIZE in ${SIZES:-1440x900 960x640}; do
   mkdir -p "$OUT/$SIZE"
-  for SCENARIO in ${SCENARIOS:-files bar side agents skill tabs strip edge whole request}; do
+  for SCENARIO in ${SCENARIOS:-files bar side agents skill tabs strip edge whole request view}; do
     case "$SCENARIO" in
       agents|skill) FIXTURE=skills-more-than-fit ;;
       request) FIXTURE=changes-window ;;
+      view) FIXTURE=file-view-formatted ;;
       files|bar|side|tabs|strip|edge|whole) FIXTURE=changes-more-than-fits ;;
       *) fail "there is no scenario $SCENARIO" ;;
     esac

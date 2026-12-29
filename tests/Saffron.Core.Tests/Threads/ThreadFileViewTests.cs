@@ -153,7 +153,7 @@ public sealed class ThreadFileViewTests : IDisposable
         string path = Path.Combine(_working, "docs", "brief.md");
         FileViewWindows windows = new(AfterSize: () => File.AppendAllText(path, "More.\n"));
 
-        (await ReadAsync("docs/brief.md", windows)).ShouldBe(new FileViewText("In the thread.\nMore.\n", IsMarkdown: true));
+        (await ReadAsync("docs/brief.md", windows)).ShouldBeOfType<FileViewText>().ShouldSatisfyAllConditions(file => file.Text.ShouldBe("In the thread.\nMore.\n"), file => file.IsMarkdown.ShouldBeTrue());
     }
 
     [Fact]
@@ -186,7 +186,7 @@ public sealed class ThreadFileViewTests : IDisposable
         string linked = Path.Combine(_root, "linked-project");
         Directory.CreateSymbolicLink(linked, _working);
 
-        (await ReadAsync("docs/brief.md", windows: null, new FileViewRoot(linked))).ShouldBe(new FileViewText("In the thread.\n", IsMarkdown: true));
+        (await ReadAsync("docs/brief.md", windows: null, new FileViewRoot(linked))).ShouldBeOfType<FileViewText>().ShouldSatisfyAllConditions(file => file.Text.ShouldBe("In the thread.\n"), file => file.IsMarkdown.ShouldBeTrue());
     }
 
     [Fact]
@@ -195,5 +195,49 @@ public sealed class ThreadFileViewTests : IDisposable
         File.WriteAllBytes(Path.Combine(_working, "docs", "bom.txt"), [.. Encoding.UTF8.GetPreamble(), .. "Text.\n"u8.ToArray()]);
 
         (await ReadAsync("docs/bom.txt")).ShouldBe(new FileViewText("Text.\n", IsMarkdown: false));
+    }
+
+    [Fact]
+    public async Task A_markdown_file_comes_with_its_blocks_and_any_other_without()
+    {
+        // Feature 0050, AC-11: the engine parses it, with the replies' parser.
+        File.WriteAllText(Path.Combine(_working, "docs", "plan.md"), "# Plan\n\nText\u202E.\n");
+        File.WriteAllText(Path.Combine(_working, "docs", "plan.txt"), "# Plan\n");
+
+        FileViewText plan = (await ReadAsync("docs/plan.md")).ShouldBeOfType<FileViewText>();
+
+        plan.Blocks.Select(block => (block.Kind, block.Spans.Single().Text)).ShouldBe([(TextBlockKind.Heading, "Plan"), (TextBlockKind.Paragraph, "Text\uFFFD.")]);
+        (await ReadAsync("docs/plan.txt")).ShouldBeOfType<FileViewText>().Blocks.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("docs/plan.md", false)]
+    [InlineData("docs/my-agents.md", false)]
+    [InlineData("docs/AGENTS.md", true)]
+    [InlineData("docs/claude.md", true)]
+    [InlineData("docs/Skill.md", true)]
+    [InlineData(".saffron/agents/a.md", true)]
+    [InlineData(".Claude/rules/a.md", true)]
+    [InlineData("sub/.opencode/a.md", true)]
+    [InlineData(".agents/skills/x/notes.md", true)]
+    [InlineData("claude/a.md", false)]
+    [InlineData(".saffron.md", false)]
+    public async Task A_file_that_instructs_agents_says_so(string path, bool instructs)
+    {
+        // Feature 0050, AC-11a, 4.
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(_working, path))!);
+        File.WriteAllText(Path.Combine(_working, path), "text");
+
+        (await ReadAsync(path)).ShouldBeOfType<FileViewText>().InstructsAgents.ShouldBe(instructs);
+    }
+
+    [Fact]
+    public async Task It_is_told_from_where_the_file_really_is_not_from_the_path_that_was_asked_for()
+    {
+        Directory.CreateDirectory(Path.Combine(_working, ".claude"));
+        File.WriteAllText(Path.Combine(_working, ".claude", "rules.md"), "text");
+        File.CreateSymbolicLink(Path.Combine(_working, "docs", "notes.md"), Path.Combine(_working, ".claude", "rules.md"));
+
+        (await ReadAsync("docs/notes.md")).ShouldBeOfType<FileViewText>().InstructsAgents.ShouldBeTrue();
     }
 }

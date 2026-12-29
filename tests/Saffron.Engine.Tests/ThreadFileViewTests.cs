@@ -32,7 +32,7 @@ public sealed class ThreadFileViewTests : IAsyncDisposable
         (ThreadId thread, string folder) = await ThreadAsync();
         Write(Path.Combine(folder, "docs", "plan.md"), "# Plan\n\n" + Canary);
 
-        (await Files.ReadForViewAsync(thread, "docs/plan.md", Token)).ShouldBe(new FileViewText("# Plan\n\n" + Canary, IsMarkdown: true));
+        (await Files.ReadForViewAsync(thread, "docs/plan.md", Token)).ShouldBeOfType<FileViewText>().ShouldSatisfyAllConditions(file => file.Text.ShouldBe("# Plan\n\n" + Canary), file => file.IsMarkdown.ShouldBeTrue());
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public sealed class ThreadFileViewTests : IAsyncDisposable
         Write(Path.Combine(folder, "docs", "real.md"), Canary);
         File.CreateSymbolicLink(Path.Combine(folder, "plan.md"), Path.Combine(folder, "docs", "real.md"));
 
-        (await Files.ReadForViewAsync(thread, "plan.md", Token)).ShouldBe(new FileViewText(Canary, IsMarkdown: true));
+        (await Files.ReadForViewAsync(thread, "plan.md", Token)).ShouldBeOfType<FileViewText>().ShouldSatisfyAllConditions(file => file.Text.ShouldBe(Canary), file => file.IsMarkdown.ShouldBeTrue());
     }
 
     [Fact]
@@ -160,7 +160,7 @@ public sealed class ThreadFileViewTests : IAsyncDisposable
         string theirs = Path.Combine(_fixture.Paths.ReportDirectory(other.Value), "2026-12-14-12345678.md");
         Write(theirs, Canary);
 
-        (await Files.ReadForViewAsync(thread, report, Token)).ShouldBe(new FileViewText("# Report", IsMarkdown: true));
+        (await Files.ReadForViewAsync(thread, report, Token)).ShouldBeOfType<FileViewText>().ShouldSatisfyAllConditions(file => file.Text.ShouldBe("# Report"), file => file.IsMarkdown.ShouldBeTrue());
         (await Files.ReadForViewAsync(thread, theirs, Token)).ShouldBe(new FileViewRefused(FileViewRefusal.OutsideThread));
     }
 

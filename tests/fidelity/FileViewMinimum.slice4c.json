@@ -1,5 +1,5 @@
 {
-  "frame": "REGRESSION GUARD FileViewMinimum.reference.json (DQ-193's 720 width and 80% cap at 960 by 640; not a designer frame)",
+  "frame": "REGRESSION GUARD FileViewMinimum.reference.json (DQ-193's and DQ-543's 80% of the window at 960 by 640; not a designer frame)",
   "elements": [
     { "id": "div:dialog", "compare": ["x", "y", "w", "h"] },
     { "id": "div:file text", "compare": ["x", "y", "w", "h"] }

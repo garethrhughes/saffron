@@ -2257,7 +2257,7 @@ public static class Metrics
     }
 
     /// <summary>
-    /// The file view (WorkflowCards, "Opening a path a step returned"; DQ-193): 720 wide, at most 80% of the window high.
+    /// The file view (WorkflowCards, "Opening a path a step returned"; DQ-193, DQ-543): 80% of the window wide, 720 to 1200, and at most 80% of it high.
     /// Its header is the path in Geist Mono 13 at 500, "Read-only" 12 secondary and a 28 by 28 Close (a 13 px cross at
     /// stroke 2.2; its radius 6 is the Segment variant's), 10 apart, padded 12 by 16, over a 1 px border-color rule; the
     /// text below is padded 12 16 16 on term-bg, one row per line, and scrolls (DQ-198). A refusal is the 440 dialog with the path as its title
@@ -2265,8 +2265,22 @@ public static class Metrics
     /// </summary>
     public static class FileView
     {
-        public const double Width = 720;
+        /// <summary>The narrowest and the widest the dialog is, and its share of the window between them (feature 0050, AC-10; DQ-543).</summary>
+        public const double LeastWidth = 720;
+        public const double MostWidth = 1200;
+        public const double WidthShare = 0.8;
         public const double HeightShare = 0.8;
+
+        /// <summary>The widest a drawn file's text is, in the middle; its source takes the whole width (AC-11). A row has the transcript's space at its sides.</summary>
+        public const double FormattedWidth = 720;
+        public const double FormattedRowWidth = FormattedWidth + (2 * Transcript.PaddingHorizontal);
+        public const double FormattedBottom = Transcript.PaddingTop;
+
+        /// <summary>Round why a Markdown file is only its source, under the title.</summary>
+        public static readonly Thickness WhyMargin = new(HeaderPaddingHorizontal, 0, HeaderPaddingHorizontal, HeaderPaddingVertical);
+
+        /// <summary>The dialog's width: a window can be too narrow for the least of it.</summary>
+        public static double WidthIn(double windowWidth) => Math.Min(Math.Clamp(windowWidth * WidthShare, LeastWidth, MostWidth), Math.Max(0, windowWidth - (2 * Dialog.WindowMargin)));
         public const double HeaderGap = 10;
         public const double HeaderPaddingVertical = 12;
         public const double HeaderPaddingHorizontal = 16;
@@ -2292,7 +2306,8 @@ public static class Metrics
         public static double TextMaxHeight(double windowHeight) => Math.Max(0, (windowHeight * HeightShare) - HeaderHeight - Rule - (2 * Dialog.Border));
 
         /// <summary>The text's height: its lines' (with the insets), at most <see cref="TextMaxHeight"/>.</summary>
-        public static double TextHeight(double linesHeight, double windowHeight) => Math.Min(linesHeight, TextMaxHeight(windowHeight));
+        /// <param name="under">What stands between the title and the text.</param>
+        public static double TextHeight(double linesHeight, double windowHeight, double under = 0) => Math.Min(linesHeight, Math.Max(0, TextMaxHeight(windowHeight) - under));
     }
 
     /// <summary>A question with a text to read (feature 0045; TerminalMessages): the wide dialog, the text on term-bg as a link's address, at most fourteen lines high.</summary>

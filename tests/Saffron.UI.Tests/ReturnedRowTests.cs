@@ -162,7 +162,7 @@ public sealed class ReturnedRowTests : IDisposable
     [InlineData(ReturnedMeaning.Plain, StatusMarkKind.None, "Color.TextPrimary")]
     public void A_one_of_value_takes_its_meanings_mark_and_colour(ReturnedMeaning meaning, StatusMarkKind mark, string role)
     {
-        ReturnedFieldRow field = new(new ReturnedField("status", ReturnedValueKind.Status, ["changes_requested"], meaning));
+        ReturnedFieldRow field = new(new ReturnedField("status", ReturnedValueKind.Status, ["changes_requested"], meaning), FileViewReason.ToRead);
 
         (field.Mark, field.ColourRole).ShouldBe((mark, role));
     }

@@ -94,7 +94,7 @@ public sealed partial class StageRowEntry : StageListEntry
 /// </summary>
 /// <param name="openPath">Opens a Result path in the file view (AC-7); null where nothing opens one.</param>
 public sealed partial class StagesViewModel(
-    IThreadStages stages, IUiDispatcher ui, ThreadId thread, Func<ThreadItem, IEnumerable<TranscriptRow>> rowsFor, Action back, Action<string>? openPath = null)
+    IThreadStages stages, IUiDispatcher ui, ThreadId thread, Func<ThreadItem, IEnumerable<TranscriptRow>> rowsFor, Action back, Action<string, FileViewReason>? openPath = null)
     : ObservableObject, IDisposable
 {
     /// <summary>Makes a tab of the opened row a place whose text can be selected; set by the thread it is of.</summary>

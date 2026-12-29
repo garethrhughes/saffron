@@ -36,7 +36,7 @@ public sealed class StripPillViewModel(StripPill pill, bool hasRuleBefore, Actio
 /// <param name="openStages">Opens Stages at a row; null for the step the workflow is at.</param>
 /// <param name="showConversation">Back to the thread's conversation.</param>
 /// <param name="openReport">Opens the report's path in the file view (AC-7); null where nothing opens one.</param>
-public sealed partial class WorkflowStripViewModel(Action<string?> openStages, Action showConversation, Action<string>? openReport = null) : ObservableObject
+public sealed partial class WorkflowStripViewModel(Action<string?> openStages, Action showConversation, Action<string, FileViewReason>? openReport = null) : ObservableObject
 {
     private string? _reportPath;
 
@@ -104,7 +104,7 @@ public sealed partial class WorkflowStripViewModel(Action<string?> openStages, A
     {
         if (_reportPath is { } path)
         {
-            openReport?.Invoke(path);
+            openReport?.Invoke(path, FileViewReason.ToRead);
         }
     }
 

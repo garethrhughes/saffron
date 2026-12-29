@@ -247,7 +247,7 @@ public static class TextStyles
     /// <summary>The number in General's stepper (SettingsGeneral): Geist Mono 13.</summary>
     public const string StepperValue = "Text.StepperValue";
 
-    /// <summary>Every file in the file view, Markdown or not: the Agents screen's Markdown view, Geist Mono 12.5 at 1.7, wrapped (DQ-198).</summary>
+    /// <summary>A file in the file view, and a Markdown one as its source: the Agents screen's Markdown view, Geist Mono 12.5 at 1.7, wrapped (DQ-198).</summary>
     public const string FileViewText = "Text.FileViewText";
 
     /// <summary>Style keys for stock controls that carry text: a text-only button, the token field, the composer's input.</summary>

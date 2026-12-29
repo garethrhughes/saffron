@@ -1,0 +1,23 @@
+{
+  "frame": "REGRESSION GUARD FileViewFormatted.reference.json",
+  "elements": [
+    {
+      "id": "div:dialog",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "div:file formatted",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    }
+  ]
+}

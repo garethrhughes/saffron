@@ -47,7 +47,7 @@ public sealed record DialogButton(string Text, DialogButtonKind Kind, string? Hi
 
 /// <summary>
 /// The frames' widths: 440 (DQ-23 and the answers), 520 where three answers must fit on one row (DQ-50), 600 for the import
-/// (DQ-87), 720 for the file view (DQ-193), 600 for a link in a reply (feature 0041, provisional), 480 for the GitHub token and a worktree that stays (DQ-253, DQ-279), 460 for a commit without a review (DQ-203).
+/// (DQ-87), 80% of the window for the file view (DQ-543), 600 for a link in a reply (feature 0041, provisional), 480 for the GitHub token and a worktree that stays (DQ-253, DQ-279), 460 for a commit without a review (DQ-203).
 /// </summary>
 public enum DialogWidth
 {
@@ -84,7 +84,34 @@ public sealed record FileLine(string Text, int CutCharacters = 0)
 /// Every file, Markdown or not, is its raw text in the Agents screen's Markdown view look (Geist Mono 12.5 at 1.7 on
 /// term-bg), its lines wrapped.
 /// </summary>
-public sealed record DialogFile(IReadOnlyList<FileLine> Lines);
+public sealed record DialogFile(IReadOnlyList<FileLine> Lines)
+{
+    /// <summary>
+    /// A Markdown file as a reply's blocks (feature 0050, AC-11). With any, <see cref="DialogRequest.Check"/> is the switch at the right of the title: on, the file is drawn as a reply
+    /// is, its Text the words for that and its Detail the words for the source.
+    /// </summary>
+    public IReadOnlyList<Saffron.Contracts.Threads.TextBlock> Blocks { get; init; } = [];
+
+    /// <summary>Why a Markdown file has none: said under the title, and the switch is dimmed (AC-12).</summary>
+    public string? WhyNotFormatted { get; init; }
+
+    /// <summary>What a press on one of its links does; null: a link is its text and its address.</summary>
+    public Action<Saffron.Contracts.Threads.TextLink, string>? OpenLink { get; init; }
+
+    /// <summary>Where it is scrolled to, for a file that is shown again as it was left.</summary>
+    internal FilePlace Place { get; } = new();
+
+    /// <summary>Its name alone: a log must never hold a file.</summary>
+    public override string ToString() => nameof(DialogFile);
+}
+
+/// <summary>The first row of a file's view, and how far over its top the view begins, drawn and as its source. The dialog writes it as it goes.</summary>
+internal sealed class FilePlace
+{
+    public (int Row, double Over) Formatted { get; set; }
+
+    public (int Row, double Over) Source { get; set; }
+}
 
 /// <summary>A finding's mark: the ok tick, a cross for what is not brought, the info ring, the warn triangle (the only one in warn).</summary>
 public enum DialogFindingMark
@@ -341,6 +368,24 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
     // A pointer press that doesn't count is giving its button the keyboard: until the focus is back, that is no choice of the user's.
     private bool _focusGoesBack;
 
+    // Enter is for what has the keyboard in the text.
+    private bool _leavesEnter;
+
+    /// <summary>A link of the dialog's text has the keyboard (feature 0050): <see cref="FocusIndex"/> and its like say none of theirs has.</summary>
+    internal bool IsInText { get; private set; }
+
+    /// <summary>
+    /// Gives the keyboard to the next link of the text that is in view, or the one before (-1); from outside the text the first or the last of them. False when there is none that way. Set
+    /// by the host.
+    /// </summary>
+    internal Func<int, bool>? StepInText { get; set; }
+
+    /// <summary>A link of the text took the keyboard.</summary>
+    internal void TextFocusMoved()
+    {
+        (IsInText, FocusIndex, FocusedFinding, CheckFocused, FieldFocused) = (true, -1, -1, false, false);
+    }
+
     // Text of the dialog is being selected, or the menu of it is open: nothing but Cancel is answered (feature 0048, AC-22).
     private bool _isHeld;
 
@@ -450,11 +495,21 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
         }
     }
 
+    /// <summary>Turns it to <paramref name="on"/>: one of a switch's two words was pressed.</summary>
+    internal void TurnCheck(bool on)
+    {
+        if (Current?.Check is not null)
+        {
+            IsChecked = on;
+        }
+    }
+
     /// <summary>Keyboard focus moved to the checkbox by other means (a click).</summary>
     public void CheckFocusMoved()
     {
         if (Current?.Check is not null)
         {
+            IsInText = false;
             FocusIndex = -1;
             FocusedFinding = -1;
             FieldFocused = false;
@@ -515,6 +570,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
         _press = null;
         _focusGoesBack = false;
         _isHeld = false;
+        IsInText = false;
         OpenFindings = new HashSet<int>(Enumerable.Range(0, request.FindingRows.Count).Where(index => request.FindingRows[index].IsOpen));
         FocusedFinding = -1;
         CheckFocused = false;
@@ -531,6 +587,8 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
         _keys.Add(keyboard.Register(Escape, () => Take(() => Choose(request.CancelButton))));
         _keys.Add(keyboard.Register(Enter, () => Take(() =>
         {
+            // A link of the text that has the keyboard is pressed by it.
+            _leavesEnter = false;
             if (keyboard.IsRepeat)
             {
                 // Held since it was pressed for something else: it answers nothing, not even No (feature 0045).
@@ -542,7 +600,11 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
                 return;
             }
 
-            if (FieldFocused && request.Field is { } field)
+            if (IsInText)
+            {
+                _leavesEnter = true;
+            }
+            else if (FieldFocused && request.Field is { } field)
             {
                 PressByKey(field.SubmitButton);
             }
@@ -558,7 +620,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
             {
                 PressByKey(FocusIndex);
             }
-        })));
+        }) && !_leavesEnter));
 
         // Space turns the checkbox while it has the keyboard, and is left to the button or the field that has it. Held since it was typed somewhere else, it presses nothing.
         _keys.Add(keyboard.Register(Space, () =>
@@ -734,6 +796,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
 
         if (Current is { } request && index >= 0 && index < request.Buttons.Count)
         {
+            IsInText = false;
             FocusedFinding = -1;
             CheckFocused = false;
             FieldFocused = false;
@@ -764,7 +827,16 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
         if (HasTheKeyboard())
         {
             int count = Over(request) + request.Buttons.Count;
-            GoTo(request, (((Stop(request) + step) % count) + count) % count);
+            int to = IsInText ? step > 0 ? 0 : count - 1 : Stop(request) + step;
+            if ((IsInText || to < 0 || to >= count) && StepInText?.Invoke(step) == true)
+            {
+                TextFocusMoved();
+            }
+            else
+            {
+                GoTo(request, ((to % count) + count) % count);
+            }
+
             MovedByKey?.Invoke();
         }
     }
@@ -789,6 +861,14 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
         if (sideways && FieldFocused)
         {
             return false;
+        }
+
+        if (sideways && request.File is not null && (CheckFocused || IsInText))
+        {
+            // The switch of a file's view is two words side by side. In the text there is nothing beside a link.
+            IsChecked = CheckFocused ? arrow == KeyboardStop.Left : IsChecked;
+            MovedByKey?.Invoke();
+            return true;
         }
 
         (int stop, int over) = (Stop(request), Over(request));
@@ -821,6 +901,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
 
     private void GoTo(DialogRequest request, int stop)
     {
+        IsInText = false;
         int fields = request.Field is null ? 0 : 1;
         int findings = request.FindingRows.Count;
         int checks = request.Check is null ? 0 : 1;
