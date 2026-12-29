@@ -175,8 +175,7 @@ internal sealed partial class ThreadEngine : IUserPresence
             entry.Notification = null;
             if (entry.Wait is { ReminderId: null } wait)
             {
-                wait.Since = time.GetTimestamp();
-                wait.LookIn(ReminderAfter);
+                WaitAgain(wait);
             }
         }
 

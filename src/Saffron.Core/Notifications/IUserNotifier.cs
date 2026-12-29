@@ -25,7 +25,7 @@ public interface IUserNotifier
     /// The one reminder of a thread that still needs the user (feature 0049, AC-6): shown even while the window has the focus, unless a
     /// notification of the thread's is up already. Like any other it isn't shown once it, or a later one, was withdrawn.
     /// </summary>
-    /// <returns>False when one is up, so nothing was sent.</returns>
+    /// <returns>False when it was not shown for one of these. True also where nothing can be shown at all: asking again would change nothing.</returns>
     bool Remind(ThreadId thread, string notificationId, string? title);
 
     /// <summary>

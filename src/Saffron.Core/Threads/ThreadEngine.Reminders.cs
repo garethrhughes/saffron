@@ -78,7 +78,14 @@ internal sealed partial class ThreadEngine
         return wait;
     }
 
-    /// <summary>The thread no longer waits for what it waited for. Under its lock.</summary>
+    /// <summary>The user opened the thread and gave no answer: its two minutes begin again. Under its lock.</summary>
+    private void WaitAgain(UserWait wait)
+    {
+        wait.Since = time.GetTimestamp();
+        wait.LookIn(ReminderAfter);
+    }
+
+    /// <summary>The thread no longer waits for what it waited for: each change of its state ends or replaces the wait in the same hold of the lock. Under its lock.</summary>
     private static UserWait? EndWait(ThreadEntry entry)
     {
         UserWait? ended = entry.Wait;
@@ -112,10 +119,15 @@ internal sealed partial class ThreadEngine
                 return;
             }
 
-            // One of the thread's is up, so this was none. The wait goes on once the user has opened the thread, which takes that one down.
+            // It was not shown. With one of the thread's up the wait goes on once the user opens the thread, which takes that one down; opened
+            // since the look at it, it goes on from here, as the opening found a reminder on its way and left the wait alone.
             using (entry.Enter())
             {
                 wait.ReminderId = null;
+                if (entry.Wait == wait && entry.Notification != id)
+                {
+                    WaitAgain(wait);
+                }
             }
         }
         catch (Exception failure)
@@ -125,12 +137,15 @@ internal sealed partial class ThreadEngine
 #pragma warning restore CA1031
     }
 
-    /// <summary>The reminder to send now, or null. Everything it hangs on is read again here, under the thread's lock.</summary>
+    /// <summary>
+    /// The reminder to send now, or null. Everything it hangs on is read again here, under the thread's lock. A deleted thread can have a wait: an answer the
+    /// store refused after the deletion puts it back.
+    /// </summary>
     private (string Id, string? Title)? Reminder(ThreadEntry entry, UserWait wait)
     {
         using (entry.Enter())
         {
-            if (entry.Wait != wait || wait.ReminderId is not null || entry.Deleted || !lifecycle.IsReady || KindOf(entry) != NotificationKind.NeedsYou)
+            if (entry.Wait != wait || wait.ReminderId is not null || entry.Deleted || !lifecycle.IsReady)
             {
                 return null;
             }

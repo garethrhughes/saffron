@@ -129,14 +129,14 @@ public sealed partial class GioNotifications : IUserNotifier
 
         lock (_gate)
         {
-            if (_slots.IsUp(thread))
-            {
-                return false;
-            }
-
-            if (_closed || !_slots.TryPut(thread, notificationId, NotificationKind.NeedsYou))
+            if (_closed)
             {
                 return true;
+            }
+
+            if (_slots.IsUp(thread) || !_slots.TryPut(thread, notificationId, NotificationKind.NeedsYou))
+            {
+                return false;
             }
 
             Show(thread, NotificationKind.NeedsYou, title, applicationId);

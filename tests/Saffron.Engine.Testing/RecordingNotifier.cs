@@ -45,9 +45,19 @@ public sealed class RecordingNotifier : IUserNotifier
     /// <summary>Called as a reminder is asked for, before it is.</summary>
     public Action? BeforeRemind { get; set; }
 
+    /// <summary>Called once it is known whether the reminder is shown, before the engine is told.</summary>
+    public Action? AfterRemind { get; set; }
+
     public bool Remind(ThreadId thread, string notificationId, string? title)
     {
         BeforeRemind?.Invoke();
+        bool reminded = RemindNow(thread, notificationId, title);
+        AfterRemind?.Invoke();
+        return reminded;
+    }
+
+    private bool RemindNow(ThreadId thread, string notificationId, string? title)
+    {
         lock (_gate)
         {
             SentNotification notification = new(thread, notificationId, NotificationKind.NeedsYou, title);
@@ -59,7 +69,7 @@ public sealed class RecordingNotifier : IUserNotifier
                 _showing.Add(notification);
             }
 
-            return !isUp;
+            return shown;
         }
     }
 

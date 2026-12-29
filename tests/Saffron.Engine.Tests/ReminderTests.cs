@@ -1,4 +1,6 @@
 using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Providers;
+using Saffron.Contracts.Common;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Notifications;
@@ -94,6 +96,8 @@ public sealed class ReminderTests : IAsyncDisposable
         await SettledAsync();
         return result.ShouldBeOfType<ThreadStarted>().Id;
     }
+
+    private static bool IsDecision(WriteCommand command) => command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Decision);
 
     private static FakeTurn Reply() =>
         new FakeTurn().Session().Emit(new MessageStarted()).Emit(new MessageCompleted("Done.")).Emit(new OutputReturned(Built));
@@ -281,6 +285,7 @@ public sealed class ReminderTests : IAsyncDisposable
 
         Notifier.Reminders.ShouldHaveSingleItem().Shown.ShouldBeFalse();
         Notifier.Showing.ShouldBeEmpty();
+        _time.ArmedCount(wait => wait == Wait).ShouldBe(0, "nothing is left to look at the thread");
     }
 
     /// <summary>One the desktop shows already is enough. Opened and left without an answer, the thread waits its two minutes again.</summary>
@@ -292,7 +297,8 @@ public sealed class ReminderTests : IAsyncDisposable
         ThreadId thread = await AskingAsync();
         Notifier.Showing.Count.ShouldBe(1);
         _time.Advance(Wait);
-        (Notifier.Reminders.Count, Shown, Notifier.Showing.Count).ShouldBe((1, 0, 1));
+        _time.Advance(Wait);
+        (Notifier.Reminders.Count, Shown, Notifier.Showing.Count).ShouldBe((1, 0, 1), "asked for once, not every two minutes");
 
         await _fixture.Engine.Workspace.SelectAsync(new ThreadSelected(thread), Token);
         Notifier.Showing.ShouldBeEmpty();
@@ -302,6 +308,172 @@ public sealed class ReminderTests : IAsyncDisposable
         _time.Advance(Wait);
 
         Shown.ShouldBe(1);
+    }
+
+    /// <summary>With the focus in the window no notification was up, and the thread's own timer runs on from its request: opened, it waits two whole minutes again.</summary>
+    [Fact]
+    public async Task Opening_the_thread_begins_the_two_minutes_again()
+    {
+        await _fixture.StartAsync();
+        ThreadId thread = await AskingAsync();
+        _time.Advance(NotYet);
+        await _fixture.Engine.Workspace.SelectAsync(new ThreadSelected(thread), Token);
+        _time.Advance(NotYet);
+        Notifier.Reminders.ShouldBeEmpty();
+
+        _time.Advance(Wait - NotYet);
+
+        Shown.ShouldBe(1);
+    }
+
+    /// <summary>An answer the store refuses has the thread looked at anew at once: what is left counts from its opening.</summary>
+    [Fact]
+    public async Task An_answer_the_store_refused_leaves_the_two_minutes_from_the_threads_opening()
+    {
+        await _fixture.StartAsync();
+        ThreadId thread = await FlowAsync("gated", Reply().Emit(new TurnCompleted()));
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Gate is not null);
+        _time.Advance(NotYet);
+        await _fixture.Engine.Workspace.SelectAsync(new ThreadSelected(thread), Token);
+        _time.Advance(NotYet);
+        _store!.FailWrite = IsDecision;
+        (await Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.NotSaved);
+
+        _time.Advance(TimeSpan.Zero);
+        Notifier.Reminders.ShouldBeEmpty();
+
+        _time.Advance(Wait - NotYet);
+        Shown.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// The thread is opened as its reminder is asked for: one was up and the user took it down by that, or the reminder itself is overtaken. None was
+    /// shown, so the thread waits its two minutes again.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Opened_while_its_reminder_is_asked_for_the_thread_is_reminded_of_two_minutes_later(bool focused, bool after)
+    {
+        Notifier.Focused = focused;
+        await _fixture.StartAsync();
+        ThreadId thread = await AskingAsync();
+        void Open()
+        {
+            (Notifier.BeforeRemind, Notifier.AfterRemind) = (null, null);
+            Task.Run(() => _fixture.Engine.Workspace.SelectAsync(new ThreadSelected(thread), CancellationToken.None)).Wait(Patience.Limit).ShouldBeTrue();
+        }
+
+        Notifier.BeforeRemind = after ? null : Open;
+        Notifier.AfterRemind = after ? Open : null;
+        _time.Advance(Wait);
+        Shown.ShouldBe(0);
+        Notifier.Showing.ShouldBeEmpty();
+
+        _time.Advance(NotYet);
+        Shown.ShouldBe(0);
+        _time.Advance(Wait - NotYet);
+        Shown.ShouldBe(1);
+    }
+
+    /// <summary>The first request is answered and the next one asked as the first one's time is up: the next has two minutes of its own.</summary>
+    [Fact]
+    public async Task The_next_request_is_not_reminded_of_by_the_time_of_the_one_before()
+    {
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Ask(FakeAsk.Command("c1", "ls")).Ask(FakeAsk.Command("c2", "pwd")).Emit(new TurnCompleted()));
+        ThreadId thread = await _fixture.StartThreadAsync();
+        await SettledAsync();
+        _fixture.Signals.BeforeReminder = () =>
+        {
+            _fixture.Signals.BeforeReminder = null;
+            Task.Run(async () =>
+            {
+                await AnswerAsync(thread);
+                await SettledAsync();
+            }).Wait(Patience.Limit).ShouldBeTrue();
+        };
+
+        _time.Advance(Wait);
+        Notifier.Reminders.ShouldBeEmpty();
+
+        _time.Advance(Wait);
+        Shown.ShouldBe(1);
+    }
+
+    /// <summary>A thread deleted while its answer is being stored, which the store then refuses: what the answer changed is put back, and the thread is gone all the same.</summary>
+    [Fact]
+    public async Task A_refused_answer_of_a_thread_deleted_meanwhile_brings_no_reminder()
+    {
+        await _fixture.StartAsync();
+        ThreadId thread = await FlowAsync("gated", Reply().Emit(new TurnCompleted()));
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Gate is not null);
+        TaskCompletionSource storing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource refused = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _store!.HoldWrite = command =>
+        {
+            if (!IsDecision(command))
+            {
+                return null;
+            }
+
+            storing.TrySetResult();
+            return refused.Task;
+        };
+        Task<SendBlock> answer = Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Accept), Token);
+        await storing.Task.WaitAsync(Patience.Limit, Token);
+        await Threads.DeleteAsync(thread, Token);
+
+        refused.SetException(new StoreWriteException("The test refused this write."));
+        (await answer).ShouldBe(SendBlock.NotSaved);
+        _time.Advance(Wait);
+
+        Notifier.Reminders.ShouldBeEmpty();
+    }
+
+    /// <summary>A message to a thread that Saffron itself stopped, which can't be handed to the store: the thread still needs the user.</summary>
+    [Fact]
+    public async Task A_message_that_was_not_saved_leaves_the_wait_of_a_thread_saffron_stopped()
+    {
+        await _fixture.StartAsync();
+        ThreadId thread = await FlowAsync("flow", Reply()
+            .Host((_, _) => _fixture.Secrets.DeleteAsync(_fixture.Provider.CredentialKind.Key, Saffron.Core.Secrets.SecretPrompt.Never, CancellationToken.None))
+            .Emit(new TurnCompleted()));
+        await _fixture.Engine.Providers.SaveCredentialAsync(new ProviderId("fake"), "fake-token", new SecretText(EngineFixture.SeededToken), Token);
+        _store!.BeforeWrite = command =>
+        {
+            if (command.Ops.OfType<UpdateThreadState>().Any(op => op.State == ThreadState.Working))
+            {
+                _store.BeforeWrite = null;
+                throw new StoreWriteException("The test refused this write.");
+            }
+        };
+        (await Threads.SendAsync(thread, "Go on", Token)).ShouldBe(SendBlock.NotSaved);
+
+        _time.Advance(Wait);
+
+        Notifier.Reminders.ShouldHaveSingleItem().Notification.Thread.ShouldBe(thread);
+    }
+
+    /// <summary>The only request, which the store refused: its card never came, and the agent works on.</summary>
+    [Fact]
+    public async Task A_request_the_store_refused_is_not_reminded_of_while_the_agent_works_on()
+    {
+        await _fixture.StartAsync();
+        TurnGate gate = new();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Host(async (host, cancellationToken) =>
+            await Should.ThrowAsync<StoreWriteException>(async () => await host.RequestPermissionAsync(FakeAsk.Command("c1", "ls").Request, cancellationToken))).Wait(gate).Emit(new TurnCompleted()));
+        _store!.FailWrite = command => command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Request);
+        await _fixture.StartThreadAsync();
+        await gate.Reached.WaitAsync(Patience.Limit, Token);
+
+        _time.Advance(Wait);
+
+        Notifier.Reminders.ShouldBeEmpty();
+        gate.Release();
     }
 
     [Fact]
@@ -384,15 +556,14 @@ public sealed class ReminderTests : IAsyncDisposable
         ThreadId thread = await FlowAsync("gated", Reply().Emit(new TurnCompleted()));
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(seen => seen.Gate is not null);
-        Func<WriteCommand, bool> decisions = command => command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Decision);
-        _store!.FailWrite = decisions;
+        _store!.FailWrite = IsDecision;
         (await Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.NotSaved);
 
         _time.Advance(Wait);
         Shown.ShouldBe(1);
 
         // Refused again once it was reminded of: that was its one.
-        _store.FailWrite = decisions;
+        _store.FailWrite = IsDecision;
         (await Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.NotSaved);
         _time.Advance(Wait);
         Notifier.Reminders.Count.ShouldBe(1);

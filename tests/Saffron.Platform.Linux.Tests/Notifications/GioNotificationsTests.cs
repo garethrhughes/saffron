@@ -274,7 +274,7 @@ public sealed class GioNotificationsTests
             notifications.Withdraw(Thread, "request-2");
         }
 
-        notifications.Remind(Thread, "request-2", title: null);
+        notifications.Remind(Thread, "request-2", title: null).ShouldBe(how == "closed", "one that was taken down on its way can be asked for again later");
 
         _gio.Sent.ShouldBeEmpty();
         _log.Lines.ShouldBeEmpty();
