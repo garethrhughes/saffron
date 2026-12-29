@@ -18,7 +18,7 @@ A desktop app for running coding agents and multi-step workflows against your pr
 
 ## Build and run
 
-Needs the .NET SDK that `global.json` pins (11.0.100). On Linux also GTK 4.14 or later, and no `maui` workload; on Windows and macOS the `maui` workload.
+Needs the .NET SDK that `global.json` pins (11.0.101). On Linux also GTK 4.14 or later, and no `maui` workload; on Windows and macOS the `maui` workload.
 
 ```bash
 dotnet restore Saffron.slnx --locked-mode
@@ -27,7 +27,7 @@ dotnet test --solution Saffron.slnx --no-build
 dotnet src/Saffron.App.Linux/bin/Debug/net11.0/Saffron.dll   # Linux; add --theme light or --theme flexoki-dark
 ```
 
-The Windows and Mac Catalyst head (`src/Saffron.App`) has not been built yet. The checks CI runs, and how to run them locally, are in `docs/ci.md`.
+The Windows and Mac Catalyst head (`src/Saffron.App`) builds and opens on a Mac with Apple silicon (build `Saffron.Desktop.slnf` there); it can't run a turn or a command yet (proposal 0005). The checks CI runs, and how to run them locally, are in `docs/ci.md`.
 
 ## Where things are
 
