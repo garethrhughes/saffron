@@ -7,10 +7,10 @@ namespace Saffron.Core.Projects;
 internal sealed record PartCandidate(string Folder, IReadOnlyList<string> Markers, bool HasPythonTests);
 
 /// <summary>
-/// The folders that may be parts, taken from a project's file names (feature 0051, AC-1 to AC-3). Pure: no file is read. Saffron
+/// The folders that may be parts, and those too far down, taken from a project's file names (feature 0051, AC-1 to AC-3). Pure: no file is read. Saffron
 /// filters the names itself, in one pass; no pattern goes to git.
 /// </summary>
-internal sealed record PartCandidates(IReadOnlyList<PartCandidate> Folders, int TooDeep, int Skipped)
+internal sealed record PartCandidates(IReadOnlyList<PartCandidate> Folders, IReadOnlyList<PartCandidate> TooDeep, int Skipped)
 {
     /// <summary>Skipped, and what they hold is not counted: made by a tool, or somebody else's.</summary>
     private static readonly HashSet<string> NeverLookedAt = new(StringComparer.Ordinal) { "node_modules", "bin", "obj", "dist", "venv" };
@@ -28,7 +28,7 @@ internal sealed record PartCandidates(IReadOnlyList<PartCandidate> Folders, int 
     public static PartCandidates Of(IEnumerable<string> paths, CancellationToken cancellationToken)
     {
         SortedDictionary<string, Found> folders = new(StringComparer.Ordinal);
-        HashSet<string> tooDeep = new(StringComparer.Ordinal);
+        SortedDictionary<string, Found> tooDeep = new(StringComparer.Ordinal);
         HashSet<string> skipped = new(StringComparer.Ordinal);
         foreach (string path in paths)
         {
@@ -59,13 +59,11 @@ internal sealed record PartCandidates(IReadOnlyList<PartCandidate> Folders, int 
 
             switch (PlaceOf(folder))
             {
-                case Place.Looked when folder.Count(character => character == '/') >= ProjectPartFinder.MostFoldersDeep:
-                    tooDeep.Add(folder);
-                    break;
                 case Place.Looked:
-                    if (!folders.TryGetValue(folder, out Found? found))
+                    SortedDictionary<string, Found> into = folder.Count(character => character == '/') >= ProjectPartFinder.MostFoldersDeep ? tooDeep : folders;
+                    if (!into.TryGetValue(folder, out Found? found))
                     {
-                        folders.Add(folder, found = new Found());
+                        into.Add(folder, found = new Found());
                     }
 
                     if (pythonTest)
@@ -86,7 +84,9 @@ internal sealed record PartCandidates(IReadOnlyList<PartCandidate> Folders, int 
             }
         }
 
-        return new PartCandidates([.. folders.Select(folder => new PartCandidate(folder.Key, folder.Value.Markers, folder.Value.HasPythonTests))], tooDeep.Count, skipped.Count);
+        return new PartCandidates(Candidates(folders), Candidates(tooDeep), skipped.Count);
+
+        static PartCandidate[] Candidates(SortedDictionary<string, Found> found) => [.. found.Select(folder => new PartCandidate(folder.Key, folder.Value.Markers, folder.Value.HasPythonTests))];
     }
 
     private static bool IsPythonTest(string name) => name.StartsWith("test_", StringComparison.Ordinal) && name.EndsWith(".py", StringComparison.Ordinal);

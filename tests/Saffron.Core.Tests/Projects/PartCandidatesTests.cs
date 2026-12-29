@@ -47,7 +47,7 @@ public sealed class PartCandidatesTests
     {
         PartCandidates found = Of("a/b/c/d/package.json", "a/b/c/d/e/package.json", "a/b/c/d/e/Cargo.toml", "a/b/c/d/e/f/package.json");
 
-        (found.Folders.ShouldHaveSingleItem().Folder, found.TooDeep).ShouldBe(("a/b/c/d", 2));
+        (found.Folders.ShouldHaveSingleItem().Folder, found.TooDeep.Count).ShouldBe(("a/b/c/d", 2));
     }
 
     [Fact]

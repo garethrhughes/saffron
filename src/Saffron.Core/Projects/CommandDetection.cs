@@ -25,6 +25,7 @@ public static partial class CommandDetection
     public const string Check = "check";
 
     private const string Join = " && ";
+    private const string Make = "make";
     private const string NpmPlaceholderTest = "echo \"Error: no test specified\" && exit 1";
     private const string TestingPlatform = "Microsoft.Testing.Platform";
     private const int MaxSolutionNameLength = 255;
@@ -253,6 +254,36 @@ public static partial class CommandDetection
                 kinds.Add(kind);
             }
         }
+    }
+
+    /// <summary>
+    /// What the check runs its tests with (feature 0051, AC-4): its test stage's tool, or <c>make</c> for a check of the repository's own; null with
+    /// no check. A tool that is in the check for another stage tests nothing.
+    /// </summary>
+    internal static string? TestToolOf(CommandDetectionResult detected) =>
+        detected.Commands.FirstOrDefault(command => command.Name == Check) is not { } check ? null
+        : check.Toolchain == Make ? Make
+        : detected.Commands.FirstOrDefault(command => command.Name == Test)?.Toolchain;
+
+    /// <summary>Whether that tool is pytest, which looks for tests below its own folder too.</summary>
+    internal static bool TestsWithPytest(CommandDetectionResult detected) => TestToolOf(detected) is "uv" or "python";
+
+    /// <summary>The names of the marker files that give no command, each kind looked at by itself; a folder's <c>tests/</c> is none of theirs.</summary>
+    internal static HashSet<string> GivingNoCommand(MarkerFiles markers)
+    {
+        MarkerFiles files = new(markers.Files, hasPythonTests: false, markers.Overflowed);
+        return [.. files.AtRoot.Select(file => file.Path).Where(name => RowOf(name).Count == 0)];
+
+        Dictionary<string, DetectedCommand> RowOf(string name) => name switch
+        {
+            "package.json" => NodeRow(files),
+            "Cargo.toml" => CargoRow(files),
+            "go.mod" => GoRow(files),
+            "pytest.ini" => PythonRow(files),
+            _ when PytestConfigs.Contains(name) => PythonRow(files),
+            _ when MakefileNames.Contains(name) => MakeRow(files),
+            _ => DotnetRow(files),
+        };
     }
 
     private static List<MarkerFile> SolutionsOf(MarkerFiles markers) =>
@@ -531,12 +562,12 @@ public static partial class CommandDetection
         Dictionary<string, DetectedCommand> row = new(StringComparer.Ordinal);
         if (targets.Contains(Test))
         {
-            row[Test] = new(Test, "make test", "make");
+            row[Test] = new(Test, "make test", Make);
         }
 
         if (targets.Contains(Check))
         {
-            row[Check] = new(Check, "make check", "make");
+            row[Check] = new(Check, "make check", Make);
         }
 
         return row;

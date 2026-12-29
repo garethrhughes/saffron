@@ -96,15 +96,7 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
             (Naming naming, string of) = NamedAbove(candidate, workspaces, PythonAbove(candidate.Folder, parts));
             if (naming != Naming.None)
             {
-                if (naming == Naming.NotKnown && members.Count < MostMembersKept)
-                {
-                    members.Add(new PartMember(candidate.Folder, of));
-                }
-                else if (naming == Naming.NotKnown)
-                {
-                    more++;
-                }
-
+                AddMember(candidate, naming, of);
                 continue;
             }
 
@@ -134,6 +126,14 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
                 continue;
             }
 
+            (naming, of) = NamedAbove(candidate, workspaces, PythonAbove(candidate.Folder, parts), CommandDetection.GivingNoCommand(markers));
+            if (naming != Naming.None)
+            {
+                // Named by a marker, and the markers nobody names give no command.
+                AddMember(candidate, naming, of);
+                continue;
+            }
+
             string kind = CommandDetection.KindOf(markers);
             if (kind.Length == 0)
             {
@@ -147,7 +147,29 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
             workspaces.Add(candidate.Folder, new PartWorkspace(candidate.Folder, markers, detected, own));
         }
 
-        return new FoundParts(top, parts, new ProjectPartsLook(PartsLookState.Whole, over, candidates.TooDeep, candidates.Skipped, listed.NotText) { Members = members, MoreMembers = more, NotThere = notThere });
+        int tooDeep = 0;
+        foreach (PartCandidate candidate in candidates.TooDeep)
+        {
+            // One that a part above builds and tests isn't left out. Past the cap they are only counted.
+            cancellationToken.ThrowIfCancellationRequested();
+            bool pythonAbove = PythonAbove(candidate.Folder, parts);
+            bool isTested = ++looked <= MostCandidates && (candidate.Markers.Count == 0 ? pythonAbove : NamedAbove(candidate, workspaces, pythonAbove).Naming == Naming.Known);
+            tooDeep += isTested ? 0 : 1;
+        }
+
+        return new FoundParts(top, parts, new ProjectPartsLook(PartsLookState.Whole, over, tooDeep, candidates.Skipped, listed.NotText) { Members = members, MoreMembers = more, NotThere = notThere });
+
+        void AddMember(PartCandidate candidate, Naming naming, string of)
+        {
+            if (naming == Naming.NotKnown && members.Count < MostMembersKept)
+            {
+                members.Add(new PartMember(candidate.Folder, of));
+            }
+            else if (naming == Naming.NotKnown)
+            {
+                more++;
+            }
+        }
 
         void AddPastCap(PartCandidate candidate)
         {
@@ -160,12 +182,12 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
     }
 
     /// <summary>What the nearest part above that names the folder says of it: the most any says, since one that runs its tests is enough.</summary>
-    private static (Naming Naming, string Of) NamedAbove(PartCandidate candidate, Dictionary<string, PartWorkspace> workspaces, bool pythonAbove)
+    private static (Naming Naming, string Of) NamedAbove(PartCandidate candidate, Dictionary<string, PartWorkspace> workspaces, bool pythonAbove, HashSet<string>? noCommand = null)
     {
         (Naming Naming, string Of) best = (Naming.None, string.Empty);
         for (string? above = Above(candidate.Folder); above is not null; above = Above(above))
         {
-            if (workspaces.TryGetValue(above, out PartWorkspace? workspace) && workspace.Names(candidate, pythonAbove) is Naming naming && naming > best.Naming)
+            if (workspaces.TryGetValue(above, out PartWorkspace? workspace) && workspace.Names(candidate, pythonAbove, noCommand) is Naming naming && naming > best.Naming)
             {
                 best = (naming, above);
             }
@@ -176,8 +198,9 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
 
     private static string? Above(string folder) => folder.Length == 0 ? null : folder.LastIndexOf('/') is int slash && slash > 0 ? folder[..slash] : string.Empty;
 
+    /// <summary>Whether a part above runs its tests with pytest, which looks below its own folder: a Python project whose check tests with something else doesn't.</summary>
     private static bool PythonAbove(string folder, List<FoundPart> parts) =>
-        parts.Exists(part => part.Kind.Split(PartKinds.Separator).Contains(PartKinds.Python) && (part.Folder.Length == 0 || folder.StartsWith(part.Folder + "/", StringComparison.Ordinal)));
+        parts.Exists(part => CommandDetection.TestsWithPytest(part.Detected) && (part.Folder.Length == 0 || folder.StartsWith(part.Folder + "/", StringComparison.Ordinal)));
 
     /// <summary>What a folder that is not looked into is likely to be, by its files' names.</summary>
     private static string KindByName(PartCandidate candidate)

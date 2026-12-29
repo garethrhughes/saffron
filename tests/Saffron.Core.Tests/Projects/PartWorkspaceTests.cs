@@ -65,6 +65,7 @@ public sealed class PartWorkspaceTests
         workspace.Names(new PartCandidate("src/Other", ["Other.csproj"], false)).ShouldBe(Naming.None);
         workspace.Names(new PartCandidate("src/App", ["App.csproj", "Extra.csproj"], false)).ShouldBe(Naming.None);
         workspace.Names(new PartCandidate("src/App", ["App.csproj", "Makefile"], false)).ShouldBe(Naming.None);
+        workspace.Names(new PartCandidate("src/App", ["A.csproj", "App.csproj"], false)).ShouldBe(Naming.None, "the least any marker is named, whichever comes first");
     }
 
     [Fact]
@@ -141,6 +142,14 @@ public sealed class PartWorkspaceTests
             [("package.json", """{ "scripts": { "test": "x", "build": "x" } }"""), ("Cargo.toml", null)], new WorkspaceFiles(null, "[workspace]\nmembers = [\"crates/*\"]\n", null));
 
         workspace.Names(new PartCandidate("crates/a", ["Cargo.toml"], false)).ShouldBe(Naming.None);
+    }
+
+    [Fact]
+    public void A_toolchain_the_check_above_only_builds_with_is_not_known_to_cover_the_folder()
+    {
+        PartWorkspace workspace = Workspace([("package.json", """{ "scripts": { "test": "x" } }"""), ("Cargo.toml", null)], new WorkspaceFiles(null, "[workspace]\nmembers = [\"crates/*\"]\n", null));
+
+        workspace.Names(new PartCandidate("crates/a", ["Cargo.toml"], false)).ShouldBe(Naming.NotKnown);
     }
 
     [Fact]

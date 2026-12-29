@@ -20,7 +20,7 @@ internal sealed record WorkspaceFiles(string? PnpmWorkspace, string? CargoManife
 
 /// <summary>
 /// Which folders below a part are left to it (feature 0051, AC-4; ADR 0089, point 4): only one its workspace, chosen solution or
-/// <c>go.work</c> names, and only when its check runs that toolchain. A text that can't be read as expected names nothing, so the
+/// <c>go.work</c> names, and only when its check runs that toolchain; it is known to be tested only when the check runs its tests with it. A text that can't be read as expected names nothing, so the
 /// folder is a part of its own. Every list is read by one forward pass; a pattern is matched without backtracking.
 /// </summary>
 internal sealed class PartWorkspace
@@ -32,6 +32,7 @@ internal sealed class PartWorkspace
 
     private readonly string _folder;
     private readonly HashSet<string> _toolchains;
+    private readonly string? _testTool;
     private readonly Dictionary<string, bool> _solutionProjects = new(StringComparer.Ordinal);
     private readonly List<string> _nodePatterns = [];
     private readonly List<string> _cargoMembers = [];
@@ -46,6 +47,7 @@ internal sealed class PartWorkspace
         _folder = folder;
         DetectedCommand? check = detected.Commands.FirstOrDefault(command => command.Name == CommandDetection.Check);
         _toolchains = [.. check?.Toolchain.Split('+') ?? []];
+        _testTool = CommandDetection.TestToolOf(detected);
         if (check is null)
         {
             return;
@@ -77,7 +79,8 @@ internal sealed class PartWorkspace
     /// folder with a project nobody names is a part. A Makefile or a Python project is never named by the folder above.
     /// </summary>
     /// <param name="pythonAbove">A Python part above runs the folder's <c>tests/</c>: its pytest looks below its own folder. Without one nothing does, so they make the folder a part.</param>
-    public Naming Names(PartCandidate candidate, bool pythonAbove = false)
+    /// <param name="noCommand">The folder's markers that give no command, once its files were read. One makes no part of a folder another marker of which is named, but the folder isn't known to be covered.</param>
+    public Naming Names(PartCandidate candidate, bool pythonAbove = false, IReadOnlySet<string>? noCommand = null)
     {
         if (candidate.HasPythonTests && !pythonAbove)
         {
@@ -99,6 +102,12 @@ internal sealed class PartWorkspace
                 // A solution, a Makefile, a Python project's file.
                 _ => Naming.None,
             };
+            if (named == Naming.None && noCommand?.Contains(marker) == true)
+            {
+                least = least == Naming.None ? least : Naming.NotKnown;
+                continue;
+            }
+
             any = true;
             least = named < least ? named : least;
         }
@@ -119,19 +128,19 @@ internal sealed class PartWorkspace
         return RunsMake;
     }
 
-    /// <summary>A check of the repository's own: it may run anything, and Saffron can't tell what.</summary>
-    private bool RunsMake => _toolchains.Contains("make");
+    /// <summary>A check or tests of the repository's own Makefile: it may run anything, and Saffron can't tell what.</summary>
+    private bool RunsMake => _testTool == "make";
 
     private Naming Dotnet(string project) =>
         !Runs("dotnet") || !_solutionProjects.TryGetValue(project, out bool tested) ? Naming.None
-        : tested && !RunsMake ? Naming.Known
+        : tested && _testTool == "dotnet" ? Naming.Known
         : Naming.NotKnown;
 
     private Naming Node(string below) => Runs(NodeTools) && Matches(_nodePatterns, below) ? Naming.NotKnown : Naming.None;
 
     private Naming Cargo(string below) =>
         !Runs("cargo") || !Matches(_cargoMembers, below) || Matches(_cargoExcluded, below) ? Naming.None
-        : _cargoTestsMembers && !RunsMake ? Naming.Known
+        : _cargoTestsMembers && _testTool == "cargo" ? Naming.Known
         : Naming.NotKnown;
 
     private Naming Go(string below) => Runs("go") && _goModules.Contains(below) ? Naming.NotKnown : Naming.None;

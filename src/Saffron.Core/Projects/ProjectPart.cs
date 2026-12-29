@@ -73,7 +73,7 @@ public enum PartsLookState
 
 /// <summary>How the parts were found and what was not looked at (AC-3, AC-4): counts, and the folders not known to be covered.</summary>
 /// <param name="Over">Folders with project files past a cap.</param>
-/// <param name="TooDeep">Folders with project files below <see cref="ProjectPartFinder.MostFoldersDeep"/> folders.</param>
+/// <param name="TooDeep">Folders with project files below <see cref="ProjectPartFinder.MostFoldersDeep"/> folders, but for those a part above builds and tests.</param>
 /// <param name="Skipped">Folders with project files in a folder Saffron skips, that the last commit holds (AC-2).</param>
 /// <param name="NotText">Names that aren't valid UTF-8.</param>
 public sealed record ProjectPartsLook(PartsLookState State, int Over = 0, int TooDeep = 0, int Skipped = 0, int NotText = 0)

@@ -112,9 +112,88 @@ public sealed class ProjectPartFinderTests : IDisposable
     public async Task A_solutions_project_whose_python_tests_a_project_above_runs_is_no_part()
     {
         string repository = Repository(
-            ("App.slnx", "<Solution><Project Path=\"svc/svc.Tests.csproj\" /></Solution>"), ("pytest.ini", "[pytest]\n"), ("svc/svc.Tests.csproj", "<Project />"), ("svc/tests/test_a.py", "x"));
+            ("App.slnx", "<Solution><Project Path=\"py/svc/svc.Tests.csproj\" /></Solution>"), ("py/pytest.ini", "[pytest]\n"), ("py/svc/svc.Tests.csproj", "<Project />"), ("py/svc/tests/test_a.py", "x"));
 
-        (await (await DetectorAsync()).DetectAsync(repository, Token)).Parts.Select(part => part.Folder).ShouldBe([""]);
+        (await (await DetectorAsync()).DetectAsync(repository, Token)).Parts.Select(part => part.Folder).ShouldBe(["", "py"]);
+    }
+
+    /// <summary>AC-4: what a check runs tests with is its test stage's tool, not every tool in it.</summary>
+    [Fact]
+    public async Task A_cargo_workspace_that_the_check_above_builds_and_does_not_test_is_said()
+    {
+        string repository = Repository(("package.json", Node), ("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n"), ("crates/a/Cargo.toml", "[package]\nname = \"a\"\n"));
+
+        ProjectCommandDetection found = await (await DetectorAsync()).DetectAsync(repository, Token);
+
+        found.Commands.Single(command => command.Name == "check").Line.ShouldBe("npm install --no-package-lock && cargo build && npm test");
+        (found.Parts.Single().Folder, found.Look.Members.ShouldHaveSingleItem()).ShouldBe(("", new PartMember("crates/a", "")));
+    }
+
+    [Fact]
+    public async Task Python_tests_below_a_top_folder_with_pytest_settings_whose_check_runs_dotnet_test_are_a_part()
+    {
+        string repository = Repository(
+            ("App.slnx", "<Solution><Project Path=\"App.Tests/App.Tests.csproj\" /></Solution>"), ("App.Tests/App.Tests.csproj", "<Project />"), ("pytest.ini", "[pytest]\n"), ("svc/tests/test_a.py", "x"));
+
+        ProjectCommandDetection found = await (await DetectorAsync()).DetectAsync(repository, Token);
+
+        found.Commands.Where(command => command.Name == "check").Select(command => (command.Folder, command.Line)).ShouldBe([("", "dotnet build App.slnx && dotnet test App.slnx"), ("svc", "python -m pytest")]);
+    }
+
+    [Theory]
+    [InlineData("svc/Makefile", "html:\n\tx\n", false)]
+    [InlineData("svc/pyproject.toml", "[build]\n", false)]
+    [InlineData("svc/Extra.csproj", "<Project />", false)]
+    [InlineData("svc/Makefile", "test:\n\tx\n", true)]
+    [InlineData("svc/pyproject.toml", "[tool.pytest]\n", true)]
+    [InlineData("svc/go.mod", "module x", true)]
+    public async Task A_marker_that_gives_no_command_makes_no_part_of_a_folder_another_marker_of_which_is_named_above(string path, string text, bool isPart)
+    {
+        string repository = Repository(
+            ("App.slnx", "<Solution><Project Path=\"svc/svc.csproj\" /><Project Path=\"App.Tests/App.Tests.csproj\" /></Solution>"), ("svc/svc.csproj", "<Project />"), ("App.Tests/App.Tests.csproj", "<Project />"), (path, text));
+
+        ProjectCommandDetection found = await (await DetectorAsync()).DetectAsync(repository, Token);
+
+        found.Parts.Select(part => part.Folder).ShouldBe(isPart ? ["", "svc"] : [""]);
+        found.Look.Members.ShouldBe(isPart ? [] : [new PartMember("svc", "")]);
+    }
+
+    [Fact]
+    public async Task A_project_too_far_down_that_the_solution_above_builds_and_tests_is_not_counted()
+    {
+        string repository = Repository(
+            ("App.slnx", "<Solution><Project Path=\"a/b/c/d/e/App.Tests.csproj\" /></Solution>"), ("a/b/c/d/e/App.Tests.csproj", "<Project />"), ("a/b/c/d/f/Other.csproj", "<Project />"));
+
+        (await (await DetectorAsync()).DetectAsync(repository, Token)).Look.TooDeep.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Of_the_members_and_the_folders_past_a_cap_the_first_are_kept_by_name_and_the_rest_counted()
+    {
+        string repository = Repository(
+            [("package.json", """{ "scripts": { "test": "x" }, "workspaces": ["packages/*"] }"""),
+             .. Enumerable.Range(100, ProjectPartFinder.MostMembersKept + 3).Select(number => ($"packages/p{number}/package.json", Node)),
+             .. Enumerable.Range(100, ProjectPartFinder.MostParts - 1 + ProjectPartFinder.MostPastCapKept + 2).Select(number => ($"web{number}/package.json", Node))]);
+
+        ProjectCommandDetection found = await (await DetectorAsync()).DetectAsync(repository, Token);
+
+        (found.Look.Members.Count, found.Look.MoreMembers, found.Look.Members[^1].Folder).ShouldBe((64, 3, "packages/p163"));
+        (found.Parts.Count(part => part.PastCap), found.Look.Over, found.Parts[^1].Folder).ShouldBe((32, 34, "web146"));
+    }
+
+    [Fact]
+    public async Task Past_the_most_folders_that_are_looked_into_the_rest_are_only_counted()
+    {
+        string folder = _sandbox.Combine("plain");
+        Write(folder, "package.json", """{ "scripts": { "test": "x" }, "workspaces": ["packages/*"] }""");
+        foreach (int number in Enumerable.Range(10_000, ProjectPartFinder.MostCandidates + 2))
+        {
+            Write(folder, $"packages/p{number}/package.json", "{}");
+        }
+
+        ProjectCommandDetection found = await (await DetectorAsync()).DetectAsync(folder, Token);
+
+        (found.Look.Over, found.Look.Members.Count + found.Look.MoreMembers).ShouldBe((2, ProjectPartFinder.MostCandidates));
     }
 
     /// <summary>Infosec L-3: a project the last commit holds is never dropped with nothing said.</summary>

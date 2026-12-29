@@ -746,6 +746,16 @@ public sealed class CommandDetectionTests
     }
 
     [Fact]
+    public void A_part_that_moves_to_another_folder_changes_the_projects_fingerprint()
+    {
+        // Its files are the same, so only the folder says that its commands start elsewhere now.
+        string there = CommandDetection.Fingerprint("top", [("web", "same")]);
+
+        CommandDetection.Fingerprint("top", [("site", "same")]).ShouldNotBe(there);
+        CommandDetection.Fingerprint("top", [("web", "same")]).ShouldBe(there);
+    }
+
+    [Fact]
     public void The_fingerprint_changes_when_python_tests_appear()
     {
         CommandDetection.Fingerprint(FilesWithPythonTests(true)).ShouldNotBe(CommandDetection.Fingerprint(MarkerFiles.Empty));
