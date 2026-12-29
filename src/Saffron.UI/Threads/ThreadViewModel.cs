@@ -330,9 +330,6 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     // View the whole diff was chosen: the Changes view shows the diff until the header's Commit is pressed again.
     private bool _wholeDiff;
 
-    // The thread was seen working and is now Done: when its commit is offered, the panel opens on it (AC-3).
-    private bool _openCommitWhenOffered;
-
     private bool _inView = true;
 
     // Feature 0035, AC-1: the thread is held at a workflow's publish step, as its header last said.
@@ -1084,18 +1081,29 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(ChangesButtonText));
         OnPropertyChanged(nameof(ChangesButtonName));
-        if (_openCommitWhenOffered && (Commit.HasChanges || Commit.IsPublishStop))
+        FollowChangesPanel();
+        HeaderTextChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// The thread was seen to reach Done or a publish stop, and its commit has been read since: the panel opens on what there is to commit or
+    /// publish (AC-3). Decided once, from what was read: the offer may have been there already, for a report, and then says nothing of what
+    /// the end added (feature 0049, AC-15).
+    /// </summary>
+    private void OpenCommitIfAny()
+    {
+        if (!Commit.HasChanges && !Commit.IsPublishStop)
         {
-            _openCommitWhenOffered = false;
-            _wholeDiff = false;
-            if (_isShown && !(HasRequestToSee && PanelOverlays))
-            {
-                Open(ThreadPanelView.Changes, PanelFocusReturn.ChangesButton);
-            }
+            return;
+        }
+
+        _wholeDiff = false;
+        if (_isShown && !(HasRequestToSee && PanelOverlays))
+        {
+            Open(ThreadPanelView.Changes, PanelFocusReturn.ChangesButton);
         }
 
         FollowChangesPanel();
-        HeaderTextChanged?.Invoke();
     }
 
     /// <summary>The header's button changed its words: the view measures it again.</summary>
@@ -1868,7 +1876,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             // AC-3: a thread seen working that reaches Done opens on its commit, and (feature 0035, AC-1) one that reaches a
             // publish stop. A working thread offers none; any other state reads the commit again. A Scratchpad thread never
             // reads it (AC-9).
-            _openCommitWhenOffered = !first
+            bool opens = !first
                 && ((header.State == ThreadState.Done && before != ThreadState.Done) || (_heldAtPublish && !heldBefore));
             if (header.State is ThreadState.Working or ThreadState.Queued)
             {
@@ -1876,7 +1884,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             }
             else
             {
-                CommitRead = Commit.RefreshAsync();
+                CommitRead = Commit.RefreshAsync(opens ? OpenCommitIfAny : null);
             }
         }
     }

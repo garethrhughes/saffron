@@ -738,9 +738,10 @@ public sealed class CommitPanelTests : IDisposable
         await _harness.Ui.RunAsync(panel.RefreshAsync);
         _harness.Ui.Post(() => panel.Message = string.Empty);
         await _harness.Ui.RunAsync(panel.RefreshAsync);
-        await _harness.Ui.RunAsync(panel.RefreshAsync);
+        _harness.Ui.Post(() => panel.SetShown(false, open: false));
+        _harness.Ui.Run(() => panel.IsDrafting || panel.DraftLine == CommitSentences.Drafted).ShouldBeTrue();
 
-        _harness.Ui.Run(() => told.ToList()).ShouldBe(["not_shown", "held", "typed", "no_changes", "typed", "already_asked"]);
+        _harness.Ui.Run(() => told.ToList()).ShouldBe(["not_shown", "held", "typed", "no_changes", "typed"], "the draft that did start is not one held back");
     }
 
     [Fact]

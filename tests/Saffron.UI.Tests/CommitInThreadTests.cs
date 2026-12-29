@@ -70,6 +70,112 @@ public sealed class CommitInThreadTests
         harness.Ui.Run(() => (thread.IsChangesOpen, thread.ChangesButtonText)).ShouldBe((true, CommitSentences.Title));
     }
 
+    /// <summary>
+    /// The same with a workflow's report, which makes the panel "offered" while the thread still works (the review of feature 0049): what
+    /// the end adds changes no yes to a no, and the panel opens on it all the same, with a draft.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task With_a_report_there_already_the_end_of_the_thread_opens_its_commit(bool leftFromBefore, bool publishStop)
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.WsDone)!;
+        ThreadHeader done = world.Threads.HeaderOf(Fixtures.MainThread)!;
+        ThreadHeader ended = publishStop ? done with { State = ThreadState.NeedsYou, Reason = ThreadStateReason.HeldPublish, PublishStep = "publish" } : done;
+        CommitState state = await world.Commits.ReadStateAsync(Fixtures.MainThread, TestContext.Current.CancellationToken);
+        world.Commits.Set(publishStop ? state with { Files = [], PublishStep = "publish" } : state);
+        world.Threads.AddThread(done with { State = ThreadState.Working }, [], new ComposerState(SendBlock.None, []));
+        StagesView report = StagesView.None with { ReportPath = "/data/reports/0123/report.md" };
+        if (leftFromBefore)
+        {
+            world.Stages.Publish(Fixtures.MainThread, report);
+        }
+
+        using Harness harness = new(world);
+        using ThreadViewModel thread = Shown(harness);
+        await harness.Ui.Until(() => thread.State == ThreadState.Working);
+        if (!leftFromBefore)
+        {
+            world.Stages.Publish(Fixtures.MainThread, report);
+        }
+
+        await harness.Ui.Until(() => thread.Commit.HasReport);
+        harness.Ui.Run(() => (thread.IsPanelOpen, thread.ChangesButtonText)).ShouldBe((false, CommitSentences.Title));
+
+        world.Threads.Publish(Fixtures.MainThread, new HeaderChanged(ended));
+        await harness.Ui.Until(() => thread.State == ended.State);
+        await harness.Ui.RunAsync(() => thread.CommitRead);
+
+        harness.Ui.Run(() => (thread.ShowsCommit, thread.Commit.IsDrafting || thread.Commit.DraftLine == CommitSentences.Drafted)).ShouldBe((true, !publishStop));
+    }
+
+    /// <summary>The same with the panel open on the whole diff, seen while the thread still worked: the end goes to the commit.</summary>
+    [Fact]
+    public async Task The_end_of_the_thread_goes_from_the_whole_diff_to_its_commit_with_a_report_there_already()
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.WsDone)!;
+        ThreadHeader done = world.Threads.HeaderOf(Fixtures.MainThread)!;
+        world.Threads.AddThread(done with { State = ThreadState.Working }, [], new ComposerState(SendBlock.None, []));
+        world.Stages.Publish(Fixtures.MainThread, StagesView.None with { ReportPath = "/data/reports/0123/report.md" });
+        using Harness harness = new(world);
+        using ThreadViewModel thread = Shown(harness, new ChangesPanelState { IsOpen = true });
+        await harness.Ui.Until(() => thread.State == ThreadState.Working && thread.ShowsCommit);
+        harness.Ui.Post(() => thread.Commit.ViewWholeDiffCommand.Execute(null));
+
+        world.Threads.Publish(Fixtures.MainThread, new HeaderChanged(done));
+        await harness.Ui.Until(() => thread.State == ThreadState.Done);
+        await harness.Ui.RunAsync(() => thread.CommitRead);
+
+        harness.Ui.Run(() => (thread.ShowsCommit, thread.Commit.IsDrafting || thread.Commit.DraftLine == CommitSentences.Drafted)).ShouldBe((true, true));
+    }
+
+    /// <summary>A report that comes while the thread works, with nothing to commit: the header's button and the open panel take it at once.</summary>
+    [Fact]
+    public async Task A_report_that_comes_while_the_thread_works_is_shown_at_once()
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.WsDone)!;
+        world.Threads.AddThread(world.Threads.HeaderOf(Fixtures.MainThread)! with { State = ThreadState.Working }, [], new ComposerState(SendBlock.None, []));
+        using Harness harness = new(world);
+        using ThreadViewModel thread = Shown(harness, new ChangesPanelState { IsOpen = true });
+        await harness.Ui.Until(() => thread.State == ThreadState.Working && thread.Strip.HasArrived);
+        List<string?> changed = [];
+        harness.Ui.Post(() => thread.PropertyChanged += (_, change) => changed.Add(change.PropertyName));
+
+        world.Stages.Publish(Fixtures.MainThread, StagesView.None with { ReportPath = "/data/reports/0123/report.md" });
+        await harness.Ui.Until(() => thread.Commit.HasReport);
+
+        harness.Ui.Run(() => changed.ToList()).ShouldContain(nameof(ThreadViewModel.ChangesButtonText));
+        harness.Ui.Run(() => changed.ToList()).ShouldContain(nameof(ThreadViewModel.ShowsCommit));
+    }
+
+    /// <summary>A thread that ended with nothing to commit has had its look: what comes to be offered later opens nothing by itself.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_thread_that_ended_with_nothing_to_open_for_opens_no_panel_later(bool readFails)
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.WsDone)!;
+        ThreadHeader done = world.Threads.HeaderOf(Fixtures.MainThread)!;
+        CommitState state = await world.Commits.ReadStateAsync(Fixtures.MainThread, TestContext.Current.CancellationToken);
+        world.Commits.Set(state with { Files = [] });
+        world.Threads.AddThread(done with { State = ThreadState.Working }, [], new ComposerState(SendBlock.None, []));
+        using Harness harness = new(world);
+        using ThreadViewModel thread = Shown(harness);
+        await harness.Ui.Until(() => thread.State == ThreadState.Working);
+        world.Commits.ReadFailure = readFails ? new IOException("The fake was told to fail.") : null;
+        world.Threads.Publish(Fixtures.MainThread, new HeaderChanged(done));
+        await harness.Ui.Until(() => thread.State == ThreadState.Done);
+        await harness.Ui.RunAsync(() => thread.CommitRead);
+
+        world.Commits.ReadFailure = null;
+        world.Commits.Set(state);
+        await harness.Ui.RunAsync(thread.Commit.RefreshAsync);
+
+        harness.Ui.Run(() => (thread.Commit.HasChanges, thread.IsPanelOpen)).ShouldBe((true, false));
+    }
+
     /// <summary>Issue #65: the read after a run failed, so the panel has no commit to show; opening it reads again.</summary>
     [Fact]
     public async Task Opening_the_panel_reads_again_when_the_read_after_a_run_failed()

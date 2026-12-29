@@ -18,7 +18,7 @@ public sealed record CommitFileRow(string Mark, string Path, bool IsAdded)
 }
 
 /// <summary>Why no commit message is being drafted (feature 0049, AC-16): the whole set, as the log says it.</summary>
-public enum DraftHeldBack { NotShown, AwaitingRead, NoChanges, Typed, AlreadyAsked, Held }
+public enum DraftHeldBack { NotShown, AwaitingRead, NoChanges, Typed, Held }
 
 public static class DraftHeldBackCodes
 {
@@ -29,7 +29,6 @@ public static class DraftHeldBackCodes
         DraftHeldBack.AwaitingRead => "awaiting_read",
         DraftHeldBack.NoChanges => "no_changes",
         DraftHeldBack.Typed => "typed",
-        DraftHeldBack.AlreadyAsked => "already_asked",
         DraftHeldBack.Held => "held",
         _ => throw new ArgumentOutOfRangeException(nameof(why)),
     };
@@ -925,7 +924,13 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// Reads the thread's commit state again, off the UI thread. Nothing leaves the machine here: the draft is asked for only while
     /// the panel is shown (<see cref="SetShown"/>; reviewer, Major 1).
     /// </summary>
-    public async Task RefreshAsync()
+    public Task RefreshAsync() => RefreshAsync(applied: null);
+
+    /// <param name="applied">
+    /// Called on the UI thread once the panel has what this read says; never for one that failed, was overtaken by a newer one or began before
+    /// the thread last worked. Before a draft is started, so a panel that is opened for what was read asks for its draft at once.
+    /// </param>
+    internal async Task RefreshAsync(Action? applied)
     {
         if (_commits is null || _disposed)
         {
@@ -991,6 +996,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 FollowReadFailed();
                 NoteSwitchesSaved(state, mark);
                 Apply(WithNewer(state, mark));
+                applied?.Invoke();
             }
 
             if (!_ruleChanges.Since(mark.Rule))
@@ -1170,11 +1176,18 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (_draftAsked)
+        {
+            // This tree's draft was started: nothing is held back.
+            ShowsDraftOffer = false;
+            _heldBack = null;
+            return;
+        }
+
         DraftHeldBack? why = !_shown ? DraftHeldBack.NotShown
             : _awaitsRead ? DraftHeldBack.AwaitingRead
             : !HasChanges || _state?.Tree is null ? DraftHeldBack.NoChanges
             : _typed ? DraftHeldBack.Typed
-            : _draftAsked ? DraftHeldBack.AlreadyAsked
             : _draftsHeld ? DraftHeldBack.Held
             : null;
         ShowsDraftOffer = why == DraftHeldBack.Held;

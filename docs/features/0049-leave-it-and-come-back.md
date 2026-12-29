@@ -57,7 +57,7 @@ Agents are told that the list is "npm, NuGet, PyPI and Rust's crates unless they
 The message is drafted when the panel is shown. In a thread that was paused (a draft was made), sent on and finished without being left, no draft was started; leaving the thread and coming back started one.
 
 - **AC-15** That sequence is reproduced by a test first; then a draft is made at the end of the thread whenever the box holds nothing the user typed. The draft starts only while that thread's panel is shown, and still waits where it waits today (`_draftsHeld`: opened from a notification, until the user acts). A thread that ends in the background drafts nothing. Tested.
-- **AC-16** What the user typed is never replaced. A log line says when a draft is not started, with a code from a closed set (such as `not_shown`, `typed`, `held`, `no_changes`, `awaiting_read`, `already_asked`) and `threadId`, once for each change of reason and never for each key. Never the message, a file, a branch, a tree id or an exception's message.
+- **AC-16** What the user typed is never replaced. A log line says when a draft is not started, with a code from a closed set (such as `not_shown`, `typed`, `held`, `no_changes`, `awaiting_read`) and `threadId`, once for each change of reason and never for each key. Never the message, a file, a branch, a tree id or an exception's message.
 
 ## As built (2026-12-29)
 
