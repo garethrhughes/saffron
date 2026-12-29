@@ -234,7 +234,8 @@ public sealed class ProjectPartFinderTests : IDisposable
             }
         }
 
-        Shell("git -C \"$0\" update-index --add --index-info < \"$1\" && git -C \"$0\" -c user.name=x -c user.email=x@example.invalid commit -q -m many", repository, list);
+        // So many trees start git's own housekeeping in the background, which would still be at work as the folder is removed.
+        Shell("git -C \"$0\" update-index --add --index-info < \"$1\" && git -C \"$0\" -c gc.auto=0 -c maintenance.auto=false -c user.name=x -c user.email=x@example.invalid commit -q -m many", repository, list);
         ProjectCommandDetector detector = await DetectorAsync();
         await detector.DetectAsync(repository, Token);
 
