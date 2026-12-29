@@ -1,7 +1,7 @@
 # 0050 — See the changes
 
 **Date:** 2026-12-29
-**Status:** Built but for AC-13, not yet reviewed (2026-12-29). The designer answered DQ-541 to DQ-545 on 2026-12-29 ([delta](../design/DELTA-2026-12-29-first-run-and-approvals.md), frames `ChangesWindow` and `Findings`); the criteria below follow the answers. Infosec confirmed DQ-541 and DQ-544 on the conditions in AC-6a and AC-11 to AC-12 (2026-12-29). AC-13 waits for the owner.
+**Status:** Built (2026-12-29). Infosec approved sections 1 to 5 with comments, fixed; the code review of them (BLOCK, three Majors) is answered; AC-13 is not yet reviewed. The designer answered DQ-541 to DQ-545 on 2026-12-29 ([delta](../design/DELTA-2026-12-29-first-run-and-approvals.md), frames `ChangesWindow` and `Findings`); the criteria below follow the answers. Infosec confirmed DQ-541 and DQ-544 on the conditions in AC-6a and AC-11 to AC-12 (2026-12-29). The owner said yes to AC-13 the same day.
 **Decision:** [ADR 0088](../decisions/0088-the-fixes-from-the-first-real-run-come-before-slice-8.md), part 2 · **Design:** DQ-70, DQ-71, DQ-193, DQ-198; DQ-541 to DQ-545, DQ-536, DQ-537 and DQ-484 (the marks)
 
 ## Summary
@@ -54,20 +54,31 @@ In a thread that changed 35 files only the first 8 could be reached, a grey bar 
   Tests: `<!-- run this -->`, `<details>`, `<a href>`, a link definition, front matter, a link with a title, U+202E, and a link whose words name another site.
 - **AC-12** The limits on size stay. A file past what the parser takes opens as source and says so. A link relative to the file, or to a place in it, does nothing but say its address. It opens on Source, and says why, when it has over 5,000 blocks, a line over 2,000 characters, or one block over 30,000 characters. The switch is then dimmed. Lower the last two limits if measuring says so.
 
-## 6. One long view (waits for the owner's yes)
+## 6. One long view (owner, 2026-12-29: "Yeah implement the long scroll")
 
 - **AC-13** In the panel and in the whole window all files stand under each other, each with a header that stays at the top while its file is in view, and folds it. The list marks the file in view, and a press jumps to it. A deleted file and one over 1,000 lines start folded, the long one with its count. A file is read when it comes near. *(DQ-545)*
+- **AC-13a** 35 to 40 files are read from the first line to the last with the wheel, the keys and End, in This round and Whole thread, at 1440x900 and 960x640. The place doesn't jump when a file above it is read, folded or opened.
+- **AC-13b** A file has one state that shows: not read yet, being read, read, folded, or couldn't be read. Only "read" shows a diff; no other looks like an empty or unchanged file. One that couldn't be read says so in its place and has Try again. A folded header says so and how many lines it hides; a deleted file says that it is deleted. *(infosec 1 to 3)*
+- **AC-13c** Every file of the list has a header, also one too large, binary or not recorded. If the list itself is cut, the end of the view says so. *(infosec 4)*
+- **AC-13d** All diffs come from the list's own snapshot. When the changes are read again, all of them are, and the file in view stays in view. *(infosec 5)*
+- **AC-13e** The header at the top always names the file under it, also in a fast scroll or a jump. No text of a file can look like a header. *(infosec 6)*
+- **AC-13f** Folds and place are kept between the panel and the whole window, and through Show it and back.
+- **AC-13g** A copy across files names those whose lines it left out, unread or folded. *(infosec 7)*
+- **AC-13h** Scrolling past a file is no review and changes nothing in Commit. *(infosec 8)*
+- **AC-13i** Headers and folds work by keyboard, and their names say the state. Nothing is read or worked out on the UI thread.
 
 ## As built
 
-Sections 1 to 5 are built (2026-12-29); AC-13 is not. Fixed tests hold the rules; `scripts/fidelity/check-scrolling.sh` drives the real window with a wheel and keys, at 1440 by 900 and 960 by 640.
+All sections are built (2026-12-29). Fixed tests hold the rules; `scripts/fidelity/check-scrolling.sh` drives the real window with a wheel and keys, at 1440 by 900 and 960 by 640.
 
 - **Section 1.** `Never` made GTK give a list the height of all it holds, so nothing was left to scroll (a probe: 1000 px least height with `NEVER`, 0 with `EXTERNAL`). The Linux head now asks for the policy that hides the bar and still scrolls; the files and the lists have the thin bar. A plain wheel doesn't scroll the strip or the tabs, as in any GTK window: a sideways turn, a touchpad or Shift and the wheel does.
 - **Section 2.** The backend paints no gradient in a `Border`, so the strip's and the tabs' fades were never drawn either. Every fade is sampled by the frame `Fades`.
 - **Section 4.** One rule in Core. A value of `failed` that the workflow reads has the triangle and "Says it failed" (DQ-537), not AC-7's cross.
 - **Section 3.** The key is Ctrl+Shift+F. The panel also gives way to the thread's own 456. Commit is in the whole window's header only while it is offered. A panel over the thread keeps 420 and has no edge.
 - **Section 5.** Core reads the blocks with the replies' parser and puts front matter in a block of its own (`FormattedFile`). The openers say `ToRead` or `ToJudge`; a review's result is known by a field named `verdict` or `findings`. For AC-11a, 3 a waiting card is searched for the file's names alone, that of the path and that of the file it leads to, so one file too many can start on Source; a command that names the file only by a pattern or its folder is not matched. Point 4 looks at the whole real path: every file of a project that itself lies under such a folder starts on Source. A link closes the file, asks, and brings the file back as it was. Tab reaches the links in view. A block of 30,000 characters is laid out in under 30 ms, so AC-12's limits stand. Found on the way: End left a file's last lines under the edge, by what its lines were higher than guessed; it now goes on until it is there.
-- **To the designer:** the four sentences that say why a file is its source only; "This link is in the file. The site gets everything in this address, which can include text from your files or this thread." in the link's question, and "The title is cut. Source shows all of it." under a title there; "Whole window" and "Panel width" as names; the strip's words "its loop's condition isn't met".
+- **Section 6.** The list of rows is one list: a header, then the file's lines, or one row that says why there are none. The next file is read while it is a screen away, one at a time, by the id the list gave it, so no two snapshots mix; a new list drops all that was read. A fold and the place are kept by path. A page keeps the header's height and one line, or the header would hide the first lines of each next page. A file folded for its length is only counted, not read. Enter or Space folds the file at the top. The gap in a diff is drawn as in the frame, also in the panel, where Main's "@@" line is gone.
+- **The code review (2026-12-29).** End pressed at the end waits for nothing. A dialog, a menu or another destination goes before the whole window's key and Escape; the terminal's and the shell's keys go back to the thread first, and no shell gets a key while it isn't shown. Found on the way, on a real window: Show it was hidden with the keyboard on it, and Enter still held pressed the next button, another thread's.
+- **To the designer:** in the long view, the words beside a file's path ("Deleted, folded, 88 lines", "Couldn't be read"), "Try again", the sentence at the end of a cut list and the notice of a copy that left files out; the same headers in the panel, which the frame draws only in the whole window. Also the four sentences that say why a file is its source only; "This link is in the file. The site gets everything in this address, which can include text from your files or this thread." in the link's question, and "The title is cut. Source shows all of it." under a title there; "Whole window" and "Panel width" as names; the strip's words "its loop's condition isn't met".
 
 ## Out of scope
 
