@@ -24,6 +24,34 @@ public sealed class AppPathsTests
         AppPaths.Under(support, linuxNaming: false).DataDirectory.ShouldBe(Path.Combine(support, AppIdentity.ProductFolderName));
     }
 
+    [Fact]
+    public void A_mac_keeps_its_data_in_application_support_and_never_in_documents()
+    {
+        string home = Path.Combine(Root, "Users", "someone");
+
+        AppPaths.ApplicationSupport(home).ShouldBe(Path.Combine(home, "Library", "Application Support"));
+        Should.Throw<InvalidOperationException>(() => AppPaths.Under(AppPaths.ApplicationSupport(string.Empty), linuxNaming: false));
+    }
+
+    [Fact]
+    public void Only_linux_and_windows_take_dotnets_own_answer_which_is_documents_in_a_mac_catalyst_app()
+    {
+        string home = Path.Combine(Root, "Users", "someone");
+        string documents = Path.Combine(home, "Documents");
+
+        AppPaths.AppData(isLinuxOrWindows: false, home, documents).ShouldBe(Path.Combine(home, "Library", "Application Support"));
+        AppPaths.AppData(isLinuxOrWindows: true, home, "/share").ShouldBe("/share");
+    }
+
+    [Fact]
+    public void This_mac_resolves_to_application_support()
+    {
+        Assert.SkipUnless(OperatingSystem.IsMacOS(), "The folder of a Mac.");
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+        AppPaths.ForThisMachine().DataDirectory.ShouldBe(Path.Combine(home, "Library", "Application Support", AppIdentity.ProductFolderName));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("relative/folder")]

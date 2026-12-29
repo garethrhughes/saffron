@@ -97,7 +97,8 @@ No telemetry, analytics or crash reporting (`AGENTS.md`, Posture).
 ## On the user's device
 
 "Data folder" is `$XDG_DATA_HOME/saffron`, `~/Library/Application Support/Saffron` or
-`%LOCALAPPDATA%\Saffron` (proposal 0001 §7).
+`%LOCALAPPDATA%\Saffron` (proposal 0001 §7). The first Mac builds, before 2026-12-29, used `~/Documents/Saffron Dev` (a release build,
+`~/Documents/Saffron`). Saffron no longer reads or deletes that folder, so its log and database stay until the user deletes it (feature 0051).
 
 | Record / field | Class | Where | Who can read it | Retention | Deletion path | Source |
 |---|---|---|---|---|---|---|

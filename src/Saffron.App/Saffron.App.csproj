@@ -2,8 +2,7 @@
   <!-- The MAUI head for Windows and Mac Catalyst and their composition root (ADR 0002, ADR 0004).
        It needs the maui workload, which exists only on Windows and macOS. On Linux this project is inert:
        it restores nothing, compiles nothing and says so, so the one solution still builds there. The Linux
-       head is Saffron.App.Linux.
-       NOT BUILT OR RUN YET: written on Linux, where it cannot be built. The first build is CI's. -->
+       head is Saffron.App.Linux. -->
   <PropertyGroup>
     <SaffronAppPlatform Condition="$([MSBuild]::IsOSPlatform('windows'))">windows</SaffronAppPlatform>
     <SaffronAppPlatform Condition="$([MSBuild]::IsOSPlatform('osx'))">maccatalyst</SaffronAppPlatform>
@@ -20,8 +19,11 @@
 
   <PropertyGroup Condition="'$(SaffronAppPlatform)' == 'maccatalyst'">
     <TargetFramework>net11.0-maccatalyst</TargetFramework>
-    <!-- The lowest the .NET 11 Mac Catalyst workload (27.2) accepts: Mac Catalyst 17.0, macOS 14 (CI run 47001504936). -->
+    <!-- The lowest the .NET 11 Mac Catalyst workload accepts: Mac Catalyst 17.0, macOS 14 (CI run 47001504936). -->
     <SupportedOSPlatformVersion>17.0</SupportedOSPlatformVersion>
+    <!-- Apple silicon only: Release would add x64, which the lockfile does not hold and MacTrafficLights' calls are not made for
+         (an x64 CGRect comes back through objc_msgSend_stret). Feature 0051. -->
+    <RuntimeIdentifier>maccatalyst-arm64</RuntimeIdentifier>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(SaffronAppPlatform)' != ''">
@@ -62,6 +64,17 @@
          lower-case file name. MAUI generates each platform's icon set from it at build time. -->
     <MauiIcon Include="Resources\AppIcon\appicon.svg" />
   </ItemGroup>
+
+  <!-- Saffron.Core's defaults/ (its own agents, skills and workflows) reach this project as plain files to publish, and the Mac
+       SDK leaves out of the bundle any it has no folder for, with a warning. "Assembly" is the folder of the app's own
+       assemblies, which is where the engine looks for them (AppContext.BaseDirectory). -->
+  <Target Name="SaffronDefaultsInMacBundle" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(SaffronAppPlatform)' == 'maccatalyst'">
+    <ItemGroup>
+      <ResolvedFileToPublish Update="@(ResolvedFileToPublish)"
+                             Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Replace('\', '/').StartsWith('defaults/'))"
+                             PublishFolderType="Assembly" />
+    </ItemGroup>
+  </Target>
 
   <!-- Linux: inert. -->
   <PropertyGroup Condition="'$(SaffronAppPlatform)' == ''">

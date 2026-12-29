@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Saffron starts on a Mac.** On Apple silicon it opens and shows its window; providers and commands don't work there yet. Its data is in ~/Library/Application Support. An early build made a folder "Saffron Dev" or "Saffron" in ~/Documents: Saffron leaves it alone, and you can delete it.
 - **A reminder when a thread still waits for you.** If you press nothing in Saffron for two minutes while a thread waits, it sends one more notification, also when its window is in front. The switch for notifications in Settings, General turns it off too.
 - **Agents know which sites a command can reach.** They are told the names on your list in Settings, Sandbox, so they ask for the network less often. The names go to the provider of the agent's model.
 - **A long command says how long it is.** Directly over the buttons of an approval, when it may not all be on screen: a command, a connection's input, or a list of commands. The buttons no longer wait until you have scrolled through all of it, only a moment after they appear or move.
