@@ -1,0 +1,18 @@
+{
+  "frame": "An opened refusal (RunAnswers, a sheet)",
+  "note": "Feature 0047, round I, at 1440 by 900. DQ-534 and DQ-506, on the refused-opened fixture: opened, the first row says what the agent read, whole, then what only the user is told, 8 under it; the rows after it keep their two lines. A REGRESSION GUARD measured from the app, after RunAnswers.dc.html, an answer sheet.",
+  "elements": [
+    {
+      "id": "div:tool-reason"
+    },
+    {
+      "id": "div:tool-reason-apart"
+    },
+    {
+      "id": "div:tool-why"
+    },
+    {
+      "id": "div:tool-what-to-do"
+    }
+  ]
+}

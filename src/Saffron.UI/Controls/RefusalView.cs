@@ -66,10 +66,8 @@ public sealed class RefusalView : ContentView
         Grid row = new() { ColumnSpacing = Metrics.Refusal.MarkGap, ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)] };
         row.Add(_mark);
         row.Add(new VerticalStackLayout { Spacing = Metrics.Refusal.Gap, Children = { What, Setting, Do, WhyButton, _why, ActionButton } }, 1);
-        row.RowDefinitions = [new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto)];
-        Grid.SetColumnSpan(Points, 2);
-        row.Add(Points, 0, 1);
-        Content = row;
+        DesignId.SetId(Points, "div:refusal points");
+        Content = new VerticalStackLayout { row, Points };
         Show();
         ShowAction();
     }

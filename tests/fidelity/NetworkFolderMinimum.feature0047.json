@@ -1,0 +1,26 @@
+{
+  "frame": "Where a network command starts (RunAnswers, a sheet)",
+  "note": "Feature 0047, round I, at 960 by 640. DQ-513, on the waiting-network-folder fixture: the folder and the note on the last commit are one line under the command, before Saffron's lead. Every y is judged from the lead's top, as the transcript above sets the card's own. A REGRESSION GUARD measured from the app, after RunAnswers.dc.html, an answer sheet.",
+  "elements": [
+    {
+      "id": "span:card-lead",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "div:card-under-command",
+      "anchor": "span:card-lead"
+    },
+    {
+      "id": "span:card-commit-note",
+      "anchor": "span:card-lead"
+    },
+    {
+      "id": "button:Run without network",
+      "anchor": "span:card-lead"
+    }
+  ]
+}

@@ -226,7 +226,7 @@ public sealed partial class Gtk4Shell
             }
 
             // ManyThreads, DQ-268: the draft held before the panel is first shown, as when a notification opens the thread.
-            if (world is not null && options.FidelityFixture == Fixtures.HeldDraft && shell.Workspace is { } heldWorkspace)
+            if (world is not null && options.FidelityFixture is Fixtures.HeldDraft or Fixtures.HeldPullRequest && shell.Workspace is { } heldWorkspace)
             {
                 WhenOpenThread(heldWorkspace, thread =>
                 {
@@ -237,9 +237,15 @@ public sealed partial class Gtk4Shell
 
             // The fullest publish stop (final review of feature 0035 stream C): Commit pressed once the panel can commit, refused by git; and
             // the same with hooks that changed (ADR 0075, amendment 8).
-            if (world is not null && options.FidelityFixture is Fixtures.WsDoneWarningsStopFull or Fixtures.WsDoneWarningsStopHooks or Fixtures.WsDoneHooks && shell.Workspace is { } fullWorkspace)
+            if (world is not null && options.FidelityFixture is Fixtures.WsDoneWarningsStopFull or Fixtures.WsDoneWarningsStopHooks or Fixtures.WsDoneHooks or Fixtures.WsDoneNoWayOut && shell.Workspace is { } fullWorkspace)
             {
                 WhenOpenThread(fullWorkspace, thread => WhenCanCommit(thread.Commit, () => thread.Commit.CommitCommand.Execute(null)));
+            }
+
+            // DQ-534: a refused command's row opened, as a press would.
+            if (world is not null && options.FidelityFixture == Fixtures.RefusedOpened && shell.Workspace is { } openedRowWorkspace)
+            {
+                WhenOpenThread(openedRowWorkspace, thread => WhenRow<ToolCallRow>(thread, row => row.Seq == Fixtures.RefusedOpenedSeq, row => row.ToggleCommand.Execute(null)));
             }
 
             // Feature 0036 (DQ-253): Open a pull request pressed once the title is drafted; the fixture refuses it for want of a token.
@@ -492,12 +498,15 @@ public sealed partial class Gtk4Shell
     }
 
     // The sign-off card once the thread's rows hold it.
-    private static void WhenGateCard(ThreadViewModel thread, Action<GateCardRow> action)
+    private static void WhenGateCard(ThreadViewModel thread, Action<GateCardRow> action) => WhenRow(thread, _ => true, action);
+
+    private static void WhenRow<TRow>(ThreadViewModel thread, Func<TRow, bool> isIt, Action<TRow> action)
+        where TRow : TranscriptRow
     {
         bool done = false;
         void Look()
         {
-            if (!done && thread.Rows.Rows.OfType<GateCardRow>().FirstOrDefault() is { } card)
+            if (!done && thread.Rows.Rows.OfType<TRow>().FirstOrDefault(isIt) is { } card)
             {
                 done = true;
                 thread.Rows.WasReset -= Look;

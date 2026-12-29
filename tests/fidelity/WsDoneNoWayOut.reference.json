@@ -1,0 +1,43 @@
+{
+ "frame": "No way to commit without hooks (RunAnswers, a sheet)",
+ "title": "a commit refused where git's settings have a hook too. The fact at 600 after the sentence, the two points under it, no button to go without hooks, all of it over the footer.",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "div",
+   "label": "commit body",
+   "x": 1021,
+   "y": 189,
+   "w": 419,
+   "h": 486
+  },
+  {
+   "tag": "div",
+   "label": "commit refusal",
+   "x": 1037,
+   "y": 686,
+   "w": 387,
+   "h": 149
+  },
+  {
+   "tag": "div",
+   "label": "refusal points",
+   "x": 1037,
+   "y": 753,
+   "w": 387,
+   "h": 82
+  },
+  {
+   "tag": "div",
+   "label": "commit footer",
+   "x": 1021,
+   "y": 847,
+   "w": 419,
+   "h": 53
+  }
+ ]
+}
