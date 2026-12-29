@@ -149,6 +149,9 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
     /// <summary>The height of every thread's terminal drawer (feature 0044, AC-2).</summary>
     public Terminal.TerminalSize TerminalSize { get; }
 
+    /// <summary>How wide the panel at a thread's right is, for every thread (feature 0050, AC-5).</summary>
+    public PanelSize PanelSize { get; }
+
     /// <param name="files">The file chooser for a skill's package and Export (feature 0012); the folder chooser's own when it is one too.</param>
     public WorkspaceViewModel(IWorkspaceService workspace, ThreadServices services, IFolderPicker folders, IFileChooser? files = null)
     {
@@ -157,6 +160,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
         _folders = folders;
         _files = files ?? folders as IFileChooser;
         TerminalSize = new Terminal.TerminalSize(services.WindowSizes, services.Ui, services.Time);
+        PanelSize = new PanelSize(services.WindowSizes, services.Ui, services.Time);
         Agents = new Agents.AgentsViewModel(services, () => CurrentPlace, NewThreadWithAgentAsync, ImportFromFolderAsync, this);
         _select = new RelayCommand<SidePanelEntry>(entry => _ = SelectAsync(entry!));
         AllThreads = new AllThreadsViewModel(workspace, services, thread => SelectAsync(new ThreadSelected(thread)), NewScratchpadThreadCommand);
@@ -308,6 +312,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
         if (_subscription is null)
         {
             _ = TerminalSize.LoadAsync(CancellationToken.None);
+            _ = PanelSize.LoadAsync(CancellationToken.None);
         }
 
         _subscription ??= Subscription.Start(_workspace.ObserveAsync, _services.Ui, Apply);
@@ -905,7 +910,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
 
                 break;
             case ThreadSelected selected:
-                ThreadViewModel thread = new(_services, selected.Id, ChangesPanel, _memories.Of(selected.Id), TerminalSize) { OpenAgent = OpenAgent };
+                ThreadViewModel thread = new(_services, selected.Id, ChangesPanel, _memories.Of(selected.Id), TerminalSize, PanelSize) { OpenAgent = OpenAgent };
                 thread.Removed += () =>
                 {
                     _memories.Forget(thread.Id);

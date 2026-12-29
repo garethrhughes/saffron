@@ -511,6 +511,9 @@ public static class RunSentences
     /// <summary>The acceptance card's title (DQ-237; feature 0034, AC-7).</summary>
     public const string AcceptCommandsTitle = "Accept this project's commands?";
 
+    /// <summary>What the bar over the whole window says of that card (feature 0050, AC-6a).</summary>
+    public static string HowManyCommands(int count) => count == 1 ? "1 command" : string.Create(CultureInfo.InvariantCulture, $"{count} commands");
+
     /// <summary>What accepting does, under the card's title (DQ-237).</summary>
     public const string AcceptCommandsBody = "Accepted commands are listed to this project's agents and can be allowed for a thread.";
 

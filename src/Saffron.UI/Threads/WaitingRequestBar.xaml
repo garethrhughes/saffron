@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The request that waits, under the header of the whole window (feature 0050, AC-6a; DQ-541; ChangesWindow.dc.html, the status row): the diamond, the card's own title, one
+     line, and Show it, which goes to the thread and answers nothing. Both texts are plain: nothing in them is read as markup or a link. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:g="clr-namespace:Saffron.UI.Changes"
+             xmlns:t="clr-namespace:Saffron.UI.Threads"
+             x:Class="Saffron.UI.Threads.WaitingRequestBar"
+             x:DataType="t:ThreadViewModel" d:DesignId.Id="div:Waiting request"
+             BackgroundColor="{DynamicResource Color.SurfaceAlt}">
+    <Grid RowDefinitions="*,Auto" RowSpacing="0">
+        <Grid Grid.Row="0" x:Name="Row" Padding="{x:Static d:Metrics+ChangesWindow.BarPadding}" ColumnDefinitions="Auto,Auto,*,Auto"
+              ColumnSpacing="{x:Static d:Metrics+ChangesWindow.BarGap}">
+            <Border Grid.Column="0" x:Name="Diamond" StrokeThickness="0" VerticalOptions="Center" Margin="{x:Static d:Metrics+ChangesWindow.DiamondMargin}"
+                    WidthRequest="{x:Static d:Metrics+ChangesWindow.Diamond}" HeightRequest="{x:Static d:Metrics+ChangesWindow.Diamond}"
+                    Rotation="{x:Static d:Metrics+ChangesWindow.DiamondRotation}" BackgroundColor="{DynamicResource Color.Warn}"
+                    AutomationProperties.IsInAccessibleTree="False">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="{x:Static d:Metrics+ChangesWindow.DiamondRadius}" />
+                </Border.StrokeShape>
+            </Border>
+            <Label Grid.Column="1" x:Name="TitleLabel" Style="{StaticResource Text.BodyMedium}" TextColor="{DynamicResource Color.TitleInk}"
+                   LineBreakMode="TailTruncation" MaxLines="1" VerticalOptions="Center" />
+            <Label Grid.Column="2" x:Name="LineLabel" TextColor="{DynamicResource Color.TextSecondary}"
+                   LineBreakMode="TailTruncation" MaxLines="1" VerticalOptions="Center" />
+            <c:ContentButton Grid.Column="3" x:Name="ShowIt" Variant="Raised" d:DesignId.Id="button:Show it" VerticalOptions="Center"
+                             SemanticProperties.Description="{x:Static g:ChangesSentences.ShowIt}">
+                <Border StrokeThickness="{x:Static d:Metrics+ApprovalCard.RaisedBorder}" Stroke="{DynamicResource Color.BorderColor}"
+                        Padding="{x:Static d:Metrics+ChangesWindow.ShowItPadding}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics+ApprovalCard.RaisedRadius}" />
+                    </Border.StrokeShape>
+                    <Label Text="{x:Static g:ChangesSentences.ShowIt}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+                </Border>
+            </c:ContentButton>
+        </Grid>
+        <BoxView Grid.Row="1" HeightRequest="{x:Static d:Metrics+DiffPanel.BorderWidth}" Color="{DynamicResource Color.BorderColor}" />
+    </Grid>
+</ContentView>

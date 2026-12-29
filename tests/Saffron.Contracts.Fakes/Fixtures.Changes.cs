@@ -31,6 +31,9 @@ public static partial class Fixtures
     /// <summary>The ChangesPanel frame's panel (DELTA-2026-12-07): an R row, a later hunk, hidden characters, a long line, the notes.</summary>
     public const string ChangesPanelFrame = "changes-panel";
 
+    /// <summary>The changes in the whole window with a request waiting (frame ChangesWindow; feature 0050, AC-6 and AC-6a).</summary>
+    public const string ChangesWindow = "changes-window";
+
     /// <summary>The line bound of section 8.3: what the cut fixture shows and the long one holds.</summary>
     public const int MostDiffLines = 20000;
 
@@ -117,6 +120,22 @@ public static partial class Fixtures
             new DiffLine(DiffLineKind.Removed, "export const MODELS = {", OldNumber: 1),
             new DiffLine(DiffLineKind.Removed, "}", OldNumber: 2),
         ]);
+        return world;
+    }
+
+    // ChangesWindow: the whole thread's four files, a commit offered, and a command that waits.
+    private static FakeWorld WholeWindow(TimeProvider? time)
+    {
+        FakeWorld world = WithChanges(time);
+        world.Commits.Set(DoneState(DoneFiles, WsDoneReview(time)));
+        world.Threads.Publish(MainThread, new ApprovalChanged(new ApprovalCard(
+            RequestSeq: 900, CallSeq: 899, "run", ToolKind.Command, "npm install --save-dev msw", "It adds a dev dependency so the contract tests can fake a provider that stalls.",
+            EveryCommandAsks, ApprovalOfferKind.Exact, OfferLabel: null, MoreWaiting: 0)));
+        world.Threads.Publish(MainThread, new HeaderChanged(MainHeader(ThreadState.NeedsYou) with
+        {
+            Reason = ThreadStateReason.Approval,
+            Location = new ThreadLocation(ThreadLocationKind.Project, ProjectSaffron, WorkspaceKind.Worktree, WorktreeBranch, MainBase, SaffronPath),
+        }));
         return world;
     }
 

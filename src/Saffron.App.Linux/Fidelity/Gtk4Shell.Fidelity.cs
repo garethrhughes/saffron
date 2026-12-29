@@ -194,6 +194,16 @@ public sealed partial class Gtk4Shell
                 WhenOpenThread(stagesWorkspace, thread => WhenStagesArrive(thread, () => thread.OpenStages(Fixtures.ReviewerRoundOneKey)));
             }
 
+            // ChangesWindow (feature 0050): the whole thread's changes, in the whole window.
+            if (world is not null && options.FidelityFixture == Fixtures.ChangesWindow && shell.Workspace is { } wholeWorkspace)
+            {
+                WhenOpenThread(wholeWorkspace, thread =>
+                {
+                    thread.Changes.SelectScope(Saffron.Contracts.Changes.ChangesScope.WholeThread);
+                    thread.ToggleWholeWindowCommand.Execute(null);
+                });
+            }
+
             // The same, on What it was given (review of 3206997, Minor 7), short and past the tab's room.
             if (world is not null && (options.FidelityFixture == Fixtures.StagesGiven || options.FidelityFixture == Fixtures.StagesGivenLong)
                 && shell.Workspace is { } givenWorkspace)

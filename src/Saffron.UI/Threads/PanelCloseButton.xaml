@@ -9,7 +9,7 @@
              xmlns:t="clr-namespace:Saffron.UI.Threads"
              x:Class="Saffron.UI.Threads.PanelCloseButton"
              x:DataType="t:ThreadViewModel"
-             IsVisible="{Binding PanelOverlays}" VerticalOptions="Center" HorizontalOptions="End">
+             IsVisible="{Binding ShowsPanelClose}" VerticalOptions="Center" HorizontalOptions="End">
     <c:ContentButton Variant="Segment" d:DesignId.Id="button:Close the panel"
                      SemanticProperties.Description="Close the panel"
                      Command="{Binding ClosePanelCommand}">

@@ -25,8 +25,12 @@ public sealed partial class Gtk4Shell
         ("fade:tabs right", "term-bg", palette => palette.TermBg, true),
     ];
 
+    // Only then is there something of another colour under them to sample.
+    private static bool _laidUnderFades;
+
     private static async Task LayUnderFadesAsync(Page page)
     {
+        _laidUnderFades = true;
         foreach (Border fade in ((IVisualTreeElement)page).GetVisualTreeDescendants().OfType<Border>().Where(border => Fades.Any(known => known.Id == DesignId.GetId(border))).ToArray())
         {
             if (fade.Parent is Grid grid)
@@ -50,7 +54,7 @@ public sealed partial class Gtk4Shell
     {
         foreach ((string id, string role, Func<SaffronPalette, Color> colour, bool clearAtLeft) in Fades)
         {
-            if (boxes.TryGetValue(id, out Rect box))
+            if (_laidUnderFades && boxes.TryGetValue(id, out Rect box))
             {
                 WriteEnd(json, id, "danger, under its clear end", palette.Danger, clearAtLeft ? box.Left : box.Right - 1, box.Center.Y);
                 WriteEnd(json, id, role, colour(palette), clearAtLeft ? box.Right - 1 : box.Left, box.Center.Y);

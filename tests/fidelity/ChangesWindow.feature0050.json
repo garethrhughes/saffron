@@ -1,0 +1,117 @@
+{
+  "frame": "ChangesWindow.dc.html (feature 0050, AC-6 and AC-6a; DQ-541). The long view of every file at the right is AC-13's and not built: the diff of the file chosen stands there. The header's own border is a part beside it here, so its height is seen from the bar's y.",
+  "elements": [
+    {
+      "id": "aside:Changes",
+      "reference": "main:Changes",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "header:changes",
+      "reference": "header:Changes Model calls behind a Provider This round",
+      "compare": [
+        "x",
+        "y",
+        "w"
+      ]
+    },
+    {
+      "id": "h1:Changes",
+      "reference": "h1:Changes",
+      "textSized": true,
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "div:Diff scope",
+      "reference": "div:Diff scope",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:This round",
+      "reference": "button:This round",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:Whole thread",
+      "reference": "button:Whole thread",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "textSized": true
+    },
+    {
+      "id": "button:Commit in the whole window",
+      "reference": "button:Commit",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:Whole window",
+      "reference": "button:Back to the thread",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "div:Waiting request",
+      "reference": "div:The agent wants to run a commandnpm install --sa",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:Show it",
+      "reference": "button:Show it",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "nav:Files",
+      "reference": "nav:Files",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    }
+  ],
+  "note": "Whole thread's width comes from its words (DQ-111): 94 here for 93, from the right."
+}

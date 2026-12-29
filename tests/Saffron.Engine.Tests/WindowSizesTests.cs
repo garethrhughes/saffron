@@ -6,7 +6,9 @@ using Xunit;
 
 namespace Saffron.Engine.Tests;
 
-/// <summary>Feature 0044, AC-2 (DQ-9): the terminal drawer's height in Saffron's own settings, against a real SQLite file.</summary>
+/// <summary>
+/// Feature 0044, AC-2 (DQ-9): the terminal drawer's height in Saffron's own settings, against a real SQLite file; and feature 0050, AC-5: the right-hand panel's width beside it.
+/// </summary>
 public sealed class WindowSizesTests : IAsyncDisposable
 {
     private const string Key = "window.terminal_height";
@@ -85,5 +87,46 @@ public sealed class WindowSizesTests : IAsyncDisposable
         await _fixture.RestartAsync();
 
         (await Sizes.ReadTerminalHeightAsync(Token)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task The_panels_width_and_the_drawers_height_are_each_kept_across_a_restart()
+    {
+        await _fixture.StartAsync();
+        (await Sizes.ReadPanelWidthAsync(Token)).ShouldBeNull();
+
+        await Sizes.SetPanelWidthAsync(512, Token);
+        await Sizes.SetTerminalHeightAsync(310, Token);
+        await _fixture.RestartAsync();
+
+        (await Sizes.ReadPanelWidthAsync(Token), await Sizes.ReadTerminalHeightAsync(Token)).ShouldBe((512d, 310d));
+    }
+
+    [Fact]
+    public async Task A_panels_width_put_back_to_the_default_is_none_after_a_restart_and_one_no_panel_can_have_is_refused()
+    {
+        await _fixture.StartAsync();
+        await Sizes.SetPanelWidthAsync(512, Token);
+        await Sizes.SetPanelWidthAsync(double.NaN, Token);
+        await Sizes.SetPanelWidthAsync(-1, Token);
+        (await Sizes.ReadPanelWidthAsync(Token)).ShouldBe(512);
+
+        await Sizes.SetPanelWidthAsync(null, Token);
+        await _fixture.RestartAsync();
+
+        (await Sizes.ReadPanelWidthAsync(Token)).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("wide")]
+    [InlineData("-512")]
+    [InlineData("1e999")]
+    public async Task A_damaged_width_reads_as_none(string stored)
+    {
+        await _fixture.StartAsync();
+        await _fixture.Store.WriteAsync(new WriteCommand([new SetSetting("window.panel_width", stored, _fixture.Time.GetUtcNow())], Flush: true), Token);
+        await _fixture.RestartAsync();
+
+        (await Sizes.ReadPanelWidthAsync(Token)).ShouldBeNull();
     }
 }

@@ -7,6 +7,9 @@
   skill    a skill's files
   tabs     the terminal's tabs, sideways
   strip    the workflow strip's steps, sideways
+  edge     the panel's edge: dragged, moved with the arrow keys, no further than 360 and what leaves the thread its width, and a double click back; none on a panel over the thread
+  whole    the changes in the whole window and back: the button, its key and Escape; the same file, the same place, and the keyboard where it was
+  request  a request that waits, over the whole window: Return held on "Show it" goes to the thread and answers nothing
 What is looked at is where the items are, inside their list's box. Writes <out-dir>/drive.json and pictures; exits non-zero when a check fails.
 """
 import json
@@ -153,7 +156,12 @@ def files_of(last):
 
 def scenario_files():
     files_of(40)
-    check("Shift+Tab goes back to the scope", [xinput.key("Tab", ("Shift",)), wait_for(lambda: focused() == "Diff scope")][1], focused())
+    # Over the thread the header has more buttons after the scope.
+    for _ in range(4):
+        xinput.key("Tab", ("Shift",))
+        if wait_for(lambda: focused() == "Diff scope", 1):
+            break
+    check("Shift+Tab goes back to the scope", focused() == "Diff scope", focused())
     xinput.key("Right")
     check("Whole thread lists its files", wait_for(lambda: box("Whole thread, selected") is not None and opened() is not None))
     time.sleep(0.4)
@@ -197,7 +205,7 @@ def to_its_end(first, last, at, around, clicks=60):
 def scenario_side():
     # The panel's list is between its title and its foot.
     around = (56, 90, 247, HEIGHT - 90 - 38)
-    to_its_end("saffron", "Open folder", (150, HEIGHT / 2), around)
+    to_its_end("saffron", "Open folder…", (150, HEIGHT / 2), around)
 
 
 def scenario_agents():
@@ -216,6 +224,9 @@ def scenario_skill():
 
 
 def scenario_tabs():
+    if WIDTH < 1180:
+        # The panel lies over the thread, and over the tabs.
+        xinput.key("d", ("Control", "Shift"))
     xinput.key("grave", ("Control",))
     # A tab is under the thread; the same command's row is in it.
     names = lambda: [(name, at) for name, _, at, role in nodes() if "part-" in name and role in ("push button", "button") and "Close" not in name and at[3] < 40]  # noqa: E731
@@ -229,6 +240,112 @@ def scenario_tabs():
 def scenario_strip():
     names = [name for name, _, _, _ in nodes()]
     sideways(next(name for name in names if name.startswith("Step 01")), next(name for name in names if name.startswith("Step 16")))
+
+
+def panel():
+    """The files' box: the panel is as wide as it and 17 more, or in the whole window the files alone."""
+    return box("Changed files")
+
+
+def width_is(expected, words):
+    ok = wait_for(lambda: panel() is not None and abs(panel()[2] + 17 - expected) <= 1, 3)
+    check(words, ok, panel())
+    # Nothing in the header is cut or lies on another part.
+    header = [box(name) for name in ("Panel view", "Diff scope", "Whole window")]
+    left = panel()[0] - 9
+    ends = [at[0] + at[2] for at in header]
+    apart = all(one == other or one[0] + one[2] <= other[0] or other[0] + other[2] <= one[0] or one[1] + one[3] <= other[1] or other[1] + other[3] <= one[1] for one in header for other in header)
+    check(f"at {expected} the header's parts are whole and apart", all(at[0] >= left for at in header) and max(ends) <= left + expected and apart, (left, header))
+
+
+def scenario_edge():
+    if WIDTH < 1180:
+        check("a panel over the thread has no edge to take hold of", box("Panel width") is None, box("Panel width"))
+        return
+    area = WIDTH - 56 - 248
+    x, y, w, h = box("Panel width")
+    check("the edge is 6 wide and at the panel's left", w == 6 and x == panel()[0] - 9, (x, w, panel()))
+    xinput.drag(x + 1, y + 300, x + 1 - 100, y + 300)
+    width_is(520, "a drag of 100 to the left makes the panel 100 wider")
+    picture("wide")
+    x, y, _, _ = box("Panel width")
+    xinput.drag(x + 1, y + 300, 330, y + 300)
+    width_is(min(640, area - 456), "it goes no further than 640, or what leaves the thread its width")
+    x, y, _, _ = box("Panel width")
+    xinput.drag(x + 1, y + 300, WIDTH - 20, y + 300)
+    width_is(360, "nor under 360")
+    picture("narrow")
+    check("the edge takes the keyboard", tab_to("Panel width"), focused())
+    xinput.key("Left")
+    xinput.key("Left")
+    width_is(392, "Left makes it wider by 16 a press")
+    picture("edge-focus")
+    xinput.key("Right")
+    width_is(376, "and Right narrower")
+    x, y, _, _ = box("Panel width")
+    xinput.double_click(x + 1, y + 300)
+    width_is(420, "a double click sets it back")
+
+
+def scenario_whole():
+    def is_whole():
+        return box("Back to the thread") is not None and box("Reply to the agent") is None
+
+    x, y, w, _ = panel()
+    xinput.click(x + w / 2, y + 14)
+    xinput.key("End")
+    wait_for(lambda: opened() == 40)
+    check("the last file is chosen", opened() == 40, opened())
+    # The diff somewhere in its middle, by the wheel.
+    def first_line():
+        around = box("Diff")
+        return min((at[1] - around[1], name) for name, _, at, _ in nodes() if "export const line" in name and at[1] >= around[1])
+
+    wheel(middle(box("Diff")), 5)
+    before, line = panel(), first_line()
+    xinput.click(*middle(box("Whole window")))
+    check("the button fills the window", wait_for(is_whole, 3), None)
+    time.sleep(0.4)
+    at = panel()
+    files = 220 if WIDTH < 1180 else 300
+    check(f"the files are {files} wide at the left, to the window's foot", (at[0], at[2]) == (64, files - 17) and at[1] + at[3] > HEIGHT - 60, at)
+    check("the side panel makes room", box("Open folder…") is None and box("squirrel-notes") is None)
+    check("the same file is chosen, and in view", opened() == 40 and 40 in drawn_files(), (opened(), drawn_files()))
+    check("the keyboard stayed in the panel", focused() in ("Back to the thread", "Changed files"), focused())
+    picture("whole")
+    xinput.click(*middle(box("Back to the thread")))
+    check("and brings it back as it was", wait_for(lambda: panel() == before, 3), (panel(), before))
+    check("with its file in view", wait_for(lambda: opened() == 40 and 40 in drawn_files(), 3), (opened(), drawn_files()))
+    check("and the diff at its line", wait_for(lambda: first_line() == line, 3), (first_line(), line))
+    if WIDTH < 1180:
+        # The panel lies on the composer: closed, the key opens both.
+        xinput.click(*middle(box("Close the panel")))
+        wait_for(lambda: panel() is None)
+    composer = next(at for name, _, at, role in nodes() if role in ("text", "entry") and at[1] > 150 and at[2] > 200)
+    xinput.click(composer[0] + 20, composer[1] + 10)
+    had = focused()
+    xinput.key("f", ("Control", "Shift"))
+    check("its key fills the window too, and the keyboard goes to the files", wait_for(is_whole, 3) and wait_for(lambda: focused() == "Changed files", 3), focused())
+    xinput.key("Up")
+    check("where it moves the choice", wait_for(lambda: opened() == 39, 3), opened())
+    xinput.key("Escape")
+    check("Escape brings it back", wait_for(lambda: not is_whole() and panel() is not None, 3), panel())
+    check("with the keyboard where it was", wait_for(lambda: focused() == had, 3), (focused(), had))
+    check("and the file chosen there", opened() == 39, opened())
+    picture("back")
+
+
+def scenario_request():
+    check("the bar shows what waits", box("Show it") is not None and box("Allow once") is None, box("Show it"))
+    check("its button takes the keyboard", tab_to("Show it"), focused())
+    picture("bar")
+    xinput.hold("Return", True)
+    time.sleep(1.5)
+    xinput.hold("Return", False)
+    check("it goes to the thread, with the card in view", wait_for(lambda: inside(box("Allow once"), (304, 100, WIDTH - 304, HEIGHT - 100)), 5), box("Allow once"))
+    check("Return held answered nothing", box("Allow once") is not None and box("Show it") is None)
+    check("the keyboard is on the card, which answers nothing", focused() not in ("Allow once", "Always allow", "Deny"), focused())
+    picture("card")
 
 
 def turn(at, button, held=None):

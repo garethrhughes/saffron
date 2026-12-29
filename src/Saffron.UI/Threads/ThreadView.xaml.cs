@@ -11,6 +11,9 @@ public sealed partial class ThreadView : ContentView
     private readonly PanelViewSwitch _changesSwitch = new();
     private readonly PanelCloseButton _changesClose = new();
     private readonly PanelCloseButton _commitClose = new();
+    private readonly WholeWindowButton _wholeButton = new();
+    private readonly WholeWindowCommit _wholeCommit = new();
+    private readonly WaitingRequestBar _requestBar = new();
     private readonly Dictionary<string, double> _lastWidths = [];
     private ThreadViewModel? _thread;
     private bool _fitQueued;
@@ -18,6 +21,13 @@ public sealed partial class ThreadView : ContentView
 
     // Where focus was as the panel opened, for the panel its shortcut opened (DQ-114); null when it was nowhere known.
     private View? _focusBeforePanel;
+
+    // Where it was as the changes filled the window: null when it was in the panel, where it stays.
+    private Action? _focusBeforeWhole;
+
+    // The pointer and the panel's width as its edge was taken hold of.
+    private double _edgeHeldAt;
+    private double _edgeHeldWidth;
     private readonly WaitingCardReveal _reveal;
     private readonly Selecting.ThreadSelector _selector;
 
@@ -48,6 +58,27 @@ public sealed partial class ThreadView : ContentView
         ChangesPanel.ViewSwitch = _changesSwitch;
         ChangesPanel.CloseButton = _changesClose;
         CommitPanel.CloseButton = _commitClose;
+        ChangesPanel.WholeButton = _wholeButton;
+        ChangesPanel.CommitButton = _wholeCommit;
+        ChangesPanel.RequestBar = _requestBar;
+        Controls.KeyboardStop.SetKeys(PanelEdge, MoveEdge);
+        Controls.PointerDrag.SetDrag(PanelEdge, new Controls.PointerDrag
+        {
+            ResizesColumns = true,
+            Began = spot =>
+            {
+                _edgeHeldAt = spot.WindowX;
+                _edgeHeldWidth = PanelColumn.Width.Value;
+                PanelEdgeHeld.Opacity = 1;
+            },
+            Moved = spot => _thread?.PanelSize.Move(Changes.PanelSize.Reach(_edgeHeldWidth + _edgeHeldAt - spot.WindowX, Width)),
+            Ended = () =>
+            {
+                PanelEdgeHeld.Opacity = 0;
+                _thread?.PanelSize.Keep();
+            },
+            DoublePressed = () => _thread?.PanelSize.Reset(),
+        });
         OverlayShadowBox.Shadow = OverlayShadow();
         TextMenu.AcceptsKeyPress = () => _thread?.Keyboard.IsRepeat != true;
         ChangesPanel.LeaveRequested += LeavePanel;
@@ -84,11 +115,14 @@ public sealed partial class ThreadView : ContentView
             _thread.Terminal.WaitingAsked -= BringWaitingCard;
             _thread.Terminal.PropertyChanged -= OnTerminalChanged;
             _thread.Terminal.Size.PropertyChanged -= OnTerminalSize;
+            _thread.PanelSize.PropertyChanged -= OnPanelSize;
+            _thread.WholeWindowChanged -= OnWholeWindow;
         }
 
         _thread = BindingContext as ThreadViewModel;
         _panelWasOpen = false;
         _focusBeforePanel = null;
+        _focusBeforeWhole = null;
         LetWaitingCardGo();
         _selector.Follow(_thread?.Selectable);
         if (_thread is not null)
@@ -107,12 +141,18 @@ public sealed partial class ThreadView : ContentView
             _thread.Terminal.WaitingAsked += BringWaitingCard;
             _thread.Terminal.PropertyChanged += OnTerminalChanged;
             _thread.Terminal.Size.PropertyChanged += OnTerminalSize;
+            _thread.PanelSize.PropertyChanged += OnPanelSize;
+            _thread.WholeWindowChanged += OnWholeWindow;
         }
 
         // The switch sits inside the Changes panel, whose content is the thread's Changes, but it is the thread's.
         _changesSwitch.BindingContext = _thread;
         _changesClose.BindingContext = _thread;
         _commitClose.BindingContext = _thread;
+        _wholeButton.BindingContext = _thread;
+        _wholeCommit.BindingContext = _thread;
+        _requestBar.BindingContext = _thread;
+        ChangesPanel.ThreadName = _thread?.Title ?? string.Empty;
         ShowPanel();
         ShowTerminal();
         QueueFit();
@@ -141,6 +181,55 @@ public sealed partial class ThreadView : ContentView
         ShowPanel();
         ShowTerminal();
         FitHeader();
+    }
+
+    private void OnPanelSize(object? sender, PropertyChangedEventArgs args) => ShowPanel();
+
+    // Left makes the panel wider, Right narrower, a step at a time; Escape goes to the composer, as from the drawer's edge.
+    private bool MoveEdge(Contracts.Input.KeyChord chord)
+    {
+        if (Terminal.TerminalKeys.IsLeave(chord))
+        {
+            Composer.FocusInput();
+            return true;
+        }
+
+        if (_thread is not { } thread || Changes.ChangesKeys.EdgeStepOf(chord) is not { } step)
+        {
+            return false;
+        }
+
+        thread.PanelSize.MoveByKey(Changes.PanelSize.Reach(PanelColumn.Width.Value + step, Width));
+        return true;
+    }
+
+    // The keyboard goes to the files as the window is filled, unless it is in the panel already; and back where it was (AC-6). What the thread hides must have come back first.
+    private void OnWholeWindow(bool whole)
+    {
+        if (whole)
+        {
+            _focusBeforeWhole = IsFocusIn(ChangesPanel) ? null : FocusedOutsidePanel() is { } stop ? () => FocusOr(stop) : () => Composer.FocusInput();
+            if (_focusBeforeWhole is not null)
+            {
+                Dispatcher.Dispatch(() => ChangesPanel.FocusFiles());
+            }
+        }
+        else if (_focusBeforeWhole is { } back)
+        {
+            _focusBeforeWhole = null;
+            Dispatcher.Dispatch(back);
+        }
+    }
+
+    private static bool IsFocusIn(View panel) =>
+        Controls.KeyboardFocus.IsIn(panel) || (Controls.KeyboardStop.Focused is { } focused && IsInside(focused, panel));
+
+    private void FocusOr(View stop)
+    {
+        if (!stop.IsVisible || !Controls.KeyboardStop.Focus(stop))
+        {
+            Composer.FocusInput();
+        }
     }
 
     private void OnTerminalSize(object? sender, PropertyChangedEventArgs args)
@@ -204,7 +293,7 @@ public sealed partial class ThreadView : ContentView
             _thread?.Terminal.Shells.CloseMenu();
         }
 
-        if (Drawer.IsVisible && !open && _thread is { IsConversationShown: true } && Drawer.HasKeyboardFocus)
+        if (Drawer.IsVisible && !open && _thread is { IsConversationShown: true, IsWholeWindow: false } && Drawer.HasKeyboardFocus)
         {
             // Closed from inside it: the keyboard was on what goes away. The composer may be coming back in this same change.
             Dispatcher.Dispatch(() => Composer.FocusInput());
@@ -280,13 +369,13 @@ public sealed partial class ThreadView : ContentView
         }
     }
 
-    // The panel is 360 to 640 (the frame's 420 until a splitter can change it) beside the thread, or over the thread's
-    // right-hand side in a window under 1180 wide, so the composer keeps its width (DQ-71, DQ-81). XAML cannot say that,
-    // nor a column that is 0 while hidden.
+    // The panel is 360 to 640 beside the thread, as wide as the user made it (feature 0050, AC-5), or over the thread's
+    // right-hand side in a window under 1180 wide, so the composer keeps its width (DQ-71, DQ-81); or its changes fill the
+    // window (AC-6). XAML cannot say that, nor a column that is 0 while hidden.
     private void ShowPanel()
     {
         // Set first: lying over the thread while a request waits closes the panel (M-1), so what is open is read after.
-        RightPanelPlacement placement = Metrics.DiffPanel.Place(WindowSize().Width, Metrics.DiffPanel.Width);
+        RightPanelPlacement placement = Metrics.DiffPanel.Place(WindowSize().Width, _thread?.PanelSize.Chosen ?? Metrics.DiffPanel.Width, Width > 0 ? Width : double.PositiveInfinity);
         if (_thread is not null && Width > 0)
         {
             _thread.PanelOverlays = placement.Overlays;
@@ -299,6 +388,7 @@ public sealed partial class ThreadView : ContentView
         bool changes = _thread is { ShowsChangesList: true } && !stages;
         bool events = _thread is { IsEventsOpen: true } && !stages;
         bool open = changes || events || commit;
+        bool whole = changes && _thread is { IsWholeWindow: true };
         if (open && !_panelWasOpen)
         {
             _focusBeforePanel = FocusedOutsidePanel();
@@ -322,17 +412,29 @@ public sealed partial class ThreadView : ContentView
             Composer.FocusInput();
         }
 
-        double column = open && !placement.Overlays && Width > 0 ? placement.Width : 0;
+        double column = open && !whole && !placement.Overlays && Width > 0 ? placement.Width : 0;
         if (PanelColumn.Width.Value != column)
         {
             PanelColumn.Width = new GridLength(column);
         }
 
         Place(ChangesPanel, placement);
+        Grid.SetRow(ChangesPanel, whole ? 0 : 2);
+        Grid.SetRowSpan(ChangesPanel, whole ? 5 : 3);
+        if (whole)
+        {
+            Grid.SetColumn(ChangesPanel, 0);
+            Grid.SetColumnSpan(ChangesPanel, 2);
+            ChangesPanel.HorizontalOptions = LayoutOptions.Fill;
+            ChangesPanel.WidthRequest = -1;
+        }
+
+        ChangesPanel.Arrange(whole, WindowSize().Width < Metrics.ChangesWindow.NarrowBelowWindowWidth, _thread is { HasWaitingRequest: true });
+        PanelEdge.IsVisible = column > 0;
         Place(EventsPanel, placement);
         Place(CommitPanel, placement);
         Place(ShellMenuCoverBeside, placement with { Overlays = open && placement.Overlays });
-        OverlayShadowLayer.IsVisible = open && placement.Overlays;
+        OverlayShadowLayer.IsVisible = open && !whole && placement.Overlays;
         OverlayShadowBox.WidthRequest = placement.Width;
         ChangesPanel.IsVisible = changes;
         EventsPanel.IsVisible = events;
@@ -395,6 +497,12 @@ public sealed partial class ThreadView : ContentView
     // PanelFocusReturns); the docked panel stays open and focus goes back to the composer (DQ-91).
     private void LeavePanel()
     {
+        // Held since it brought the whole window back: the focus stays where it is.
+        if (_thread?.Keyboard.IsRepeat == true)
+        {
+            return;
+        }
+
         if (_thread?.LeavePanel() != true)
         {
             Composer.FocusInput();
@@ -574,7 +682,8 @@ public sealed partial class ThreadView : ContentView
     private void OnThreadChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName is nameof(ThreadViewModel.IsChangesOpen) or nameof(ThreadViewModel.IsEventsOpen)
-            or nameof(ThreadViewModel.IsStagesOpen) or nameof(ThreadViewModel.ShowsCommit))
+            or nameof(ThreadViewModel.IsStagesOpen) or nameof(ThreadViewModel.ShowsCommit)
+            or nameof(ThreadViewModel.IsWholeWindow) or nameof(ThreadViewModel.HasWaitingRequest))
         {
             ShowPanel();
         }
@@ -586,6 +695,7 @@ public sealed partial class ThreadView : ContentView
                  or nameof(ThreadViewModel.LocationChipSuffix) or nameof(ThreadViewModel.HasActivity)
                  or nameof(ThreadViewModel.ActivityText) or nameof(ThreadViewModel.CanPause))
         {
+            ChangesPanel.ThreadName = _thread?.Title ?? string.Empty;
             QueueFit();
         }
         else if (args.PropertyName == nameof(ThreadViewModel.IsMoreMenuOpen) && _thread is not null)

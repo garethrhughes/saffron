@@ -1,6 +1,7 @@
 using Saffron.Contracts.Changes;
 using Saffron.Contracts.Input;
 using Saffron.UI.Controls;
+using Saffron.UI.Design;
 
 namespace Saffron.UI.Changes;
 
@@ -10,6 +11,18 @@ namespace Saffron.UI.Changes;
 /// </summary>
 public static class ChangesKeys
 {
+    /// <summary>Feature 0050, AC-5: on the panel's edge, Left makes the panel wider and Right narrower, a step at a time; null for another key.</summary>
+    public static double? EdgeStepOf(KeyChord chord)
+    {
+        ArgumentNullException.ThrowIfNull(chord);
+        return chord switch
+        {
+            { Modifiers: KeyModifiers.None, Key: KeyboardStop.Left } => Metrics.DiffPanel.SplitterStep,
+            { Modifiers: KeyModifiers.None, Key: KeyboardStop.Right } => -Metrics.DiffPanel.SplitterStep,
+            _ => null,
+        };
+    }
+
     /// <summary>Escape, in any stop: focus goes back to the composer; the panel stays open unless it lies over the thread (DQ-91).</summary>
     public static bool IsLeave(KeyChord chord)
     {

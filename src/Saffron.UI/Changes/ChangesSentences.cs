@@ -14,6 +14,14 @@ public static class ChangesSentences
     public const string ThisRound = "This round";
     public const string WholeThread = "Whole thread";
     public const string FileList = "Changed files";
+
+    /// <summary>Feature 0050, AC-5 and AC-6: the panel's edge; the button at the end of its header, with the words of the frame ChangesWindow once the view fills the window.</summary>
+    public const string PanelEdge = "Panel width";
+    public const string WholeWindow = "Whole window";
+    public const string BackToThread = "Back to the thread";
+
+    /// <summary>The one button of the waiting request's bar (AC-6a).</summary>
+    public const string ShowIt = "Show it";
     public const string DiffList = "Diff";
 
     /// <summary>

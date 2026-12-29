@@ -1643,6 +1643,38 @@ public static class Metrics
     /// <summary>
     /// The Changes panel beside a thread (docs/design/Main.dc.html lines 189 to 218; feature 0005, section 10.1).
     /// </summary>
+    /// <summary>The changes in the whole window beside the rail (feature 0050, AC-6; DQ-541; frame ChangesWindow).</summary>
+    public static class ChangesWindow
+    {
+        public const double HeaderGap = 12;
+        public static readonly Thickness HeaderPadding = new(20, 10);
+
+        /// <summary>The header's row: the Commit button's 33, there or not.</summary>
+        public const double HeaderRowHeight = 33;
+
+        public const double FilesWidth = 300;
+
+        /// <summary>The files in a window of the smallest width; between that and where the panel stands beside the thread they are this wide too.</summary>
+        public const double FilesWidthNarrow = 220;
+        public const double NarrowBelowWindowWidth = DiffPanel.OverlayBelowWindowWidth;
+
+        /// <summary>The list's 12 by 8 inside its 1 px border. Its foot is under the last row's gap.</summary>
+        public static readonly Thickness FilesMargin = new(8, 12, 8 + DiffPanel.BorderWidth, 12 - DiffPanel.FileGap);
+
+        /// <summary>What stands over the list, or under it: the list's padding is between them.</summary>
+        public static readonly Thickness StatusPadding = new(16, 12, 16, 0);
+        public static readonly Thickness CommitPadding = new(12, 6);
+
+        /// <summary>The bar of a request that waits (AC-6a).</summary>
+        public const double BarGap = 10;
+        public static readonly Thickness BarPadding = new(20, 8);
+        public const double Diamond = 7;
+        public const double DiamondRadius = 1;
+        public const double DiamondRotation = 45;
+        public static readonly Thickness DiamondMargin = new(1, 0);
+        public static readonly Thickness ShowItPadding = new(10, 5);
+    }
+
     public static class DiffPanel
     {
         /// <summary>The panel's width, its 1px left border included (line 189: box-sizing border-box): the default.</summary>
@@ -1728,11 +1760,38 @@ public static class Metrics
 
         /// <summary>
         /// Where the right panel goes in a window <paramref name="windowWidth"/> wide when <paramref name="asked"/> is the
-        /// width it was given (DQ-71, DQ-81): 360 to 640, beside the thread, or over it under 1180 so the composer keeps
-        /// the thread's width. It never narrows to fit.
+        /// width it was given (DQ-71, DQ-81; feature 0050, AC-5): beside the thread, 360 to 640 and no more than leaves the thread
+        /// its own least width of <paramref name="area"/>, which the two share; or, under 1180, at its default width over the
+        /// thread, so the composer keeps the thread's width. It never narrows to fit under 360.
         /// </summary>
-        public static RightPanelPlacement Place(double windowWidth, double asked) =>
-            new(Math.Clamp(asked, MinimumWidth, MaximumWidth), windowWidth < OverlayBelowWindowWidth);
+        public static RightPanelPlacement Place(double windowWidth, double asked, double area = double.PositiveInfinity) =>
+            windowWidth < OverlayBelowWindowWidth ? new(Width, true) : new(Math.Clamp(asked, MinimumWidth, MostWidthIn(area)), false);
+
+        /// <summary>What the thread keeps beside the panel: what it has in the narrowest window that has them side by side, with the side panel open.</summary>
+        public const double ThreadMinimumWidth = OverlayBelowWindowWidth - Rail.Width - SidePanel.Width - Width;
+
+        /// <summary>The widest the panel gets where the thread and it share <paramref name="area"/>.</summary>
+        public static double MostWidthIn(double area) => Math.Clamp(area - ThreadMinimumWidth, MinimumWidth, MaximumWidth);
+
+        /// <summary>Feature 0050, AC-5: what is taken hold of at the panel's left edge, as the drawer's splitter is; and what an arrow key moves it.</summary>
+        public const double SplitterWidth = Terminal.SplitterHeight;
+        public const double SplitterHeld = Terminal.SplitterHeld;
+        public const double SplitterStep = Terminal.SplitterStep;
+
+        /// <summary>Feature 0050, AC-6 (DQ-541): the last button of the panel's header, 30 by 30, a 15 px icon at stroke 2, no edge. It doesn't make the header higher.</summary>
+        public const double WholeButtonSize = 30;
+        public const double WholeIconSize = 15;
+        public const double WholeIconStroke = 2;
+
+        /// <summary>The header's padding with that button in it: the row is 30 high for the scope's 27.5, and what is in it stands where the frame has it.</summary>
+        public static readonly Thickness ChangesHeaderPadding = new(HeaderPaddingHorizontal, HeaderPaddingVertical - ((WholeButtonSize - ScopeHeight) / 2));
+        private const double ScopeHeight = 27.5;
+
+        /// <summary>Between the close button and that one, so that a panel over the thread has room for both beside the scope.</summary>
+        public const double HeaderButtonGap = 4;
+
+        /// <summary>Where the header has no room for all of it, the scope is under the rest.</summary>
+        public static readonly Thickness ScopeUnderMargin = new(0, HeaderGap, 0, 0);
 
         /// <summary>The file list's height for <paramref name="rows"/> rows in view.</summary>
         public static double FileListHeight(int rows) => rows * FileRowSlot;

@@ -246,4 +246,17 @@ public sealed class ThreadHeaderTests
     {
         Metrics.DiffPanel.Place(window, asked).ShouldBe(new RightPanelPlacement(width, overlays));
     }
+
+    [Theory]
+    [InlineData(1440, 1136, 640, 640, false)]
+    [InlineData(1180, 876, 640, 420, false)]
+    [InlineData(1180, 1124, 640, 640, false)]
+    [InlineData(1240, 936, 500, 480, false)]
+    [InlineData(1179, 875, 640, 420, true)]
+    [InlineData(1179, 875, 360, 420, true)]
+    public void The_panel_leaves_the_thread_its_least_width_and_over_it_has_its_own(double window, double area, double asked, double width, bool overlays)
+    {
+        // Feature 0050, AC-5: beside the thread, the panel is what the user chose, and gives way before the thread's 456 do; over it, it is as it was.
+        Metrics.DiffPanel.Place(window, asked, area).ShouldBe(new RightPanelPlacement(width, overlays));
+    }
 }

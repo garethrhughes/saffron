@@ -304,7 +304,7 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         }
     }
 
-    // MAUI says neither where a held pointer goes nor whether Shift is held (feature 0044): the terminal's lines and its splitter.
+    // MAUI says neither where a held pointer goes nor whether Shift is held (feature 0044): the terminal's lines, its splitter and the panel's.
     private static void AttachPointerDrags(Page page)
     {
         foreach (IVisualTreeElement element in ((IVisualTreeElement)page).GetVisualTreeDescendants())
@@ -313,11 +313,11 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
             {
                 PointerDragsAreNotTold.Attach(
                     widget,
-                    (x, y, windowY, shift) => drag.Began(new PointerSpot(x, y, windowY, shift)),
-                    (x, y, windowY, shift) => drag.Moved(new PointerSpot(x, y, windowY, shift)),
+                    (x, y, windowX, windowY, shift) => drag.Began(new PointerSpot(x, y, windowY, shift) { WindowX = windowX }),
+                    (x, y, windowX, windowY, shift) => drag.Moved(new PointerSpot(x, y, windowY, shift) { WindowX = windowX }),
                     drag.Ended,
                     drag.DoublePressed,
-                    drag.ResizesRows);
+                    drag.ResizesRows ? PointerDragsAreNotTold.RowResizeCursor : drag.ResizesColumns ? PointerDragsAreNotTold.ColumnResizeCursor : null);
             }
         }
     }
