@@ -921,6 +921,24 @@ public sealed class CommitPanelTests : IDisposable
         (await _harness.World.ReviewRules.ReadAsync(Project, CancellationToken.None)).Reviewers.Select(reviewer => reviewer.Agent).ShouldBe(["reviewer", "infosec"]);
     }
 
+    /// <summary>DQ-501: it stands where the rule is chosen, behind Change.</summary>
+    [Fact]
+    public async Task The_suggestion_stands_behind_Change()
+    {
+        CommitViewModel panel = WithRules();
+        _harness.World.ReviewRules.Suggest(Project, new RuleSuggestion("s1", [new("infosec", "verdict == \"approved\"")], Problem: null));
+        await ShowAsync(panel, State(met: true));
+        List<string?> changed = [];
+        _harness.Ui.Post(() => panel.PropertyChanged += (_, args) => changed.Add(args.PropertyName));
+        _harness.Ui.Run(() => panel.ShowsSuggestion).ShouldBeFalse();
+
+        await _harness.Ui.RunAsync(() => panel.EditRuleCommand.ExecuteAsync(null));
+        _harness.Ui.Run(() => (panel.ShowsSuggestion, changed.Contains(nameof(CommitViewModel.ShowsSuggestion)))).ShouldBe((true, true));
+
+        _harness.Ui.Post(() => panel.RuleEditor!.CancelCommand.Execute(null));
+        _harness.Ui.Run(() => panel.ShowsSuggestion).ShouldBeFalse();
+    }
+
     [Fact]
     public async Task Refusing_the_suggestion_hides_it_and_leaves_the_rule()
     {

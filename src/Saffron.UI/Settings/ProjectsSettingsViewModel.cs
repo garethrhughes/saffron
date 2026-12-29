@@ -222,12 +222,25 @@ public sealed partial class ProjectSettingsItem : ObservableObject
 
     public string PlaceName => $"New threads in {Name}: {PlaceText}";
 
+    /// <summary>False for a folder that is no git repository: its new threads run in the checkout, which is said as text (DQ-502).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasOnePlace))]
+    [NotifyCanExecuteChangedFor(nameof(ChoosePlaceCommand))]
+    public partial bool HasPlaces { get; private set; } = true;
+
+    public bool HasOnePlace => !HasPlaces;
+
+    // What goes with the project, as last read; true too while it couldn't be read, so that nothing is left out for that.
+    private bool _hasOwnCommands = true;
+    private bool _hasRule = true;
+    private bool _hasAccepted = true;
+
     public string RemoveName => $"Remove {Name} from Saffron";
 
     [RelayCommand]
     private Task ToggleAsync() => _page.ToggleAsync(this);
 
-    private bool CanChoosePlace => !IsMissing;
+    private bool CanChoosePlace => !IsMissing && HasPlaces;
 
     [RelayCommand(CanExecute = nameof(CanChoosePlace))]
     private void ChoosePlace() => _page.OpenPlaceMenu(this);
@@ -235,7 +248,7 @@ public sealed partial class ProjectSettingsItem : ObservableObject
     [RelayCommand(CanExecute = nameof(CanRemove))]
     private async Task RemoveAsync()
     {
-        int answer = await _services.Dialogs.ShowAsync(ProjectSentences.RemoveDialog(Name)).ConfigureAwait(false);
+        int answer = await _services.Dialogs.ShowAsync(ProjectSentences.RemoveDialog(Name, WhatGoes())).ConfigureAwait(false);
         if (answer == 1)
         {
             try
@@ -248,6 +261,13 @@ public sealed partial class ProjectSettingsItem : ObservableObject
             }
         }
     }
+
+    private IReadOnlyList<string> WhatGoes() =>
+        [.. new[] { (_hasOwnCommands, ProjectSentences.OwnCommands), (_hasRule, ProjectSentences.ItsRule), (_hasAccepted, ProjectSentences.WhatYouAccepted) }
+            .Where(each => each.Item1).Select(each => each.Item2)];
+
+    /// <summary>The rule as it was just read or saved, on the UI thread.</summary>
+    internal void TakeRule(ReviewRuleView rule) => _hasRule = !rule.IsDefault;
 
     internal void Take(ProjectRow row, bool hasRule)
     {
@@ -347,6 +367,10 @@ public sealed partial class ProjectSettingsItem : ObservableObject
             }
 
             NewThreadsIn = answer.NewThreadsIn;
+            HasPlaces = answer.IsRepository;
+            _hasOwnCommands = answer.Commands.Any(command => command.Origin == ProjectCommandOrigin.User);
+            _hasRule = answer.HasReviewRule;
+            _hasAccepted = answer.HasAcceptance || answer.HasAcceptedConnections;
             Parts.FirstOrDefault()?.Take(answer);
         });
         return answer;
@@ -437,6 +461,7 @@ public sealed partial class OpenedProject : ObservableObject
     {
         RuleSummary = CommitSentences.RuleSummary(view);
         RuleProblem = view.Problem ?? string.Empty;
+        Project.TakeRule(view);
     }
 
     [RelayCommand]
@@ -575,6 +600,10 @@ public sealed partial class ProjectCommandItem : ObservableObject
 
     public bool ShowsLine => !IsEditing;
 
+    /// <summary>The field was opened empty over a line that isn't the user's (DQ-500).</summary>
+    [ObservableProperty]
+    public partial bool SaysWhyEmpty { get; private set; }
+
     public bool ShowsClear => IsOwn && !IsEditing;
 
     [ObservableProperty]
@@ -602,7 +631,8 @@ public sealed partial class ProjectCommandItem : ObservableObject
     [RelayCommand]
     private void Edit()
     {
-        Text = Origin is ProjectCommandOrigin.User or ProjectCommandOrigin.Detected ? Line : string.Empty;
+        SaysWhyEmpty = Origin is ProjectCommandOrigin.Repository or ProjectCommandOrigin.Agent;
+        Text = SaysWhyEmpty ? string.Empty : Line;
         Problem = string.Empty;
         IsEditing = true;
     }

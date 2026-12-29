@@ -887,7 +887,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>The rule's rows while it is being changed (DQ-218); null otherwise.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsEditingRule))]
+    [NotifyPropertyChangedFor(nameof(IsEditingRule), nameof(ShowsSuggestion))]
     public partial ReviewRuleEditor? RuleEditor { get; private set; }
 
     public bool IsEditingRule => RuleEditor is not null;
@@ -902,7 +902,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(ShowsSuggestion))]
     public partial IReadOnlyList<DialogRun> SuggestionLine { get; private set; } = [];
 
-    public bool ShowsSuggestion => SuggestionLine.Count > 0;
+    /// <summary>What the repository suggests stands where the rule is chosen, behind Change (DQ-501).</summary>
+    public bool ShowsSuggestion => IsEditingRule && SuggestionLine.Count > 0;
 
     /// <summary>What the reviewers it adds must return; empty with nothing to add.</summary>
     [ObservableProperty]

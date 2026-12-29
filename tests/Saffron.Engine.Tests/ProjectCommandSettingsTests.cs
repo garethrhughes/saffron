@@ -1,7 +1,10 @@
 using System.Security.Cryptography;
+using Saffron.Contracts.Commits;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Commits;
+using Saffron.Core.Git;
 using Saffron.Core.Projects;
 using Saffron.Core.Storage;
 using Saffron.Core.Workflows;
@@ -339,6 +342,64 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
         (await Settings.ReadAsync(_projectId, Token)).ShouldBeNull();
         (await Settings.SetCommandAsync(_projectId, "build", "mine", Token)).ShouldBeNull();
         (await _fixture.Store.ReadSettingAsync("workspace.my_checkout." + _projectId, Token)).ShouldBeNull();
+    }
+
+    // --- DQ-502 and DQ-503
+
+    [Theory]
+    [InlineData(WorktreeUnavailable.NotARepository, false)]
+    [InlineData(WorktreeUnavailable.NoCommits, true)]
+    [InlineData(WorktreeUnavailable.GitMissing, true)]
+    public async Task Only_a_folder_git_says_is_no_repository_is_shown_as_none(WorktreeUnavailable reason, bool repository)
+    {
+        await StartAndAddAsync();
+        _fixture.Git.NotUsable[Project] = new NotUsable(reason, "code");
+
+        (await Settings.ReadAsync(_projectId, Token)).ShouldNotBeNull().IsRepository.ShouldBe(repository);
+    }
+
+    [Fact]
+    public async Task What_goes_with_a_project_is_shown_and_is_gone_once_it_is_removed()
+    {
+        await StartAndAddAsync();
+        ProjectSettings none = (await Settings.ReadAsync(_projectId, Token)).ShouldNotBeNull();
+        (none.HasReviewRule, none.HasAcceptedConnections).ShouldBe((false, false));
+
+        await _fixture.Engine.ReviewRules.SetAsync(_projectId, [new ReviewRequirement("reviewer", "ok == true")], Token);
+        string[] prefixes = [ReviewRuleService.SettingPrefix, HooksAnswers.SettingPrefix, PushSwitches.SettingPrefix, PushSwitches.PullRequestPrefix, PushSwitches.DraftPrefix];
+        foreach (string prefix in prefixes[1..])
+        {
+            await WriteAsync(new SetSetting(prefix + _projectId, "true", DateTimeOffset.UnixEpoch));
+        }
+
+        (await Settings.ReadAsync(_projectId, Token)).ShouldNotBeNull().HasReviewRule.ShouldBeTrue();
+
+        (await _fixture.Engine.Workspace.RemoveProjectAsync(_projectId, Token)).ShouldBe(RemoveProjectResult.Removed);
+
+        foreach (string prefix in prefixes)
+        {
+            (await _fixture.Store.ReadSettingAsync(prefix + _projectId, Token)).ShouldBeNull(prefix);
+        }
+    }
+
+    [Fact]
+    public async Task Refusing_a_suggestion_is_no_rule_and_an_unreadable_rule_is_one()
+    {
+        await StartAndAddAsync();
+        await WriteAsync(new SetSetting(ReviewRuleService.SettingPrefix + _projectId, """{"answered":"x"}""", DateTimeOffset.UnixEpoch));
+        (await Settings.ReadAsync(_projectId, Token)).ShouldNotBeNull().HasReviewRule.ShouldBeFalse();
+
+        await WriteAsync(new SetSetting(ReviewRuleService.SettingPrefix + _projectId, "{", DateTimeOffset.UnixEpoch));
+        (await Settings.ReadAsync(_projectId, Token)).ShouldNotBeNull().HasReviewRule.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task An_accepted_connections_file_is_something_you_accepted()
+    {
+        await StartAndAddAsync();
+        await WriteAsync(new AcceptProjectConnections(new AcceptedConnectionsFile(_projectId, "digest", new byte[] { 1 }), [], DateTimeOffset.UnixEpoch));
+
+        (await Settings.ReadAsync(_projectId, Token)).ShouldNotBeNull().HasAcceptedConnections.ShouldBeTrue();
     }
 
     private IThreadService Threads => _fixture.Engine.Threads;
