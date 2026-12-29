@@ -112,7 +112,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 - **A thread left waiting for hours goes on after your answer.** An approval answered late could end the turn at once with a timeout, though nothing had run for that long.
 - **Notifications reach the desktop.** On Linux none came: Saffron asked for them in the name of a part of itself that had already ended.
-- **The commit message is drafted when a thread finishes.** In a thread you left open and sent on, the message could stay empty until you opened another thread and came back.
+- **The commit message is drafted when a thread finishes.** In a thread you left open and sent on, the message could stay empty until you opened another thread and came back. After a workflow with a report, the Commit panel now opens by itself too.
 - **Enter answers a dialog with the button that has the ring.** After an arrow key, or a press dragged off a button, Enter could answer with another: Push while the ring was on Cancel or nowhere. The arrow keys now stay in the dialog and always show the ring, and nothing behind gets what you type.
 - **A large copy no longer freezes Saffron.** When Saffron copied a very long text, from about 256 KB on X11 and more on Wayland, such as a long reply or a shell's output, the whole app froze once another program read it. What you select in a text field, such as the message box, can still do so.
 - **Hidden characters in your own messages and in failed calls are drawn.** A character that can't be seen, or that turns text around, shows as a mark in a message you sent, and as its code in the last lines of a failed or denied call. What was sent isn't changed.
