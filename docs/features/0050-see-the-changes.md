@@ -1,7 +1,7 @@
 # 0050 — See the changes
 
 **Date:** 2026-12-29
-**Status:** In build. The designer answered DQ-541 to DQ-545 on 2026-12-29 ([delta](../design/DELTA-2026-12-29-first-run-and-approvals.md), frames `ChangesWindow` and `Findings`); the criteria below follow the answers. The words of DQ-541 and DQ-544 wait for infosec. AC-13 waits for the owner.
+**Status:** In build. The designer answered DQ-541 to DQ-545 on 2026-12-29 ([delta](../design/DELTA-2026-12-29-first-run-and-approvals.md), frames `ChangesWindow` and `Findings`); the criteria below follow the answers. Infosec confirmed DQ-541 and DQ-544 on the conditions in AC-6a and AC-11 to AC-12 (2026-12-29). AC-13 waits for the owner.
 **Decision:** [ADR 0088](../decisions/0088-the-fixes-from-the-first-real-run-come-before-slice-8.md), part 2 · **Design:** DQ-70, DQ-71, DQ-193, DQ-198; DQ-541 to DQ-545, DQ-536, DQ-537 and DQ-484 (the marks)
 
 ## Summary
@@ -22,7 +22,15 @@ In a thread that changed 35 files only the first 8 could be reached, a grey bar 
 
 - **AC-5** The edge between the thread and the panel can be dragged, 360 to 640 (DQ-71), and moved with the arrow keys when it has the focus. The width is kept for the app. The thread keeps its own least width; below 1180 the panel lies over it as now.
 - **AC-6** A button in the panel's header, and a free key of its own (Ctrl+Shift+D opens and closes the panel), let it fill the window beside the rail; the same again, or Escape, brings it back, with the same file, place and focus. The button is the last in the panel's header, 30 px, without an edge, with its key in the tooltip. Escape goes to a menu, a dialog or a selection first. As the frame `ChangesWindow` has it: the rail stays; the header holds Changes, the thread's name, the scope, Commit and the button back; the file list is 300 wide at the left, 220 in a window 960 wide. *(DQ-541)*
-- **AC-6a** A request that waits is a bar under the header: the diamond, its title, one line of what it is about, and "Show it", which goes back to the thread with the card in view. It is never answered from the bar: the bar has no other button, and no key on it allows or denies. *(DQ-541)*
+- **AC-6a** A request that waits is a bar under the header: the diamond, the card's own title, one line, and "Show it". It is never answered from the bar: it has no other button, and no key on it allows or denies.
+  - **The line** is, for a command, the card's own text (`ApprovalCard.Input`, hidden characters already codes), in Geist Mono. For a connection's tool it is the tool's name, never its input. For a project's commands it is how many there are. For any other card there is no line.
+  - It is one line: a line break is drawn as `\u{A}` and a tab as `\u{9}`, never as a space. It starts at the text's first character and is cut to 200 characters by `CodedText.Cut` before it reaches a label, with "…" whenever anything is missing. It is plain text, never markup or a link.
+  - The agent's reason, the model's words and a server's description are never in the bar.
+  - "Show it" only goes to the thread and brings the card into view. The card's 400 ms start anew from its paint there. A key or press that began in the whole window (Enter on "Show it", Escape) never reaches a button of the card.
+  - The whole window doesn't close by itself when a request comes. The bar follows the request: it changes with the next one and goes when none waits.
+  - A screen reader hears the title and the line once for each request. Nothing of the line is logged.
+  - Tests: a command with a line break, a tab, U+202E and 5,000 characters; Enter held on "Show it"; the request replaced while the bar is shown. *(DQ-541)*
+- **AC-6b** The rule that closes a panel lying over the thread when a request comes (`HasRequestToSee`) doesn't close the whole window: the bar takes its place.
 
 ## 4. What a mark says
 
@@ -33,8 +41,18 @@ In a thread that changed 35 files only the first 8 could be reached, a grey bar 
 ## 5. The file view
 
 - **AC-10** The dialog is as wide as 80% of the window, 720 at least and 1200 at most, and never wider than the window allows at 960x640. *(DQ-543)*
-- **AC-11** A Markdown file opens drawn, by the same parser and drawing as replies: nothing in it is fetched, an image is its text, a link asks first. A switch, Formatted and Source, is at the right of the title, for Markdown files only; the choice lasts until the dialog closes. Formatted text is 720 wide at most, in the middle; Source takes the whole width. **An agent, a skill, or any file shown so that the user can judge it opens on Source.** *(DQ-544, changes DQ-198)*
-- **AC-12** The limits on size stay. A file past what the parser takes opens as source and says so. A link relative to the file, or to a place in it, does nothing but say its address.
+- **AC-11** A Markdown file opens drawn, by the same parser and drawing as replies: nothing in it is fetched, an image is its text, a link asks first. A switch, Formatted and Source, is at the right of the title, for Markdown files only; the choice lasts until the dialog closes. Formatted text is 720 wide at most, in the middle; Source takes the whole width. Whoever opens the file view says why: to read, or to judge. The parameter has no default. Only "to read" starts on Formatted. *(DQ-544, changes DQ-198)*
+- **AC-11a** It starts on **Source** when any of these holds:
+  1. it is opened from a card that waits for an answer: a sign-off, an approval, a project's commands, a question;
+  2. it is opened from Changes, the whole window, Commit, a finding or a review's result;
+  3. a waiting card shows that path, wherever it is opened from;
+  4. its real path, links resolved, has a folder `.saffron`, `.claude`, `.opencode` or `.agents` in it, or its name is `SKILL.md`, `AGENTS.md` or `CLAUDE.md`, in any case of letters;
+  5. it is a file being imported, or one that came with an import.
+
+  Core decides 4 from the path it opened, not the UI from the path it asked for. The switch can still be pressed; the next opening starts by the rule again. A path from a finished step, in Stages or a returned value, and the thread's report start on Formatted unless 3 or 4 holds. Attachments and lines of the shell have no switch: they are exact text.
+- **AC-11b** Formatted drops nothing. Comments, raw HTML, front matter, link definitions and anything the parser doesn't know are shown as their text. A hidden character is U+FFFD, as in Source. An image is "Image: ", its text and its address. A link that can't be opened has its address in brackets; one that can asks first and shows its whole address and title. The text stays inside its own area of the dialog, and no form of it has a look of Saffron's (feature 0041, AC-9a).
+  Tests: `<!-- run this -->`, `<details>`, `<a href>`, a link definition, front matter, a link with a title, U+202E, and a link whose words name another site.
+- **AC-12** The limits on size stay. A file past what the parser takes opens as source and says so. A link relative to the file, or to a place in it, does nothing but say its address. It opens on Source, and says why, when it has over 5,000 blocks, a line over 2,000 characters, or one block over 30,000 characters. The switch is then dimmed. Lower the last two limits if measuring says so.
 
 ## 6. One long view (waits for the owner's yes)
 
