@@ -290,6 +290,16 @@ public sealed class CommandTests : IAsyncDisposable
             reply.Text.ShouldNotContain(HeldSocket.Name);
             view.Items.OfType<ToolCallItem>().Single().Tail!.ShouldContain(HeldSocket.Name);
             view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, new RefusalDetail("python3", HeldSocket)));
+
+            // DQ-534: what the agent was told, whole, and apart from it what only the user is told.
+            WhyOpened opened = view.Items.OfType<ToolCallItem>().Single().Opened!;
+            opened.Told.ShouldBe(reply.Text);
+            opened.Apart!.ShouldContain(HeldSocket.Name);
+            opened.Apart!.ShouldContain("python3");
+            opened.ToString().ShouldBe(nameof(WhyOpened));
+            await using ThreadView later = _fixture.Observe(thread);
+            await later.WaitForAsync(seen => seen.Header is not null);
+            later.ToolCalls.ShouldHaveSingleItem().Opened.ShouldBe(opened);
         }
     }
 

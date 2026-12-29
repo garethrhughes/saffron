@@ -20,6 +20,19 @@ public sealed class RefusalLinesTests
     [InlineData(SandboxReasons.GitFolderUnsafe, "Saffron couldn't protect a git repository inside this thread's folder.", "A .git there is a link, can't be read, or has a name it can't use.")]
     [InlineData(SandboxReasons.TooManyGitFolders, "This thread's folder holds too many git repositories to protect.", "Saffron can protect about 500. The file tools still work.")]
     [InlineData(SandboxReasons.ReferencesElsewhere, "A git repository here keeps its branches outside its git folder.", "Saffron can't protect them there. The file tools still work.")]
+    [InlineData(
+        SandboxReasons.ProtectedPathUnsafe, "A protected folder in this thread's folder is a link, missing or moved.", "See what changed: it must be a real folder. The file tools still work.")]
+    [InlineData(SandboxReasons.FolderTooLarge, "Saffron couldn't check this thread's folder for sockets: it is too large.", "It holds over 1,000,000 files, or folders nested deeper than 256.")]
+    [InlineData(SandboxReasons.ScopeUnavailable, "Saffron couldn't keep a network run from this computer's desktop sockets.", "Run it without the network.")]
+    [InlineData(SandboxReasons.ScopeWrapperWritable, "Saffron's own files are in a folder commands can write.", "Run it without the network.")]
+    [InlineData(SandboxReasons.BwrapMissing, "bubblewrap (bwrap) isn't installed.", "Install it, then restart Saffron. The file tools still work.")]
+    [InlineData(SandboxReasons.BwrapTooOld, "The installed bubblewrap (bwrap) is too old.", "Update it, then restart Saffron. The file tools still work.")]
+    [InlineData(SandboxReasons.SeccompMissing, "libseccomp isn't installed, or is too old.", "Install or update it, then restart Saffron. The file tools still work.")]
+    [InlineData(SandboxReasons.NamespacesOff, "The system doesn't allow user namespaces.", "The file tools still work.")]
+    [InlineData(SandboxReasons.UnsupportedPlatform, "Saffron doesn't run agent commands on this system yet.", "The file tools still work.")]
+    [InlineData(SandboxReasons.SelfTestFailed, "Saffron's sandbox failed its check.", "The file tools still work.")]
+    [InlineData(SandboxReasons.HomeUnknown, "Saffron doesn't know the home folder, so it can't hide it.", "The file tools still work.")]
+    [InlineData(SandboxReasons.StartFailed, "Saffron's sandbox couldn't start.", "The file tools still work.")]
     public void Each_reason_has_infosecs_two_lines(string reason, string first, string second)
     {
         RefusalLines.For(reason, detail: null).ShouldBe(new WhyLines(first, second));
@@ -30,30 +43,78 @@ public sealed class RefusalLinesTests
     [Fact]
     public void The_minutes_are_the_pause_the_runner_keeps() => CommandRunner.SelfTestPause.ShouldBe(TimeSpan.FromMinutes(5));
 
-    [Theory]
-    [InlineData(SandboxReasons.ProtectedPathUnsafe)]
-    [InlineData(SandboxReasons.FolderTooLarge)]
-    [InlineData(SandboxReasons.ScopeUnavailable)]
-    [InlineData(SandboxReasons.ScopeWrapperWritable)]
-    [InlineData(SandboxReasons.BwrapMissing)]
-    [InlineData(SandboxReasons.BwrapTooOld)]
-    [InlineData(SandboxReasons.SeccompMissing)]
-    [InlineData(SandboxReasons.NamespacesOff)]
-    [InlineData(SandboxReasons.SelfTestFailed)]
-    [InlineData(SandboxReasons.UnsupportedPlatform)]
-    [InlineData(SandboxReasons.HomeUnknown)]
-    [InlineData(SandboxReasons.StartFailed)]
-    public void A_reason_with_no_pair_of_its_own_keeps_the_built_words(string reason) =>
-        RefusalLines.For(reason, detail: null).ShouldBe(new WhyLines(SandboxMessages.For(reason)));
+    /// <summary>One a later build writes, and this one has no pair for, is said whole.</summary>
+    [Fact]
+    public void A_reason_with_no_pair_of_its_own_keeps_the_built_words() => RefusalLines.For("another", detail: null).ShouldBe(new WhyLines(SandboxMessages.For("another")));
+
+    private static string[] Reasons =>
+        [.. typeof(SandboxReasons).GetFields(BindingFlags.Public | BindingFlags.Static).Where(each => each.IsLiteral).Select(each => (string)each.GetRawConstantValue()!)];
 
     [Fact]
-    public void Every_reason_is_one_or_the_other()
+    public void Every_reason_has_a_pair()
     {
-        IEnumerable<string> reasons = typeof(SandboxReasons).GetFields(BindingFlags.Public | BindingFlags.Static).Where(field => field.IsLiteral).Select(field => (string)field.GetRawConstantValue()!);
-
-        reasons.ShouldAllBe(reason => RefusalLines.For(reason, null).First.Length > 0);
-        reasons.Count().ShouldBe(20);
+        Reasons.ShouldAllBe(reason => RefusalLines.For(reason, null).Second != null);
+        Reasons.Length.ShouldBe(20);
     }
+
+    /// <summary>DQ-506, infosec: the pairs are the row's only.</summary>
+    [Fact]
+    public void The_agents_text_has_none_of_the_pairs_that_say_what_the_user_can_do()
+    {
+        foreach (string reason in Reasons)
+        {
+            foreach (string users in (string[])["restart Saffron", "See what changed", "It holds over"])
+            {
+                SandboxMessages.For(reason).ShouldNotContain(users);
+            }
+        }
+
+        SandboxMessages.For(SandboxReasons.BwrapMissing).ShouldBe(
+            "Commands can't run on this machine: bubblewrap (bwrap) isn't installed. Saffron did not run it. Don't try commands again in this turn; the file tools still work.");
+        PermissionMessages.GitUnsure.ShouldBe("Saffron could not tell what this command does with git, so it did not run. Run git on its own as `git <subcommand> …`, with nothing around it.");
+    }
+
+    // --- DQ-534: what the opened row adds to the agent's text
+
+    [Theory]
+    [InlineData(SandboxReasons.ProtectedPathUnsafe, "A protected folder in this thread's folder is a link, missing or moved. See what changed: it must be a real folder.")]
+    [InlineData(SandboxReasons.BwrapMissing, "Install it, then restart Saffron.")]
+    [InlineData(SandboxReasons.BwrapTooOld, "Update it, then restart Saffron.")]
+    [InlineData(SandboxReasons.SeccompMissing, "Install or update it, then restart Saffron.")]
+    public void What_the_agents_text_lacks_of_the_pair_stands_apart(string reason, string apart) => RefusalLines.Apart(reason, detail: null).ShouldBe(apart);
+
+    [Fact]
+    public void Nothing_stands_apart_when_the_agents_text_has_it() =>
+        Reasons.Where(reason => RefusalLines.Apart(reason, detail: null) is not null).Order().ShouldBe(
+            new[] { SandboxReasons.ProtectedPathUnsafe, SandboxReasons.BwrapMissing, SandboxReasons.BwrapTooOld, SandboxReasons.SeccompMissing }.Order());
+
+    /// <summary>Its first sentence is the agent's text again; every other line of what the user is told stays.</summary>
+    [Theory]
+    [MemberData(nameof(SandboxMessagesTests.Drawn), MemberType = typeof(SandboxMessagesTests))]
+    public void A_socket_at_fault_stands_apart_with_every_line_but_the_first_sentence(string what, HostSocketAtFault socket, string first, string second)
+    {
+        RefusalDetail detail = new(socket.Holder?.Program, socket);
+        string[] whole = SandboxMessages.For(SandboxReasons.HostSocketUnsafe, detail).Split('\n');
+
+        string[] apart = RefusalLines.Apart(SandboxReasons.HostSocketUnsafe, detail).ShouldNotBeNull().Split('\n');
+
+        apart.ShouldBe(whole[(socket.TooMany is null && !socket.NameUnusable ? 2 : 1)..], what);
+        apart[^2..].ShouldBe([first, second]);
+    }
+
+    [Fact]
+    public void Where_a_git_folder_is_stands_apart()
+    {
+        RefusalLines.Apart(SandboxReasons.GitFolderUnsafe, new RefusalDetail("deep/.git", null)).ShouldBe("A .git in this thread's folder is in the way.\nIts path there: 'deep/.git'");
+        RefusalLines.Apart(SandboxReasons.ReferencesElsewhere, new RefusalDetail("deep/.git/config", null))
+            .ShouldBe("A git repository here keeps its branches outside its git folder.\nIts settings file: 'deep/.git/config'");
+    }
+
+    [Theory]
+    [InlineData(PermissionRules.LeavesWorkingFolder, "It leaves this thread's folder, or Saffron can't tell where it goes.")]
+    [InlineData(PermissionRules.GitPublish, "Saffron makes commits and pushes itself.")]
+    [InlineData(PermissionRules.GitUnsure, null)]
+    public void What_a_rules_message_lacks_of_its_lines_stands_apart(string rule, string? apart) => RefusalLines.ApartForRule(rule).ShouldBe(apart);
 
     [Theory]
     [MemberData(nameof(SandboxMessagesTests.Drawn), MemberType = typeof(SandboxMessagesTests))]
@@ -72,7 +133,7 @@ public sealed class RefusalLinesTests
 
     [Theory]
     [InlineData(PermissionRules.LeavesWorkingFolder, "It leaves this thread's folder, or Saffron can't tell where it goes.", "Commands run inside it: use paths inside this thread's folder.")]
-    [InlineData(PermissionRules.GitUnsure, "Saffron couldn't tell what this command does with git, so it didn't run it.", null)]
+    [InlineData(PermissionRules.GitUnsure, "Saffron couldn't tell what this does with git, so it didn't run it.", null)]
     [InlineData(PermissionRules.GitPublish, "Saffron makes commits and pushes itself. Agents can't.", null)]
     public void A_fixed_rule_that_refuses_a_command_has_its_lines(string rule, string first, string? second) =>
         RefusalLines.ForRule(rule).ShouldBe(new WhyLines(first, second));

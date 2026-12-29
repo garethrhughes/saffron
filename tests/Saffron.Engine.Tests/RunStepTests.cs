@@ -302,8 +302,8 @@ public sealed class RunStepTests : IAsyncDisposable
         WhyLines why = view.Items.OfType<ToolCallItem>().Single().Why!;
         string[] owns = [heldBy, HeldSocket.Name, why.First, why.Second!];
 
-        // The next agent, a report and Stages read a step from these events: only the result's `tail` and `why`, which are the row's, hold the user's words.
-        string recorded = string.Join('\n', _fixture.Column("SELECT json_remove(payload_json, '$.tail', '$.why') FROM event"));
+        // The next agent, a report and Stages read a step from these events: only the result's `tail`, `why` and `apart`, which are the row's, hold the user's words.
+        string recorded = string.Join('\n', _fixture.Column("SELECT json_remove(payload_json, '$.tail', '$.why', '$.apart') FROM event"));
         recorded.ShouldContain(reason);
         owns.ShouldAllBe(own => !recorded.Contains(own, StringComparison.Ordinal));
 

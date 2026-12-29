@@ -77,6 +77,13 @@ public sealed class DrawnTextTests : IDisposable
             Command(1, "curl https://example.test/a") with { Network = true, Tail = "one\ntwo", Checker = new CheckerNote(CheckerDecision.Allowed, string.Concat(Enumerable.Repeat("The user asked for this list. ", 9)), "example.test, other.test") }, GroupPosition.Only),
         ["refused for the user"] = () => new ToolCallRow(
             Command(1, "rm -rf out", ToolCallStatus.Denied) with { Tail = "Refused for you: It deletes files.", Checker = new CheckerNote(CheckerDecision.Refused, "It deletes files \\u{202E} git ignores.") }, GroupPosition.Only),
+        ["opened refusal"] = () =>
+        {
+            ToolCallRow row = new(
+                Command(1, "npm test", ToolCallStatus.Refused) with { Tail = "whole", Why = new WhyLines("One.", "Two."), Opened = new WhyOpened("What the agent was told.", "What it wasn't.\nIn two lines.") }, GroupPosition.Only);
+            row.ToggleCommand.Execute(null);
+            return row;
+        },
         ["deciding for the user"] = () => new ToolCallRow(Command(1, "npm install", ToolCallStatus.Running) with { Checker = new CheckerNote(CheckerDecision.Deciding) }, GroupPosition.Only),
         ["output with its end cut"] = () =>
         {

@@ -155,7 +155,7 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>Its end was not read (ADR 0079): it ran, so its opened row shows its output, and its tail is what the agent is told of it.</summary>
-    private static RowWords EndUnknown { get; } = new(CommandRunner.StatusUnknownNote, RefusalLines.StatusUnknown);
+    private static RowWords EndUnknown { get; } = new(CommandRunner.StatusUnknownNote, RefusalLines.StatusUnknown, Opened: null);
 
     /// <summary>The command's row says <paramref name="words"/>, in place of its tail.</summary>
     private static void SayInRow(ThreadEntry entry, string callId, RowWords words)

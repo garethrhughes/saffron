@@ -1218,6 +1218,12 @@ public static class Metrics
         public const double PaddingHorizontal = 14;
         public const double Gap = 3;
 
+        /// <summary>The characters what a search looked for keeps, however long where it looked is (DQ-512).</summary>
+        public const int LeastPattern = 8;
+
+        /// <summary>From what the agent was told of a refusal to what only the user is (DQ-534).</summary>
+        public const double ReasonGap = 8;
+
         /// <summary>From a box to what comes after it, as over it (DQ-431).</summary>
         public const double GapUnder = Transcript.RowGap;
 
