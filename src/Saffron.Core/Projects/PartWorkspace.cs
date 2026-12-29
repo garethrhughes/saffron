@@ -233,8 +233,9 @@ internal sealed class PartWorkspace
             return workspaces.ValueKind != JsonValueKind.Array ? null
                 : [.. workspaces.EnumerateArray().Where(pattern => pattern.ValueKind == JsonValueKind.String).Select(pattern => pattern.GetString()!)];
         }
-        catch (JsonException)
+        catch (Exception failure) when (failure is JsonException or InvalidOperationException)
         {
+            // The second is what a text with half of a surrogate pair throws as it is read.
             return null;
         }
     }

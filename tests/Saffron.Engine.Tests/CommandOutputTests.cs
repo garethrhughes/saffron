@@ -111,6 +111,45 @@ public sealed class CommandOutputTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Stop_while_the_versions_are_looked_for_keeps_the_code_an_agents_command_ended_with()
+    {
+        // Feature 0051, infosec M-1 and L-7.
+        TaskCompletionSource<CommandReply> reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource looking = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim held = new();
+        _fixture.Files.Looking = path =>
+        {
+            if (path.EndsWith(".tool-versions", StringComparison.Ordinal))
+            {
+                looking.TrySetResult();
+                held.Wait(Token);
+            }
+        };
+        (ThreadId thread, ThreadView view) = await StartAsync(Ending(Running((Command("c1", "echo 'npm: command not found' && ./npm test"), reply)), ("c1", reply.Task)));
+        try
+        {
+            await using (view)
+            {
+                await AllowAsync(thread, view, "echo");
+                await looking.Task.WaitAsync(Token);
+
+                // The turn is cancelled before the look goes on.
+                Task stopping = _fixture.Engine.Threads.PauseAsync(thread, Token);
+                held.Set();
+                await stopping;
+                await view.WaitForStateAsync(ThreadState.Stopped);
+
+                CommandRun ran = view.ToolCalls.Single().Run!;
+                (ran.State, ran.ExitCode).ShouldBe((CommandState.Exited, 127));
+            }
+        }
+        finally
+        {
+            held.Set();
+        }
+    }
+
+    [Fact]
     public async Task An_opened_finished_command_reads_its_whole_kept_output_cleaned_as_lines()
     {
         // AC-3: past the event's inline size, the output is in its blob.

@@ -228,6 +228,64 @@ public sealed class StartingCheckTests : IAsyncDisposable
         view.Gate!.CheckNote!.ShouldContain("This project names Node 22 in a CI file.");
     }
 
+    [Fact]
+    public async Task A_version_look_that_fails_leaves_the_check_its_own_result_and_no_versions()
+    {
+        // Infosec M-1: nothing thrown while the project's files are read may stand in for what the command did.
+        ThreadId thread = await StartWithoutNpmAsync(127, "ci.yml");
+        _fixture.Files.Looking = path =>
+        {
+            if (path.EndsWith(".tool-versions", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("not a text");
+            }
+        };
+        await using ThreadView view = _fixture.Observe(thread);
+
+        await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
+
+        OutputField(StartingCheck.StepId, "exit_code").ShouldBe("127");
+        ToolCallItem row = view.Items.OfType<ToolCallItem>().Single();
+        (row.Note, row.Status, row.Run!.ExitCode).ShouldBe((null, ToolCallStatus.Failed, 127));
+    }
+
+    [Fact]
+    public async Task Stop_while_the_versions_are_looked_for_keeps_the_code_the_check_ended_with()
+    {
+        // Infosec M-1 and L-7: the command had ended, and Stop doesn't take that away.
+        ThreadId thread = await StartWithoutNpmAsync(127, "ci.yml");
+        TaskCompletionSource looking = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim held = new();
+        _fixture.Files.Looking = path =>
+        {
+            if (path.EndsWith(".tool-versions", StringComparison.Ordinal))
+            {
+                looking.TrySetResult();
+                held.Wait(Token);
+            }
+        };
+        try
+        {
+            await using ThreadView view = _fixture.Observe(thread);
+            await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
+            await looking.Task.WaitAsync(Token);
+
+            // The turn is cancelled before the look goes on.
+            System.Threading.Tasks.Task stopping = Threads.PauseAsync(thread, Token);
+            held.Set();
+            await stopping;
+            await view.WaitForStateAsync(ThreadState.Stopped);
+
+            CommandRun ran = view.Items.OfType<ToolCallItem>().Single().Run!;
+            (ran.State, ran.ExitCode).ShouldBe((CommandState.Exited, 127));
+        }
+        finally
+        {
+            held.Set();
+        }
+    }
+
     /// <summary>A check whose <c>npm</c>, a script of its own, ends as a version manager's does without a version.</summary>
     private async Task<ThreadId> StartWithoutNpmAsync(int code, string ciFile)
     {

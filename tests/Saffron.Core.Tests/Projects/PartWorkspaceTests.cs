@@ -142,6 +142,13 @@ public sealed class PartWorkspaceTests
             .Names(new PartCandidate("packages/api", ["package.json"], false)).ShouldBe(Naming.None);
     }
 
+    /// <summary>Text that is JSON, and that no .NET string can hold: half of a surrogate pair.</summary>
+    [Theory]
+    [InlineData("""{ "scripts": { "test": "x" }, "workspaces": ["packages/*", "\ud800"] }""")]
+    [InlineData("""{ "scripts": { "test": "x" }, "\ud800": 1, "workspaces": ["\udc00"] }""")]
+    public void A_text_that_cannot_be_read_names_nothing_and_throws_nothing(string package) =>
+        Workspace([("package.json", package)]).Names(new PartCandidate("packages/api", ["package.json"], false)).ShouldBe(Naming.None);
+
     [Fact]
     public void A_folder_below_a_part_that_is_not_the_top_one_is_named_from_there()
     {

@@ -44,6 +44,7 @@ public sealed class ToolVersionFinderTests : IDisposable
     [InlineData(".nvmrc", "20\n22\n")]
     [InlineData("package.json", """{ "engines": { "node": ">=20" } }""")]
     [InlineData("package.json", """{ "engines": "20" """)]
+    [InlineData("package.json", """{ "engines": { "node": "\ud800" } }""")]
     [InlineData(".tool-versions", "nodejs system\nnodejs-extra 20\n")]
     [InlineData(".github/workflows/ci.yml", "      - uses: actions/setup-node@v4\n        with:\n          node-version: ${{ matrix.node }}\n")]
     [InlineData(".github/workflows/ci.yml", "      - uses: actions/setup-node@v4\n      - uses: other/thing@v1\n        with:\n          node-version: 22\n")]

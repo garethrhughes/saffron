@@ -464,7 +464,7 @@ public sealed class ProjectsPageTests : IDisposable
 
         ProjectSentences.FolderNotes(With(Part("", ".NET")) with { Notes = notes }).ShouldBe(
         [
-            "Looking for projects took too long when the last thread started, so it took the ones found before.",
+            "Saffron couldn't look for projects when the last thread started, so it took the ones found before.",
             "2 more folders have project files. Saffron takes no more than it lists here, so they have no commands.",
             "1 folder with project files is too far down, and left out.",
             "3 folders with project files are in folders Saffron skips, such as examples and vendor.",

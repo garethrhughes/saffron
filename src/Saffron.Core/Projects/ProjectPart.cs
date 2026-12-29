@@ -88,7 +88,7 @@ public sealed record ProjectPartsLook(PartsLookState State, int Over = 0, int To
 
     public int MoreMembers { get; init; }
 
-    /// <summary>The look at a thread's start took too long, so the thread took the parts found before (AC-5).</summary>
+    /// <summary>The look at a thread's start failed or took too long, so the thread took the parts found before (AC-5).</summary>
     public bool KeptFromBefore { get; init; }
 
     public bool Equals(ProjectPartsLook? other) =>

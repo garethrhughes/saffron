@@ -90,7 +90,7 @@ public static class ProjectSentences
 
         if (notes.KeptFromBefore)
         {
-            yield return "Looking for projects took too long when the last thread started, so it took the ones found before.";
+            yield return "Saffron couldn't look for projects when the last thread started, so it took the ones found before.";
         }
 
         if (notes.PastCap > 0)

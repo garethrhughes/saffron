@@ -342,8 +342,9 @@ public static partial class CommandDetection
                 && test.TryGetProperty("runner", out JsonElement runner) && runner.ValueKind == JsonValueKind.String
                 && runner.GetString() == TestingPlatform;
         }
-        catch (JsonException)
+        catch (Exception failure) when (failure is JsonException or InvalidOperationException)
         {
+            // The second is what a text with half of a surrogate pair throws as it is read.
             return false;
         }
     }
@@ -469,8 +470,9 @@ public static partial class CommandDetection
                 }
             }
         }
-        catch (JsonException)
+        catch (Exception failure) when (failure is JsonException or InvalidOperationException)
         {
+            // The second is what a text with half of a surrogate pair throws as it is read.
             names.Clear();
         }
 

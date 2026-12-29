@@ -117,6 +117,28 @@ public sealed class ProjectPartsThreadTests : IAsyncDisposable
         (await StoredAsync()).State.Look!.KeptFromBefore.ShouldBeFalse();
     }
 
+    /// <summary>Infosec M-1: what was found before is what the thread takes, and that is said, whatever ended the look.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_look_that_fails_as_a_thread_starts_leaves_the_parts_it_had_and_that_is_kept(bool detecting)
+    {
+        Found("fp-1", ("", "check", "exit 0"), ("backend", "check", "exit 0"));
+        await StartAndAddAsync();
+        Found("fp-2", ("", "check", "exit 0"));
+        (_fixture.CommandDetector.DetectFails, _fixture.CommandDetector.FingerprintFails) =
+            detecting ? (new InvalidOperationException("x"), null) : ((Exception?)null, new InvalidOperationException("x"));
+
+        ThreadId thread = await RunAgentThreadAsync();
+
+        ThreadProjectParts taken = await _fixture.Store.ReadThreadProjectPartsAsync(thread.Value, Token);
+        taken.Parts.Select(part => part.Folder).ShouldBe(["", "backend"]);
+        taken.Look!.KeptFromBefore.ShouldBeTrue();
+        (_fixture.CommandDetector.DetectFails, _fixture.CommandDetector.FingerprintFails) = (null, null);
+        await RunAgentThreadAsync();
+        (await StoredAsync()).State.Look!.KeptFromBefore.ShouldBeFalse();
+    }
+
     [Fact]
     public async Task A_run_by_name_is_the_top_folders_command_and_never_another_parts()
     {

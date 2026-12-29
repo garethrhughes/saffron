@@ -147,8 +147,9 @@ internal sealed class ToolVersionFinder(IFileIdentityReader files)
                 && engines.TryGetProperty("node", out JsonElement node) && node.ValueKind == JsonValueKind.String
                 ? node.GetString() : null;
         }
-        catch (JsonException)
+        catch (Exception failure) when (failure is JsonException or InvalidOperationException)
         {
+            // The second is what a text with half of a surrogate pair throws as it is read.
             return null;
         }
     }

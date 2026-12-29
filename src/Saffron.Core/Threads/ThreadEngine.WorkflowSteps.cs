@@ -172,7 +172,11 @@ internal sealed partial class ThreadEngine
             return new Failed(RunErrorKind.RunFailed, Retryable: true, RetryAfter: null, reason);
         }
 
+        KeepResult(entry, turn, callId, result);
         result = await WithToolNoteAsync(policy!, command, running, result, turn.Token).ConfigureAwait(false);
+
+        // Stopped meanwhile: the step ends as a stopped one does, and its call is closed with the result that was kept.
+        turn.Token.ThrowIfCancellationRequested();
         lock (entry.Gate)
         {
             // Recorded as it ran, whole, as an agent's command is (feature 0006, section 3.4).

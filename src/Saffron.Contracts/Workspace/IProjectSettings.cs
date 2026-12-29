@@ -74,7 +74,7 @@ public enum PartsNotLookedFor
 /// <param name="TooDeep">Folders with project files too far down.</param>
 /// <param name="Skipped">Folders with project files inside a folder Saffron skips.</param>
 /// <param name="NotText">File names that aren't valid text.</param>
-/// <param name="KeptFromBefore">The look at a thread's start took too long, so it took the parts found before.</param>
+/// <param name="KeptFromBefore">The look at a thread's start failed or took too long, so it took the parts found before.</param>
 public sealed record ProjectPartsNotes(PartsNotLookedFor NotLookedFor, int PastCap, int TooDeep, int Skipped, int NotText, bool KeptFromBefore)
 {
     public static ProjectPartsNotes None { get; } = new(PartsNotLookedFor.None, 0, 0, 0, 0, KeptFromBefore: false);
