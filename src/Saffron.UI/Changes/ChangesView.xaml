@@ -150,15 +150,16 @@
                                    FollowsTail="False" />
                 </ContentView>
                 <!-- DQ-70: a 24 px fade at the right edge while anything is cut. -->
-                <BoxView x:Name="Fade" WidthRequest="{x:Static d:Metrics+DiffPanel.FadeWidth}" HorizontalOptions="End"
+                <!-- A Border, as the strip's: GTK paints a BoxView's own grey for a gradient (feature 0050, AC-4; issue #21). -->
+                <Border x:Name="Fade" d:DesignId.Id="fade:diff right" StrokeThickness="0" WidthRequest="{x:Static d:Metrics+DiffPanel.FadeWidth}" HorizontalOptions="End"
                          InputTransparent="True" IsVisible="False">
-                    <BoxView.Background>
+                    <Border.Background>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
                             <GradientStop Color="{DynamicResource Color.TermBgClear}" Offset="0" />
                             <GradientStop Color="{DynamicResource Color.TermBg}" Offset="1" />
                         </LinearGradientBrush>
-                    </BoxView.Background>
-                </BoxView>
+                    </Border.Background>
+                </Border>
                 <!-- DQ-67, DQ-85: why there is nothing to list, 12.5 px; a 14 px spinner while something is happening; Open
                      Providers when Saffron can't run git. -->
                 <VerticalStackLayout Padding="{x:Static d:Metrics+DiffPanel.SentencePadding}"

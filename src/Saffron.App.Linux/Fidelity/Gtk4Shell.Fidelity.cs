@@ -642,6 +642,10 @@ public sealed partial class Gtk4Shell
             {
                 await ShowPartOfReplyAsync(page, world, options.FidelityFixture);
             }
+            else if (options.FidelityFixture == Fixtures.Fades)
+            {
+                await LayUnderFadesAsync(page);
+            }
             else
             {
                 world?.Start();
@@ -784,6 +788,7 @@ public sealed partial class Gtk4Shell
             json.WriteEndObject();
         }
 
+        WriteFades(json, boxes, palette);
         json.WriteEndArray();
     }
 

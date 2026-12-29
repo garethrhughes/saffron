@@ -19,7 +19,7 @@ public sealed record Capture(byte[] Pixels, int Width, int Height, double Scale 
 
 /// <summary>
 /// Fidelity layer 2 (ADR 0015): a sampled colour must equal its token. There is no tolerance: a pixel one
-/// step off on one channel is a defect.
+/// step off on one channel is a defect, but for a sample that says how many steps it may be off (the ends of a fade).
 /// </summary>
 public static class ColourComparison
 {
@@ -49,7 +49,7 @@ public static class ColourComparison
 
             Rgb expected = ParseHex(sample);
             Rgb pixel = PixelAt(capture, sample.X, sample.Y);
-            sampled.Add(new SampledColour(sample.Id, sample.Role, expected.ToHex(), pixel.ToHex(), expected == pixel));
+            sampled.Add(new SampledColour(sample.Id, sample.Role, expected.ToHex(), pixel.ToHex(), expected.IsWithin(sample.Within, pixel)));
         }
 
         return new ColourResult(sampled);
@@ -122,6 +122,9 @@ public static class ColourComparison
 
     private readonly record struct Rgb(byte Red, byte Green, byte Blue)
     {
+        public bool IsWithin(int steps, Rgb other) =>
+            Math.Abs(Red - other.Red) <= steps && Math.Abs(Green - other.Green) <= steps && Math.Abs(Blue - other.Blue) <= steps;
+
         public string ToHex() => string.Create(CultureInfo.InvariantCulture, $"{HexPrefix}{Red:x2}{Green:x2}{Blue:x2}");
     }
 }

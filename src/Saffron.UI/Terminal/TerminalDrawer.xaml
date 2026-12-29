@@ -27,7 +27,7 @@
                         </HorizontalStackLayout>
                     </ScrollView>
                     <!-- As the workflow strip's (DQ-189): a fade at an edge that has more tabs past it. -->
-                    <Border x:Name="LeftFade" StrokeThickness="0" WidthRequest="{x:Static d:Metrics+Terminal.FadeWidth}" HorizontalOptions="Start"
+                    <Border x:Name="LeftFade" d:DesignId.Id="fade:tabs left" StrokeThickness="0" WidthRequest="{x:Static d:Metrics+Terminal.FadeWidth}" HorizontalOptions="Start"
                             InputTransparent="True" IsVisible="False">
                         <Border.Background>
                             <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
@@ -36,7 +36,7 @@
                             </LinearGradientBrush>
                         </Border.Background>
                     </Border>
-                    <Border x:Name="RightFade" StrokeThickness="0" WidthRequest="{x:Static d:Metrics+Terminal.FadeWidth}" HorizontalOptions="End"
+                    <Border x:Name="RightFade" d:DesignId.Id="fade:tabs right" StrokeThickness="0" WidthRequest="{x:Static d:Metrics+Terminal.FadeWidth}" HorizontalOptions="End"
                             InputTransparent="True" IsVisible="False">
                         <Border.Background>
                             <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">

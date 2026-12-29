@@ -48,6 +48,7 @@ public static class Gtk4Backend
         builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Border, SizedBorderHandler>()); // gap 1, and the S6 stroke offset
         builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Entry, WholePixelEntryHandler>().AddHandler<Editor, WholePixelEditorHandler>()); // gap 31
         BorderStrokeIsWholePixels.Register(); // gap 2
+        ABorderPaintsNoGradient.Register(); // feature 0050: the fades of the strip and the tabs were never painted
         LabelIgnoresLineBreakMode.Register(); // gap 4
         LabelHyphenatesAtCharacterWraps.Register();
         SelectableLabelHandler.Register(); // a very long text is not selectable
