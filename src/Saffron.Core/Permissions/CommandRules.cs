@@ -97,13 +97,39 @@ public static partial class CommandRules
 
     /// <summary>
     /// A folder's name as a card and Settings show it (feature 0051, AC-13 and AC-25): on one line, with every hidden character, line break and
-    /// tab as its code, and a backslash too, so that no name can be written to look like another's code.
+    /// tab as its code, every space that isn't the plain one and a plain one at either end of a name too (infosec L-2), and a backslash, so that no name
+    /// can be written to look like another's, or like a code.
     /// </summary>
     public static string FolderForDisplay(string folder)
     {
         ArgumentNullException.ThrowIfNull(folder);
-        return ForDisplay(folder.Replace("\\", "\\u{005C}", StringComparison.Ordinal))
-            .Replace("\n", "\\u{000A}", StringComparison.Ordinal).Replace("\t", "\\u{0009}", StringComparison.Ordinal);
+        string drawn = ForDisplay(folder.Replace("\\", "\\u{005C}", StringComparison.Ordinal));
+        if (!drawn.AsSpan().ContainsAnyExceptInRange('!', '~'))
+        {
+            return drawn;
+        }
+
+        StringBuilder shown = new(drawn.Length);
+        foreach (string name in drawn.Split('/'))
+        {
+            shown.Append(shown.Length > 0 ? "/" : string.Empty);
+            int first = name.Length - name.TrimStart(' ').Length;
+            int last = name.TrimEnd(' ').Length;
+            for (int index = 0; index < name.Length; index++)
+            {
+                char character = name[index];
+                if (char.IsWhiteSpace(character) && (character != ' ' || index < first || index >= last))
+                {
+                    shown.Append("\\u{").Append(((int)character).ToString("X4", CultureInfo.InvariantCulture)).Append('}');
+                }
+                else
+                {
+                    shown.Append(character);
+                }
+            }
+        }
+
+        return shown.ToString();
     }
 
     /// <summary>Whether <paramref name="folder"/> is shown as it is; one that isn't is never promised or given a rule.</summary>

@@ -24,6 +24,12 @@ public sealed class ProjectFolderRuleTests
     [InlineData("a b/\u00FC", "a b/\u00FC")]
     [InlineData("a\nb\tc", "a\\u{000A}b\\u{0009}c")]
     [InlineData("a\u202Eb\u200B", "a\\u{202E}b\\u{200B}")]
+    [InlineData("a\u00A0b", "a\\u{00A0}b")]
+    [InlineData("a\u3000\u2009", "a\\u{3000}\\u{2009}")]
+    [InlineData(" web", "\\u{0020}web")]
+    [InlineData("web  ", "web\\u{0020}\\u{0020}")]
+    [InlineData("web /api", "web\\u{0020}/api")]
+    [InlineData(" ", "\\u{0020}")]
     [InlineData("a\\u{200B}", "a\\u{005C}u{200B}")]
     public void A_folder_is_shown_on_one_line_with_a_code_for_whatever_would_not_be_seen(string folder, string shown)
     {

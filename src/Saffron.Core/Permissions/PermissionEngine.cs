@@ -293,11 +293,12 @@ public static class PermissionEngine
     /// <param name="projectCommand">For a run of the project's named command, its name: a workflow's run step's (feature 0023, AC-11), or an agent's call of its exact line (feature 0026, AC-4); null otherwise.</param>
     /// <param name="allowances">The thread allowances the thread holds (feature 0031, AC-4); none when null.</param>
     /// <param name="projectFolder">For a run of a <paramref name="projectCommand"/>, the folder of its part (feature 0051, AC-13); empty for the top folder.</param>
+    /// <param name="keepsNothing">The command is a project's line in a folder that is shown with codes (feature 0051, infosec L-1): nothing the user could keep would say which folder, so nothing is offered.</param>
     /// <param name="systemProgram">Whether the sandbox's search path finds a program in the system's own folders (<see cref="SystemPrograms"/>); none when null.</param>
     public static PermissionEvaluation Evaluate(
         PermissionRequest request, IReadOnlyCollection<string> granted, IReadOnlyList<CommandRule> threadRules, string? commandsUnavailable = null, IReadOnlyList<string>? askFolders = null,
         bool workflowRun = false, CommandFolders? folders = null, string? projectCommand = null, IReadOnlyCollection<ThreadAllowance>? allowances = null,
-        Func<string, bool>? systemProgram = null, string projectFolder = "")
+        Func<string, bool>? systemProgram = null, string projectFolder = "", bool keepsNothing = false)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(granted);
@@ -419,7 +420,7 @@ public static class PermissionEngine
             return PermissionEvaluation.Allow(PermissionBy.ThreadAllowance, PermissionRules.Allowance(kind));
         }
 
-        return PermissionEvaluation.Ask(CommandRules.Offer(command) with { Allowance = needed });
+        return PermissionEvaluation.Ask(keepsNothing ? new CommandOffer(ApprovalOfferKind.None, null) : CommandRules.Offer(command) with { Allowance = needed });
     }
 
     /// <summary>Whether <paramref name="command"/> holds <paramref name="folder"/> as a path: followed by its end, a separator or a character no name has.</summary>

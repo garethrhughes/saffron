@@ -19,6 +19,7 @@ public sealed class PartLineTests : IAsyncDisposable
     /// <summary>A compound line: never offered Always allow as an agent's own command, so the offer says whether it is the project's.</summary>
     private const string Line = "true && echo checked";
 
+    private string _line = Line;
     private readonly EngineFixture _fixture = new();
     private readonly TaskCompletionSource _detected = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -59,12 +60,31 @@ public sealed class PartLineTests : IAsyncDisposable
         asked[^1].ShouldBe(("a\\u{0009}b\\u{202E}", ApprovalOfferKind.None));
     }
 
+    [Fact]
+    public async Task A_plain_line_of_such_a_part_is_offered_nothing_to_keep_either()
+    {
+        // Infosec L-1: Always allow holds no folder, so it would have been kept for every folder.
+        _line = "npm test";
+        ThreadId thread = await StartAsync(["cd 'a\tb\u202E'", _line], "a\tb\u202E");
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+        ApprovalCard cd = view.Approval!;
+        (await _fixture.Engine.Threads.AnswerAsync(thread, cd.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null && seen.Approval.RequestSeq != cd.RequestSeq);
+
+        ApprovalCard card = view.Approval!;
+
+        (card.Input, card.StartFolder, card.Offer, card.Allowance).ShouldBe((_line, "a\\u{0009}b\\u{202E}", ApprovalOfferKind.None, null));
+        card.RuleSentence.ShouldBe(PermissionRules.EveryCommandSentence, "it is a plain command");
+        (await _fixture.Engine.Threads.AnswerAsync(thread, card.RequestSeq, ApprovalAnswer.Deny, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+    }
+
     private async Task<ThreadId> StartAsync(string[] commands, params string[] folders)
     {
         _fixture.Signals.CommandsDetected = () => _detected.TrySetResult();
         string root = Path.Combine(_fixture.Root, "projects", "plain");
         Array.ForEach(folders, folder => Directory.CreateDirectory(Path.Combine(root, folder)));
-        _fixture.CommandDetector.Set(root, new ProjectCommandDetection([.. folders.Select(folder => new ProjectCommandLine("test", Line) { Folder = folder })], "fp-1", "fake")
+        _fixture.CommandDetector.Set(root, new ProjectCommandDetection([.. folders.Select(folder => new ProjectCommandLine("test", _line) { Folder = folder })], "fp-1", "fake")
         {
             Parts = [.. folders.Select(folder => new ProjectPart(folder, PartKinds.Node))],
         });

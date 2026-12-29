@@ -29,6 +29,9 @@ internal enum UserAskReason
     NotTheCheckers,
     TooLong,
     HiddenCharacters,
+
+    /// <summary>The folder it starts in is shown with codes: a backslash, a space at an end, a hidden character.</summary>
+    StartFolderIsAltered,
     AskingSkill,
     Publishes,
     Sends,
@@ -133,7 +136,8 @@ internal static class ApprovalRouting
     private static UserAskReason? UsersReason(ApprovalAsk ask) =>
         PlaceOf(ask.Rule) != Place.Checker ? UserAskReason.NotTheCheckers
         : ask.Command.Length > LongestCommand ? UserAskReason.TooLong
-        : ask.StartFolderIsAltered || CommandRules.ForDisplay(ask.Command) != ask.Command ? UserAskReason.HiddenCharacters
+        : CommandRules.ForDisplay(ask.Command) != ask.Command ? UserAskReason.HiddenCharacters
+        : ask.StartFolderIsAltered ? UserAskReason.StartFolderIsAltered
         : ask.NamesAskingSkill ? UserAskReason.AskingSkill
         : PublishForms.Matches(ask.Command) ? UserAskReason.Publishes
         : SendForms.Matches(ask.Command) ? UserAskReason.Sends

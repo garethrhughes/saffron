@@ -500,7 +500,7 @@ internal sealed partial class ThreadEngine
 
             PermissionEvaluation Rules() => PermissionEngine.Evaluate(
                 request, granted, entry.Rules ?? [], commandsUnavailable, AskFolders(entry), workflowRun: runStep is not null, folders, committed ? named!.Name : null,
-                allowances: [.. entry.Allowances], systemProgram: ProgramLookup.Resolves, projectFolder: committed ? named!.Folder : Projects.ProjectPart.Top);
+                allowances: [.. entry.Allowances], systemProgram: ProgramLookup.Resolves, projectFolder: committed ? named!.Folder : Projects.ProjectPart.Top, keepsNothing: IsShownAltered(named));
 
             OpenToolCall Opened(List<WriteOp> ops)
             {
@@ -560,7 +560,7 @@ internal sealed partial class ThreadEngine
                     string input = request.Command is string asks ? CommandRules.ForDisplay(asks) : Text.ServerText.OnOneLine(request.Target);
                     ApprovalCard card = new(
                         asked.Seq, call.Seq, request.Tool, call.Kind, input, CommandRules.ReasonForDisplay(request.Reason),
-                        CardSentence(evaluation, listedLine: runStep is null && committed, lastCommit),
+                        CardSentence(evaluation, listedLine: runStep is null && committed, IsShownAltered(named), lastCommit),
                         evaluation.Offer!.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, source, evaluation.Offer.Allowance, StartFolderOf(folders))
                     {
                         Checker = CardNoteOf(entry, outcome, checking),
@@ -952,11 +952,16 @@ internal sealed partial class ThreadEngine
             && OffersThreadRule(command.Name, command.Source == Projects.ProjectCommandSource.Repository ? lastCommit ?? LastCommit.None : LastCommit.Lists);
     }
 
+    /// <summary>A project's line whose folder is shown with codes: no rule or allowance is offered for it (feature 0051, AC-13).</summary>
+    private static bool IsShownAltered(Projects.ProjectCommand? named) => named is not null && !CommandRules.ShowsWhole(named.Folder);
+
     /// <summary>The card's rule line: an agent's listed line's own (infosec R2-3), and the note when the last commit does not list it.</summary>
-    private static string CardSentence(PermissionEvaluation evaluation, bool listedLine, LastCommit? lastCommit)
+    /// <param name="shownAltered">It offers nothing for its folder, not for the command: that is not said to be the command's doing.</param>
+    private static string CardSentence(PermissionEvaluation evaluation, bool listedLine, bool shownAltered, LastCommit? lastCommit)
     {
         string sentence = listedLine && evaluation.Rule == PermissionRules.ProjectCommand
             ? PermissionRules.ListedLineSentence
+            : shownAltered && evaluation.Rule == PermissionRules.EveryCommand ? PermissionRules.EveryCommandSentence
             : PermissionRules.SentenceFor(evaluation.Rule, evaluation.Offer!.Kind);
         string? note = lastCommit switch
         {

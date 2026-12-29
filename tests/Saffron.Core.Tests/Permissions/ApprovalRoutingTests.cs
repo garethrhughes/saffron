@@ -28,7 +28,7 @@ public sealed class ApprovalRoutingTests
 
     [Fact]
     public void One_that_starts_in_a_folder_shown_with_codes_is_the_users() =>
-        (Why(Ask(PermissionRules.EveryCommand) with { StartFolderIsAltered = true }), Why(Run() with { StartFolderIsAltered = true })).ShouldBe((UserAskReason.HiddenCharacters, UserAskReason.HiddenCharacters));
+        (Why(Ask(PermissionRules.EveryCommand) with { StartFolderIsAltered = true }), Why(Run() with { StartFolderIsAltered = true })).ShouldBe((UserAskReason.StartFolderIsAltered, UserAskReason.StartFolderIsAltered));
 
     /// <summary>A new ask code in <see cref="PermissionRules"/> must be placed in the switch by someone who thought about it.</summary>
     [Fact]
