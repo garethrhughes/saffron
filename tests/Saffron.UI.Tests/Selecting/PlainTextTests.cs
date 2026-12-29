@@ -123,7 +123,8 @@ public sealed class PlainTextTests
     {
         AgentBlockRow rule = new(3, 0, new TextBlock(TextBlockKind.Rule, [new TextSpan("---")]));
 
-        (await AllOf(Call(1, "ls"), new ModelLineRow(2, "Claude", "opus"), rule, new WritingRow(3), Call(4, "pwd"))).ShouldBe("Bash  ls  done\n\nBash  pwd  done");
+        (await AllOf(Call(1, "ls"), rule, new WritingRow(3), Call(4, "pwd"))).ShouldBe("Bash  ls  done\n\nBash  pwd  done");
+        (await AllOf(new ModelLineRow(2, "Claude", "opus"), Paragraph(2, "Hello."))).ShouldBe("Claude \u00B7 opus\n\nHello.");
     }
 
     [Fact]

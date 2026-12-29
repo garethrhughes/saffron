@@ -94,6 +94,9 @@ public sealed class DialogHost : ContentView
         AutomationProperties.SetIsInAccessibleTree(_box, true);
         DesignId.SetId(_box, BoxId);
         _layer.Add(_box);
+
+        // At the foot it would lie over the buttons of a tall dialog (DQ-494).
+        (_notice.VerticalOptions, _notice.Margin) = (LayoutOptions.Start, Metrics.TextSelection.NoticeOverDialogMargin);
         _layer.Add(_notice);
         _layer.Add(_menuCover);
         _layer.Add(_menuView);
@@ -323,7 +326,7 @@ public sealed class DialogHost : ContentView
         IVirtualListSource[] read = list?.Source is { } lines ? [WordsRow.Only(_above.Row), lines, WordsRow.Only(_under.Row)] : [WordsRow.Only(_above.Row), WordsRow.Only(_under.Row)];
         JoinedRows rows = new(read);
         _dropRows = rows.Dispose;
-        ThreadSelection selection = new(rows, services.Ui, services.Time, services.Clipboard, services.Primary) { Failed = services.Failed, Places = presenter.Places };
+        ThreadSelection selection = new(rows, services.Ui, services.Time, services.Clipboard, services.Primary) { Failed = services.Failed, Places = presenter.Places, AllIs = _fileList is { Source: { } file } ? () => rows.RangeOf(file) : null };
         selection.Announced += ScreenReader.Announce;
         _place = new SelectablePlace(selection, _menu, presenter.Keyboard, presenter.Places)
         {
@@ -333,6 +336,7 @@ public sealed class DialogHost : ContentView
             // It is on top of all there is.
             IsUnderAnother = static () => false,
             Held = Hold,
+            TabFrom = TabFrom,
             GivesKeysBack = () =>
             {
                 FocusButton();
@@ -661,7 +665,7 @@ public sealed class DialogHost : ContentView
 
     private Grid PointRow(string words, string before)
     {
-        Label mark = Words("\u2022", before), text = Words(words, " ");
+        Label mark = Words("\u2022", before, copiedAs: "-"), text = Words(words, " ");
         mark.HorizontalOptions = LayoutOptions.End;
         mark.Margin = Metrics.Dialog.PointMarkMargin;
         AutomationProperties.SetIsInAccessibleTree(mark, false);
@@ -670,9 +674,9 @@ public sealed class DialogHost : ContentView
         row.Add(text, 1);
         return row;
 
-        Label Words(string words, string before)
+        Label Words(string words, string before, string? copiedAs = null)
         {
-            SelectableLabel label = _said.Say(new SelectableLabel(), new RowPart(0, words, before) { IsOfLine = true, MayHoldCodes = true });
+            SelectableLabel label = _said.Say(new SelectableLabel(), new RowPart(0, words, before) { IsOfLine = true, MayHoldCodes = true, CopiedAs = copiedAs });
             label.SetDynamicResource(StyleProperty, TextStyles.DialogPoint);
             label.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
             return label;
@@ -1231,6 +1235,60 @@ public sealed class DialogHost : ContentView
         }
 
         return top;
+    }
+
+    /// <summary>
+    /// Tab goes on from a text of the dialog that was pressed, as in a thread (DQ-539): to the first stop that stands after it as it is read, or the last before it, and round. The
+    /// links of a drawn file are among them, those in view.
+    /// </summary>
+    private bool TabFrom(SelectableLabel pressed, bool isBack)
+    {
+        if (Presenter is not { Current: { } request } presenter)
+        {
+            return false;
+        }
+
+        int findings = request.Field is null ? 0 : 1, check = findings + request.FindingRows.Count, buttons = check + (request.Check is null ? 0 : 1);
+        List<(VisualElement View, int Stop)> stops = [.. _findings.Select((finding, index) => ((VisualElement)finding.Button, findings + index)), .. _buttons.Select((button, index) => ((VisualElement)button, buttons + index))];
+        if (_field is not null)
+        {
+            stops.Add((_field, 0));
+        }
+
+        if (((VisualElement?)_check?.Button ?? _fileSwitch) is { } turned)
+        {
+            stops.Add((turned, check));
+        }
+
+        if (_fileFormatted is { IsVisible: true } list)
+        {
+            stops.AddRange(LinksOf(list).Where(link => link.Middle >= 0 && link.Middle <= list.Height).Select(static link => ((VisualElement)link.Stop, -1)));
+        }
+
+        Rect from = _surface.BoundsOf(pressed);
+        (VisualElement View, int Stop)[] inOrder = [.. stops.Select(stop => (stop.View, stop.Stop, Bounds: _surface.BoundsOf(stop.View))).OrderBy(static stop => stop.Bounds.Center.Y).ThenBy(static stop => stop.Bounds.Left).Select(static stop => (stop.View, stop.Stop))];
+        if (inOrder.Length == 0)
+        {
+            return false;
+        }
+
+        int after = Array.FindIndex(inOrder, stop => IsAfter(_surface.BoundsOf(stop.View), from));
+        int to = isBack ? (after < 0 ? inOrder.Length : after) - 1 : after;
+        (VisualElement view, int at) = inOrder[to < 0 ? isBack ? inOrder.Length - 1 : 0 : to];
+        if (!presenter.GoFromText(at))
+        {
+            return false;
+        }
+
+        if (at < 0)
+        {
+            view.Focus();
+        }
+
+        return true;
+
+        // Beside it on its line, or under it.
+        static bool IsAfter(Rect stop, Rect text) => stop.Top < text.Bottom && stop.Bottom > text.Top ? stop.Left >= text.Left : stop.Center.Y > text.Center.Y;
     }
 
     private bool StepInText(int step)

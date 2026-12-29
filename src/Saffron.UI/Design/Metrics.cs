@@ -1191,6 +1191,9 @@ public static class Metrics
         /// <summary>What Saffron says of a copy (DQ-463), over the end of the place it was made in: the mark is 13 at stroke 2.2, 8 before the words.</summary>
         public static readonly Thickness NoticeMargin = new(16, 0, 16, 12);
 
+        /// <summary>While a dialog is open: 12 from the window's upper edge (DQ-494).</summary>
+        public static readonly Thickness NoticeOverDialogMargin = new(16, 12, 16, 0);
+
         /// <summary>In a thread it is 8 above the message box, which is what the box has above it.</summary>
         public static readonly Thickness NoticeOverMessageMargin = new(16, 0, 16, NoticeOverMessage - Composer.OuterPaddingTop);
         public static readonly Thickness NoticePadding = new(12, 7);

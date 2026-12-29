@@ -63,10 +63,10 @@ public sealed class SaidTextTests
 
         With the network it can reach:
 
-        • the internet
-        • your local network
-        • services on this computer, which may let it act as you
-        • abstract sockets on this computer, such as the display's, which may let it act as you
+        - the internet
+        - your local network
+        - services on this computer, which may let it act as you
+        - abstract sockets on this computer, such as the display's, which may let it act as you
 
         The folders the sandbox hides stay hidden.
 

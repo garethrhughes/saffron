@@ -545,7 +545,7 @@ public sealed class LongViewDrawnTests : IDisposable
         Of(() => Panel.Sections[ordinal].State).ShouldBe(what == "fails" ? DiffFileState.Failed : DiffFileState.Counted);
         Of(() => Panel.Selectable!.Selection.Exists).ShouldBeTrue();
         string copied = await _shown.CopyAsync();
-        copied.ShouldStartWith("M  " + Path(0));
+        copied.ShouldStartWith(Path(0) + "\n");
         copied.ShouldContain($"{Path(ordinal)}\n{(what == "fails" ? "(Couldn't be read: its lines aren't copied.)" : "(Folded: 1,200 lines not copied.)")}");
         copied.ShouldContain(Path(11));
         Of(() => Panel.Selectable!.Selection.Notice).ShouldContain(ChangesSentences.CopyLeavesOut);
@@ -581,7 +581,7 @@ public sealed class LongViewDrawnTests : IDisposable
 
         for (int ordinal = 0; ordinal < 40; ordinal++)
         {
-            copied.ShouldContain("\n" + Path(ordinal) + "\n");
+            ("\n" + copied).ShouldContain("\n" + Path(ordinal) + "\n");
         }
 
         copied.ShouldContain($"{Path(39)}\n(Not read yet: its lines aren't copied.)");

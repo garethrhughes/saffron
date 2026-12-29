@@ -98,7 +98,7 @@ public sealed class ChangesSelectionTests : IDisposable
 
         _panel.Drag(_panel.PointOf("keep") with { X = 0 }, _panel.PointOf("later", 5));
 
-        (await _panel.CopyAsync()).ShouldBe("  keep\ngone\ncameU+200Bhere\n\n\n\u4E2D later");
+        (await _panel.CopyAsync()).ShouldBe("  keep\ngone\ncameU+200Bhere\n\n@@ line 214\n\u4E2D later");
         _harness.Ui.Run(() => Selection.Notice).ShouldContain(SelectionSentences.TextHoldsCodes);
     }
 
@@ -109,7 +109,7 @@ public sealed class ChangesSelectionTests : IDisposable
 
         _panel.Drag(_panel.PointOf("keep") with { X = 0 }, _panel.PointOf("later", 5));
 
-        (await _panel.MarkdownAsync(Selection)).ShouldBe("lines:  keep\ngone\ncameU+200Bhere\n\n\n\u4E2D later");
+        (await _panel.MarkdownAsync(Selection)).ShouldBe("lines:  keep\ngone\ncameU+200Bhere\n\n@@ line 214\n\u4E2D later");
         _harness.Ui.Run(() => Selection.Notice).ShouldContain(SelectionSentences.TextHoldsCodes);
     }
 
@@ -125,7 +125,7 @@ public sealed class ChangesSelectionTests : IDisposable
     }
 
     [Fact]
-    public async Task What_is_copied_of_all_of_the_panel_is_what_it_draws()
+    public async Task What_is_copied_of_all_of_the_diff_is_what_it_draws()
     {
         await ReadAsync();
         _panel.Press(_panel.PointOf("gone"));
@@ -134,23 +134,48 @@ public sealed class ChangesSelectionTests : IDisposable
         _panel.Key(KeyModifiers.Primary, "A").ShouldBeTrue();
         string copied = await _panel.CopyAsync();
 
-        // The files with their marks, that there are more, the note, and the diff to the line that says what was left out.
+        // Each file's name line and its lines, to the one that says what was left out; and neither the list of files nor the note (DQ-488).
         string[] drawn = _panel.Drawn;
-        string path = drawn.Single(text => text.Contains('\u2026', StringComparison.Ordinal) && text.EndsWith("store.ts", StringComparison.Ordinal));
-        path.Length.ShouldBeLessThan(LongPath.Length);
-        copied.ShouldStartWith($"M  src/a.cs\nA  {path}\n{ChangesSentences.MoreFiles(312)}\n\n{_thread.Changes.Notes.Single()}\n\nsrc/a.cs\n  keep\n");
+        copied.ShouldStartWith("src/a.cs\n  keep\n");
+        copied.ShouldContain("\n" + LongPath + "\n");
         copied.ShouldEndWith("\n" + _thread.Changes.Lines[_thread.Changes.Lines.Count - 1].Text);
-        foreach (string text in drawn.Where(static text => text.Length > 0))
+        copied.ShouldNotContain("M  src/a.cs");
+        copied.ShouldNotContain(_thread.Changes.Notes.Single());
+        foreach (string text in drawn.SkipWhile(static text => text != "  keep").Where(static text => text.Length > 0))
         {
             copied.ShouldContain(text);
         }
 
-        // The divider between two hunks is drawn, and passed over.
+        // The divider between two hunks is drawn, and is a line of its own in the copy: an empty one would look like code that is all there (DQ-491).
         _harness.Ui.Run(() => ((IVisualTreeElement)_panel.View).GetVisualTreeDescendants().OfType<Label>().Select(static label => label.Text).ToArray()).ShouldContain("Line 214");
-        copied.ShouldNotContain("Line 214");
-        copied.ShouldNotContain("@@");
+        copied.ShouldContain("\n@@ line 214\n\u4E2D later");
+        copied.ShouldNotContain("Line 214", Case.Sensitive);
         await _harness.Ui.Run(() => Selection.Taking);
         _primary.Taken.ShouldBeEmpty();
+    }
+
+    /// <summary>DQ-488: the status, the list and the notes aren't in Select all, and can still be dragged over.</summary>
+    [Fact]
+    public async Task The_notes_can_be_dragged_over_and_go_on_into_the_diff()
+    {
+        await ReadAsync();
+        string note = _thread.Changes.Notes.Single();
+
+        _panel.Drag(_panel.PointOf(note), _panel.PointOf("keep", 4));
+
+        (await _panel.CopyAsync()).ShouldBe($"{note}\n\nsrc/a.cs\n  keep");
+    }
+
+    /// <summary>DQ-491: the line is there only where the copy goes over the gap.</summary>
+    [Fact]
+    public async Task A_copy_that_ends_or_begins_at_a_gap_has_no_line_for_it()
+    {
+        await ReadAsync();
+        _panel.Drag(_panel.PointOf("later"), _panel.PointOf("later", 5));
+        (await _panel.CopyAsync()).ShouldBe("later");
+
+        _panel.Drag(_panel.PointOf("keep"), _panel.PointOf("gone", 4));
+        (await _panel.CopyAsync()).ShouldBe("keep\ngone");
     }
 
     [Fact]

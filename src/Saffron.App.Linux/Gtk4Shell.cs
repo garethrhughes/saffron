@@ -366,6 +366,13 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         KeyboardFocus.KeepShownInPlatform = ring.Keep;
         KeyboardFocus.GiveToFieldInPlatform = view => view.Handler?.PlatformView is Gtk.Entry entry && entry.GrabFocusWithoutSelecting();
         KeyboardFocus.IsInTextInPlatform = () => window.GetFocus() is Gtk.Text or Gtk.TextView;
+        KeyboardFocus.FieldInPlatform = () => window.GetFocus() switch
+        {
+            { } hidden when WhatAFieldWouldCopy.IsHidden(hidden) => FieldWithKeys.Password,
+            { } field when WhatAFieldWouldCopy.HasSelection(field) => FieldWithKeys.Selected,
+            Gtk.Text or Gtk.TextView => FieldWithKeys.NothingSelected,
+            _ => FieldWithKeys.None,
+        };
         KeyChord delete = new(KeyModifiers.None, KeyNames.Delete);
         keyboard.Register(delete, () => ContentButton.OfferDelete() || KeyboardStop.Offer(delete));
     }

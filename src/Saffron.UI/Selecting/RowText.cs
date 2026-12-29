@@ -63,6 +63,9 @@ internal sealed record RowPart(int Id, string Text, string Before = "", string I
     /// <summary>Codes of Saffron's are in it, and are drawn as marks of their own: a diff's tag for a hidden character (AC-24).</summary>
     public bool HoldsCodes { get; init; }
 
+    /// <summary>What a copy has in its place: the "•" of a list is "- ", which other programs read as a list's (DQ-496). Null: its text, which is as good as always.</summary>
+    public string? CopiedAs { get; init; }
+
     /// <summary>Never the text itself: a log or an exception must not hold it (AC-8a).</summary>
     public override string ToString() => nameof(RowPart);
 }

@@ -197,7 +197,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         ChangesPanel = changesPanel ?? new ChangesPanelState();
         PanelSize = panelSize ?? new PanelSize(services.WindowSizes, services.Ui, services.Time);
         Changes = new ChangesViewModel(services.Changes, services.Ui, services.Time, id);
-        Changes.Selectable = PlaceFor(Changes.Reading, allGoesOn: true);
+        Changes.Selectable = PlaceFor(Changes.Reading, allGoesOn: true, () => Changes.DiffRows);
         Changes.Announced += OnChangesAnnounced;
         Changes.ProvidersRequested += services.OpenProviders;
         Commit = new CommitViewModel(services.Commits, services.CommitDrafts, services.Ui, services.Dialogs, id, new CardPointerGuard(services.Time, services.Keyboard)) { Rules = services.ReviewRules, ThreadFiles = services.Files, PullRequests = services.PullRequests, Agents = (project, stop) => services.Threads.ListAgentsAsync(new ProjectSource(project), stop), DraftNotStarted = why => services.DraftNotStarted?.Invoke(id, why.Code()) };
@@ -283,11 +283,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// what is of the selection. The caller disposes the selection with the place.
     /// </summary>
     /// <param name="rows">What is read there, from top to bottom.</param>
-    internal SelectablePlace PlaceFor(IVirtualListSource rows) => PlaceFor(rows, allGoesOn: false);
+    internal SelectablePlace PlaceFor(IVirtualListSource rows) => PlaceFor(rows, allGoesOn: false, allIs: null);
 
-    private SelectablePlace PlaceFor(IVirtualListSource rows, bool allGoesOn)
+    private SelectablePlace PlaceFor(IVirtualListSource rows, bool allGoesOn, Func<(int First, int Count)>? allIs)
     {
-        ThreadSelection selection = new(rows, _services.Ui, _services.Time, _services.Clipboard, _services.PrimarySelection) { Failed = _services.Failed, Places = _services.Dialogs.Places, AllGoesOn = allGoesOn };
+        ThreadSelection selection = new(rows, _services.Ui, _services.Time, _services.Clipboard, _services.PrimarySelection) { Failed = _services.Failed, Places = _services.Dialogs.Places, AllGoesOn = allGoesOn, AllIs = allIs };
         selection.Announced += OnChangesAnnounced;
         return new SelectablePlace(selection, TextMenu, _services.Keyboard, _services.Dialogs.Places)
         {
