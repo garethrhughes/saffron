@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Why it wasn't done, in two lines.** Every command Saffron refuses says what is in the way and what to do; opened, all of it once. Removing a project takes its settings too. An image's address stands after its link and can't be pressed. Draft it starts a pull request's text.
 - **Read all the changes in one scroll.** The changed files stand under each other, each under a header that stays at the top while you read it and folds it. The list marks the file you are in; press one to go to it. A deleted or very long file starts folded, and a file that can't be read says so.
 - **Room for the changes.** Drag the Changes panel's edge, or move it with the arrow keys, from 360 to 640. Whole window (Ctrl+Shift+F) gives the changes all of the window; Escape brings the panel back. A request that waits is shown there, and Show it takes you to its card.
 - **Markdown files drawn as Markdown.** A plan or report opens as replies are drawn, with a switch to its source. A file you are asked to judge, or that instructs agents, opens on its source. Nothing in it is fetched and a link asks first. The file window is wider in a wide window.
