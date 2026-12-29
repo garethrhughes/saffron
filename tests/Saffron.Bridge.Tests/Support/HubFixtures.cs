@@ -98,6 +98,8 @@ internal sealed class FakeOwnerReader(IFileIdentityReader real, string realRoot)
 
     public FileOpening OpenRegularFile(string root, string relative) => real.OpenRegularFile(root, relative);
 
+    public FileOpening OpenWithoutLinks(string root, string relative) => real.OpenWithoutLinks(root, relative);
+
     public FileLookup Lookup(string path)
     {
         if (path.StartsWith(realRoot, StringComparison.Ordinal))

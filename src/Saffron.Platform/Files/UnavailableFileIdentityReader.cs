@@ -21,4 +21,6 @@ public sealed class UnavailableFileIdentityReader : IFileIdentityReader
 
     /// <summary>Nothing is opened where nothing can be checked: the file view refuses every file.</summary>
     public FileOpening OpenRegularFile(string root, string relative) => FileOpening.Refused(FileOpenRefusal.NotRegular);
+
+    public FileOpening OpenWithoutLinks(string root, string relative) => FileOpening.Refused(FileOpenRefusal.NotRegular);
 }

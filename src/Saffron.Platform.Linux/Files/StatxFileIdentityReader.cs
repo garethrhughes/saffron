@@ -155,7 +155,12 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
     /// seccomp filter (EPERM) is the whole path opened with open(2), from then on, with one warning; once a root has opened,
     /// the file's error is the answer and open(2) is never asked (review of R-070's fix).
     /// </summary>
-    public FileOpening OpenRegularFile(string root, string relative)
+    public FileOpening OpenRegularFile(string root, string relative) => Open(root, relative, ResolveBeneath | ResolveNoMagicLinks);
+
+    /// <summary>Feature 0051, infosec L-6: as above with <c>RESOLVE_NO_SYMLINKS</c>. Without openat2 each step is looked at before open(2), which is the most that can be done there.</summary>
+    public FileOpening OpenWithoutLinks(string root, string relative) => Open(root, relative, ResolveBeneath | ResolveNoMagicLinks | ResolveNoSymlinks);
+
+    private FileOpening Open(string root, string relative, ulong resolve)
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(relative);
@@ -164,7 +169,7 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
             int rootDescriptor = _openBeneath(AtCurrentDirectory, root, PathOnly | DirectoryOnly | CloseOnExec, ResolveNoSymlinks | ResolveNoMagicLinks);
             if (rootDescriptor >= 0)
             {
-                return OpenBeneathRoot(rootDescriptor, relative);
+                return OpenBeneathRoot(rootDescriptor, relative, resolve);
             }
 
             int error = Marshal.GetLastPInvokeError();
@@ -180,15 +185,35 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
             }
         }
 
+        if ((resolve & ResolveNoSymlinks) != 0 && !IsWithoutLinks(root, relative))
+        {
+            return FileOpening.Refused(FileOpenRefusal.NotRegular);
+        }
+
         int descriptor = _open(Path.Combine(root, relative), OpenRegularFlags);
         return descriptor < 0 ? FileOpening.Refused(RefusalFor(Marshal.GetLastPInvokeError())) : CheckedRegular(descriptor);
     }
 
+    private bool IsWithoutLinks(string root, string relative)
+    {
+        string at = root;
+        foreach (string name in relative.Split('/'))
+        {
+            at = Path.Combine(at, name);
+            if (name is ".." || Read(at) is not { IsLink: false })
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>The file beneath the open root through openat2; the root's descriptor is closed either way.</summary>
-    private FileOpening OpenBeneathRoot(int rootDescriptor, string relative)
+    private FileOpening OpenBeneathRoot(int rootDescriptor, string relative, ulong resolve)
     {
         using SafeFileHandle rootHandle = new(rootDescriptor, ownsHandle: true);
-        int descriptor = _openBeneath(rootDescriptor, relative, OpenRegularFlags, ResolveBeneath | ResolveNoMagicLinks);
+        int descriptor = _openBeneath(rootDescriptor, relative, OpenRegularFlags, resolve);
         return descriptor < 0 ? FileOpening.Refused(RefusalFor(Marshal.GetLastPInvokeError())) : CheckedRegular(descriptor);
     }
 

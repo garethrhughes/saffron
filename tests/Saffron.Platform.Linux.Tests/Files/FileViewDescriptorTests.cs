@@ -50,6 +50,24 @@ public sealed class FileViewDescriptorTests : IDisposable
         Left().ShouldBeEmpty();
     }
 
+    /// <summary>Feature 0051, infosec L-6: a link on the way is refused even when it stays beneath the root.</summary>
+    [Fact]
+    public void Opening_without_links_refuses_one_on_the_way_and_one_at_the_end()
+    {
+        File.WriteAllText(Path.Combine(_root, "folder", "marker"), "x");
+        Directory.CreateSymbolicLink(Path.Combine(_root, "linked"), "folder");
+        File.CreateSymbolicLink(Path.Combine(_root, "folder", "last"), "marker");
+
+        using (_reader.OpenWithoutLinks(_root, "folder/marker").Handle.ShouldNotBeNull())
+        {
+        }
+
+        _reader.OpenWithoutLinks(_root, "linked/marker").Handle.ShouldBeNull();
+        _reader.OpenWithoutLinks(_root, "folder/last").Handle.ShouldBeNull();
+        _reader.OpenWithoutLinks(_root, "../outside").Handle.ShouldBeNull();
+        Left().ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task What_others_open_and_close_meanwhile_isnt_counted()
     {

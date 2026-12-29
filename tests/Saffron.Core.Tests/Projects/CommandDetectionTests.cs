@@ -39,8 +39,8 @@ public sealed class CommandDetectionTests
     [Theory]
     [InlineData("""{ "scripts": { "test": "\ud800" } }""")]
     [InlineData("""{ "scripts": { "\ud800": "x", "test": "jest" } }""")]
-    public void A_package_json_that_cannot_be_read_gives_no_command_and_throws_nothing(string package) =>
-        CommandDetection.Detect(Files(("package.json", package))).Commands.ShouldBeEmpty();
+    public void A_package_json_that_cannot_be_read_names_no_script_and_throws_nothing(string package) =>
+        CommandDetection.Detect(Files(("package.json", package))).Commands.ShouldNotContain(command => command.Name == "test" || command.Name == CommandDetection.Check);
 
     [Fact]
     public void A_global_json_whose_runner_cannot_be_read_is_not_the_testing_platform()

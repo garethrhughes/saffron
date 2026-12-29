@@ -152,6 +152,8 @@ internal sealed class NoFileIdentityReader : IFileIdentityReader
     public bool IsPrivateGroup(uint groupId) => false;
 
     public FileOpening OpenRegularFile(string root, string relative) => FileOpening.Refused(FileOpenRefusal.NotRegular);
+
+    public FileOpening OpenWithoutLinks(string root, string relative) => FileOpening.Refused(FileOpenRefusal.NotRegular);
 }
 
 /// <summary>The hub when the head gives none: every run is refused, so nothing is decided and a turn with tools fails closed.</summary>

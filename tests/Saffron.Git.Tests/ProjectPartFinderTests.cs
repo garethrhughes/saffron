@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Saffron.Core.Diagnostics;
 using Saffron.Core.Git;
 using Saffron.Core.Projects;
 using Saffron.Platform.Linux.Files;
@@ -98,6 +99,61 @@ public sealed class ProjectPartFinderTests : IDisposable
     }
 
     [Fact]
+    public async Task A_solutions_project_with_python_tests_of_its_own_is_a_part_since_nothing_above_runs_them()
+    {
+        string repository = Repository(
+            ("App.slnx", "<Solution><Project Path=\"svc/svc.csproj\" /><Project Path=\"App.Tests/App.Tests.csproj\" /></Solution>"), ("svc/svc.csproj", "<Project />"), ("svc/tests/test_a.py", "x"),
+            ("App.Tests/App.Tests.csproj", "<Project />"));
+
+        (await (await DetectorAsync()).DetectAsync(repository, Token)).Parts.Select(part => part.Folder).ShouldBe(["", "svc"]);
+    }
+
+    [Fact]
+    public async Task A_solutions_project_whose_python_tests_a_project_above_runs_is_no_part()
+    {
+        string repository = Repository(
+            ("App.slnx", "<Solution><Project Path=\"svc/svc.Tests.csproj\" /></Solution>"), ("pytest.ini", "[pytest]\n"), ("svc/svc.Tests.csproj", "<Project />"), ("svc/tests/test_a.py", "x"));
+
+        (await (await DetectorAsync()).DetectAsync(repository, Token)).Parts.Select(part => part.Folder).ShouldBe([""]);
+    }
+
+    /// <summary>Infosec L-3: a project the last commit holds is never dropped with nothing said.</summary>
+    [Fact]
+    public async Task A_project_of_the_last_commit_that_is_not_there_now_is_counted()
+    {
+        string repository = Repository(("api/package.json", Node), ("web/package.json", Node), ("gone/tests/test_a.py", "x"), ("docs/Makefile", "html:\n\tx\n"), ("lib/pyproject.toml", "[build]\n"));
+        Directory.Delete(Path.Combine(repository, "web"), recursive: true);
+        Directory.Delete(Path.Combine(repository, "gone", "tests"), recursive: true);
+
+        ProjectCommandDetection found = await (await DetectorAsync()).DetectAsync(repository, Token);
+
+        found.Parts.Select(part => part.Folder).ShouldBe(["api"]);
+        found.Look.NotThere.ShouldBe(2, "a Makefile with no check, and a pyproject.toml with no tests, are simply no projects");
+        ProjectPartsLook.Read(found.Look.Write()).ShouldBe(found.Look);
+    }
+
+    /// <summary>Infosec L-6: between the look at a folder and the read of its files, the folder is changed for a link.</summary>
+    [Fact]
+    public async Task A_folder_that_becomes_a_link_before_its_files_are_opened_gives_nothing()
+    {
+        string repository = Repository(("web/package.json", Node), ("other/docs/package.json", Node));
+        string web = Path.Combine(repository, "web");
+        SwappingReader reader = new(new StatxFileIdentityReader(), relative =>
+        {
+            if (relative.StartsWith("web/", StringComparison.Ordinal) && Directory.Exists(web) && new DirectoryInfo(web).LinkTarget is null)
+            {
+                Directory.Delete(web, recursive: true);
+                Directory.CreateSymbolicLink(web, Path.Combine("other", "docs"));
+            }
+        });
+
+        FoundParts found = await new ProjectPartFinder(reader, await _sandbox.ToolAsync()).FindAsync(repository, Token);
+
+        found.Parts.Select(part => part.Folder).ShouldBe(["other/docs"]);
+        found.Look.NotThere.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task A_link_on_the_way_is_never_followed()
     {
         string repository = Repository(("web/app/package.json", Node), ("api/package.json", Node));
@@ -108,7 +164,10 @@ public sealed class ProjectPartFinderTests : IDisposable
         File.Delete(Path.Combine(repository, "api", "package.json"));
         File.CreateSymbolicLink(Path.Combine(repository, "api", "package.json"), Path.Combine(elsewhere, "app", "package.json"));
 
-        (await (await DetectorAsync()).DetectAsync(repository, Token)).Parts.ShouldBeEmpty();
+        ProjectCommandDetection found = await (await DetectorAsync()).DetectAsync(repository, Token);
+
+        found.Parts.ShouldBeEmpty();
+        found.Look.NotThere.ShouldBe(2);
     }
 
     [Fact]
@@ -247,6 +306,32 @@ public sealed class ProjectPartFinderTests : IDisposable
 
         found.Parts.Count.ShouldBe(12);
         TestContext.Current.TestOutputHelper?.WriteLine($"Parts among 50,000 files: {watch.ElapsedMilliseconds} ms");
+    }
+
+    /// <summary>The real reader, with something done to the disk just before each open.</summary>
+    private sealed class SwappingReader(IFileIdentityReader real, Action<string> before) : IFileIdentityReader
+    {
+        public bool IsSupported => real.IsSupported;
+
+        public uint CurrentUserId => real.CurrentUserId;
+
+        public FileIdentity? Read(string path) => real.Read(path);
+
+        public FileLookup Lookup(string path) => real.Lookup(path);
+
+        public bool IsPrivateGroup(uint groupId) => real.IsPrivateGroup(groupId);
+
+        public FileOpening OpenRegularFile(string root, string relative)
+        {
+            before(Path.GetFileName(root) + "/" + relative);
+            return real.OpenRegularFile(root, relative);
+        }
+
+        public FileOpening OpenWithoutLinks(string root, string relative)
+        {
+            before(relative);
+            return real.OpenWithoutLinks(root, relative);
+        }
     }
 
     private async Task<ProjectCommandDetector> DetectorAsync() => new(new StatxFileIdentityReader(), await _sandbox.ToolAsync());

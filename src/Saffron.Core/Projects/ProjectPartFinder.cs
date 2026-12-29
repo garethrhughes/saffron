@@ -78,11 +78,12 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
         }
 
         PartCandidates candidates = PartCandidates.Of(listed.Paths, cancellationToken);
-        workspaces.Add(ProjectPart.Top, new PartWorkspace(ProjectPart.Top, top, topDetected, WorkspaceFilesOf(root, budget)));
+        workspaces.Add(ProjectPart.Top, new PartWorkspace(ProjectPart.Top, top, topDetected, WorkspaceFilesOf(root, string.Empty, budget)));
         List<PartMember> members = [];
         int over = 0;
         int looked = 0;
         int more = 0;
+        int notThere = 0;
         foreach (PartCandidate candidate in candidates.Folders)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -92,7 +93,7 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
                 continue;
             }
 
-            (Naming naming, string of) = NamedAbove(candidate, workspaces);
+            (Naming naming, string of) = NamedAbove(candidate, workspaces, PythonAbove(candidate.Folder, parts));
             if (naming != Naming.None)
             {
                 if (naming == Naming.NotKnown && members.Count < MostMembersKept)
@@ -121,12 +122,12 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
 
             if (!IsBelowRealFolders(root, candidate.Folder))
             {
+                notThere++;
                 continue;
             }
 
-            string folder = Path.Combine(root, candidate.Folder);
-            MarkerFiles markers = _reader.Read(folder, cancellationToken, budget).WithoutWorkflows();
-            WorkspaceFiles own = WorkspaceFilesOf(folder, budget);
+            MarkerFiles markers = _reader.Read(root, cancellationToken, budget, candidate.Folder).WithoutWorkflows();
+            WorkspaceFiles own = WorkspaceFilesOf(root, candidate.Folder + "/", budget);
             if (budget.RanOut)
             {
                 AddPastCap(candidate);
@@ -136,6 +137,8 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
             string kind = CommandDetection.KindOf(markers);
             if (kind.Length == 0)
             {
+                // A Makefile with no check, say, is no project. One whose files aren't there as files is one that was dropped.
+                notThere += AreItsFilesThere(root, candidate) ? 0 : 1;
                 continue;
             }
 
@@ -144,7 +147,7 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
             workspaces.Add(candidate.Folder, new PartWorkspace(candidate.Folder, markers, detected, own));
         }
 
-        return new FoundParts(top, parts, new ProjectPartsLook(PartsLookState.Whole, over, candidates.TooDeep, candidates.Skipped, listed.NotText) { Members = members, MoreMembers = more });
+        return new FoundParts(top, parts, new ProjectPartsLook(PartsLookState.Whole, over, candidates.TooDeep, candidates.Skipped, listed.NotText) { Members = members, MoreMembers = more, NotThere = notThere });
 
         void AddPastCap(PartCandidate candidate)
         {
@@ -157,12 +160,12 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
     }
 
     /// <summary>What the nearest part above that names the folder says of it: the most any says, since one that runs its tests is enough.</summary>
-    private static (Naming Naming, string Of) NamedAbove(PartCandidate candidate, Dictionary<string, PartWorkspace> workspaces)
+    private static (Naming Naming, string Of) NamedAbove(PartCandidate candidate, Dictionary<string, PartWorkspace> workspaces, bool pythonAbove)
     {
         (Naming Naming, string Of) best = (Naming.None, string.Empty);
         for (string? above = Above(candidate.Folder); above is not null; above = Above(above))
         {
-            if (workspaces.TryGetValue(above, out PartWorkspace? workspace) && workspace.Names(candidate) is Naming naming && naming > best.Naming)
+            if (workspaces.TryGetValue(above, out PartWorkspace? workspace) && workspace.Names(candidate, pythonAbove) is Naming naming && naming > best.Naming)
             {
                 best = (naming, above);
             }
@@ -202,8 +205,14 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
         return string.Join(PartKinds.Separator, kinds.Select(kind => order[kind]));
     }
 
-    private WorkspaceFiles WorkspaceFilesOf(string folder, ReadBudget budget) =>
-        new(_reader.ReadText(folder, "pnpm-workspace.yaml", budget), _reader.ReadText(folder, "Cargo.toml", budget), _reader.ReadText(folder, "go.work", budget));
+    private WorkspaceFiles WorkspaceFilesOf(string root, string prefix, ReadBudget budget) =>
+        new(_reader.ReadText(root, prefix + "pnpm-workspace.yaml", budget), _reader.ReadText(root, prefix + "Cargo.toml", budget), _reader.ReadText(root, prefix + "go.work", budget));
+
+    /// <summary>Whether the marker files the last commit has in the folder are on the disk as files, and its <c>tests/</c> as a folder; no link is one.</summary>
+    private bool AreItsFilesThere(string root, PartCandidate candidate) =>
+        IsBelowRealFolders(root, candidate.Folder)
+        && candidate.Markers.All(marker => files.Read(Path.Combine(root, candidate.Folder, marker)) is { IsRegularFile: true, IsLink: false })
+        && (!candidate.HasPythonTests || _reader.IsRealFolder(Path.Combine(root, candidate.Folder, "tests")));
 
     /// <summary>AC-3: each step on the way is a folder, and no link.</summary>
     private bool IsBelowRealFolders(string root, string folder)

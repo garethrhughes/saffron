@@ -8,8 +8,8 @@ namespace Saffron.Core.Projects;
 /// looks only at the root's own entries, the regular files directly in <c>.github/workflows/</c>, and the top of
 /// <c>tests/</c>. Only the named markers are kept, and only regular files that are not links: a linked file, a linked
 /// <c>.github</c>, <c>.github/workflows</c> or <c>tests</c> folder, a pipe or a device counts as absent. Each file is opened
-/// through <see cref="IFileIdentityReader.OpenRegularFile"/>, beneath the root, never following its last link or waiting on
-/// it. A file over <see cref="MaxFileBytes"/>, or one that cannot be read, is kept by name and size with no content. A file
+/// through <see cref="IFileIdentityReader.OpenWithoutLinks"/> from the project's root, so a folder on the way that is changed for a
+/// link meanwhile opens nothing (feature 0051, infosec L-6), and nothing is waited on. A file over <see cref="MaxFileBytes"/>, or one that cannot be read, is kept by name and size with no content. A file
 /// detection needs only by name (a lockfile, <c>Cargo.toml</c>, <c>go.mod</c>, <c>uv.lock</c>) is never read. Never throws
 /// for a file or folder it cannot read. <paramref name="files"/> is the app's reader; <c>projectRoot</c> is a real path.
 /// <para>
@@ -69,19 +69,22 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
         return Task.Run(() => Read(projectRoot, cancellationToken), cancellationToken);
     }
 
-    /// <summary>One small file directly in <paramref name="root"/>, by the marker files' rules; null when it isn't there or can't be read so.</summary>
+    /// <summary>One small file below <paramref name="root"/>, by the marker files' rules; null when it isn't there or can't be read so.</summary>
     internal string? ReadText(string root, string name, ReadBudget budget)
     {
         List<MarkerFile> found = [];
-        return AddIfRegular(found, root, name, readContent: true, budget) ? MarkerFiles.TextOf(found[0]) : null;
+        return AddIfRegular(found, (root, string.Empty), name, readContent: true, budget) ? MarkerFiles.TextOf(found[0]) : null;
     }
 
     internal bool IsRealFolder(string path) => files.Read(path) is { IsDirectory: true, IsLink: false };
 
     /// <param name="budget">How many files may still be read (feature 0051, AC-3); null for the top folder alone, which has its own caps.</param>
-    internal MarkerFiles Read(string root, CancellationToken cancellationToken, ReadBudget? budget = null)
+    /// <param name="part">The folder below <paramref name="projectRoot"/> to read, '/' between names; empty for the root itself. A file's <see cref="MarkerFile.Path"/> is below it.</param>
+    internal MarkerFiles Read(string projectRoot, CancellationToken cancellationToken, ReadBudget? budget = null, string part = "")
     {
         List<MarkerFile> found = [];
+        string root = part.Length == 0 ? projectRoot : Path.Combine(projectRoot, part);
+        (string, string) opened = (projectRoot, part.Length == 0 ? string.Empty : part + "/");
         if (!IsRealFolder(root))
         {
             return MarkerFiles.Empty;
@@ -96,17 +99,17 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
         foreach (string name in rootNames.Where(ReadByContent.Contains))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            AddIfRegular(found, root, name, readContent: true, budget);
+            AddIfRegular(found, opened, name, readContent: true, budget);
         }
 
         foreach (string name in rootNames.Where(ReadByName.Contains))
         {
-            AddIfRegular(found, root, name, readContent: false, budget);
+            AddIfRegular(found, opened, name, readContent: false, budget);
         }
 
-        AddKind(found, overflowed, MarkerKind.Solutions, (root, string.Empty), rootNames, SolutionExtensions, budget, cancellationToken);
-        AddKind(found, overflowed, MarkerKind.Projects, (root, string.Empty), rootNames, ProjectExtensions, budget, cancellationToken);
-        AddWorkflows(found, overflowed, root, budget, cancellationToken);
+        AddKind(found, overflowed, MarkerKind.Solutions, (opened, string.Empty), rootNames, SolutionExtensions, budget, cancellationToken);
+        AddKind(found, overflowed, MarkerKind.Projects, (opened, string.Empty), rootNames, ProjectExtensions, budget, cancellationToken);
+        AddWorkflows(found, overflowed, opened, budget, cancellationToken);
         bool hasPythonTests = HasPythonTests(root, overflowed, cancellationToken);
         return new MarkerFiles(found, hasPythonTests, overflowed);
     }
@@ -115,12 +118,13 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
     internal IReadOnlyList<MarkerFile> WorkflowFiles(string root, ReadBudget budget, CancellationToken cancellationToken)
     {
         List<MarkerFile> found = [];
-        AddWorkflows(found, [], root, budget, cancellationToken);
+        AddWorkflows(found, [], (root, string.Empty), budget, cancellationToken);
         return found;
     }
 
-    private void AddWorkflows(List<MarkerFile> found, HashSet<MarkerKind> overflowed, string root, ReadBudget? budget, CancellationToken cancellationToken)
+    private void AddWorkflows(List<MarkerFile> found, HashSet<MarkerKind> overflowed, (string Root, string Prefix) opened, ReadBudget? budget, CancellationToken cancellationToken)
     {
+        string root = Path.Combine(opened.Root, opened.Prefix);
         if (!IsRealFolder(Path.Combine(root, ".github")) || !IsRealFolder(Path.Combine(root, WorkflowsFolder)))
         {
             return;
@@ -128,7 +132,7 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
 
         if (Names(Path.Combine(root, WorkflowsFolder), cancellationToken) is { } names)
         {
-            AddKind(found, overflowed, MarkerKind.Workflows, (root, WorkflowsFolder + "/"), names, WorkflowExtensions, budget, cancellationToken);
+            AddKind(found, overflowed, MarkerKind.Workflows, (opened, WorkflowsFolder + "/"), names, WorkflowExtensions, budget, cancellationToken);
         }
         else
         {
@@ -138,7 +142,7 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
 
     /// <summary>Adds the kind's files, or, when more than <see cref="MaxFilesOpenedPerKind"/> names match, none and names it overflowed.</summary>
     private void AddKind(
-        List<MarkerFile> found, HashSet<MarkerKind> overflowed, MarkerKind kind, (string Root, string Prefix) folder, List<string> names, string[] extensions,
+        List<MarkerFile> found, HashSet<MarkerKind> overflowed, MarkerKind kind, ((string Root, string Prefix) Opened, string Prefix) folder, List<string> names, string[] extensions,
         ReadBudget? budget, CancellationToken cancellationToken)
     {
         List<string> matching = [.. names.Where(name => extensions.Any(extension => name.EndsWith(extension, StringComparison.Ordinal)))];
@@ -152,20 +156,21 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
         foreach (string name in matching)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (AddIfRegular(found, folder.Root, folder.Prefix + name, readContent: read < MaxFilesReadPerKind, budget))
+            if (AddIfRegular(found, folder.Opened, folder.Prefix + name, readContent: read < MaxFilesReadPerKind, budget))
             {
                 read++;
             }
         }
     }
 
-    /// <summary>Adds the file when it opens as a regular file beneath the root; true when it was added.</summary>
-    private bool AddIfRegular(List<MarkerFile> found, string root, string relative, bool readContent, ReadBudget? budget)
+    /// <summary>Adds the file when it opens as a regular file with no link on its way from the project's root; true when it was added.</summary>
+    /// <param name="opened">The project's root, and the path from it to the folder being read, with its last '/'.</param>
+    private bool AddIfRegular(List<MarkerFile> found, (string Root, string Prefix) opened, string relative, bool readContent, ReadBudget? budget)
     {
         FileOpening opening;
         try
         {
-            opening = files.OpenRegularFile(root, relative);
+            opening = files.OpenWithoutLinks(opened.Root, opened.Prefix + relative);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {

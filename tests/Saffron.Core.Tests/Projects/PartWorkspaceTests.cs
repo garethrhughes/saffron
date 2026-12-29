@@ -82,6 +82,24 @@ public sealed class PartWorkspaceTests
     }
 
     [Fact]
+    public void A_solutions_project_that_only_another_configuration_builds_is_not_known_to_be_covered()
+    {
+        // The check builds and tests Debug, as dotnet does when it isn't told.
+        PartWorkspace workspace = Workspace([("App.sln", """
+            Project("{X}") = "App.Tests", "App.Tests\App.Tests.csproj", "{1111}"
+            Project("{X}") = "Late", "Late\Late.csproj", "{2222}"
+            Project("{X}") = "Named", "Named\Named.csproj", "{3333}"
+            	{1111}.Debug|Any CPU.Build.0 = Debug|Any CPU
+            	{2222}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+            	{2222}.Release|Any CPU.Build.0 = Release|Any CPU
+            	{3333}.DebugLinux|Any CPU.Build.0 = Debug|Any CPU
+            """)]);
+
+        ((string, string)[] projects, Naming[] named) = ([("App.Tests", "App.Tests.csproj"), ("Late", "Late.csproj"), ("Named", "Named.csproj")], [Naming.Known, Naming.NotKnown, Naming.NotKnown]);
+        projects.Select(project => workspace.Names(new PartCandidate(project.Item1, [project.Item2], false))).ShouldBe(named);
+    }
+
+    [Fact]
     public void With_two_solutions_and_none_chosen_their_projects_are_parts()
     {
         const string Solution = "<Solution><Project Path=\"src/App.Tests/App.Tests.csproj\" /></Solution>";

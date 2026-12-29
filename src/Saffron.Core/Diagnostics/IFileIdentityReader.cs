@@ -53,6 +53,12 @@ public interface IFileIdentityReader
     FileOpening OpenRegularFile(string root, string relative);
 
     /// <summary>
+    /// As <see cref="OpenRegularFile"/>, but a link anywhere on the way is refused too, one that stays beneath <paramref name="root"/> included (feature 0051, infosec L-6): the
+    /// file opened is the one at that very path. The Linux implementation has <c>openat2</c> refuse them as it opens; where that is missing, it looks at each step first.
+    /// </summary>
+    FileOpening OpenWithoutLinks(string root, string relative);
+
+    /// <summary>
     /// The bytes of a small file that is not Saffron's own (feature 0005, infosec F-2), only when the path is a regular
     /// file, not a link, of at most <paramref name="most"/> bytes. Null for anything else: nothing there, a link, a
     /// folder, a FIFO, a device, a larger file, or a file that cannot be read. The Linux implementation opens without
