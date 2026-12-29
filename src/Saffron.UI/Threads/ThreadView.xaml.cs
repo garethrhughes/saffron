@@ -255,7 +255,7 @@ public sealed partial class ThreadView : ContentView
     }
 
     // "Waiting for you" (AC-3): the card comes into view, the drawer giving way where it must, and only then, asked for by key, does the keyboard go to it: to the card
-    // itself, which answers nothing, from its top when it is higher than the thread can be. Until then it waits on the drawer's text, so that a key typed ahead does nothing.
+    // itself, which answers nothing, from its top when it is higher than the thread can be. Until then it waits on the drawer's text, or with no drawer where it is, so that a key typed ahead does nothing.
     private void BringWaitingCard(bool byKey)
     {
         if (_thread is not { } thread)
@@ -263,7 +263,8 @@ public sealed partial class ThreadView : ContentView
             return;
         }
 
-        bool aside = byKey && Drawer.FocusAside();
+        bool aside = byKey && Drawer.IsVisible && Drawer.FocusAside();
+        object? waits = KeysAreIn();
         _reveal.Bring(
             thread.Frames,
             needs =>
@@ -275,7 +276,7 @@ public sealed partial class ThreadView : ContentView
             card =>
             {
                 thread.CardCameIntoView();
-                if (byKey && (!aside || Drawer.HasKeyboardFocus))
+                if (byKey && (aside ? Drawer.HasKeyboardFocus : Equals(waits, KeysAreIn())))
                 {
                     Controls.KeyboardStop.Focus(card);
                 }

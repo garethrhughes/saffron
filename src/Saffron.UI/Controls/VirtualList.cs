@@ -403,6 +403,7 @@ public sealed class VirtualList : ScrollView
         if (RowTemplate is not null)
         {
             ReleaseAll();
+            ForgetPool();
         }
 
         (RowTemplate, RowHeight, RowEstimate) = (template, heights, line);
@@ -1296,6 +1297,18 @@ public sealed class VirtualList : ScrollView
         }
 
         free.Push(view);
+    }
+
+    /// <summary>The views at rest were made by a template that is no longer used: they draw a row as that one did.</summary>
+    private void ForgetPool()
+    {
+        foreach (View view in _pool.Values.SelectMany(static free => free))
+        {
+            _unmeasured.Remove(view);
+            _canvas.Remove(view);
+        }
+
+        _pool.Clear();
     }
 
     private void ReleaseAll()

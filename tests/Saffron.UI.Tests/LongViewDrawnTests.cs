@@ -343,12 +343,18 @@ public sealed class LongViewDrawnTests : IDisposable
         await ReadAsync(window);
         Of(() => Panel.Sections[0].IsFolded).ShouldBeTrue();
         Top().Text.ShouldBe(before.Text);
+        Sides().ShouldBe([Metrics.ChangesWindow.DiffLinePaddingHorizontal]);
 
         Do(() => _view.Arrange(whole: false, narrow: false, hasRequest: false));
         await ReadAsync();
         Top().ShouldBe(before);
+        Sides().ShouldBe([Metrics.DiffPanel.DiffLinePaddingHorizontal]);
         Of(() => Panel.Sections[0].IsFolded).ShouldBeTrue();
     }
+
+    /// <summary>How far from the left the lines in view begin: a line made for the panel is not one of the whole window's.</summary>
+    private double[] Sides() => Of(() => ((IVisualTreeElement)_diff).GetVisualTreeDescendants().OfType<SelectableLabel>()
+        .Where(label => label is { Parent: Grid { Parent: View { IsVisible: true, BindingContext: DiffLineRow { Kind: DiffRowKind.Added } } } }).Select(label => label.Margin.Left).Distinct().ToArray());
 
     [Fact]
     public async Task When_the_changes_are_read_again_the_line_in_view_is_still_in_view()

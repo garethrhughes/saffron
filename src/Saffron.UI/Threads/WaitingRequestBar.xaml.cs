@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
+using Saffron.UI.Controls;
 using Saffron.UI.Design;
 
 namespace Saffron.UI.Threads;
@@ -23,6 +24,12 @@ public sealed partial class WaitingRequestBar : ContentView
         {
             bool byKey = _byKey;
             _byKey = false;
+            if (byKey)
+            {
+                // Hidden with the keyboard on it, the platform gives that to the window's next button, and Enter still held presses it.
+                KeyboardFocus.LeaveInPlatform?.Invoke();
+            }
+
             _thread?.ShowRequest(byKey);
         };
         ShowIt.SizeChanged += (_, _) => FitTitle();
