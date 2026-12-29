@@ -14,8 +14,9 @@ internal sealed partial class ThreadEngine
     {
         lock (entry.Gate)
         {
-            return new PreambleContext([.. entry.ProjectCommands], entry.Workflow?.CheckFailedBefore())
+            return new PreambleContext([], entry.Workflow?.CheckFailedBefore())
             {
+                Commands = [.. entry.CommandSet.All.Where(Projects.ProjectCommandSet.IsListed).Select(command => new PreambleCommand(command.Folder, command.Name, command.Line))],
                 KeepsRepositories = KeepsRepositories(entry),
                 Sites = Registries?.Current ?? [],
                 CheckerAnswers = entry.Checker is not null,
