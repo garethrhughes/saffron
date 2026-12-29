@@ -18,7 +18,7 @@ no notification was shown. No log on that machine since 2026-12-14 has one that 
    |---|---|---|
    | 1 Leave it and come back | the timeout after a long wait; notifications that are shown, and a reminder; agents know the user's sites; the read check goes; the commit message is drafted | [0049](../features/0049-leave-it-and-come-back.md) |
    | 2 See the changes | the file list scrolls; the fade; full screen and a width of the user's; no tick on a review that blocks; a wider file view, Markdown drawn | [0050](../features/0050-see-the-changes.md) |
-   | 3 A check that covers the project | commands for each project of a repository (issue #105); a missing tool version said plainly | to be written |
+   | 3 A check that covers the project | commands for each project of a repository (issue #105); a missing tool version said plainly | [0051](../features/0051-a-check-that-covers-the-project.md) |
    | 4 Fewer wasted commands | one `/tmp` for a thread; the folder said when it changed; `git status` in a list; edits through the file tools | to be written |
    | 5 The approving agent | points 4 and 5; its answers in a list, in the thread | to be written |
    | 6 Reviews that finish, and the hand-over | earlier findings to the reviewer; what is the user's asked of the user; findings as cards; a file left out of a commit; a fuller pull request text; `main` brought into a thread's branch on the user's press (owner, 2026-12-29; its shape is still to be agreed) | to be written |
