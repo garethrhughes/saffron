@@ -254,7 +254,7 @@ public sealed class ProjectsPageTests : IDisposable
     {
         await Ui.RunAsync(_page.RefreshAsync);
         _harness.World.Workspace.OnRemoveProject = _ => throw new IOException("disk");
-        Task asked = Ui.Run(() => _page.Projects[2].RemoveCommand.ExecuteAsync(null));
+        Task asked = await AskedToRemoveAsync();
 
         Ui.Post(() => _harness.Dialogs.Choose(1));
         await asked;
@@ -357,7 +357,7 @@ public sealed class ProjectsPageTests : IDisposable
     public async Task Remove_asks_once_and_cancel_has_the_focus(int button, bool removed)
     {
         await Ui.RunAsync(_page.RefreshAsync);
-        Task asked = Ui.Run(() => _page.Projects[2].RemoveCommand.ExecuteAsync(null));
+        Task asked = await AskedToRemoveAsync();
 
         Ui.Run(() => (_harness.Dialogs.Current!.Title, _harness.Dialogs.Current.FocusedButton)).ShouldBe(("Remove notes from Saffron?", 0));
         Ui.Post(() => _harness.Dialogs.Choose(button));
@@ -366,26 +366,20 @@ public sealed class ProjectsPageTests : IDisposable
         _harness.World.Workspace.RemovedProjects.ShouldBe(removed ? ["notes"] : []);
     }
 
-    /// <summary>DQ-503: what goes is named, and nothing that isn't there.</summary>
+    /// <summary>DQ-503, and infosec's M-1: what goes is named, all of it, and nothing that isn't there.</summary>
     [Theory]
-    [InlineData(false, false, false, false)]
-    [InlineData(true, false, false, false, "Your own commands for it")]
-    [InlineData(false, true, false, false, "Its review rule")]
-    [InlineData(false, false, true, false, "What you accepted for it")]
-    [InlineData(false, false, false, true, "What you accepted for it")]
-    [InlineData(true, true, true, true, "Your own commands for it", "Its review rule", "What you accepted for it")]
-    public async Task Remove_names_what_goes_and_leaves_out_what_is_not_there(bool own, bool rule, bool commands, bool connections, params string[] points)
+    [InlineData(false, false, false, false, false)]
+    [InlineData(true, false, false, false, false, "Your own commands for it")]
+    [InlineData(false, true, false, false, false, "Its review rule")]
+    [InlineData(false, false, true, false, false, "What you accepted for it")]
+    [InlineData(false, false, false, true, false, "The values and sign-ins you gave its connections")]
+    [InlineData(false, false, false, false, true, "Its choices for new threads, git hooks, pushes and pull requests")]
+    public async Task Remove_names_what_goes_and_leaves_out_what_is_not_there(bool own, bool rule, bool accepted, bool values, bool choices, params string[] points)
     {
-        _settings.Put(new ProjectSettings(
-            "notes", [new ProjectCommandRow("build", "make", own ? ProjectCommandOrigin.User : ProjectCommandOrigin.Detected, IsAccepted: true)],
-            WorkspaceKind.Worktree, FileProblem: null, HasAcceptance: commands)
-        {
-            HasReviewRule = rule,
-            HasAcceptedConnections = connections,
-        });
         await Ui.RunAsync(_page.RefreshAsync);
+        _harness.World.Workspace.Belongings["notes"] = new ProjectBelongings(own, rule, accepted, values, choices);
 
-        Task asked = Ui.Run(() => _page.Projects[2].RemoveCommand.ExecuteAsync(null));
+        Task asked = await AskedToRemoveAsync();
 
         DialogRequest dialog = Ui.Run(() => _harness.Dialogs.Current!);
         dialog.Points.ShouldBe(points);
@@ -398,29 +392,18 @@ public sealed class ProjectsPageTests : IDisposable
 
     /// <summary>What couldn't be read is not said to be absent.</summary>
     [Fact]
-    public async Task Remove_names_all_of_it_when_the_settings_could_not_be_read()
+    public async Task Remove_names_all_of_it_when_what_goes_could_not_be_read()
     {
-        _settings.FailsCall = "read";
         await Ui.RunAsync(_page.RefreshAsync);
+        _harness.World.Workspace.BelongingsFail = true;
 
-        Task asked = Ui.Run(() => _page.Projects[2].RemoveCommand.ExecuteAsync(null));
+        Task asked = await AskedToRemoveAsync();
 
-        Ui.Run(() => _harness.Dialogs.Current!.Points.Count).ShouldBe(3);
-        Ui.Post(() => _harness.Dialogs.Choose(0));
-        await asked;
-    }
-
-    [Fact]
-    public async Task Remove_names_a_rule_set_on_this_page()
-    {
-        await OpenAsync("notes");
-        await ChangeRuleAsync();
-        await Ui.RunAsync(() => _page.Opened!.RuleEditor!.Checking);
-        await Ui.RunAsync(() => _page.Opened!.RuleEditor!.SaveCommand.ExecuteAsync(null));
-
-        Task asked = Ui.Run(() => _page.Projects[2].RemoveCommand.ExecuteAsync(null));
-
-        Ui.Run(() => _harness.Dialogs.Current!.Points).ShouldBe(["Its review rule"]);
+        Ui.Run(() => _harness.Dialogs.Current!.Points).ShouldBe(
+        [
+            "Your own commands for it", "Its review rule", "What you accepted for it", "The values and sign-ins you gave its connections",
+            "Its choices for new threads, git hooks, pushes and pull requests",
+        ]);
         Ui.Post(() => _harness.Dialogs.Choose(0));
         await asked;
     }
@@ -471,6 +454,14 @@ public sealed class ProjectsPageTests : IDisposable
         names.ShouldContain("Use my own deploy command");
         names.ShouldAllBe(name => name.Length > 0);
         names.ShouldNotContain(name => name.StartsWith("Accept", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Allow", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Remove… was pressed on "notes" and the dialog is there.</summary>
+    private async Task<Task> AskedToRemoveAsync()
+    {
+        Task asked = Ui.Run(() => _page.Projects[2].RemoveCommand.ExecuteAsync(null));
+        await Ui.Until(() => _harness.Dialogs.Current is not null);
+        return asked;
     }
 
     private static ProjectRow Project(string id, int threads, ProjectAvailability availability = ProjectAvailability.Available) => new(

@@ -190,12 +190,14 @@ internal sealed partial class ProjectService(
         return refused;
     }
 
-    /// <summary>The settings kept by a project's id: nothing of them is the project's once it is gone (DQ-503).</summary>
-    private static readonly string[] SettingsOfProject =
+    /// <summary>The user's choices for a project, each kept by its id: "Its choices for new threads, git hooks, pushes and pull requests" in the dialog that removes it.</summary>
+    internal static readonly string[] ChoicesOfProject =
     [
-        Commits.PushSwitches.MyCheckoutPrefix, Commits.PushSwitches.SettingPrefix, Commits.PushSwitches.PullRequestPrefix, Commits.PushSwitches.DraftPrefix,
-        Commits.HooksAnswers.SettingPrefix, Commits.ReviewRuleService.SettingPrefix,
+        Commits.PushSwitches.MyCheckoutPrefix, Commits.PushSwitches.SettingPrefix, Commits.PushSwitches.PullRequestPrefix, Commits.PushSwitches.DraftPrefix, Commits.HooksAnswers.SettingPrefix,
     ];
+
+    /// <summary>The settings kept by a project's id: nothing of them is the project's once it is gone (DQ-503).</summary>
+    private static readonly string[] SettingsOfProject = [.. ChoicesOfProject, Commits.ReviewRuleService.SettingPrefix];
 
     /// <summary>Deletes the row, the project's draft and its settings; no file, no git (O-8). Refused while it has threads.</summary>
     public async Task<RemoveProjectResult> RemoveAsync(string projectId, CancellationToken cancellationToken)

@@ -18,14 +18,14 @@ public static partial class Fixtures
     private static FakeWorld WithRefusedRows(TimeProvider? time)
     {
         const string title = "Why won't it run?";
-        WhyLines link = new("A protected folder in this thread's folder is a link, missing or moved.", "See what changed: it must be a real folder. The file tools still work.");
+        WhyLines link = new("A protected folder in this thread's folder is a link, missing or moved.", "See what changed: it must be there, and not be a link.");
         const string git = "Saffron couldn't tell what this does with git, so it didn't run it.";
         FakeWorld world = Connected(time, FixtureScreen.Workspace);
         world.Threads.AddThread(
             new ThreadHeader(ScriptedThread, title, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.Done, ThreadStateReason.None, CanPause: false),
             [
                 new UserMessageItem(1, "Run the tests."),
-                ToolCall(RefusedOpenedSeq, "Bash", ToolKind.Command, "npm test", ToolCallStatus.Failed, ProtectedFolderTold) with { Why = link, Opened = new WhyOpened(ProtectedFolderTold, $"{link.First} See what changed: it must be a real folder.") },
+                ToolCall(RefusedOpenedSeq, "Bash", ToolKind.Command, "npm test", ToolCallStatus.Failed, ProtectedFolderTold) with { Why = link, Opened = new WhyOpened(ProtectedFolderTold, $"{link.First} See what changed: it must be there, and not be a link.") },
                 ToolCall(3, "Bash", ToolKind.Command, "npm run lint", ToolCallStatus.Failed, ProtectedFolderTold) with { Why = link, Opened = new WhyOpened(ProtectedFolderTold) },
                 ToolCall(4, "Bash", ToolKind.Command, "git $(cat args) .", ToolCallStatus.Refused, git) with { Why = new WhyLines(git) },
             ],

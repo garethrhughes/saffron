@@ -375,7 +375,7 @@ public sealed class CommandTests : IAsyncDisposable
 
         await using ThreadView later = _fixture.Observe(thread);
         await later.WaitForAsync(seen => seen.Header is not null);
-        later.ToolCalls.ShouldHaveSingleItem().Why.ShouldBe(new WhyLines("This thread's folder holds too many git repositories to protect.", "Saffron can protect about 500. The file tools still work."));
+        later.ToolCalls.ShouldHaveSingleItem().Why.ShouldBe(new WhyLines("This thread's folder holds too many git repositories to protect.", "Saffron can protect about 450. The file tools still work."));
         later.ToolCalls[0].Tail.ShouldBe(SandboxMessages.For(SandboxReasons.TooManyGitFolders));
     }
 

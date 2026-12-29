@@ -17,7 +17,7 @@ Settings › Projects lets the user type a project's build, test, lint, install 
 | Whether a repository's file or an agent's set was accepted | internal | the user's Accept | to ask once for each content | the user | `saffron.db`, table `project_commands_state` | Withdraw acceptance, new with this page, or removing the project | a hash, never logged |
 | Where new threads of a project work | internal | the user | the default of a new thread | the user | `saffron.db`, table `setting` | until changed, or the project is removed | none needed |
 
-**Addition, round I (2026-12-29), waiting for the owner:** removing a project also deletes what Settings and the Commit panel kept by its id: the review rule, the answer about git hooks, and the push, pull request and draft switches. All are internal, and they were left in `saffron.db` before. Nothing new is kept or sent.
+**Addition, round I (2026-12-29, completed 2026-12-30), waiting for the owner:** Removing a project, from Settings or from the new-thread form, also deletes what Settings and the Commit panel kept by its id: the review rule, the answer about git hooks, and the push, pull request and draft switches. All are internal, and they were left in `saffron.db` before. Those of a project removed before this version stay there: a random id and the setting, without the project's name or path. A review rule left there has the names of its reviewers, which can be the project's own agents, the conditions they must meet, and the SHA-256 of the last suggestion that was answered. The dialog names what goes. The values and sign-ins of its connections were deleted already (features 0040 and 0043), and are now named there too. Nothing new is kept or sent.
 
 ## Necessity and proportionality
 

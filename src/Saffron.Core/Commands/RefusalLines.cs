@@ -13,7 +13,8 @@ internal static class RefusalLines
     private const string FileToolsWork = " The file tools still work.";
 
     private const string LinkMissingOrMoved = "A protected folder in this thread's folder is a link, missing or moved.";
-    private const string SeeWhatChanged = "See what changed: it must be a real folder.";
+    /// <summary>A worktree's .git is a file, so "a real folder" was untrue (infosec, L-2). With <see cref="FileToolsWork"/> it is over the row's 74 characters (DQ-506): the opened row says that.</summary>
+    private const string SeeWhatChanged = "See what changed: it must be there, and not be a link.";
     private const string WithoutTheNetwork = "Run it without the network.";
     private const string InstallIt = "Install it, then restart Saffron.";
     private const string UpdateIt = "Update it, then restart Saffron.";
@@ -42,9 +43,9 @@ internal static class RefusalLines
         SandboxReasons.SelfTestNeverEnds => new("The check of its sandbox keeps running out of time.", "The first command 5 minutes after the last check tries it again."),
         SandboxReasons.NetworkSelfTestNeverEnds => new(
             "The check of its sandbox for network runs keeps running out of time.", "Run it without the network, or try again 5 minutes after the last check."),
-        SandboxReasons.TooManyGitFolders => new("This thread's folder holds too many git repositories to protect.", "Saffron can protect about 500." + FileToolsWork),
+        SandboxReasons.TooManyGitFolders => new("This thread's folder holds too many git repositories to protect.", "Saffron can protect about 450." + FileToolsWork),
         SandboxReasons.ReferencesElsewhere => new("A git repository here keeps its branches outside its git folder.", "Saffron can't protect them there." + FileToolsWork),
-        SandboxReasons.ProtectedPathUnsafe => new(LinkMissingOrMoved, SeeWhatChanged + FileToolsWork),
+        SandboxReasons.ProtectedPathUnsafe => new(LinkMissingOrMoved, SeeWhatChanged),
         SandboxReasons.FolderTooLarge => new("Saffron couldn't check this thread's folder for sockets: it is too large.", "It holds over 1,000,000 files, or folders nested deeper than 256."),
         SandboxReasons.ScopeUnavailable => new("Saffron couldn't keep a network run from this computer's desktop sockets.", WithoutTheNetwork),
         SandboxReasons.ScopeWrapperWritable => new("Saffron's own files are in a folder commands can write.", WithoutTheNetwork),

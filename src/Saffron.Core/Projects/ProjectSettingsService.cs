@@ -17,11 +17,10 @@ internal sealed record CommandsFileRead(LoadedCommands? File, string? Problem);
 /// Saffron's store. The file is read through the definitions' bounded loader. No name, line, hash or path is logged.
 /// </summary>
 /// <param name="readFile">Reads the commands file of a project's folder.</param>
-/// <param name="hasRule">Whether the user set a project's review rule.</param>
 /// <param name="git">Says whether a project's folder is a repository.</param>
 /// <param name="myCheckout">Which projects' new threads start in the checkout (<see cref="PushSwitches.MyCheckoutPrefix"/>).</param>
 internal sealed class ProjectSettingsService(
-    IThreadStore store, ProjectService projects, Func<string, CancellationToken, Task<CommandsFileRead>> readFile, Func<string, CancellationToken, Task<bool>> hasRule, IGitTool git,
+    IThreadStore store, ProjectService projects, Func<string, CancellationToken, Task<CommandsFileRead>> readFile, IGitTool git,
     PushSwitches myCheckout, TimeProvider time) : IProjectSettings
 {
     internal const string Empty = "Type the command first.";
@@ -115,8 +114,6 @@ internal sealed class ProjectSettingsService(
             problem)
         {
             IsRepository = isRepository,
-            HasReviewRule = await hasRule(projectId, cancellationToken).ConfigureAwait(false),
-            HasAcceptedConnections = (await store.ReadProjectConnectionsAsync(cancellationToken).ConfigureAwait(false)).Files.Any(file => file.ProjectId == projectId),
         };
     }
 }

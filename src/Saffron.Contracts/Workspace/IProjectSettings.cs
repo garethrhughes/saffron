@@ -44,12 +44,6 @@ public sealed record ProjectSettings(
 {
     /// <summary>False when git says that the folder is no repository, where New worktree can't be chosen (DQ-502). True when that couldn't be told.</summary>
     public bool IsRepository { get; init; } = true;
-
-    /// <summary>The user set this project's review rule: it isn't the default.</summary>
-    public bool HasReviewRule { get; init; }
-
-    /// <summary>The user once accepted this project's connections file.</summary>
-    public bool HasAcceptedConnections { get; init; }
 }
 
 /// <param name="Line">Its one line, hidden characters replaced: to be shown, never to be run.</param>

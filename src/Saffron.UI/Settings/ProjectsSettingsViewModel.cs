@@ -230,11 +230,6 @@ public sealed partial class ProjectSettingsItem : ObservableObject
 
     public bool HasOnePlace => !HasPlaces;
 
-    // What goes with the project, as last read; true too while it couldn't be read, so that nothing is left out for that.
-    private bool _hasOwnCommands = true;
-    private bool _hasRule = true;
-    private bool _hasAccepted = true;
-
     public string RemoveName => $"Remove {Name} from Saffron";
 
     [RelayCommand]
@@ -248,26 +243,15 @@ public sealed partial class ProjectSettingsItem : ObservableObject
     [RelayCommand(CanExecute = nameof(CanRemove))]
     private async Task RemoveAsync()
     {
-        int answer = await _services.Dialogs.ShowAsync(ProjectSentences.RemoveDialog(Name, WhatGoes())).ConfigureAwait(false);
-        if (answer == 1)
+        try
         {
-            try
-            {
-                await _services.Projects.RemoveProjectAsync(Id).ConfigureAwait(false);
-            }
-            catch (Exception failure) when (failure is not OperationCanceledException)
-            {
-                _services.Ui.Post(() => Problem = ProjectSentences.CouldNotRemove);
-            }
+            await _services.Projects.RemoveProjectAsync(Id).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            _services.Ui.Post(() => Problem = ProjectSentences.CouldNotRemove);
         }
     }
-
-    private IReadOnlyList<string> WhatGoes() =>
-        [.. new[] { (_hasOwnCommands, ProjectSentences.OwnCommands), (_hasRule, ProjectSentences.ItsRule), (_hasAccepted, ProjectSentences.WhatYouAccepted) }
-            .Where(each => each.Item1).Select(each => each.Item2)];
-
-    /// <summary>The rule as it was just read or saved, on the UI thread.</summary>
-    internal void TakeRule(ReviewRuleView rule) => _hasRule = !rule.IsDefault;
 
     internal void Take(ProjectRow row, bool hasRule)
     {
@@ -368,9 +352,6 @@ public sealed partial class ProjectSettingsItem : ObservableObject
 
             NewThreadsIn = answer.NewThreadsIn;
             HasPlaces = answer.IsRepository;
-            _hasOwnCommands = answer.Commands.Any(command => command.Origin == ProjectCommandOrigin.User);
-            _hasRule = answer.HasReviewRule;
-            _hasAccepted = answer.HasAcceptance || answer.HasAcceptedConnections;
             Parts.FirstOrDefault()?.Take(answer);
         });
         return answer;
@@ -461,7 +442,6 @@ public sealed partial class OpenedProject : ObservableObject
     {
         RuleSummary = CommitSentences.RuleSummary(view);
         RuleProblem = view.Problem ?? string.Empty;
-        Project.TakeRule(view);
     }
 
     [RelayCommand]

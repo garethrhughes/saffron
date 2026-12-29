@@ -1,3 +1,4 @@
+using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
@@ -490,10 +491,36 @@ public sealed class PlacementChipTests : IDisposable
         harness.Ui.Post(() => form.SetProjects(harness.World.Workspace.Snapshot.Projects));
 
         harness.Ui.Run(() => form.CanRemoveProject).ShouldBeTrue();
-        await harness.Ui.RunAsync(() => form.RemoveProjectCommand.ExecuteAsync(null));
+        Task removing = harness.Ui.Run(() => form.RemoveProjectCommand.ExecuteAsync(null));
+        await harness.Ui.Until(() => harness.Services.Dialogs.Current is not null);
+        harness.Ui.Post(() => harness.Services.Dialogs.Choose(1));
+        await removing;
 
         harness.World.Workspace.RemovedProjects.ShouldBe(["fragile"]);
         harness.World.Workspace.Selections.ShouldBe([new NewThreadSelected(new ScratchpadSource())]);
+    }
+
+    /// <summary>Infosec's L-1: Remove from list and the composer's Remove project ask as Settings does, and Cancel changes nothing.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Removing_from_the_form_asks_first_and_names_what_goes(bool fromComposer)
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ProjectMissing)!);
+        harness.World.Workspace.Belongings["fragile"] = new ProjectBelongings(true, false, false, true, true);
+        using NewThreadViewModel form = new(harness.Services, harness.World.Workspace, new ProjectSource("fragile"));
+        harness.Ui.Post(() => form.SetProjects(harness.World.Workspace.Snapshot.Projects));
+
+        Task removing = harness.Ui.Run(() => ((IAsyncRelayCommand)(fromComposer ? form.Composer.RemoveProjectCommand! : form.RemoveProjectCommand)).ExecuteAsync(null));
+        await harness.Ui.Until(() => harness.Services.Dialogs.Current is not null);
+
+        DialogRequest asked = harness.Ui.Run(() => harness.Services.Dialogs.Current!);
+        (asked.Title, asked.FocusedButton).ShouldBe(("Remove fragile from Saffron?", 0));
+        asked.Points.ShouldBe(["Your own commands for it", "The values and sign-ins you gave its connections", "Its choices for new threads, git hooks, pushes and pull requests"]);
+        harness.Ui.Post(() => harness.Services.Dialogs.Choose(0));
+        await removing;
+        harness.World.Workspace.RemovedProjects.ShouldBeEmpty();
+        harness.World.Workspace.Selections.ShouldBeEmpty();
     }
 
     /// <summary>Feature 0040, AC-23: the project is gone all the same, so the form goes too, and what is left is said.</summary>
@@ -505,7 +532,10 @@ public sealed class PlacementChipTests : IDisposable
         using NewThreadViewModel form = new(harness.Services, harness.World.Workspace, new ProjectSource("fragile"));
         harness.Ui.Post(() => form.SetProjects(harness.World.Workspace.Snapshot.Projects));
 
-        await harness.Ui.RunAsync(() => form.RemoveProjectCommand.ExecuteAsync(null));
+        Task removing = harness.Ui.Run(() => form.RemoveProjectCommand.ExecuteAsync(null));
+        await harness.Ui.Until(() => harness.Services.Dialogs.Current is not null);
+        harness.Ui.Post(() => harness.Services.Dialogs.Choose(1));
+        await removing;
         await harness.Ui.Until(() => harness.Services.Dialogs.Current is not null);
 
         harness.World.Workspace.Selections.ShouldBe([new NewThreadSelected(new ScratchpadSource())]);

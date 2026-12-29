@@ -50,6 +50,8 @@ public static class ProjectSentences
     public const string OwnCommands = "Your own commands for it";
     public const string ItsRule = "Its review rule";
     public const string WhatYouAccepted = "What you accepted for it";
+    public const string ConnectionValues = "The values and sign-ins you gave its connections";
+    public const string Choices = "Its choices for new threads, git hooks, pushes and pull requests";
 
     private const string FolderStays = "The folder and its files stay.";
 

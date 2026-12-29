@@ -18,10 +18,10 @@ public sealed class RefusalLinesTests
         SandboxReasons.NetworkSelfTestNeverEnds, "The check of its sandbox for network runs keeps running out of time.", "Run it without the network, or try again 5 minutes after the last check.")]
     [InlineData(SandboxReasons.HostSocketUnsafe, "Saffron couldn't be sure of keeping it from other programs' sockets.", "Other commands may still run. This one can be tried again.")]
     [InlineData(SandboxReasons.GitFolderUnsafe, "Saffron couldn't protect a git repository inside this thread's folder.", "A .git there is a link, can't be read, or has a name it can't use.")]
-    [InlineData(SandboxReasons.TooManyGitFolders, "This thread's folder holds too many git repositories to protect.", "Saffron can protect about 500. The file tools still work.")]
+    [InlineData(SandboxReasons.TooManyGitFolders, "This thread's folder holds too many git repositories to protect.", "Saffron can protect about 450. The file tools still work.")]
     [InlineData(SandboxReasons.ReferencesElsewhere, "A git repository here keeps its branches outside its git folder.", "Saffron can't protect them there. The file tools still work.")]
     [InlineData(
-        SandboxReasons.ProtectedPathUnsafe, "A protected folder in this thread's folder is a link, missing or moved.", "See what changed: it must be a real folder. The file tools still work.")]
+        SandboxReasons.ProtectedPathUnsafe, "A protected folder in this thread's folder is a link, missing or moved.", "See what changed: it must be there, and not be a link.")]
     [InlineData(SandboxReasons.FolderTooLarge, "Saffron couldn't check this thread's folder for sockets: it is too large.", "It holds over 1,000,000 files, or folders nested deeper than 256.")]
     [InlineData(SandboxReasons.ScopeUnavailable, "Saffron couldn't keep a network run from this computer's desktop sockets.", "Run it without the network.")]
     [InlineData(SandboxReasons.ScopeWrapperWritable, "Saffron's own files are in a folder commands can write.", "Run it without the network.")]
@@ -77,7 +77,7 @@ public sealed class RefusalLinesTests
     // --- DQ-534: what the opened row adds to the agent's text
 
     [Theory]
-    [InlineData(SandboxReasons.ProtectedPathUnsafe, "A protected folder in this thread's folder is a link, missing or moved. See what changed: it must be a real folder.")]
+    [InlineData(SandboxReasons.ProtectedPathUnsafe, "A protected folder in this thread's folder is a link, missing or moved. See what changed: it must be there, and not be a link.")]
     [InlineData(SandboxReasons.BwrapMissing, "Install it, then restart Saffron.")]
     [InlineData(SandboxReasons.BwrapTooOld, "Update it, then restart Saffron.")]
     [InlineData(SandboxReasons.SeccompMissing, "Install or update it, then restart Saffron.")]

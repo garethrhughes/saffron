@@ -775,6 +775,11 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (!await RemovingProjects.AskAsync(_workspace, _services.Dialogs, _services.Ui, _projects.FirstOrDefault(project => project.Id == source.ProjectId)).ConfigureAwait(false))
+        {
+            return;
+        }
+
         RemoveProjectResult result = await Task.Run(() => _workspace.RemoveProjectAsync(source.ProjectId, CancellationToken.None)).ConfigureAwait(false);
         if (result is RemoveProjectResult.Removed or RemoveProjectResult.RemovedValuesLeft)
         {

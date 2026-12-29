@@ -29,6 +29,8 @@ public sealed class MissingProjectComposerTests
         TaskCompletionSource removed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         harness.World.Workspace.OnRemoveProject = _ => removed.TrySetResult();
         harness.Ui.Run(() => form.Composer.RemoveProjectCommand).ShouldNotBeNull().Execute(null);
+        await harness.Ui.Until(() => harness.Services.Dialogs.Current is not null);
+        harness.Ui.Post(() => harness.Services.Dialogs.Choose(1));
 
         // The removal goes to the service off the UI thread and posts nothing back: wait for the call itself.
         await removed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
