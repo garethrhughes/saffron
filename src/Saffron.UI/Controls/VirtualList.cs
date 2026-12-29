@@ -42,6 +42,14 @@ public interface IWatchesTheView
     void InView((double Top, double Bottom) view, bool scrolled, bool settling);
 }
 
+/// <summary>A row view that is drawn in another way where the list is too low for all of it: a card that then says how long its text is (feature 0049, AC-13).</summary>
+public interface IFitsTheView
+{
+    /// <summary>Before each measure, so that it is so from the first paint.</summary>
+    /// <param name="listHeight">How high the list is; 0 while that isn't known.</param>
+    void Fit(double width, double listHeight);
+}
+
 /// <summary>
 /// The Saffron virtual panel (ADR 0003; feature brief 0001, section 6.3): a list that appends and streams,
 /// which the backend's <c>CollectionView</c> cannot be. Cross-platform MAUI only. One tall canvas in a
@@ -581,24 +589,6 @@ public sealed class VirtualList : ScrollView
         Refresh();
     }
 
-    /// <summary>
-    /// The row is scrolled to <paramref name="top"/> from its own top, or as near as there is to go: asked for by the user, as a key is.
-    /// </summary>
-    internal void ShowFrom(object row, double top)
-    {
-        if (Source is not { } source || Height <= 0 || IndexOf(source, row) is not { } index)
-        {
-            return;
-        }
-
-        UserScrolled?.Invoke();
-        double target = Math.Clamp(TopInset + _layout.TopOf(index) + top, 0, Math.Max(0, Extent - Height));
-        _layout.UserScrolledTo(target, Viewport);
-        _restore = _layout.StickToBottom ? null : AnchorAtScroll(target);
-        TellFollowing();
-        PostScroll();
-    }
-
     /// <summary>The list a view is a row of, or in one; null when it is in none.</summary>
     internal static VirtualList? Around(View view)
     {
@@ -638,9 +628,6 @@ public sealed class VirtualList : ScrollView
             }
         }
     }
-
-    /// <summary>The list would be seen but for what lies over it. While it is hidden, itself or with what it is in, there is nothing to say of its rows.</summary>
-    internal bool IsShownUnderACover => (IsCovered || HasMenu) && Height > 0 && IsInAShownPlace();
 
     /// <summary>Saffron is bringing a row into view, over some frames and by ways round: what goes by until it is there is not what the user is shown.</summary>
     internal bool IsBringing
@@ -999,6 +986,7 @@ public sealed class VirtualList : ScrollView
             return false;
         }
 
+        (view as IFitsTheView)?.Fit(CanvasWidth, Math.Max(0, Height));
         double before = _layout.HeightOf(index);
         double height = Math.Ceiling(((IView)view!).Measure(CanvasWidth, double.PositiveInfinity).Height);
         MeasureCount++;

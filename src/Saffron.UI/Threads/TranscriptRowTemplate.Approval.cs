@@ -138,7 +138,7 @@ public sealed partial class TranscriptRowTemplate
     /// title. It never takes focus by itself (D-19): Tab reaches the card, then its buttons in the order drawn, and nothing answers from
     /// the keyboard but a focused button. Once answered, every button is disabled and the pressed one spins (DQ-46).
     /// </summary>
-    private sealed class ApprovalCardView : SaidView, IWatchesTheView
+    private sealed class ApprovalCardView : SaidView, IWatchesTheView, IFitsTheView
     {
         private readonly Border _card;
         private readonly Border _commandBox;
@@ -189,7 +189,7 @@ public sealed partial class TranscriptRowTemplate
         private readonly List<ContentButton> _allowing;
         private readonly WrapRow _buttons;
         private readonly CardWatch _watch;
-        private readonly HeldLine _held;
+        private readonly LengthLines _length;
         private ApprovalCardRow? _row;
 
         public ApprovalCardView()
@@ -256,6 +256,8 @@ public sealed partial class TranscriptRowTemplate
             DesignId.SetId(startFolder, CardStartFolderId);
             _acceptTool = RaisedButton(RunSentences.AllowToolFromNowOn, _acceptToolSpinner);
             _toolInThread = RaisedButton(RunSentences.AllowToolInThread, _toolInThreadSpinner);
+            SemanticProperties.SetHint(_acceptTool, $"{RunSentences.AllowToolFromNowOn} {RunSentences.ToolFromNowOnGives}");
+            SemanticProperties.SetHint(_toolInThread, $"{RunSentences.AllowToolInThread} {RunSentences.ToolInThreadGives}");
 
             // Names and paths among them: a hyphen where one wraps would read as part of it.
             allowanceNote.StyleClass = startFolder.StyleClass = [ControlClasses.NoHyphens, ControlClasses.NoStop];
@@ -275,19 +277,16 @@ public sealed partial class TranscriptRowTemplate
 
             _allowing = [_allowOnce, _alwaysAllow, _forThread, _acceptTool, _toolInThread, _allowance, _withNetwork, _withoutNetwork];
 
-            // A connection's title names the agent and the connection, so it has to be seen; a command's says only that one is asked about, and never holds it.
-            View[] asked = [_connectionPlace, source, _commandBox, startFolder, lead, _said, _reachPlace, _ruleLine, allowanceNote, _answerPlace];
-            View[] titled = [heading, .. asked];
-            _watch = new CardWatch(this, () => _row is { Card.Connection: not null } ? titled : asked, _buttons, () => _connection?.Boxes ?? []);
+            _watch = new CardWatch(this, _buttons);
             _allowing.ForEach(_watch.ShowsCard);
 
             _card = new StopWithOthers();
-            _held = new HeldLine(this, _watch, _card, text => Drawn(CardTexts.Held, text));
+            _length = new LengthLines(Drawn);
             _card.StrokeThickness = Metrics.ApprovalCard.Border;
             _card.StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.Radius };
             _card.Padding = Metrics.ApprovalCard.Padding;
             VerticalStackLayout parts = new() { Spacing = Metrics.ApprovalCard.Gap };
-            foreach (View part in (View[])[.. titled, _held, _buttons])
+            foreach (View part in (View[])[heading, _connectionPlace, source, _commandBox, startFolder, lead, _said, _reachPlace, _ruleLine, allowanceNote, _answerPlace, _length, _buttons])
             {
                 parts.Add(part);
             }
@@ -301,7 +300,22 @@ public sealed partial class TranscriptRowTemplate
             Content = _card;
         }
 
-        public void InView((double Top, double Bottom) view, bool scrolled, bool settling) => _watch.InView(view, scrolled, settling);
+        public void InView((double Top, double Bottom) view, bool scrolled, bool settling)
+        {
+            _watch.InView(view, scrolled, settling);
+            if (_row is { } row && VirtualList.Around(this) is { Height: > 0 } list && _length.MayNotFit(list.Height) != row.MayNotFit)
+            {
+                row.HeightChanged?.Invoke();
+            }
+        }
+
+        public void Fit(double width, double listHeight)
+        {
+            if (_row is { } row)
+            {
+                row.MayNotFit = _length.MayNotFit(this, row.LengthOfText, row.ServerLength, width, listHeight, Boxes.OfType<ReadBox>());
+            }
+        }
 
         /// <summary>
         /// The card takes the keyboard itself, before its buttons, and answers nothing with it: where "Waiting for you" sends it (feature 0044, AC-3). It has keys, though it
@@ -360,7 +374,6 @@ public sealed partial class TranscriptRowTemplate
             if (_row is not null)
             {
                 _row.PropertyChanged -= OnRowChanged;
-                _row.Sight.Changed -= OnSightChanged;
                 _watch.Unfollow();
             }
 
@@ -371,18 +384,16 @@ public sealed partial class TranscriptRowTemplate
                 return;
             }
 
-            row.Sight.Changed += OnSightChanged;
-
             row.PropertyChanged += OnRowChanged;
 
             // Infosec L-1: the card has just moved under the pointer; a press aimed at what was there is ignored for a while.
             row.Arm();
             Prepare(row);
-            _watch.Follow(row.Sight, holds: true, row.Presses, row.Time, row.Restart);
+            _watch.Follow(row.Sight, row.Presses, row.Restart);
             foreach (ContentButton button in _allowing)
             {
-                button.AcceptsPointerPress = row.AllowsPointerPress;
-                button.AcceptsKeyPress = _watch.InView(button, row.AllowsKeyPress);
+                button.AcceptsPointerPress = row.AcceptsPointerPress;
+                button.AcceptsKeyPress = _watch.InView(button, row.AcceptsKeyPress);
                 button.FocusGiven = row.Restart;
             }
 
@@ -434,7 +445,8 @@ public sealed partial class TranscriptRowTemplate
             _allowOnce.Command = row.AllowOnceCommand;
             _alwaysAllow.Command = row.AlwaysAllowCommand;
             ShowPending(row);
-            ShowHeld(row);
+            SemanticProperties.SetHint(_allowance, row.AllowanceSentence);
+            _length.Show(row.Length, row.ServerLength);
             Say(row);
         }
 
@@ -467,39 +479,9 @@ public sealed partial class TranscriptRowTemplate
             }
         }
 
-        // What allows looks disabled and says why while a part of what it allows was never in view.
-        private void ShowHeld(ApprovalCardRow row)
-        {
-            string? outOfView = row.HeldSentence;
-            _held.Show(outOfView, row.IsPending);
-            foreach (ContentButton button in _allowing)
-            {
-                SayHeld(button, outOfView, button == _acceptTool ? $"{RunSentences.AllowToolFromNowOn} {RunSentences.ToolFromNowOnGives}" : button == _toolInThread ? $"{RunSentences.AllowToolInThread} {RunSentences.ToolInThreadGives}" : button == _allowance ? row.AllowanceSentence : null);
-            }
-        }
-
-        private void OnSightChanged()
-        {
-            if (_row is not { } row)
-            {
-                return;
-            }
-
-            if (!row.Sight.IsHeld)
-            {
-                // Seen whole: the wait begins now.
-                row.Restart();
-            }
-
-            ShowPending(row);
-            ShowHeld(row);
-            row.TellSight();
-            row.HeightChanged?.Invoke();
-        }
-
         private void ShowPending(ApprovalCardRow row)
         {
-            bool allows = row.IsPending && !row.Sight.IsHeld;
+            bool allows = row.IsPending;
             _allowOnce.IsEnabled = allows && !row.OffersNetwork;
             _unfilledAllowOnce?.IsEnabled = allows;
             _alwaysAllow.IsEnabled = allows && row.OffersAlwaysAllow;
@@ -535,12 +517,6 @@ public sealed partial class TranscriptRowTemplate
             if (_row is not null && args.PropertyName is nameof(ApprovalCardRow.IsPending) or nameof(ApprovalCardRow.Pressed))
             {
                 ShowPending(_row);
-                ShowHeld(_row);
-            }
-            else if (_row is not null && args.PropertyName == nameof(ApprovalCardRow.InputLength))
-            {
-                _connection?.ShowLength(_row);
-                _row.HeightChanged?.Invoke();
             }
         }
     }

@@ -362,7 +362,7 @@ public sealed partial class ThreadView : ContentView
         }
     }
 
-    // What a dialog, the ⋯ menu, the permission chip's list or a panel over the thread hides of a card hasn't been seen (infosec M-4, L-5): whatever else comes to open
+    // What a dialog, the ⋯ menu, the permission chip's list or a panel over the thread hides of a card isn't in view, and its wait begins again after (feature 0049, AC-12; infosec L-5): whatever else comes to open
     // over the transcript belongs here too. Stages and the maximised drawer take the thread's place instead.
     private void ShowCover() => Transcript.IsCovered = _thread is { } thread
         && (thread.Dialogs.Current is not null || thread.IsMoreMenuOpen || thread.Composer.IsAllowanceListOpen || OverlayShadowLayer.IsVisible

@@ -153,12 +153,12 @@ public sealed class ThreadViewWaitingTests : IDisposable
         Drawer(view).ShouldBe(first);
     }
 
-    /// <summary>Infosec M-4: what a dialog, the menu or the permission chip's list (L-5) lies over hasn't been seen, and once it can be the buttons wait as for a card that has just come.</summary>
+    /// <summary>Feature 0049, AC-12 (infosec L-5): once a dialog, the menu or the permission chip's list no longer lies over a card, its buttons wait as for one that has just come.</summary>
     [Theory]
     [InlineData("dialog")]
     [InlineData("menu")]
     [InlineData("allowances")]
-    public void A_card_under_a_dialog_or_a_menu_has_not_been_seen(string cover)
+    public void A_card_that_was_under_a_dialog_or_a_menu_waits_again(string cover)
     {
         // High enough for the whole card, its title too, over the drawer.
         _height = 640;
@@ -183,7 +183,6 @@ public sealed class ThreadViewWaitingTests : IDisposable
             return _thread.Rows.Rows.OfType<ApprovalCardRow>().Single();
         });
         See();
-        (card.AllowsPointerPress(), card.AllowsKeyPress(), card.Sight.IsHeld).ShouldBe((false, false, true));
 
         _harness.Ui.Run(() =>
         {
@@ -202,9 +201,9 @@ public sealed class ThreadViewWaitingTests : IDisposable
 
             return 0;
         });
-        card.AcceptsPointerPress().ShouldBeFalse();
+        (card.AcceptsPointerPress(), card.AcceptsKeyPress()).ShouldBe((false, false));
         See();
-        (card.AllowsPointerPress(), card.AllowsKeyPress()).ShouldBe((true, true));
+        (card.AcceptsPointerPress(), card.AcceptsKeyPress()).ShouldBe((true, true));
 
         void See()
         {

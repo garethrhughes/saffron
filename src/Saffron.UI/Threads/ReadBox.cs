@@ -82,8 +82,6 @@ internal sealed class ReadBox : Border, IHoldsStops, ISelectionBox
         // Never the scroller's own colour: the backend gives it to all of GTK's scroller, which then paints 40 px at each end over the text while there is more that way.
         Grid ground = new() { Children = { _scroller } };
         ground.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
-        _scroller.Scrolled += (_, _) => Moved?.Invoke();
-        _scroller.SizeChanged += (_, _) => Moved?.Invoke();
         _text.MeasureInvalidated += (_, _) => _scroller.Forget();
         Content = new VerticalStackLayout { Children = { top, rule, ground } };
         DesignId.SetId(this, designId);
@@ -91,9 +89,6 @@ internal sealed class ReadBox : Border, IHoldsStops, ISelectionBox
         KeyboardStop.SetIsRead(this, true);
         KeyboardStop.SetKeys(this, HandleKey);
     }
-
-    /// <summary>What shows through it changed: it was scrolled or laid out.</summary>
-    public event Action? Moved;
 
     /// <summary>Copy is a stop in it: its ring is not there while that has the keyboard.</summary>
     bool IHoldsStops.HoldsStops => _copy.IsVisible;

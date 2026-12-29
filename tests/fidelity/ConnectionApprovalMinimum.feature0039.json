@@ -124,6 +124,9 @@
    "id": "div:card-input"
   },
   {
+   "id": "p:card-length"
+  },
+  {
    "id": "p:card-server-length"
   },
   {
@@ -131,12 +134,6 @@
   },
   {
    "id": "p:card-thread-gives"
-  },
-  {
-   "id": "span:card-out-of-view"
-  },
-  {
-   "id": "button:Show it"
   },
   {
    "id": "button:Allow once"

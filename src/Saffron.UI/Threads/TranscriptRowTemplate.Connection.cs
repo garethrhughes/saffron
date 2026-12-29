@@ -47,10 +47,10 @@ public sealed partial class TranscriptRowTemplate
     /// <inheritdoc cref="CardPlainInputId"/>
     public const string CardInputId = "div:card-input";
 
-    /// <summary>How long the input and the server's text are.</summary>
-    public const string CardInputLengthId = "p:card-input-length";
+    /// <summary>How long the command, the input or the list is, and the server's text (<see cref="LengthLines"/>).</summary>
+    public const string CardLengthId = "p:card-length";
 
-    /// <inheritdoc cref="CardInputLengthId"/>
+    /// <inheritdoc cref="CardLengthId"/>
     public const string CardServerLengthId = "p:card-server-length";
 
     /// <summary>Why a connection's card is there, and what each lasting answer gives.</summary>
@@ -77,8 +77,6 @@ public sealed partial class TranscriptRowTemplate
         private readonly VerticalStackLayout _plain;
         private readonly ContentButton _copyPlain;
         private readonly ReadBox _input = new(CardInputId, CardTexts.Input);
-        private readonly MarkedLine _inputLength;
-        private readonly MarkedLine _serverLength;
         private ApprovalCardRow? _row;
 
         /// <param name="part">Takes a label that shows a part of the card's text, and hands it back.</param>
@@ -89,8 +87,6 @@ public sealed partial class TranscriptRowTemplate
             Label project = part(CardTexts.Project, Said(CardProjectId));
             _cutOff = Warning(CardCutOffId, CardTexts.CutOff);
             _changed = Warning(CardChangedId, CardTexts.Changed);
-            _inputLength = Warning(CardInputLengthId, CardTexts.InputLength);
-            _serverLength = Warning(CardServerLengthId, CardTexts.ServerLength);
             Label noDescription = part(CardTexts.NoDescription, Said(CardNoDescriptionId));
             Label descriptionCut = part(CardTexts.DescriptionCut, Said(CardDescriptionCutId));
             Label why = part(CardTexts.Why, Said(CardWhyId));
@@ -122,8 +118,7 @@ public sealed partial class TranscriptRowTemplate
             };
             toolLine.Add(drawn(CardTexts.ToolLabel, TranscriptRowTemplate.Said(TextStyles.CaptionMedium, "Color.TitleInk")), 0);
             toolLine.Add(drawn(CardTexts.Tool, tool), 1);
-            _input.Moved += LookAtLength;
-            foreach (View view in (View[])[project, toolLine, _cutOff, _changed, _description, noDescription, descriptionCut, _takes, _plain, _input, _inputLength, _serverLength, why, acceptGives, threadGives])
+            foreach (View view in (View[])[project, toolLine, _cutOff, _changed, _description, noDescription, descriptionCut, _takes, _plain, _input, why, acceptGives, threadGives])
             {
                 Add(view);
             }
@@ -141,8 +136,6 @@ public sealed partial class TranscriptRowTemplate
 
         public void Show(ApprovalCardRow row)
         {
-            // Made again for the same request, its box isn't laid out anew, and scrolls as it did.
-            row.InputScrolls |= _row is { InputScrolls: true } before && before.Command == row.Command;
             _row = row;
             Say(_cutOff, row.Warnings.FirstOrDefault(line => line == RunSentences.ToolCutOff));
             Say(_changed, row.Warnings.FirstOrDefault(line => line != RunSentences.ToolCutOff));
@@ -153,8 +146,6 @@ public sealed partial class TranscriptRowTemplate
             _copyPlain.IsVisible = row.CopyText is not null && row.Input.Text.Length > 0;
             ReadBox.Fill(_plainInput, _plain.IsVisible ? row.Input : MarkedText.Empty);
             SemanticProperties.SetDescription(_plainInputBox, RunSentences.InputName(row.Command.Length));
-            ShowLength(row);
-            Say(_serverLength, row.ServerLength);
         }
 
         // DQ-421: as over any other box from outside, on the card's own ground.
@@ -177,25 +168,10 @@ public sealed partial class TranscriptRowTemplate
             return top;
         }
 
-        /// <summary>How long the input is, which can turn out only once its box is laid out.</summary>
-        public void ShowLength(ApprovalCardRow row) => Say(_inputLength, row.InputLength);
-
         private static void Say(MarkedLine line, string? sentence)
         {
             line.Text = sentence ?? string.Empty;
             line.IsVisible = sentence is not null;
-        }
-
-        /// <summary>
-        /// Infosec L-3: the length is reckoned before anything is laid out, and a narrower thread or larger letters can make a box scroll that wasn't reckoned to. Said with the
-        /// next frame, not in the middle of a layout; the card is higher by it, so all of it is to be in view anew before anything allows.
-        /// </summary>
-        private void LookAtLength()
-        {
-            if (_row is { HasBoxes: true, InputLength: null } row && _input.IsScrolling)
-            {
-                row.Presses.AfterPaint(() => row.InputScrolls = true);
-            }
         }
 
         private static void ShowBox(ReadBox box, string heading, MarkedText? text, Func<int, string> name, string copyName, Action<string>? copy)
