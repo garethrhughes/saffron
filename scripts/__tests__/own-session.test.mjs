@@ -5,6 +5,7 @@
 // Each test starts one of the scripts that make a private bus on an Xvfb of its own, with a stand-in for the app and a
 // made-up service for the bus to start (the bus is given no other, so none of the desktop's helpers is started). The
 // service is a program that outlives its bus, as KDE's helpers and the portals do; a second one leaves the session too.
+// The run also starts a program in a session of its own and forgets it, as Saffron would leak one.
 //
 // Nothing waits on time. A service says that it is up, and the run is held, over named pipes. The end of a run is the
 // "close" of the script's output: it comes when the last process that holds the output has ended, and every process of a
@@ -17,7 +18,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,16 +26,22 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const RUN_HEADLESS = path.join(ROOT, 'scripts', 'fidelity', 'run-headless.sh');
+const OWN_SESSION = path.join(ROOT, 'scripts', 'lib', 'own-session.sh');
 const PRIVATE_DISPLAY = path.join(ROOT, 'scripts', 'fidelity', 'private-display.sh');
 const HANG_MS = 60_000;
 const NAMES = ['org.saffron.test.Stays', 'org.saffron.test.Leaves'];
 
 // Asks the bus for both services, waits until each has said that it is up, says so to the test, and holds the run.
+// The pipe is held open for reading and writing, so a reader can't meet the end that the writer before it left.
 const DRIVE = `
+exec 3<> "$T/started"
 for NAME in ${NAMES.join(' ')}; do
   dbus-send --session --type=method_call --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.StartServiceByName string:$NAME uint32:0
-  read -r _ < "$T/started" || exit 1
+  read -r -u 3 _ || exit 1
 done
+(cd "$T/leaked in" && setsid bash -c 'echo up > "$T/started"; sleep 86398; :') > /dev/null 2>&1 3>&- &
+read -r -u 3 _ || exit 1
+printf '%s' "\${MSBUILDDISABLENODEREUSE:-} \${UseSharedCompilation:-}" > "$T/build"
 echo up > "$T/up"
 read -r ANSWER < "$T/go"
 echo driven
@@ -72,11 +79,12 @@ async function within(promise, what) {
 }
 
 // Starts a script, waits until both services are up in its run, and hands the run to the test.
-async function withRun(script, use) {
+async function withRun(script, use, wrap = null) {
   const folder = mkdtempSync(path.join(os.tmpdir(), 'saffron-own-'));
   const tag = randomUUID();
   const file = (...names) => path.join(folder, ...names);
   mkdirSync(file('share', 'dbus-1', 'services'), { recursive: true });
+  mkdirSync(file('leaked in'));
   for (const pipe of ['started', 'up', 'go']) {
     assert.equal(spawnSync('mkfifo', [file(pipe)]).status, 0);
   }
@@ -98,9 +106,9 @@ async function withRun(script, use) {
     SAFFRON_APP: file('app'), PRIVATE_HOME: '1', AFTER_READY: file('drive'),
   };
   delete env.SAFFRON_FIDELITY_INNER;
-  const outer = script === RUN_HEADLESS
-    ? spawn(script, [file('out')], { env, stdio: ['ignore', 'pipe', 'pipe'] })
-    : spawn(script, [file('drive')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const command = [script, script === RUN_HEADLESS ? file('out') : file('drive')];
+  const [program, ...rest] = wrap === null ? command : ['bash', '-c', wrap, 'caller', ...command];
+  const outer = spawn(program, rest, { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   let errors = ''; // the bus's own lines too, so no test compares them
   outer.stdout.on('data', (data) => { output += data; });
@@ -120,6 +128,7 @@ async function withRun(script, use) {
       answer: (status) => writeFile(file('go'), `${status}\n`),
       end: () => within(closed, 'the end of everything the run started'),
       left: () => inTheRun(tag),
+      file,
       output: () => output,
     });
     assert.equal(bystander.exitCode ?? bystander.signalCode, null, 'a program outside the run was stopped');
@@ -162,5 +171,91 @@ test('run-headless.sh: a run that fails says so with its status', async () => {
     await run.answer(1);
     assert.deepEqual(await run.end(), { code: 1, signal: null });
     assert.deepEqual(run.left(), []);
+  });
+});
+
+// What own-session.sh's left_count says, as the check scripts ask it.
+function leftCount(...args) {
+  const asked = spawnSync('bash', ['-c', '. "$1"; shift; left_count "$@"', 'ask', OWN_SESSION, ...args], { encoding: 'utf8' });
+  return asked.stdout.trim();
+}
+
+test('run-headless.sh: says what the run had left behind, also in a session of its own, before it stops it', async () => {
+  await withRun(RUN_HEADLESS, async (run) => {
+    await run.answer(0);
+    await run.end();
+    assert.deepEqual(run.left(), []);
+    const list = run.file('out', 'left');
+    // Not only the keeper's own children: the sleep's parent, the shell that leaked it, is there too.
+    assert.equal(leftCount(list, 'command', '^sleep 86398$'), '1');
+    assert.equal(leftCount(list, 'command', '^bash -c .*sleep 86398'), '1');
+    assert.equal(leftCount(list, 'cwd', '-F', run.file('leaked in')), '2');
+    assert.equal(leftCount(list, 'command', '^sleep 86397$'), '0');
+    // A command line can hold a path or a value.
+    assert.equal(statSync(list).mode & 0o777, 0o600);
+  });
+});
+
+test('a list that is missing, cut short or no list is unknown, never none', () => {
+  const folder = mkdtempSync(path.join(os.tmpdir(), 'saffron-own-'));
+  try {
+    const list = path.join(folder, 'left');
+    assert.equal(leftCount(list, 'command', 'x'), 'unknown');
+    for (const text of ['', 'left when the command ended\n', '1\t1\t/\tx\nend\n', 'left when the command ended\n1\t1\t/\tx\n']) {
+      writeFileSync(list, text);
+      assert.equal(leftCount(list, 'command', 'x'), 'unknown', JSON.stringify(text));
+    }
+    writeFileSync(list, 'left when the command ended\nend\n');
+    assert.equal(leftCount(list, 'command', 'x'), '0');
+    assert.equal(leftCount(list, 'command', 'end'), '0');
+    assert.equal(leftCount(list, 'nothing', 'x'), 'unknown');
+    assert.equal(leftCount(list, 'command', '['), 'unknown', 'a pattern that grep refuses');
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test('run-headless.sh: a run that was stopped leaves no list to judge', async () => {
+  await withRun(RUN_HEADLESS, async (run) => {
+    run.stop('SIGTERM');
+    await run.end();
+    assert.equal(existsSync(run.file('out', 'left')), false);
+  });
+});
+
+test('run-headless.sh: it stops when the script that called it is gone', async () => {
+  await withRun(RUN_HEADLESS, async (run) => {
+    run.stop('SIGKILL');
+    assert.deepEqual(await run.end(), { code: null, signal: 'SIGKILL' });
+    assert.deepEqual(run.left(), []);
+  }, '"$@"; echo went on');
+});
+
+test('run-headless.sh: it stops too when a script started with nohup is gone, which only passed that on', async () => {
+  await withRun(RUN_HEADLESS, async (run) => {
+    run.stop('SIGKILL');
+    await run.end();
+    assert.deepEqual(run.left(), []);
+  }, `trap '' HUP; exec bash -c '"$@"; echo went on' caller "$@"`);
+});
+
+for (const how of ['nohup', 'setsid']) {
+  test(`run-headless.sh: detached with ${how}, it goes on without its caller`, async () => {
+    await withRun(RUN_HEADLESS, async (run) => {
+      run.stop('SIGKILL');
+      await run.answer(0);
+      await run.end();
+      assert.deepEqual(run.left(), []);
+      // It is written only by a run that came to its end.
+      assert.equal(leftCount(run.file('out', 'left'), 'command', '^sleep 86398$'), '1');
+    }, `${how} "$@" & wait; echo went on`);
+  });
+}
+
+test('private-display.sh: a build in it starts no build server that other builds could share', async () => {
+  await withRun(PRIVATE_DISPLAY, async (run) => {
+    assert.equal(readFileSync(run.file('build'), 'utf8'), '1 false');
+    await run.answer(0);
+    await run.end();
   });
 });

@@ -11,6 +11,8 @@ done
 HERE="$(dirname "$(readlink -f "$0")")"
 # Nothing the command or its bus started is left when it ends, or when this script is stopped.
 . "$HERE/../lib/own-session.sh"
-in_own_session env -u WAYLAND_DISPLAY SAFFRON_PRIVATE_DISPLAY=1 GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none GDK_DEBUG=no-portals \
+# So a build in it makes no build server of its own to share: MSBuild's nodes and the compiler's server serve every build
+# of this user, and would be stopped with it.
+in_own_session env -u WAYLAND_DISPLAY MSBUILDDISABLENODEREUSE=1 UseSharedCompilation=false SAFFRON_PRIVATE_DISPLAY=1 GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none GDK_DEBUG=no-portals \
   xvfb-run -a -s "-screen 0 1440x900x24 -dpi 96 -nolisten tcp -extension GLX" \
   dbus-run-session --config-file="$HERE/private-bus.conf" -- "$@"
