@@ -1,10 +1,13 @@
 using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
 using Saffron.UI.Changes;
 using Saffron.UI.Controls;
+using Saffron.UI.Terminal;
 using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
+using Saffron.UI.Workspace;
 using Shouldly;
 using Xunit;
 
@@ -228,5 +231,189 @@ public sealed class WholeWindowTests
 
         harness.Ui.Run(() => harness.Keyboard.Press(Whole)).ShouldBeTrue();
         harness.Ui.Run(() => (thread.IsWholeWindow, thread.IsStagesOpen)).ShouldBe((true, false));
+    }
+
+    private static readonly KeyChord TerminalKey = ThreadViewModel.TerminalChord;
+
+    private static Task<int> Ask(Harness harness) =>
+        harness.Services.Dialogs.ShowAsync(new DialogRequest("Delete?", [], [], [new("Cancel", DialogButtonKind.Ghost), new("Delete", DialogButtonKind.Danger)], 0, 0));
+
+    [Fact]
+    public async Task While_a_dialog_is_open_its_key_does_nothing()
+    {
+        // Review of feature 0050, Major 2.
+        (Harness harness, ThreadViewModel thread, List<string> _) = await ShownAsync();
+        using Harness open = harness;
+        using ThreadViewModel shown = thread;
+        Task<int> asked = harness.Ui.Run(() => Ask(harness));
+
+        harness.Ui.Run(() => harness.Keyboard.Press(Whole));
+        harness.Ui.Run(() => (thread.IsWholeWindow, thread.IsChangesOpen)).ShouldBe((false, false));
+
+        harness.Ui.Run(() => harness.Keyboard.Press(Escape)).ShouldBeTrue();
+        (await asked.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken)).ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Escape_is_the_dialogs_before_the_whole_windows_whichever_came_first(bool dialogFirst)
+    {
+        (Harness harness, ThreadViewModel thread, List<string> _) = await ShownAsync();
+        using Harness open = harness;
+        using ThreadViewModel shown = thread;
+        Task<int> asked = null!;
+        if (dialogFirst)
+        {
+            asked = harness.Ui.Run(() => Ask(harness));
+        }
+
+        harness.Ui.Post(() => thread.ToggleWholeWindowCommand.Execute(null));
+        if (!dialogFirst)
+        {
+            asked = harness.Ui.Run(() => Ask(harness));
+        }
+
+        harness.Ui.Run(() => harness.Keyboard.Press(Escape)).ShouldBeTrue();
+        (await asked.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken)).ShouldBe(0);
+        harness.Ui.Run(() => (harness.Dialogs.Current, thread.IsWholeWindow)).ShouldBe((null, true));
+
+        harness.Ui.Run(() => harness.Keyboard.Press(Escape)).ShouldBeTrue();
+        harness.Ui.Run(() => thread.IsWholeWindow).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("menu")]
+    [InlineData("permissions")]
+    public async Task Its_key_closes_a_menu_that_is_open_and_escape_then_is_the_whole_windows(string which)
+    {
+        (Harness harness, ThreadViewModel thread, List<string> _) = await ShownAsync();
+        using Harness open = harness;
+        using ThreadViewModel shown = thread;
+        Open(harness, thread, which);
+
+        harness.Ui.Run(() => harness.Keyboard.Press(Whole)).ShouldBeTrue();
+        harness.Ui.Run(() => (thread.IsWholeWindow, thread.IsMoreMenuOpen, thread.Composer.IsAllowanceListOpen)).ShouldBe((true, false, false));
+
+        harness.Ui.Run(() => harness.Keyboard.Press(Escape)).ShouldBeTrue();
+        harness.Ui.Run(() => thread.IsWholeWindow).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("menu")]
+    [InlineData("permissions")]
+    public async Task Escape_closes_a_menu_that_opened_over_the_whole_window_first(string which)
+    {
+        (Harness harness, ThreadViewModel thread, List<string> _) = await ShownAsync();
+        using Harness open = harness;
+        using ThreadViewModel shown = thread;
+        harness.Ui.Post(() => thread.ToggleWholeWindowCommand.Execute(null));
+        Open(harness, thread, which);
+
+        harness.Ui.Run(() => harness.Keyboard.Press(Escape)).ShouldBeTrue();
+        harness.Ui.Run(() => (thread.IsWholeWindow, thread.IsMoreMenuOpen, thread.Composer.IsAllowanceListOpen)).ShouldBe((true, false, false));
+    }
+
+    private static void Open(Harness harness, ThreadViewModel thread, string which)
+    {
+        if (which == "menu")
+        {
+            harness.Ui.Post(() => thread.ToggleMoreMenuCommand.Execute(null));
+            harness.Ui.Run(() => thread.IsMoreMenuOpen).ShouldBeTrue();
+            return;
+        }
+
+        harness.Ui.Post(() => thread.Apply(Batch(new ComposerChanged(new ComposerState(SendBlock.None, []) { Allowances = [ThreadAllowance.Reading] }))));
+        harness.Ui.Post(() => thread.Composer.ToggleAllowanceListCommand.Execute(null));
+        harness.Ui.Run(() => thread.Composer.IsAllowanceListOpen).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task With_another_destination_shown_neither_of_its_keys_nor_the_terminals_does_anything()
+    {
+        // Review of feature 0050, 5: Escape on Settings closed the whole window behind it.
+        using Harness harness = new(Fixtures.Create(Fixtures.ShellPage)!);
+        using WorkspaceViewModel workspace = new(harness.World.Workspace, harness.Services, harness.Folders);
+        harness.Ui.Post(() => workspace.Apply(new WorkspaceDeltaBatch([new WorkspaceReset(harness.World.Workspace.Snapshot)])));
+        await harness.Ui.Until(() => workspace.OpenThread is { Title.Length: > 0 } open && open.Terminal.Shells.HasArrived);
+        ThreadViewModel thread = harness.Ui.Run(() => workspace.OpenThread!);
+        List<TerminalFocus> moves = [];
+        harness.Ui.Post(() => thread.Terminal.FocusMoves += moves.Add);
+        harness.Ui.Post(() => thread.Terminal.Close());
+        harness.Ui.Post(() => thread.ToggleWholeWindowCommand.Execute(null));
+
+        harness.Ui.Post(() => workspace.SetShown(false));
+        foreach (KeyChord key in new[] { Escape, Whole, TerminalKey, ShellKey })
+        {
+            harness.Ui.Run(() => harness.Keyboard.Press(key)).ShouldBeFalse(key.ToString());
+        }
+
+        harness.Ui.Run(() => (thread.IsWholeWindow, thread.Terminal.IsOpen, moves.Count, thread.Terminal.Shells.MayHaveKeys)).ShouldBe((true, false, 0, false));
+
+        harness.Ui.Post(() => workspace.SetShown(true));
+        harness.Ui.Run(() => harness.Keyboard.Press(Escape)).ShouldBeTrue();
+        harness.Ui.Run(() => thread.IsWholeWindow).ShouldBeFalse();
+    }
+
+    private static readonly KeyChord ShellKey = ThreadViewModel.ShellChord;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_terminals_key_goes_back_to_the_thread_with_the_drawer_open(bool wasOpen)
+    {
+        // Review of feature 0050, 4: the drawer opened unseen, or closed.
+        (Harness harness, ThreadViewModel thread, List<string> _) = await ShownAsync();
+        using Harness open = harness;
+        using ThreadViewModel shown = thread;
+        if (wasOpen)
+        {
+            harness.Ui.Post(thread.Terminal.Open);
+        }
+
+        harness.Ui.Post(() => thread.ToggleWholeWindowCommand.Execute(null));
+
+        harness.Ui.Run(() => harness.Keyboard.Press(TerminalKey)).ShouldBeTrue();
+
+        harness.Ui.Run(() => (thread.IsWholeWindow, thread.Terminal.IsOpen, thread.ShowsTerminal)).ShouldBe((false, true, true));
+    }
+
+    [Fact]
+    public async Task The_shells_key_goes_back_to_the_thread_before_the_keyboard_goes_to_a_shell()
+    {
+        // What is typed never reaches a shell that isn't shown.
+        using Harness harness = new(Fixtures.Create(Fixtures.ShellPage)!);
+        using ThreadViewModel thread = new(harness.Services, Fixtures.MainThread);
+        harness.Ui.Post(() => thread.Activate());
+        await harness.Ui.Until(() => thread.Title.Length > 0 && thread.Terminal.Shells.HasArrived);
+        List<(TerminalFocus To, bool IsShown)> moves = [];
+        harness.Ui.Post(() => thread.Terminal.FocusMoves += to => moves.Add((to, thread.ShowsTerminal && !thread.IsWholeWindow)));
+        harness.Ui.Post(() => thread.ToggleWholeWindowCommand.Execute(null));
+        harness.Ui.Run(() => thread.Terminal.Shells.MayHaveKeys).ShouldBeFalse();
+
+        harness.Ui.Run(() => harness.Keyboard.Press(ShellKey)).ShouldBeTrue();
+
+        harness.Ui.Run(() => (thread.IsWholeWindow, thread.ShowsTerminal, thread.Terminal.Shells.MayHaveKeys)).ShouldBe((false, true, true));
+        moves.ShouldNotBeEmpty();
+        moves.ShouldAllBe(static move => move.IsShown);
+    }
+
+    [Fact]
+    public async Task With_a_dialog_open_the_terminals_keys_do_nothing_under_it()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ShellPage)!);
+        using ThreadViewModel thread = new(harness.Services, Fixtures.MainThread);
+        harness.Ui.Post(() => thread.Activate());
+        await harness.Ui.Until(() => thread.Title.Length > 0 && thread.Terminal.Shells.HasArrived);
+        harness.Ui.Post(() => thread.Terminal.Close());
+        harness.Ui.Post(() => thread.ToggleWholeWindowCommand.Execute(null));
+        List<TerminalFocus> moves = [];
+        harness.Ui.Post(() => thread.Terminal.FocusMoves += moves.Add);
+        _ = harness.Ui.Run(() => Ask(harness));
+
+        harness.Ui.Run(() => harness.Keyboard.Press(TerminalKey));
+        harness.Ui.Run(() => harness.Keyboard.Press(ShellKey));
+
+        harness.Ui.Run(() => (thread.IsWholeWindow, thread.Terminal.IsOpen, moves.Count)).ShouldBe((true, false, 0));
     }
 }

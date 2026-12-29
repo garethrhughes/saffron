@@ -214,6 +214,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _memory = memory ??= new ThreadMemory();
         Terminal = new TerminalViewModel(services, id, memory, terminalSize ?? new TerminalSize(services.WindowSizes, services.Ui, services.Time), Attach, _filesStopped.Token);
         Terminal.PropertyChanged += OnTerminalChanged;
+        Terminal.Shells.IsShown = () => ShowsTerminal && IsAtFront();
         Terminal.Shells.PropertyChanged += OnShellsChanged;
         Terminal.WaitingAsked += RevealCard;
         _terminalFromMenu = new RelayCommand(TerminalFromMenu);
@@ -256,6 +257,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>Opens an agent on Agents and skills: the second miss's Open the agent (DQ-86). Null: the card does not offer it.</summary>
     public Action<DefinitionRef>? OpenAgent { get; init; }
+
+    /// <summary>Whether the window shows this thread, and not Settings or another destination over it: its keys are its own only then. Set by the Workspace.</summary>
+    public Func<bool> IsAtFront { get; init; } = static () => true;
 
     public VirtualRows<TranscriptRow> Rows { get; } = ToolRuns.Follow(new());
 
@@ -573,20 +577,29 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         });
         _terminalKey = _services.Keyboard.Register(TerminalChord, () =>
         {
-            ToggleTerminal();
-            return true;
-        });
-        _shellKey = _services.Keyboard.Register(ShellChord, () =>
-        {
-            if (!Terminal.Shells.IsSupported)
+            if (!IsAtFront())
             {
                 return false;
             }
 
-            // Held since it brought the user out of the shell: it doesn't take them back.
-            if (!_services.Keyboard.IsRepeat)
+            if (_services.Dialogs.Current is null)
             {
-                LeaveStagesForTerminal();
+                ToggleTerminal();
+            }
+
+            return true;
+        });
+        _shellKey = _services.Keyboard.Register(ShellChord, () =>
+        {
+            if (!Terminal.Shells.IsSupported || !IsAtFront())
+            {
+                return false;
+            }
+
+            // Held since it brought the user out of the shell: it doesn't take them back. While a dialog is open, what is typed is the dialog's.
+            if (!_services.Keyboard.IsRepeat && _services.Dialogs.Current is null)
+            {
+                ShowThreadForTerminal();
                 Terminal.EnterShell();
             }
 
@@ -612,9 +625,17 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         });
         _wholeKey = _services.Keyboard.Register(WholeWindowChord, () =>
         {
-            // Held, it is one press: the view would go back and forth.
-            if (!_services.Keyboard.IsRepeat)
+            if (!IsAtFront())
             {
+                return false;
+            }
+
+            // Held, it is one press: the view would go back and forth. A dialog is answered first; a menu goes, as what it lies on does.
+            if (!_services.Keyboard.IsRepeat && _services.Dialogs.Current is null)
+            {
+                SetMoreMenu(false);
+                Composer.CloseAllowanceListCommand.Execute(null);
+                TextMenu.Close(givesKeysBack: false);
                 ToggleWholeWindow();
             }
 
@@ -1370,7 +1391,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         return name.Length > 0 && shown.Any(text => text.Contains(name, StringComparison.OrdinalIgnoreCase));
     }
 
-    private bool LeavePanelByKey() => IsWholeWindow && LeavePanel();
+    // Escape is first what lies over the changes', whichever came first.
+    private bool LeavePanelByKey() => IsWholeWindow && IsAtFront() && !IsUnderAnother && LeavePanel();
+
+    private bool IsUnderAnother => IsMoreMenuOpen || TextMenu.IsOpen || Composer?.IsAllowanceListOpen == true || _services.Dialogs.Current is not null;
 
     private void FollowRequest()
     {
@@ -1540,13 +1564,13 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Open(ThreadPanelView.Events, PanelFocusReturn.MoreButton);
     }
 
-    /// <summary>The header's Terminal, or its key. Asked for from Stages, it goes back to the conversation with the drawer open.</summary>
+    /// <summary>The header's Terminal, or its key. Asked for from Stages or the whole window, it goes back to the conversation with the drawer open.</summary>
     [RelayCommand]
     public void ToggleTerminal()
     {
-        if (IsStagesOpen)
+        if (IsStagesOpen || IsWholeWindow)
         {
-            ShowConversation();
+            ShowThreadForTerminal();
             Terminal.Open();
             return;
         }
@@ -1563,22 +1587,28 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     // "open in terminal" on a command's row, or on one of a step's in Stages.
     private void OpenInTerminal(long seq, CommandRun run, bool canRunAgain)
     {
-        LeaveStagesForTerminal();
+        ShowThreadForTerminal();
         Terminal.Open(seq, run, canRunAgain);
     }
 
-    private void LeaveStagesForTerminal()
+    // The drawer is under the conversation: it never opens, and no shell gets the keyboard, where neither is shown.
+    private void ShowThreadForTerminal()
     {
         if (IsStagesOpen)
         {
             ShowConversation();
+        }
+
+        if (IsWholeWindow)
+        {
+            LeaveWhole();
         }
     }
 
     // "Take over in the terminal" on the rounds card (feature 0045, AC-17): the drawer opens with a shell, and the card waits as it is.
     private void TakeOver()
     {
-        LeaveStagesForTerminal();
+        ShowThreadForTerminal();
         _memory.TakenOverAt = _question?.RequestSeq;
         Terminal.TakeOver();
         SayTakenOver();

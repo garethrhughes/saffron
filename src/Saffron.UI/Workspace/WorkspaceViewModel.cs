@@ -910,7 +910,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
 
                 break;
             case ThreadSelected selected:
-                ThreadViewModel thread = new(_services, selected.Id, ChangesPanel, _memories.Of(selected.Id), TerminalSize, PanelSize) { OpenAgent = OpenAgent };
+                ThreadViewModel thread = new(_services, selected.Id, ChangesPanel, _memories.Of(selected.Id), TerminalSize, PanelSize) { OpenAgent = OpenAgent, IsAtFront = () => _isShown };
                 thread.Removed += () =>
                 {
                     _memories.Forget(thread.Id);

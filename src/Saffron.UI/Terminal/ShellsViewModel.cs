@@ -808,8 +808,14 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>No shell gets the keys while a dialog is open, whoever opened it: what is typed is the dialog's.</summary>
-    public bool MayHaveKeys => _services.Dialogs.Current is null;
+    /// <summary>
+    /// No shell gets the keys while a dialog is open, whoever opened it: what is typed is the dialog's. Nor one that isn't shown (feature 0050, review): what is typed never
+    /// runs in a shell the user doesn't see.
+    /// </summary>
+    public bool MayHaveKeys => _services.Dialogs.Current is null && IsShown();
+
+    /// <summary>Whether the drawer is where the user sees it. Set by the thread.</summary>
+    internal Func<bool> IsShown { get; set; } = static () => true;
 
     private void Show(ShellId shell)
     {
