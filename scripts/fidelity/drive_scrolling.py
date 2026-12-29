@@ -249,19 +249,25 @@ def all_through(last, where):
     check(f"{where}: End goes to the last line", wait_for(lambda: (last, lines_of(last)) in look()[0]), look()[1])
 
 
+def press_file(number):
+    """A press on a file in the list, which is turned until it is there."""
+    around = box("Changed files")
+    if number not in drawn_files():
+        wheel(middle(around), 60, down=False)
+    for _ in range(60):
+        if number in drawn_files():
+            break
+        wheel(middle(around), 1)
+    row = next(at for name, _, at, _ in nodes() if name == f"Modified, src/part/file-{number}.ts" and inside(at, around))
+    xinput.click(*middle(row))
+
+
 def scenario_long():
     picture("long")
     all_through(40, "This round")
 
     # A file far away, by a press on it in the list.
-    around = box("Changed files")
-    wheel(middle(around), 60, down=False)
-    for _ in range(40):
-        if 22 in drawn_files():
-            break
-        wheel(middle(around), 1)
-    row = next(at for name, _, at, _ in nodes() if name == "Modified, src/part/file-22.ts" and inside(at, around))
-    xinput.click(*middle(row))
+    press_file(22)
     check("a press on a file brings its header to the top", wait_for(lambda: headers()[:1] == [(22, "open", 0)]), headers())
 
     # Into its lines: its header stays, the wheel goes on over it, and a press on it folds the file.
@@ -285,8 +291,7 @@ def scenario_long():
     xinput.key("space")
     wait_for(lambda: headers()[0][1] == words)
     wheel(middle(box("Diff")), 1)
-    row = next((at for name, _, at, _ in nodes() if name == "Modified, src/part/file-25.ts" and inside(at, box("Changed files"))), None)
-    xinput.click(*middle(row))
+    press_file(25)
     wait_for(lambda: headers()[:1] == [(25, "folded, 1,204 lines", 0)])
     xinput.key("Return")
     check("Enter opens the long file", wait_for(lambda: headers()[:1] == [(25, "open", 0)] and (25, 5) in look()[0]), headers())
@@ -304,13 +309,11 @@ def scenario_long():
     check("and the panel comes back at it", wait_for(lambda: box("Whole window") is not None and look()[4] == line, 4), (line, look()[4]))
     xinput.click(*middle(box("Whole window")))
     wait_for(lambda: box("Back to the thread") is not None)
-    row = next((at for name, _, at, _ in nodes() if name == "Modified, src/part/file-22.ts" and inside(at, box("Changed files"))), None)
-    xinput.click(*middle(row))
+    press_file(22)
     check("what was folded still is", wait_for(lambda: headers()[:1] == [(22, words, 0)]), headers())
     xinput.key("space")
     wait_for(lambda: headers()[:1] == [(22, "open", 0)])
-    row = next((at for name, _, at, _ in nodes() if name == "Modified, src/part/file-25.ts" and inside(at, box("Changed files"))), None)
-    xinput.click(*middle(row))
+    press_file(25)
     wait_for(lambda: headers()[:1] == [(25, "open", 0)])
     xinput.key("space")
     wait_for(lambda: headers()[:1] == [(25, "folded, 1,204 lines", 0)])
@@ -318,7 +321,7 @@ def scenario_long():
     # The whole thread, in the whole window.
     xinput.click(*middle(box("Whole thread")))
     check("the other scope is at the same file", wait_for(lambda: box("Whole thread, selected") is not None and headers()[:1] == [(25, "folded, 1,204 lines", 0)]), headers())
-    xinput.click(*middle(next(at for name, _, at, _ in nodes() if name == "Modified, src/part/file-22.ts" and inside(at, box("Changed files")))))
+    press_file(22)
     wait_for(lambda: headers()[:1] == [(22, "open", 0)])
     check("Tab reaches the diff", tab_to("Diff"), focused())
     xinput.key("Home")

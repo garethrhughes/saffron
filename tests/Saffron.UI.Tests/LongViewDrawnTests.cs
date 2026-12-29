@@ -194,12 +194,14 @@ public sealed class LongViewDrawnTests : IDisposable
         await OpensAsync();
         Do(() => Panel.Select(Panel.Files[8]));
         await ReadAsync();
-        int first = Of(() => Panel.Sections.First(file => file.Ordinal > 0 && file.State == DiffFileState.Read).Ordinal);
+        // The first of those read around it: the one over it isn't.
+        int first = Of(() => Panel.Sections.Last(file => file.Ordinal < 8 && file.State != DiffFileState.Read).Ordinal + 1);
         TaskCompletionSource hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Changes.OpenWaitsFor = hold.Task;
         Scrolls(Of(() => _diff.ScrollY) + TopOf(first) - 100);
         double next = TopOf(first);
         next.ShouldBe(100, 1);
+        Of(() => Panel.Sections[first - 1].State).ShouldNotBe(DiffFileState.Read);
 
         hold.SetResult();
         await ReadAsync();
@@ -350,6 +352,29 @@ public sealed class LongViewDrawnTests : IDisposable
         Top().ShouldBe(before);
         Sides().ShouldBe([Metrics.DiffPanel.DiffLinePaddingHorizontal]);
         Of(() => Panel.Sections[0].IsFolded).ShouldBeTrue();
+    }
+
+    /// <summary>The whole window is higher, so a line near the end can't be at its top; back in the panel it is again.</summary>
+    [Fact]
+    public async Task A_line_near_the_end_is_at_the_top_again_when_the_panel_comes_back()
+    {
+        Lists(4);
+        await OpensAsync();
+        Do(() => Panel.Select(Panel.Files[3]));
+        await ReadAsync();
+        Scrolls(Of(() => _diff.ScrollY) + 105);
+        await ReadAsync();
+        (string Text, double Over) before = Top();
+
+        ShownPlace window = new(_harness, _view, () => _view.TextSurface, 1384, 1300);
+        Do(() => _view.Arrange(whole: true, narrow: false, hasRequest: false));
+        window.Settle();
+        await ReadAsync(window);
+        Top().Text.ShouldNotBe(before.Text);
+
+        Do(() => _view.Arrange(whole: false, narrow: false, hasRequest: false));
+        await ReadAsync();
+        Top().ShouldBe(before);
     }
 
     /// <summary>"Show it" in a narrow window closes the panel, which would lie on the card: opened again, it is where it was, with what was folded.</summary>

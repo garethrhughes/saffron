@@ -323,7 +323,7 @@ public sealed partial class ChangesView : ContentView
         }
         else if (!ReferenceEquals(before.File, changed) || before.Row == 0)
         {
-            DiffList.Aim(before.File.First + before.Row, before.Over);
+            // The list keeps a row that is still there where it is.
         }
         else if (changed.IsFolded)
         {
