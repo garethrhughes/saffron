@@ -557,6 +557,42 @@
       "x": 0,
       "y": 0,
       "expand": "fill"
+    },
+    "ChangesWindow.dc.html": {
+      "h": 900,
+      "page": "answers14",
+      "title": "The changes in the whole window",
+      "w": 1440,
+      "x": 0,
+      "y": 0,
+      "expand": "fill"
+    },
+    "AnsweredForYou.dc.html": {
+      "h": 1684,
+      "page": "answers14",
+      "title": "Answered for you",
+      "w": 1440,
+      "x": 0,
+      "y": 1060,
+      "expand": "fill"
+    },
+    "Findings.dc.html": {
+      "h": 1196,
+      "page": "answers14",
+      "title": "Findings, questions and tokens",
+      "w": 1440,
+      "x": 0,
+      "y": 2904,
+      "expand": "fill"
+    },
+    "RunAnswers.dc.html": {
+      "h": 1985,
+      "page": "answers14",
+      "title": "From the first real run",
+      "w": 1440,
+      "x": 0,
+      "y": 4260,
+      "expand": "fill"
     }
   },
   "createdOnFiles": {
@@ -637,7 +673,9 @@
     "textselect-heading",
     "ts-0",
     "answers13-heading",
-    "a13-0"
+    "a13-0",
+    "answers14-heading",
+    "a14-0"
   ],
   "notes": {
     "a-0": {
@@ -1205,6 +1243,23 @@
       "w": 440,
       "x": 1560,
       "y": 0
+    },
+    "answers14-heading": {
+      "kind": "title1",
+      "maxW": 1440,
+      "page": "answers14",
+      "text": "Answers 2026-12-29",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "a14-0": {
+      "fill": "blue",
+      "page": "answers14",
+      "text": "Build note: Every answer is in docs/design/DELTA-2026-12-29-first-run-and-approvals.md by question number. ChangesWindow is a screen; the other three are answer sheets, for what needs a picture. No existing frame changed.",
+      "w": 440,
+      "x": 1560,
+      "y": 0
     }
   },
   "order": [
@@ -1272,7 +1327,11 @@
     "ReplyMarkdown.dc.html",
     "ToolRows.dc.html",
     "TextSelection.dc.html",
-    "BuildAnswers.dc.html"
+    "BuildAnswers.dc.html",
+    "ChangesWindow.dc.html",
+    "AnsweredForYou.dc.html",
+    "Findings.dc.html",
+    "RunAnswers.dc.html"
   ],
   "pages": [
     {
@@ -1350,6 +1409,10 @@
     {
       "id": "answers13",
       "name": "Answers 2026-12-28"
+    },
+    {
+      "id": "answers14",
+      "name": "Answers 2026-12-29"
     }
   ],
   "title": "Saffron: agent workbench"

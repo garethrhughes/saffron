@@ -15,6 +15,7 @@
 | F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of c892495e: see "As built" below |
 | G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Built 2026-12-28; code review BLOCK (two Majors) and infosec APPROVED WITH COMMENTS, both of aa692fbf, their points fixed; then code review PASS WITH COMMENTS and infosec APPROVED WITH COMMENTS, both of 1d61cb73: see "Round G: as built" below |
 | H, what building the answers brought up | [DELTA-2026-12-28-build-questions](../design/DELTA-2026-12-28-build-questions.md) | DQ-412 to DQ-485 | Built 2026-12-29 in two halves: reviewer and infosec passed both; the notification of DQ-438 is a commit of its own, merged once the owner accepted the addition to PIA 0006 (2026-12-29) |
+| I, selecting, commands, Markdown and the approving agent | [DELTA-2026-12-29](../design/DELTA-2026-12-29-first-run-and-approvals.md) | DQ-486 to DQ-540, and DQ-440 and DQ-441 again. DQ-484, DQ-536, DQ-537 and DQ-541 to DQ-545 are built in [feature 0050](0050-see-the-changes.md); DQ-526 to DQ-532 and DQ-548 with part 5 of [ADR 0088](../decisions/0088-the-fixes-from-the-first-real-run-come-before-slice-8.md), DQ-552 with part 3, DQ-546, DQ-547 and DQ-551 with part 6, DQ-549 and DQ-550 with part 7 | Queued, 2026-12-29: after feature 0050, as it changes the same screens. Infosec first on DQ-440, 441, 500, 506, 507, 515, 534 |
 | Tool rows | [DELTA-2026-12-27-tool-rows](../design/DELTA-2026-12-27-tool-rows.md) | none: a fault from the owner's screenshot | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, their points fixed: see "As built" below |
 
 ## For every round
@@ -860,3 +861,123 @@ A fault in what is built, from the owner's screenshot of 2026-12-27: consecutive
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is derived |
 
 **Result:** PIA [0010](../privacy/0010-your-own-commands-in-settings.md), for round D, whose own screening is under that round. The rest of the feature changes how Saffron draws and words what it already shows, and each new round is screened again when it is added.
+
+## Round I: infosec's words and criteria (2026-12-29)
+
+Infosec's design review of the answers DQ-440 to DQ-552, before any of it was built: REQUIRES CHANGES in the words and criteria, nothing to redesign. The words here replace the delta's where they differ. DQ-541 and DQ-544 are in [feature 0050](0050-see-the-changes.md). The approving agent's go
+into part 5's brief, DQ-552 into part 3's and DQ-551 into part 6's (ADR 0088); the rest is round I. The owner said yes to DQ-545 (2026-12-29: "Yeah implement the long scroll"), built in feature 0050. So did DQ-515 and DQ-551 (2026-12-29: "Yes to both"): ADR 0084 point 4 and ADR 0063 are amended. R-071 gets its addition when DQ-551 is built.
+
+### Round I
+
+**DQ-440: CONFIRMED,** commit and push. No fact is lost. It is used only when no "without hooks" button is offered, and the built title "Nothing was committed: …" stays above it.
+
+**DQ-441: CONFIRMED,** all four.
+
+**DQ-500: correct (Low).** While the field is open the row with the line is hidden (`ShowsLine`), so there is no "line above". "Paste" also invites the user to copy the very line the empty field protects them from. Use:
+> "It starts empty, as that line isn't yours. What you save here counts as yours: no thread asks you to accept it first."
+
+Shown only when the line comes from the repository or an agent; a detected line is still filled in. The built sentence under the field stays.
+
+**DQ-506: correct four rows, add one (Medium).** `CommandRunner.MayPass` doesn't run the check again for a missing or old bwrap or libseccomp.
+
+| Reason | What to do |
+|---|---|
+| Sandbox missing | Install it, then restart Saffron. The file tools still work. |
+| Sandbox too old | Update it, then restart Saffron. The file tools still work. |
+| libseccomp | Install or update it, then restart Saffron. The file tools still work. |
+| Protected path unsafe | See what changed: it must be a real folder. The file tools still work. |
+
+- "Then try again" is right only if `MayPass` also takes those three reasons, with a test.
+- "Put it back" can be wrong: a hooks folder named in the settings may never have existed.
+- **Missing pair, sandbox couldn't start:** "Saffron's sandbox couldn't start." / "The file tools still work."
+- The others are CONFIRMED. They no longer say that no command can run on this machine, or that other commands still do. That is acceptable only while the opened row keeps the whole text (DQ-534).
+
+> **Criterion:** the pairs are the row's only. What the agent is told (`SandboxMessages.For(string)`) doesn't change. A reason with no pair keeps its whole built sentence.
+
+**DQ-507: CONFIRMED.** The agent's own text stays as it is.
+
+**DQ-515: CONFIRMED for an image alone; not for an image inside a link (Medium).** In `[![logo](https://good.com/x.png)](https://evil.com)` the link's words now include the image's address, so `OtherHost` warns that the text names another site. Moved out of the link, that address would read as the link's own and the warning would go.
+
+> **Criterion:** the address in brackets is the whole canonical address, plain text that can't be pressed. For an image inside a link the brackets say whose it is: "(image: https://good.com/x.png)". The link's dialog still compares its site with the image's address, and warns when they differ. Test: the example above.
+
+ADR 0084, point 4 needs its amendment, with the owner's yes.
+
+**DQ-534: CONFIRMED on a condition (Low).** Some rows hold words only the user is told: a process, a path (`ForUserOnly`).
+
+> **Criterion:** the box holds the text the agent was told, whole, and every fact of the two lines that isn't in it. What only the user is told stands apart and is never described as read by the agent. "Refused for you: …" stays in view when the row is open.
+
+---
+
+### The approving agent
+
+**DQ-527: CONFIRMED.** Every built fact is in the four points. Conditions:
+
+> The provider's name is the thread's own. "besides your package registries" is there only when there are registries. The points are whole whenever a yes is asked for: while the switch is off, and also while it is on but needs the user's yes again. They fold only while a model really answers. "What it answered" is there only with at least one answer.
+
+**DQ-529: CONFIRMED.** Keep the model's own note ("This model …") as a line under the points when there is one, Cancel's description, and the built `Danger` look of "Use it anyway"; the frame draws it as an ordinary button.
+
+**DQ-530: order CONFIRMED, one title to correct (Low).** "Refused for you before this" drops who gave the reasons, and those lines have no rule at their left. Keep the built title: **"Refused for you before this, with the model's reasons:"**
+
+> **Criterion:** in such a thread the agent's reason always begins "The agent says:"; today only a network card has it. Nothing else leaves the card: where it starts, its source, its rule, what the network reaches, and the built sentence on why it is the user's. A refused command that is cut says so.
+
+**DQ-531: CONFIRMED.** Without registries: "It could reach api.github.com." The line is there only for an allowed command that asked for the network, with all its sites.
+
+**DQ-532: correct (Medium).** Compared with `ApprovalRouting`:
+- "Always" is untrue for a line that can be accepted, a project's workflow step (asked until allowed once in the thread), and a long message.
+- "It runs a script" is untrue: the rule is that the command names the skill's folder.
+- "From this repository … haven't accepted" is untrue for a command an agent named, and for one that was accepted but isn't in the last commit.
+
+Use the lead **"This one is yours to answer: "** and:
+
+| `UserAskReason` | Words |
+|---|---|
+| AskingSkill, or the skill rule | it names a skill that asks before its scripts run. |
+| LineNotAccepted | it is a listed command that you haven't accepted, or that isn't in your last commit. |
+| ProjectsRunStep | it is a workflow's command that you haven't allowed in this thread yet. |
+| Publishes | it may publish something, or sign in to do so. |
+| Sends | it may send something out. |
+| TooLong, HiddenCharacters | it is too long, or holds characters shown as codes. |
+| NetworkFormNotListed | Saffron can't tell all that it would reach. |
+| StartsElsewhere | of the folder it starts in. |
+| MessageCut | your messages here are too long to be sent whole. |
+| any other | the line is only "This one is yours to answer." |
+
+**Does it help an agent get round the check?** Little, and only if the user pastes it. It names a kind, never the word or limit that matched. What an agent could gain is a reworded command that goes to the model instead of the user, which is R-100's known residual.
+
+> **Criterion:** the words come from the closed set by its code, never from the command. They are on the user's card only: never in what the agent is told (a Deny included), a tool's result, the question to the model, or an attachment. The log keeps its code alone. A test holds that every `UserAskReason` has words, and that the text the agent gets is the same with and without the line.
+
+ADR 0088, points 4 and 5 change this routing in part 5: check the table again then.
+
+---
+
+### DQ-551: CONFIRMED on conditions (High: A.5.3, A.8.28, A.8.15)
+It changes what a commit is, so it needs the owner's yes and an amendment to ADR 0063. Today `CommitRequest` holds only a tree, coverage is judged on the whole folder's tree, and the next list is counted from `ReviewedTree`. So a left-out file would never be offered again, and the record could call a part reviewed.
+
+Criteria, all in Core:
+
+> 1. The request names the files left out, by their ids in the state of that exact tree. An unknown id, or another tree, refuses with `TreeChanged`. A rename is one tick for both its paths.
+> 2. With anything left out the review is **not met**, whatever the reviewers returned. `CommitAsync` refuses with `ReviewRequired`; only Commit without review goes on. The UI's dimmed button is not the rule.
+> 3. Such a commit is stored as made without review: no reviewer is named for it, and no step is said to have run on it. The same holds in the thread's row, a push, a publish step and a pull request's text.
+> 4. The second look (`StillTheTree`) stays on the whole folder. What git has staged is checked against the ticked paths only.
+> 5. What was left out is recorded, and is in the next commit's list. Test: leave one of three out, commit, restart; it is still offered.
+> 6. A later commit counts as reviewed only if nothing is left out and every path the thread changed is then, in the commit, as the review saw it. A hook that changed a file means it isn't.
+> 7. It doesn't complete a publish step, and it doesn't push.
+> 8. The notes on hooks, `.gitattributes` and the project's commands look at **all** changed files, as a left-out `.gitattributes` still acts on the commit. The drafted message is made from the ticked files only.
+> 9. Files beyond the 500 listed can't be unticked: "and N more files, which all go in".
+> 10. A file that appears later comes ticked, and the count says so. With none ticked both commit buttons are dimmed, and Core refuses with `NothingToCommit`.
+
+**Words**
+- "reviewer passed all 3 files together, not these 2 alone." is true only when that reviewer's status is Passed for the whole tree and no commit was made since its review. After a commit: "reviewer passed all the changes together, not these files alone." In any other status the built sentence stays.
+- For several left out: "2 files stay changed in the folder."
+- "They don't hold a commit back" is true only of findings in a review that met the rule's condition.
+
+### DQ-552: CONFIRMED on conditions (Medium: A.8.28)
+"Done" is right for the row, as the command did end with 0. It must not read as "the checks passed" anywhere else.
+
+> 1. "Covered" and "Not covered" come from which projects' commands Saffron ran and which files changed, never from an agent or a command's output.
+> 2. If the round's changes aren't known (a snapshot failed), the line is: "Saffron can't tell what changed in this round, so other projects may not be covered." If a command's project isn't known, nothing is called covered.
+> 3. After a failed or unknown run it says "Ran for: web/.", not "Covered".
+> 4. The step's result has what wasn't covered as a field of its own. The developer and the reviewer are given it, and Commit and a pull request's text say it wherever they name the check.
+> 5. The run of all projects at the end (ADR 0088, point 6) must have covered every changed project before a workflow says that its checks passed.
+> 6. A baseline is compared project by project. A project with no baseline is not judged as passed (ADR 0069).
+> 7. Folder names are drawn with hidden characters replaced.

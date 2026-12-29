@@ -2,6 +2,10 @@
 
 Saffron is a desktop app for running coding agents and multi-step workflows against project folders. These files are the design, exported from the design canvas. First export 2026-11-25; updated 2026-11-30, 2026-12-01, twice on 2026-12-07, 2026-12-08, 2026-12-14 and 2026-12-27. Read this file first, then open the frame you are building.
 
+## Answered on 2026-12-29
+
+DQ-486 to DQ-552, and DQ-440, DQ-441 and DQ-484 again, are answered in `DELTA-2026-12-29-first-run-and-approvals.md`. New screen: `ChangesWindow`, the changes in the whole window. New answer sheets: `AnsweredForYou` (a model that answers approvals), `Findings` and `RunAnswers`. No existing frame changed.
+
 ## Answered on 2026-12-28
 
 DQ-412 to DQ-485, which building the answers brought up, are answered in `DELTA-2026-12-28-build-questions.md`. New answer sheet: `BuildAnswers`. Corrected: `ManyThreads`, `StagesDetails`, `TerminalDrawer`, `TerminalMessages`, `TextSelection`, `ToolRows`, `WsTerminal` and `RunView`.
@@ -85,7 +89,7 @@ Superseded by the above: the "Terminal" build notes that name node-pty and xterm
 
 The frames do not render on their own: they load a `support.js` runtime that is not included here. Treat them as source to read, not pages to open.
 
-Fifty-eight frames are exported: the eighteen screens and the forty answer frames. They match the reference renders. `canvas.json` also lists six `TopBar*` option frames and the `Icon` options frame; they are not exported here.
+Sixty-two frames are exported: the nineteen screens and the forty-three answer frames. They match the reference renders. `canvas.json` also lists six `TopBar*` option frames and the `Icon` options frame; they are not exported here.
 
 ## Decisions already made
 
