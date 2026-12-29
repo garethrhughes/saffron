@@ -141,6 +141,11 @@ def headers(seen=None):
     return [(number, says, y) for y, number, says in sorted(found)]
 
 
+def at_the_top(number, says):
+    """The file's header is the first thing in the diff. A row is 20.4 px high and AT-SPI gives whole ones, so it may say 1 for less."""
+    return any((one, words) == (number, says) and y <= 1 for one, words, y in headers()[:1])
+
+
 def opened():
     """The file whose lines are at the diff's top; or the last one, when the diff is at its end and it can't come to the top."""
     found = headers()
@@ -268,7 +273,7 @@ def scenario_long():
 
     # A file far away, by a press on it in the list.
     press_file(22)
-    check("a press on a file brings its header to the top", wait_for(lambda: headers()[:1] == [(22, "open", 0)]), headers())
+    check("a press on a file brings its header to the top", wait_for(lambda: at_the_top(22, "open")), headers())
 
     # Into its lines: its header stays, the wheel goes on over it, and a press on it folds the file.
     diff = box("Diff")
@@ -281,20 +286,20 @@ def scenario_long():
     check("the wheel goes on over the header", after != before, (before, after))
     xinput.click(diff[0] + 60, diff[1] + 12)
     words = f"folded, {lines_of(22)} lines"
-    check("a press on it folds the file, with its header at the top", wait_for(lambda: headers()[:1] == [(22, words, 0)]), headers())
+    check("a press on it folds the file, with its header at the top", wait_for(lambda: at_the_top(22, words)), headers())
     check("and the keyboard is the diff's", wait_for(lambda: focused() == "Diff"), focused())
     picture("long-folded")
     xinput.key("space")
-    check("Space opens it where it is", wait_for(lambda: headers()[:1] == [(22, "open", 0)] and (22, 1) in look()[0]), headers())
+    check("Space opens it where it is", wait_for(lambda: at_the_top(22, "open") and (22, 1) in look()[0]), headers())
 
     # The long file, opened: all of its lines are there.
     xinput.key("space")
     wait_for(lambda: headers()[0][1] == words)
     wheel(middle(box("Diff")), 1)
     press_file(25)
-    wait_for(lambda: headers()[:1] == [(25, "folded, 1,204 lines", 0)])
+    wait_for(lambda: at_the_top(25, "folded, 1,204 lines"))
     xinput.key("Return")
-    check("Enter opens the long file", wait_for(lambda: headers()[:1] == [(25, "open", 0)] and (25, 5) in look()[0]), headers())
+    check("Enter opens the long file", wait_for(lambda: at_the_top(25, "open") and (25, 5) in look()[0]), headers())
     wheel(middle(box("Diff")), 12)
     first = look()[4]
     check("and it is read on", first is not None and first[0] == 25 and first[1] > 12, first)
@@ -310,19 +315,19 @@ def scenario_long():
     xinput.click(*middle(box("Whole window")))
     wait_for(lambda: box("Back to the thread") is not None)
     press_file(22)
-    check("what was folded still is", wait_for(lambda: headers()[:1] == [(22, words, 0)]), headers())
+    check("what was folded still is", wait_for(lambda: at_the_top(22, words)), headers())
     xinput.key("space")
-    wait_for(lambda: headers()[:1] == [(22, "open", 0)])
+    wait_for(lambda: at_the_top(22, "open"))
     press_file(25)
-    wait_for(lambda: headers()[:1] == [(25, "open", 0)])
+    wait_for(lambda: at_the_top(25, "open"))
     xinput.key("space")
-    wait_for(lambda: headers()[:1] == [(25, "folded, 1,204 lines", 0)])
+    wait_for(lambda: at_the_top(25, "folded, 1,204 lines"))
 
     # The whole thread, in the whole window.
     xinput.click(*middle(box("Whole thread")))
-    check("the other scope is at the same file", wait_for(lambda: box("Whole thread, selected") is not None and headers()[:1] == [(25, "folded, 1,204 lines", 0)]), headers())
+    check("the other scope is at the same file", wait_for(lambda: box("Whole thread, selected") is not None and at_the_top(25, "folded, 1,204 lines")), headers())
     press_file(22)
-    wait_for(lambda: headers()[:1] == [(22, "open", 0)])
+    wait_for(lambda: at_the_top(22, "open"))
     check("Tab reaches the diff", tab_to("Diff"), focused())
     xinput.key("Home")
     wait_for(lambda: (1, 1) in look()[0])

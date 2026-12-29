@@ -50,9 +50,11 @@ public sealed partial class Gtk4Shell
         using Utf8JsonWriter json = new(stream, new JsonWriterOptions { Indented = true });
         json.WriteStartObject();
 
+        // A closed panel has no files.
+        bool hasMany = changes.Files.Count > 1;
         workspace.ChangesPanel.IsOpen = false;
         await Task.Delay(ChangesSettle);
-        if (changes.Files.Rows.Count > 1)
+        if (hasMany)
         {
             await MeasureManyFilesAsync(page, changes, () => workspace.ChangesPanel.IsOpen = true, frames, posts, json);
             json.WriteEndObject();
@@ -72,7 +74,7 @@ public sealed partial class Gtk4Shell
         long opened = Stopwatch.GetTimestamp();
         workspace.ChangesPanel.IsOpen = true;
         await UntilAsync(() => changes.IsLoaded && !changes.IsFileLoading);
-        long countedAt = linesAt;
+        long countedAt = Stopwatch.GetTimestamp();
         await Task.Delay(ChangesSettle);
         json.WriteStartObject("openPanelWith20000Lines");
         json.WriteNumber("rows", changes.Lines.Count);
