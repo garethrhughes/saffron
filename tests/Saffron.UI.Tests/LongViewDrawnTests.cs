@@ -7,6 +7,7 @@ using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Changes;
 using Saffron.UI.Controls;
+using Saffron.UI.Design;
 using Saffron.UI.Selecting;
 using Saffron.UI.Tests.Selecting;
 using Saffron.UI.Tests.Support;
@@ -117,6 +118,14 @@ public sealed class LongViewDrawnTests : IDisposable
         int top = _diff.IndexAt(0);
         return (Panel.Lines[top].Text, Math.Round(-_diff.ShownTopOf(top), 1));
     });
+
+    /// <summary>The lines with nothing over them: neither the panel's edges nor the header that stays at the top.</summary>
+    private string[] WhollySeen()
+    {
+        double under = AtTheTop()?.Height ?? 0;
+        return Of(() => Enumerable.Range(Math.Max(0, _diff.IndexAt(0)), _diff.IndexAt(_diff.Height) - Math.Max(0, _diff.IndexAt(0)) + 1)
+            .Where(row => _diff.ShownTopOf(row) >= under - 0.01 && _diff.ShownTopOf(row) + Metrics.DiffPanel.DiffLineHeight <= _diff.Height + 0.01).Select(row => Panel.Lines[row].Text.TrimStart('+', ' ')).ToArray());
+    }
 
     private double TopOf(int ordinal) => Of(() => _diff.ShownTopOf(Panel.Sections[ordinal].First));
 
@@ -256,7 +265,7 @@ public sealed class LongViewDrawnTests : IDisposable
 
         for (int page = 0; page < 400; page++)
         {
-            seen.UnionWith(_shown.Drawn);
+            seen.UnionWith(WhollySeen());
             marked.Add(Of(() => Panel.Selected!.Path) is { } path ? int.Parse(path.AsSpan(9, 2), CultureInfo.InvariantCulture) : -1);
             double at = Of(() => _diff.ScrollY);
             Press(KeyboardStop.PageDown).ShouldBeTrue();

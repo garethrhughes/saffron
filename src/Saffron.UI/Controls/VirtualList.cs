@@ -193,6 +193,9 @@ public sealed class VirtualList : ScrollView
 
     public double Overscan { get; set; } = Design.Metrics.Transcript.Overscan;
 
+    /// <summary>How much of a page stays in view as a page key moves: what lies over the rows at the top would hide as much of the next one.</summary>
+    public double PageKeeps { get; set; }
+
     /// <summary>Set for rows of one height: none is ever measured.</summary>
     public double FixedRowHeight { get; set; } = -1;
 
@@ -325,7 +328,13 @@ public sealed class VirtualList : ScrollView
 
         // The scroll offset and the extent's end are both in the scroll view's space, insets included; a page is the height
         // the rows are seen through (feature 0033).
-        double target = _layout.OffsetAfter(key, ScrollY, Viewport, FixedRowHeight > 0 ? FixedRowHeight : RowEstimate);
+        double page = Math.Max(1, Viewport - PageKeeps);
+        double target = key switch
+        {
+            ListKey.PageUp => _layout.OffsetAfter(ListKey.LineUp, ScrollY, Viewport, page),
+            ListKey.PageDown => _layout.OffsetAfter(ListKey.LineDown, ScrollY, Viewport, page),
+            _ => _layout.OffsetAfter(key, ScrollY, Viewport, FixedRowHeight > 0 ? FixedRowHeight : RowEstimate),
+        };
         _layout.UserScrolledTo(target, Viewport);
         _landingsToEnd = key == ListKey.End && !_layout.StickToBottom && !IsAtEnd ? LandingsToEnd : 0;
         _restore = _layout.StickToBottom ? null : _landingsToEnd > 0 ? EndAnchor() : AnchorAtScroll(target);

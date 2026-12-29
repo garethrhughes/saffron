@@ -188,6 +188,9 @@ public sealed partial class ChangesView : ContentView
         _topHeader = new DiffLineRowTemplate.FileHeaderView(look, stays: true) { HeightRequest = Metrics.ChangesWindow.FileHeaderHeight, VerticalOptions = LayoutOptions.Start, BindingContext = shown };
         TopHeader.Content = _topHeader;
         See();
+
+        // The next page begins under the header that stays, with the line that may have been cut at the foot of this one.
+        DiffList.PageKeeps = Metrics.ChangesWindow.FileHeaderHeight + look.LineHeight;
         DiffList.Restyle(new DiffLineRowTemplate(look), look.HeightOf, look.LineHeight);
         TakeDiffWidth();
     }
