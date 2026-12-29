@@ -15,6 +15,9 @@ public sealed record WaitingRequest(long RequestSeq, bool IsApproval, string Tit
 {
     public const int MostCharacters = 200;
 
+    /// <summary>Its name alone: a log or an exception must never hold a command.</summary>
+    public override string ToString() => nameof(WaitingRequest);
+
     /// <summary>What a screen reader hears.</summary>
     public string Said => Line.Length == 0 ? Title : $"{Title}: {Line}";
 

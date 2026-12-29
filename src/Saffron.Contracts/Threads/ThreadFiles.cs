@@ -62,6 +62,12 @@ public sealed record FileViewText(string Text, bool IsMarkdown) : FileViewResult
     /// </summary>
     public bool InstructsAgents { get; init; }
 
+    /// <summary>
+    /// The name of the file that was opened, links resolved: another than the one asked for where that is a symbolic link. A card that waits can name it by either
+    /// (AC-11a, 3). Null: not known.
+    /// </summary>
+    public string? OpenedName { get; init; }
+
     /// <summary>Its name alone: a log or an exception must never hold a file's text.</summary>
     public override string ToString() => nameof(FileViewText);
 

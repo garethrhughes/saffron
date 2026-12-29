@@ -160,6 +160,11 @@ public sealed record DialogFacts(IReadOnlyList<(string What, string Allows)> Row
 /// <param name="Note">A plain sentence under the host; null for none.</param>
 public sealed record DialogLink(string Address, string Host, string? ReadableHost = null, string? Text = null, string? Title = null, string? Note = null)
 {
+    /// <summary>Said under the title when not all of it is there: cut before it came here (<see cref="IsTitleCut"/>), or by the dialog's width. Null: nothing is said.</summary>
+    public string? WhenTitleIsCut { get; init; }
+
+    public bool IsTitleCut { get; init; }
+
     /// <summary>Its name alone: a log or an exception must never hold an address.</summary>
     public override string ToString() => nameof(DialogLink);
 }

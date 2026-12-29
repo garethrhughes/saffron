@@ -91,7 +91,7 @@ public sealed class ThreadFileViewTests : IDisposable
     {
         File.WriteAllText(Path.Combine(_working, "docs", "trick.txt"), "abc\u202Edef\u200B\U000E0041\n\tx\n");
 
-        (await ReadAsync("docs/trick.txt")).ShouldBe(new FileViewText("abc\uFFFDdef\uFFFD\uFFFD\n\tx\n", IsMarkdown: false));
+        (await ReadAsync("docs/trick.txt")).ShouldBe(new FileViewText("abc\uFFFDdef\uFFFD\uFFFD\n\tx\n", IsMarkdown: false) { OpenedName = "trick.txt" });
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public sealed class ThreadFileViewTests : IDisposable
     {
         File.WriteAllText(Path.Combine(_working, "docs", "crlf.txt"), "one\r\ntwo\rthree\n");
 
-        (await ReadAsync("docs/crlf.txt")).ShouldBe(new FileViewText("one\ntwo\nthree\n", IsMarkdown: false));
+        (await ReadAsync("docs/crlf.txt")).ShouldBe(new FileViewText("one\ntwo\nthree\n", IsMarkdown: false) { OpenedName = "crlf.txt" });
     }
 
     [Theory]
@@ -194,7 +194,7 @@ public sealed class ThreadFileViewTests : IDisposable
     {
         File.WriteAllBytes(Path.Combine(_working, "docs", "bom.txt"), [.. Encoding.UTF8.GetPreamble(), .. "Text.\n"u8.ToArray()]);
 
-        (await ReadAsync("docs/bom.txt")).ShouldBe(new FileViewText("Text.\n", IsMarkdown: false));
+        (await ReadAsync("docs/bom.txt")).ShouldBe(new FileViewText("Text.\n", IsMarkdown: false) { OpenedName = "bom.txt" });
     }
 
     [Fact]
@@ -238,6 +238,8 @@ public sealed class ThreadFileViewTests : IDisposable
         File.WriteAllText(Path.Combine(_working, ".claude", "rules.md"), "text");
         File.CreateSymbolicLink(Path.Combine(_working, "docs", "notes.md"), Path.Combine(_working, ".claude", "rules.md"));
 
-        (await ReadAsync("docs/notes.md")).ShouldBeOfType<FileViewText>().InstructsAgents.ShouldBeTrue();
+        FileViewText read = (await ReadAsync("docs/notes.md")).ShouldBeOfType<FileViewText>();
+        read.InstructsAgents.ShouldBeTrue();
+        read.OpenedName.ShouldBe("rules.md", "a waiting card can name the file by it (AC-11a, 3)");
     }
 }

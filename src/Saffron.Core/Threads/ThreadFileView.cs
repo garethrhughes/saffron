@@ -155,7 +155,7 @@ internal static class ThreadFileView
                 string shown = HiddenCharacters.Replace((text.Length > 0 && text[0] == ByteOrderMark ? text[1..] : text).ReplaceLineEndings("\n"), keepLineBreaksAndTabs: true);
                 bool isMarkdown = MarkdownExtensions.Any(extension => real.EndsWith(extension, StringComparison.OrdinalIgnoreCase));
                 (IReadOnlyList<TextBlock> blocks, FileNotFormatted? notFormatted) = isMarkdown ? FormattedFile.Read(shown) : ([], null);
-                return new FileViewText(shown, isMarkdown) { Blocks = blocks, NotFormatted = notFormatted, InstructsAgents = InstructsAgents(opened) };
+                return new FileViewText(shown, isMarkdown) { Blocks = blocks, NotFormatted = notFormatted, InstructsAgents = InstructsAgents(opened), OpenedName = Path.GetFileName(opened) };
             }
         }
         catch (DecoderFallbackException)

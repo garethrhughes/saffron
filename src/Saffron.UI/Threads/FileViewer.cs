@@ -161,8 +161,7 @@ public sealed class FileViewer(ThreadServices services, ThreadId thread, Func<st
         ArgumentNullException.ThrowIfNull(path);
         if (Interlocked.Exchange(ref _open, 1) == 0)
         {
-            bool isJudged = reason != FileViewReason.ToRead || isOnWaitingCard(path);
-            _ = ShowAsync(() => RequestAsync(path, isJudged));
+            _ = ShowAsync(() => RequestAsync(path, reason));
         }
     }
 
@@ -259,15 +258,25 @@ public sealed class FileViewer(ThreadServices services, ThreadId thread, Func<st
         }
     }
 
+    // A symbolic link has two names, and a card can show either (AC-11a, 3).
+    private Task<bool> IsOnWaitingCardAsync(string path, string? opened)
+    {
+        TaskCompletionSource<bool> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        services.Ui.Post(() => answer.TrySetResult(isOnWaitingCard(path) || (opened is not null && isOnWaitingCard(opened))));
+        return answer.Task.WaitAsync(stopped);
+    }
+
     // The engine logs whether a path was shown or refused, and why, never the path; the UI has no log of its own. A read
     // that failed some other way is said as the not-text refusal, the nearest of DQ-194's four: the user is never left
     // with nothing.
-    private async Task<DialogRequest> RequestAsync(string path, bool isJudged)
+    private async Task<DialogRequest> RequestAsync(string path, FileViewReason reason)
     {
         try
         {
             FileViewResult result = await services.Files.ReadForViewAsync(thread, path, stopped).ConfigureAwait(false);
-            return FileViewSentences.DialogFor(path, result, startsFormatted: !isJudged && result is FileViewText { InstructsAgents: false }, _links.CanOpen ? OnLink : null);
+            // Once it is read: a card may have come meanwhile, and only now is it known which file was opened.
+            bool startsFormatted = reason == FileViewReason.ToRead && result is FileViewText { IsMarkdown: true, InstructsAgents: false } text && !await IsOnWaitingCardAsync(path, text.OpenedName).ConfigureAwait(false);
+            return FileViewSentences.DialogFor(path, result, startsFormatted, _links.CanOpen ? OnLink : null);
         }
         catch (Exception failure) when (failure is not OperationCanceledException || !stopped.IsCancellationRequested)
         {

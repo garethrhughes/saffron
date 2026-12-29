@@ -38,6 +38,7 @@ public sealed class DialogHost : ContentView
     private Label? _fileWhy;
     private View? _address;
     private Label? _addressCount;
+    private Label? _titleCut;
     private double _addressMost;
     private double _addressLeast;
 
@@ -728,6 +729,11 @@ public sealed class DialogHost : ContentView
         if (link.Title is { } title)
         {
             _parts.Add(BesideOneLine("Title", title));
+            if (link.WhenTitleIsCut is { } cut)
+            {
+                _titleCut = Captioned(new Label { Text = cut });
+                _parts.Add(_titleCut);
+            }
         }
     }
 
@@ -917,12 +923,13 @@ public sealed class DialogHost : ContentView
             }
         }
 
-        if (Presenter?.Current?.Link is not null)
+        if (Presenter?.Current?.Link is { } link)
         {
             // The longest hosts with all there is to warn of are higher than the smallest window: the parts stand closer, and then the dialog is wider. No word goes.
             foreach ((double width, double gap, double least) in Metrics.LinkDialog.Fits)
             {
                 (_box.WidthRequest, _parts.Spacing, _addressLeast) = (width, gap, least);
+                SayTitleIsCut(link, width - frame);
                 if (RoomAt(width - frame) >= least)
                 {
                     break;
@@ -940,6 +947,15 @@ public sealed class DialogHost : ContentView
             - _parts.Children.Sum(part => HeightOf(part, width)) - (_parts.Spacing * (_parts.Count - 1));
 
         static double HeightOf(IView part, double width) => Math.Ceiling(part.Measure(width, double.PositiveInfinity).Height);
+    }
+
+    private void SayTitleIsCut(DialogLink link, double inner)
+    {
+        if (_titleCut is { } words && link.Title is { } title)
+        {
+            double room = inner - Metrics.LinkDialog.CaptionWidth - Metrics.LinkDialog.CaptionColumnGap;
+            words.IsVisible = link.IsTitleCut || DrawnLetters.CutEnd(title, room, TextStyles.SizeOf(TextStyles.BodyLoose)) != title;
+        }
     }
 
     /// <summary>The design id of the area a text to read stands in.</summary>
@@ -986,6 +1002,7 @@ public sealed class DialogHost : ContentView
     {
         _address = null;
         _addressCount = null;
+        _titleCut = null;
         _addressLeast = Metrics.LinkDialog.TextLeast;
         AddressArea = null;
     }

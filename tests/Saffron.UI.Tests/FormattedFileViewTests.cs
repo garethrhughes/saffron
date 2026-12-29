@@ -291,11 +291,63 @@ public sealed class FormattedFileViewTests : IDisposable
     }
 
     [Fact]
+    public void The_sentence_of_a_files_link_says_what_its_address_can_hold() =>
+        ReplyLinkSentences.WhatTheSiteGetsOfFile.ShouldBe("This link is in the file. The site gets everything in this address, which can include text from your files or this thread.");
+
+    [Theory]
+    [InlineData("docs/plan.md", "deploy.md", "deploy.md", false)]
+    [InlineData("docs/plan.md", "deploy.md", "plan.md", false)]
+    [InlineData("docs/plan.md", "deploy.md", "other.md", true)]
+    [InlineData("docs/plan.md", null, "deploy.md", true)]
+    public async Task A_card_that_names_the_file_by_either_of_its_names_makes_it_start_on_its_source(string asked, string? opened, string onCard, bool isDrawn)
+    {
+        // AC-11a, 3: a symbolic link has the name that was asked for and that of the file it leads to.
+        using Harness harness = new();
+        harness.World.Files.Set(Id, asked, Markdown with { OpenedName = opened });
+        List<bool> onUi = [];
+        FileViewer viewer = new(harness.Services, Id, OnUi, copy: null, Token);
+        harness.Ui.Post(() => viewer.Open(asked, FileViewReason.ToRead));
+        await harness.Ui.Until(() => harness.Dialogs.Current is not null);
+
+        harness.Ui.Run(() => harness.Dialogs.Current!.Check!.IsChecked).ShouldBe(isDrawn);
+        onUi.ShouldAllBe(static on => on);
+
+        bool OnUi(string path)
+        {
+            onUi.Add(harness.Ui.IsPosting);
+            return path.EndsWith(onCard, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task A_card_that_comes_while_the_file_is_read_counts_too()
+    {
+        using Harness harness = new();
+        bool isOnCard = false;
+        harness.World.Files.Set(Id, Plan, Markdown);
+        harness.World.Files.OnRead = () => isOnCard = true;
+        new FileViewer(harness.Services, Id, _ => isOnCard, copy: null, Token).Open(Plan, FileViewReason.ToRead);
+        await harness.Ui.Until(() => harness.Dialogs.Current is not null);
+
+        harness.Ui.Run(() => harness.Dialogs.Current!.Check!.IsChecked).ShouldBeFalse();
+    }
+
+    [Fact]
     public void No_text_of_a_file_is_in_what_its_records_print()
     {
         DialogRequest dialog = FileViewSentences.DialogFor(Plan, Markdown, startsFormatted: true);
 
         Markdown.ToString().ShouldNotContain("guide");
         dialog.File!.ToString().ShouldNotContain("guide");
+        (Markdown with { OpenedName = "secret.md" }).ToString().ShouldNotContain("secret");
+    }
+
+    [Fact]
+    public void Nothing_of_a_request_that_waits_is_in_what_its_record_prints()
+    {
+        WaitingRequest request = new(7, IsApproval: true, "Run this command?", "curl --header token", IsLiteral: true);
+
+        request.ToString().ShouldBe("WaitingRequest");
+        $"{request}".ShouldNotContain("curl");
     }
 }

@@ -12,7 +12,10 @@ internal static class ReplyLinkSentences
     public const string WhatTheSiteGets = "The agent wrote this link. The site gets everything in this address, which can include text from this thread.";
 
     /// <summary>The same of a link in a file (feature 0050, AC-11b): who wrote it isn't known.</summary>
-    public const string WhatTheSiteGetsOfFile = "This link is in the file. The site gets everything in this address, which can include text from this thread.";
+    public const string WhatTheSiteGetsOfFile = "This link is in the file. The site gets everything in this address, which can include text from your files or this thread.";
+
+    /// <summary>Of a file's link whose title isn't all there (AC-11b): Formatted leaves nothing out without saying so.</summary>
+    public const string TitleIsCut = "The title is cut. Source shows all of it.";
 
     public const string NotEncrypted = "This connection isn't encrypted.";
     public const string Local = "This address is on this computer or the local network.";
@@ -48,13 +51,18 @@ internal static class ReplyLinkSentences
             warnings.Add([new DialogRun(NotEncrypted)]);
         }
 
+        string? title = link.Title is null || link.Title == link.Address ? null : Cut(link.Title);
         DialogLink shown = new(
             link.Address,
             link.Site,
             link.ReadableHost,
             text == link.Address ? null : Cut(text),
-            link.Title is null || link.Title == link.Address ? null : Cut(link.Title),
-            link.IsLocal ? Local : null);
+            title,
+            link.IsLocal ? Local : null)
+        {
+            WhenTitleIsCut = isOfFile && title is not null ? TitleIsCut : null,
+            IsTitleCut = link.Title?.Length > LongestWords,
+        };
         // The button with the focus tells a screen reader what there is to know. After a failure that is Copy address, what is left to do (DQ-371); no other key of the
         // press that failed reaches it, as the dialog is another one (DialogPresenter).
         string said = Said(shown, failed ? NotOpened : null, warnings);

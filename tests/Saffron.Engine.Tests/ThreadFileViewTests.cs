@@ -41,7 +41,7 @@ public sealed class ThreadFileViewTests : IAsyncDisposable
         (ThreadId thread, string folder) = await ThreadAsync();
         Write(Path.Combine(folder, "src", "a.cs"), "class A {}\n");
 
-        (await Files.ReadForViewAsync(thread, Path.Combine(folder, "src", "a.cs"), Token)).ShouldBe(new FileViewText("class A {}\n", IsMarkdown: false));
+        (await Files.ReadForViewAsync(thread, Path.Combine(folder, "src", "a.cs"), Token)).ShouldBe(new FileViewText("class A {}\n", IsMarkdown: false) { OpenedName = "a.cs" });
     }
 
     [Fact]
