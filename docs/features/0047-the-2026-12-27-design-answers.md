@@ -1004,9 +1004,9 @@ Written with the as-built notes, 2026-12-29: the round began from infosec's desi
 |---|---|---|
 | The model line of a message is text (DQ-486) | `CallTexts`, `RowTexts` | `SaidTextTests`, `LongViewDrawnTests` |
 | Ctrl+A in Changes takes the diff, in a file's dialog the file (DQ-488, DQ-495) | `ThreadSelection.AllIs` | `ChangesSelectionTests`, `LongViewDrawnTests`, `DialogSelectionTests` |
-| "@@ line 214" for a gap in a copied diff (DQ-491), "- " for a copied point (DQ-539) | `DiffLineRow.PassedAs`, `RowPart.CopiedAs` | `ChangesSelectionTests`, `DialogSelectionTests`, `PlainTextTests` |
+| "@@ line 214" for a gap in a copied diff (DQ-491), "- " for a copied point (DQ-496) | `DiffLineRow.PassedAs`, `RowPart.CopiedAs` | `ChangesSelectionTests`, `DialogSelectionTests`, `PlainTextTests` |
 | Ctrl+C in a dialog's field (DQ-492): the field's when something in it is selected, and always in a password field | `KeyboardFocus.FieldInPlatform`, `Saffron.Platform.Linux/Input/WhatAFieldWouldCopy.cs` | `DialogSelectionTests`; `WhatAFieldWouldCopyTests` on an X display |
-| The notice at the window's upper edge over a dialog (DQ-494); Tab from a dialog's text (DQ-496) | `DialogHost` | `DialogSelectionTests` |
+| The notice at the window's upper edge over a dialog (DQ-494); Tab from a dialog's text (DQ-539) | `DialogHost` | `DialogSelectionTests` |
 | Why the field is empty (DQ-500), no suggestion in Settings (DQ-501), text and no list for a folder that is no repository (DQ-502), what Remove… takes (DQ-503) | `ProjectSentences`, `ProjectsSettingsViewModel`, `ProjectSettingsService`, `ProjectService.RemoveAsync` | `ProjectsPageTests`, `CommitPanelTests`, `ProjectCommandSettingsTests` |
 | Two lines for each of Saffron's refusals (DQ-506, DQ-507) | `RefusalLines` | `RefusalLinesTests`; that the agent is told what it was, `CommandTests` |
 | An opened refusal says all of it once (DQ-534) | `ToolResultPayload.Told` and `Apart`, `ToolCallRow.OpenReason` and `OpenApart` | `RefusalLinesTests`, `CommandTests`, `RunStepTests`, `CommandAnswersRowTests`; the frame `RefusedOpened` |
@@ -1026,7 +1026,8 @@ Written with the as-built notes, 2026-12-29: the round began from infosec's desi
 - **A link with words and an image** has "Image: " before the whole link, and the address after all of it. An image without words gives the link its own address as its words.
 - **Remove… also deletes what was left behind:** the settings kept by the project's id. The dialog names only what is there.
 - **Where git is missing, or a repository has no commit,** "New threads in" still has its list: only a folder that git says is no repository has the text.
-- **Frames.** `CommitMessages`, `CommandCards` and `ReplySheet` are older than `RunAnswers`, which wins. New guards after it, a sheet: `WsDoneNoWayOut`, `HeldPullRequest`, `NetworkFolder` and `RefusedOpened`, each at both sizes.
+- **Frames.** `CommitMessages`, `CommandCards` and `ReplySheet` are older than `RunAnswers`, which wins. New guards after it, a sheet: `WsDoneNoWayOut`, `HeldPullRequest`, `NetworkFolder` and `RefusedOpened`, each at both sizes. Four older guards moved with their answers: `ReplyCopiedMinimum` ("Copied" beside its table, DQ-518), and `ReplyLinkFull`, `ReplyLinkFailedMinimum` and `ReplyLinkWarningMinimum` (the dialog is 2 px higher from the address box's edge, DQ-519).
+- **The drives.** `check-text-selection.sh` still expected what round H (DQ-462, a connection card's "Input"), feature 0049 (no read check, R-102) and feature 0050 (a long file comes folded) had changed; it now expects what they built, and this round's.
 
 For the designer:
 

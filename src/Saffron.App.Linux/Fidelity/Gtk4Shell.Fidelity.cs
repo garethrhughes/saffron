@@ -565,10 +565,10 @@ public sealed partial class Gtk4Shell
         panel.PropertyChanged += OnChanged;
     }
 
-    // The Open offer with its title drafted, as a person would press it.
+    // The rule with its suggestion there, which stands behind Change (DQ-501).
     private static void WhenRuleShows(CommitViewModel panel, Action action)
     {
-        if (panel.ShowsSuggestion)
+        if (panel.SuggestionLine.Count > 0)
         {
             action();
             return;
@@ -576,7 +576,7 @@ public sealed partial class Gtk4Shell
 
         void OnChanged(object? sender, PropertyChangedEventArgs args)
         {
-            if (panel.ShowsSuggestion)
+            if (panel.SuggestionLine.Count > 0)
             {
                 panel.PropertyChanged -= OnChanged;
                 action();
@@ -586,6 +586,7 @@ public sealed partial class Gtk4Shell
         panel.PropertyChanged += OnChanged;
     }
 
+    // The Open offer with its title drafted, as a person would press it.
     private static void WhenCanOpen(CommitViewModel panel, Action action)
     {
         bool Ready() => panel.ShowsOpenOffer && panel.CanSendPullRequest && !panel.IsDraftingPullRequest && panel.PullRequestTitle.Length > 0;

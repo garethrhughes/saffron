@@ -25,14 +25,6 @@
   },
   {
    "tag": "div",
-   "label": "tool-why",
-   "x": 395,
-   "y": 398,
-   "w": 1006,
-   "h": 19
-  },
-  {
-   "tag": "div",
    "label": "tool-what-to-do",
    "x": 395,
    "y": 353,
