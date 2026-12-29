@@ -109,7 +109,7 @@ public sealed class CardAnswersTests : IDisposable
         get
         {
             TheoryData<string, string, string, bool> all = [];
-            foreach (string move in new[] { "it appears", "the next request takes its place", "a row above it grows", "what covers it closes", "a menu over it closes", "it is scrolled into view" })
+            foreach (string move in new[] { "it appears", "the next request takes its place", "a row above it grows", "what covers it closes", "a menu over it closes", "it is scrolled into view", "the keyboard is given to it" })
             {
                 foreach ((string card, string button) in new[] { ("short", "Allow once"), ("short", "Deny"), ("network", "Allow with network"), ("call", "Allow from now on"), ("commands", "Accept") })
                 {
@@ -156,6 +156,9 @@ public sealed class CardAnswersTests : IDisposable
             case "a menu over it closes":
                 Under(() => _list.HasMenu = true, () => { });
                 _harness.Ui.Run(() => _list.HasMenu = false);
+                break;
+            case "the keyboard is given to it":
+                _harness.Ui.Post(() => Button(button).SetKeyboardFocus(true, byUser: false));
                 break;
             case "it is scrolled into view":
                 ScrollTo(0);

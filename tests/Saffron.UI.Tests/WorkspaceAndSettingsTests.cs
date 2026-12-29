@@ -708,6 +708,33 @@ public sealed class SettingsAndSessionTests
         }).ShouldBeTrue();
     }
 
+    /// <summary>The same for a thread that comes to be the one shown while Settings is on screen.</summary>
+    [Fact]
+    public async Task A_thread_chosen_while_settings_is_on_screen_drafts_nothing_until_the_workspace_is_back()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        harness.World.CommitDrafts.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.Workspace?.Current is ThreadViewModel { Commit.HasArrived: true });
+        ThreadViewModel before = harness.Ui.Run(() => (ThreadViewModel)shell.Workspace!.Current!);
+        harness.Ui.Post(() =>
+        {
+            shell.SelectedDestination = RailDestination.Settings;
+            before.ChangesPanel.IsOpen = true;
+            shell.Workspace!.Apply(new WorkspaceDeltaBatch([new SelectionChanged(new AllThreadsSelected())]));
+            shell.Workspace.Apply(new WorkspaceDeltaBatch([new SelectionChanged(new ThreadSelected(Fixtures.MainThread))]));
+        });
+        ThreadViewModel thread = harness.Ui.Run(() => (ThreadViewModel)shell.Workspace!.Current!);
+        await harness.Ui.Until(() => thread.Commit.HasArrived);
+
+        thread.ShouldNotBeSameAs(before);
+        harness.Ui.Run(() => (thread.ShowsCommit, thread.Commit.HasChanges, thread.Commit.IsDrafting)).ShouldBe((true, true, false));
+
+        harness.Ui.Post(() => shell.SelectedDestination = RailDestination.Workspace);
+        harness.Ui.Run(() => thread.Commit.IsDrafting).ShouldBeTrue();
+    }
+
     /// <summary>Feature 0037, AC-15: a click on a thread's notification, from whichever destination is on screen.</summary>
     [Fact]
     public async Task A_notifications_click_moves_to_the_workspace_and_opens_its_thread()
