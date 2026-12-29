@@ -6,6 +6,8 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Room for the changes.** Drag the Changes panel's edge, or move it with the arrow keys, from 360 to 640. Whole window (Ctrl+Shift+F) gives the changes all of the window; Escape brings the panel back. A request that waits is shown there, and Show it takes you to its card.
+- **Markdown files drawn as Markdown.** A plan or report opens as replies are drawn, with a switch to its source. A file you are asked to judge, or that instructs agents, opens on its source. Nothing in it is fetched and a link asks first. The file window is wider in a wide window.
 - **Let a model answer approvals for you.** In a thread's permission chip, Answer for me sends commands that would ask you to a model you choose in Settings, Providers. Each row says what was allowed or refused, and why. Off in every new thread; it can be wrong. Some requests still come to you.
 - **A notification when a workflow can't go on.** If Saffron itself stops a thread because its next step can't start, it now sends "Needs you", as for any thread that waits for you. A thread you paused or stopped still sends none.
 - **Saffron says why, where it matters.** A connection that can't be used gives its reason in the list. A commit refused for git hooks says why and what to do. A thread you stopped has its mark in the side panel too. A plain tool request has Copy, and an open command shows its end once.
@@ -107,6 +109,8 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **Long lists scroll to their end.** The changed files, the side panel, the agents, a skill's files, the terminal's tabs and the workflow steps stopped at what first fitted. The wheel and the keys now reach all of them, and the grey bars over the ends of lines are fades.
+- **A review that says no has a cross.** A step whose answer went against its workflow, such as Changes requested, had a tick. It now has a cross, and the same words in the thread, in Stages and in the workflow strip. What a workflow does hasn't changed.
 - **Enter answers a dialog with the button that has the ring.** After an arrow key, or a press dragged off a button, Enter could answer with another: Push while the ring was on Cancel or nowhere. The arrow keys now stay in the dialog and always show the ring, and nothing behind gets what you type.
 - **A large copy no longer freezes Saffron.** When Saffron copied a very long text, from about 256 KB on X11 and more on Wayland, such as a long reply or a shell's output, the whole app froze once another program read it. What you select in a text field, such as the message box, can still do so.
 - **Hidden characters in your own messages and in failed calls are drawn.** A character that can't be seen, or that turns text around, shows as a mark in a message you sent, and as its code in the last lines of a failed or denied call. What was sent isn't changed.

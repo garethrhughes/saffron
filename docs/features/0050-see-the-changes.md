@@ -1,7 +1,7 @@
 # 0050 — See the changes
 
 **Date:** 2026-12-29
-**Status:** In build. The designer answered DQ-541 to DQ-545 on 2026-12-29 ([delta](../design/DELTA-2026-12-29-first-run-and-approvals.md), frames `ChangesWindow` and `Findings`); the criteria below follow the answers. Infosec confirmed DQ-541 and DQ-544 on the conditions in AC-6a and AC-11 to AC-12 (2026-12-29). AC-13 waits for the owner.
+**Status:** Built but for AC-13, not yet reviewed (2026-12-29). The designer answered DQ-541 to DQ-545 on 2026-12-29 ([delta](../design/DELTA-2026-12-29-first-run-and-approvals.md), frames `ChangesWindow` and `Findings`); the criteria below follow the answers. Infosec confirmed DQ-541 and DQ-544 on the conditions in AC-6a and AC-11 to AC-12 (2026-12-29). AC-13 waits for the owner.
 **Decision:** [ADR 0088](../decisions/0088-the-fixes-from-the-first-real-run-come-before-slice-8.md), part 2 · **Design:** DQ-70, DQ-71, DQ-193, DQ-198; DQ-541 to DQ-545, DQ-536, DQ-537 and DQ-484 (the marks)
 
 ## Summary
@@ -57,6 +57,17 @@ In a thread that changed 35 files only the first 8 could be reached, a grey bar 
 ## 6. One long view (waits for the owner's yes)
 
 - **AC-13** In the panel and in the whole window all files stand under each other, each with a header that stays at the top while its file is in view, and folds it. The list marks the file in view, and a press jumps to it. A deleted file and one over 1,000 lines start folded, the long one with its count. A file is read when it comes near. *(DQ-545)*
+
+## As built
+
+Sections 1 to 5 are built (2026-12-29); AC-13 is not. Fixed tests hold the rules; `scripts/fidelity/check-scrolling.sh` drives the real window with a wheel and keys, at 1440 by 900 and 960 by 640.
+
+- **Section 1.** `Never` made GTK give a list the height of all it holds, so nothing was left to scroll (a probe: 1000 px least height with `NEVER`, 0 with `EXTERNAL`). The Linux head now asks for the policy that hides the bar and still scrolls; the files and the lists have the thin bar. A plain wheel doesn't scroll the strip or the tabs, as in any GTK window: a sideways turn, a touchpad or Shift and the wheel does.
+- **Section 2.** The backend paints no gradient in a `Border`, so the strip's and the tabs' fades were never drawn either. Every fade is sampled by the frame `Fades`.
+- **Section 4.** One rule in Core. A value of `failed` that the workflow reads has the triangle and "Says it failed" (DQ-537), not AC-7's cross.
+- **Section 3.** The key is Ctrl+Shift+F. The panel also gives way to the thread's own 456. Commit is in the whole window's header only while it is offered. A panel over the thread keeps 420 and has no edge.
+- **Section 5.** Core reads the blocks with the replies' parser and puts front matter in a block of its own (`FormattedFile`). The openers say `ToRead` or `ToJudge`; a review's result is known by a field named `verdict` or `findings`. For AC-11a, 3 a waiting card is searched for the file's name alone, so one file too many can start on Source, never one too few. Point 4 looks at the whole real path: every file of a project that itself lies under such a folder starts on Source. A link closes the file, asks, and brings the file back as it was. Tab reaches the links in view. A block of 30,000 characters is laid out in under 30 ms, so AC-12's limits stand. Found on the way: End left a file's last lines under the edge, by what its lines were higher than guessed; it now goes on until it is there.
+- **To the designer:** the four sentences that say why a file is its source only; "This link is in the file." in the link's question; "Whole window" and "Panel width" as names; the strip's words "its loop's condition isn't met".
 
 ## Out of scope
 
