@@ -1,7 +1,7 @@
 # 0049 — Leave it and come back
 
 **Date:** 2026-12-29
-**Status:** In build. Infosec's design review (2026-12-29): REQUIRES CHANGES, 2 High, 5 Medium, 4 Low, all taken into the criteria below.
+**Status:** Built 2026-12-29, not reviewed yet; no notification has been seen on the owner's own desktop yet. Infosec's design review (2026-12-29): REQUIRES CHANGES, 2 High, 5 Medium, 4 Low, all taken into the criteria below.
 **Decision:** [ADR 0088](../decisions/0088-the-fixes-from-the-first-real-run-come-before-slice-8.md), part 1 · **Risk:** R-102 · **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md), addition of 2026-12-29
 
 ## Summary
@@ -58,6 +58,15 @@ The message is drafted when the panel is shown. In a thread that was paused (a d
 
 - **AC-15** That sequence is reproduced by a test first; then a draft is made at the end of the thread whenever the box holds nothing the user typed. The draft starts only while that thread's panel is shown, and still waits where it waits today (`_draftsHeld`: opened from a notification, until the user acts). A thread that ends in the background drafts nothing. Tested.
 - **AC-16** What the user typed is never replaced. A log line says when a draft is not started, with a code from a closed set (such as `not_shown`, `typed`, `held`, `no_changes`, `awaiting_read`, `already_asked`) and `threadId`, once for each change of reason and never for each key. Never the message, a file, a branch, a tree id or an exception's message.
+
+## As built (2026-12-29)
+
+- **The timeout (AC-1 to AC-3).** Each open call's counted time only adds up; the clock's tests and a turn of the fake CLI with a wait longer than the ceiling hold it. The turn failed with `tool_timeout` before.
+- **Notifications (AC-4, AC-5).** GLib gives notifications to the first `GApplication` a process makes. That was the one that looks for another Saffron at start, which is never the window's, so nothing reached the desktop. It is now let go of first. `scripts/fidelity/check-notifications.sh` shows it on the real head, on a private bus with a recorder of both services; CI runs it, and a missing tool fails it. The exported actions are exactly `present` and `open-thread`.
+- **The reminder (AC-6, AC-7).** One for each wait, after two minutes without a press, while the thread still waits. It has an id of its own, so even a notification that was skipped is never shown again by it. While one is up, none more is sent. A gate left waiting from an earlier run sends none when Saffron opens (ADR 0077). A thread that Saffron itself stopped (DQ-438) sends one as any that waits.
+- **The site list (AC-8 to AC-10a).** At most 40 names and 2,000 characters, then how many more. Settings, Sandbox says that the names go to the model's provider.
+- **The read check (AC-11 to AC-14).** Gone as listed. The length stands in one place for every card, directly over the buttons, where "Part of this command is out of view." was; a connection's input and a server's text had theirs under the boxes before. The card is measured before the list lays it out, without the line, so it is right in the first paint and the line itself never makes a card too high, and again when the room for the thread changes. Until a card was measured the line shows. A sign-off's and a round's card have none: they allow no text. The words for a command and a list are provisional: "The command is 1,160 characters on 90 lines. Read all of it before you allow it."; "The list is 20 commands, 422 characters on 20 lines. Read all of it before you accept it."
+- **The commit message (AC-15, AC-16).** The panel is told of its offer when that differs from what it was last told. Before, a workflow's report that came during the second run made the offer true without a word, and no draft started. **The sequence of section 5 alone, with no report, did not show the fault**, in the view model or in the real head: it isn't known whether the thread in the first run had one.
 
 ## Out of scope
 

@@ -139,7 +139,7 @@ sections 2.4, 2.5, 6.5 and 7). Registered by the head in `Composition/BridgeServ
 |---|---|---|
 | `IPeerCredentialReader` | `Bridge/SoPeerCredReader.cs` | `SO_PEERCRED` on the hub's accepted socket |
 | `IProcessInspector` | `Processes/ProcFsProcessInspector.cs` | `/proc/<pid>/stat`, `status`, `exe`, `maps`, the boot id; `kill(2)`, never to 0, 1, a negative id or itself |
-| `IUserNotifier` | `Notifications/GioNotifications.cs`, `Notifications/LibGio.cs` | `GNotification` through the default `GApplication`, on GLib's main context; a click activates `app.open-thread` (`Notifications/OpenThreadAction.cs`), which any program on the session bus can also do: it presents the window and passes on only the shape of a thread's id |
+| `IUserNotifier` | `Notifications/GioNotifications.cs`, `Notifications/LibGio.cs` | `GNotification` through the default `GApplication`, on GLib's main context; a click activates `app.open-thread` (`Notifications/OpenThreadAction.cs`), which any program on the session bus can also do: it presents the window and passes on only the shape of a thread's id. GLib gives notifications to the process's first `GApplication`, so the look for another Saffron (`Gtk4SingleInstance`) lets go of its own first (feature 0049; `scripts/fidelity/check-notifications.sh`) |
 
 ## The user's own shells (feature 0045)
 
