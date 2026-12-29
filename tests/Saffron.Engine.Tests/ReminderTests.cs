@@ -1,6 +1,6 @@
+using Saffron.Contracts.Common;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Providers;
-using Saffron.Contracts.Common;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Notifications;
