@@ -2,10 +2,12 @@ using System.Globalization;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Saffron.Contracts.Changes;
+using Saffron.Contracts.Commits;
 using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Changes;
+using Saffron.UI.Commits;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Selecting;
@@ -510,20 +512,37 @@ public sealed class LongViewDrawnTests : IDisposable
         _shown.Press(over with { Y = over.Y + 60 }).ShouldNotBe(TextPress.Passed);
     }
 
-    /// <summary>Infosec, 8: to go past a file is no review of it.</summary>
+    /// <summary>Infosec, 8: to go past a file is no review of it. What the engine makes of a file that was read is in <c>CommitTests</c>.</summary>
     [Fact]
-    public async Task Going_past_every_file_changes_nothing_in_commit()
+    public async Task Going_past_every_file_leaves_commit_waiting_for_the_rule()
     {
         Lists(6);
+        _harness.World.Commits.Set(new CommitState(
+            Fixtures.MainThread, CommitUnavailable.None, new string('a', 40), [new ChangedFile("a:b:0", ChangeKind.Modified, Path(0))], MoreFiles: 0,
+            new ReviewCheck(false, [new ReviewerCheck("reviewer", ReviewRuleView.DefaultCondition, ReviewerStatus.NotReviewed, null)]), LastCommit: null));
+        CommitViewModel commit = _thread.Commit;
+        Do(() => commit.SetShown(true, open: true));
+        await _harness.Ui.RunAsync(commit.RefreshAsync);
+        await _harness.Ui.Until(() => commit.HasArrived && !commit.IsDrafting);
+        Do(() => commit.Message = "Change them");
+        (bool, bool, bool, string?) waits = (false, false, true, "Waiting for reviewer to pass these changes.");
+        Of(() => (commit.RuleMet, commit.CanCommit, commit.CanCommitWithoutReview, commit.RuleLine)).ShouldBe(waits);
         await OpensAsync();
         int read = _harness.World.Commits.Reads;
+
+        for (double at = 0; at < Of(() => _diff.Extent); at += 300)
+        {
+            Scrolls(at);
+            await ReadAsync();
+        }
 
         Press(KeyboardStop.End).ShouldBeTrue();
         await ReadAsync();
         Do(() => Panel.Sections[2].ToggleCommand.Execute(null));
         await ReadAsync();
 
-        // Nothing is told to Commit, and it asks for nothing: it learns of a review from the engine alone.
+        Changes.Opened.Distinct().Count().ShouldBe(6);
+        Of(() => (commit.RuleMet, commit.CanCommit, commit.CanCommitWithoutReview, commit.RuleLine)).ShouldBe(waits);
         (_harness.World.Commits.Reads, _harness.World.Commits.Requests.Count).ShouldBe((read, 0));
     }
 }

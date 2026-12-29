@@ -195,6 +195,40 @@ public sealed class CommitTests : IAsyncDisposable
         (await Commits.ReadStateAsync(thread, Token)).LastCommit!.WithoutReview.ShouldBeTrue();
     }
 
+    /// <summary>Feature 0050, AC-13 (infosec, 8): scrolling the long view reads the list and each file through the changes service, in either scope. None of it is a review.</summary>
+    [Fact]
+    public async Task Reading_every_changed_file_is_no_review_of_them()
+    {
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "alone.yml"), "name: Alone\nsteps:\n  - agent: developer\n");
+        _world.MakeRepository();
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Acting(folder =>
+        {
+            File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nTWO\n");
+            File.WriteAllText(Path.Combine(folder, "new.txt"), "fresh\n");
+        }).Emit(new Saffron.Core.Providers.OutputReturned(Built)).Emit(new Saffron.Core.Providers.TurnCompleted()));
+        ThreadId thread = await StartedAsync(workflow: "workflow:alone");
+        await _world.AttemptsAsync(thread, 2);
+        CommitState before = await Commits.ReadStateAsync(thread, Token);
+
+        foreach (ChangesScope scope in Enum.GetValues<ChangesScope>())
+        {
+            IReadOnlyList<ChangedFile> files = (await _world.ListAsync(thread, scope)).Files;
+            files.Count.ShouldBe(2);
+            foreach (ChangedFile file in files)
+            {
+                (await _world.OpenAsync(thread, scope, file.Id)).SelectMany(batch => batch.Deltas).OfType<FileDiffCompleted>().ShouldHaveSingleItem();
+            }
+        }
+
+        CommitState after = await Commits.ReadStateAsync(thread, Token);
+        after.Tree.ShouldBe(before.Tree);
+        after.Steps.ShouldBe(before.Steps);
+        after.Review.Met.ShouldBeFalse();
+        (after.Review.Reviewers.Single().Status, after.Review.Reviewers.Single().Review).ShouldBe((ReviewerStatus.NotReviewed, null));
+        (await Commits.CommitAsync(new CommitRequest(thread, after.Tree!, Message), Token)).ShouldBe(new CommitRefused(CommitRefusal.ReviewRequired));
+    }
+
     [Fact]
     public async Task A_change_after_the_review_voids_it()
     {

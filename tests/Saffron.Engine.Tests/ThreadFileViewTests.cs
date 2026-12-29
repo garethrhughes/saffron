@@ -81,7 +81,7 @@ public sealed class ThreadFileViewTests : IAsyncDisposable
         Write(Path.Combine(folder, "docs", "real.md"), Canary);
         File.CreateSymbolicLink(Path.Combine(folder, "plan.md"), Path.Combine(folder, "docs", "real.md"));
 
-        (await Files.ReadForViewAsync(thread, "plan.md", Token)).ShouldBeOfType<FileViewText>().ShouldSatisfyAllConditions(file => file.Text.ShouldBe(Canary), file => file.IsMarkdown.ShouldBeTrue());
+        (await Files.ReadForViewAsync(thread, "plan.md", Token)).ShouldBeOfType<FileViewText>().ShouldSatisfyAllConditions(file => file.Text.ShouldBe(Canary), file => file.IsMarkdown.ShouldBeTrue(), file => file.OpenedName.ShouldBe("real.md"));
     }
 
     [Fact]
