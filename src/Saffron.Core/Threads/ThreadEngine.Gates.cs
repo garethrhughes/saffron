@@ -344,8 +344,8 @@ internal sealed partial class ThreadEngine
                 CheckOrigin = check is null ? ProjectCommandOrigin.Repository : Projects.ProjectCommandSets.OriginOf(check.Source),
                 CheckLine = check is null ? null : Permissions.CommandRules.ForDisplay(check.Line),
 
-                // Feature 0051, AC-28: from its summary, which is Saffron's own.
-                CheckNote = hasRun ? Projects.MissingTool.NoteIn(StartingCheck.SummaryOf(ran)) : null,
+                // Feature 0051, AC-28.
+                CheckNote = hasRun ? StartingCheck.NoteOf(ran) : null,
             };
         }
 

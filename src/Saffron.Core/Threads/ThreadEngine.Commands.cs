@@ -163,7 +163,7 @@ internal sealed partial class ThreadEngine
     /// </summary>
     private async Task<CommandResult> WithToolNoteAsync(SandboxPolicy policy, string line, RunningCommand running, CommandResult result, CancellationToken cancellationToken)
     {
-        if (Projects.MissingTool.ProgramOf(line, result.ExitCode, CleanedEnd(result.Kept)) is not string program)
+        if (Projects.MissingTool.ProgramOf(line, result.ExitCode, CleanedEnd(result.Kept)) is not { } program)
         {
             return result;
         }
@@ -172,7 +172,7 @@ internal sealed partial class ThreadEngine
         {
             // A Stop doesn't wait for a file that is slow to read.
             Projects.NamedVersions named = await Task.Run(
-                () => new Projects.ToolVersionFinder(Files).Find(policy.WorkingDirectory, running.Folder ?? string.Empty, program, cancellationToken), cancellationToken)
+                () => new Projects.ToolVersionFinder(Files).Find(policy.WorkingDirectory, running.Folder ?? string.Empty, program.Program, cancellationToken), cancellationToken)
                 .WaitAsync(cancellationToken).ConfigureAwait(false);
             return result with { Note = Projects.MissingTool.Note(program, named.Versions, named.HasToolVersions) };
         }

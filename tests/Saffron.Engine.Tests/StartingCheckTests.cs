@@ -190,6 +190,8 @@ public sealed class StartingCheckTests : IAsyncDisposable
         OutputField(StartingCheck.StepId, "output").ShouldContain(Said);
         OutputField(StartingCheck.StepId, "summary").ShouldStartWith("Exited 127");
         OutputField(StartingCheck.StepId, "summary").ShouldEndWith(". " + Note);
+        OutputField(StartingCheck.StepId, "note").ShouldBe(Note);
+        view.Items.OfType<ReturnedItem>().Single().Fields.Select(field => field.Name).ShouldNotContain("note", "its summary has it");
         ToolCallItem row = view.Items.OfType<ToolCallItem>().Single();
         (row.Note, row.Tail, row.Why, row.Status).ShouldBe((Note, Said, null, ToolCallStatus.Failed));
         (view.Gate!.Kind, view.Gate.CheckNote).ShouldBe((GateCardKind.CheckFailsBefore, Note));

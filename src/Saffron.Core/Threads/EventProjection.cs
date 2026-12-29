@@ -247,6 +247,12 @@ public static class EventProjection
 
         foreach (JsonProperty property in output.EnumerateObject().Where(property => !types.ContainsKey(property.Name)))
         {
+            if (runStep && property.NameEquals(Workflows.RunStepOutput.NoteField))
+            {
+                // Feature 0051: its summary says it already.
+                continue;
+            }
+
             fields.Add(FieldOf(property.Name, type: null, property.Value, types));
         }
 

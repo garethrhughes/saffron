@@ -24,6 +24,22 @@ internal sealed record VersionedTool(string Name, string[] Aliases, string[] Pro
     public static VersionedTool? Of(string program) => Array.Find(All, tool => tool.Programs.Contains(program, StringComparer.Ordinal));
 }
 
+/// <summary>What an output says of a program that seems not to have started.</summary>
+internal enum NotStartedForm
+{
+    /// <summary>A version manager has the tool and no version of it chosen.</summary>
+    NoVersionSet,
+
+    /// <summary>The version it needs isn't installed.</summary>
+    NotInstalled,
+
+    /// <summary>A shell found no such command.</summary>
+    NotFound,
+}
+
+/// <param name="Program">Its plain name, from the command's line.</param>
+internal sealed record NotStartedProgram(string Program, NotStartedForm Form);
+
 /// <summary>
 /// Feature 0051, AC-26 to AC-29 (ADR 0089, point 10): what Saffron says of a command that seems not to have started for want of a tool's version. Only a note
 /// beside the real code and output: it changes neither, nor any judgement. The program's name comes from the command's line, never from its output.
@@ -42,13 +58,12 @@ internal static class MissingTool
 
     private const int LongestLine = 1000;
     private const int LongestProgram = 64;
-    private const string FirstSentenceEnd = " may not have started: its output says no version of it is set.";
 
     private static readonly char[] Between = [' ', '\t', '\r', ':', '`', '\'', '"', '@', '(', ')', ','];
 
-    /// <summary>The program of the first of <paramref name="line"/>'s stages that one of the output's last lines says no version is set for; null for any other end.</summary>
+    /// <summary>The program of the first of <paramref name="line"/>'s stages that one of the output's last lines says did not start, and what it says; null for any other end.</summary>
     /// <param name="output">Cleaned of codes and hidden characters.</param>
-    public static string? ProgramOf(string line, int? exitCode, string output)
+    public static NotStartedProgram? ProgramOf(string line, int? exitCode, string output)
     {
         ArgumentNullException.ThrowIfNull(line);
         ArgumentNullException.ThrowIfNull(output);
@@ -58,21 +73,32 @@ internal static class MissingTool
         }
 
         List<string> programs = [.. stages.Select(Program).OfType<string>().Distinct(StringComparer.Ordinal)];
-        return LastLines(output).Select(said => programs.Find(program => Says(said, program))).FirstOrDefault(program => program is not null);
+        foreach (string said in LastLines(output))
+        {
+            foreach (string program in programs)
+            {
+                if (FormIn(said, program) is NotStartedForm form)
+                {
+                    return new NotStartedProgram(program, form);
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <param name="versions">What the repository names for the program's tool, each other than the ones before it.</param>
     /// <param name="hasToolVersions">The project has a <c>.tool-versions</c>: it isn't told to add one.</param>
-    public static string Note(string program, IReadOnlyList<NamedVersion> versions, bool hasToolVersions = false)
+    public static string Note(NotStartedProgram program, IReadOnlyList<NamedVersion> versions, bool hasToolVersions = false)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(versions);
-        StringBuilder note = new(program + FirstSentenceEnd);
+        StringBuilder note = new($"{program.Program} may not have started: its output says {What(program.Form)}.");
         if (versions.Count > 0)
         {
             note.Append(" This project names ").AppendJoin(" and ", versions.Take(MostNamed).Select(named => $"{named.Tool} {named.Version} in {named.File}"))
                 .Append(versions.Count > MostNamed ? " and others." : ".");
-            if (!hasToolVersions)
+            if (program.Form == NotStartedForm.NoVersionSet && !hasToolVersions)
             {
                 note.Append(" Add a .tool-versions file that says which one to use.");
             }
@@ -81,14 +107,13 @@ internal static class MissingTool
         return note.ToString();
     }
 
-    /// <summary>The note at the end of a run step's <c>summary</c>, which is Saffron's own sentence and then it; null when it has none.</summary>
-    public static string? NoteIn(string summary)
+    private static string What(NotStartedForm form) => form switch
     {
-        ArgumentNullException.ThrowIfNull(summary);
-        const string SentenceEnd = ". ";
-        int start = summary.IndexOf(SentenceEnd, StringComparison.Ordinal);
-        return start >= 0 && summary.Contains(FirstSentenceEnd, StringComparison.Ordinal) ? summary[(start + SentenceEnd.Length)..] : null;
-    }
+        NotStartedForm.NoVersionSet => "no version of it is set",
+        NotStartedForm.NotInstalled => "the version it needs is not installed",
+        NotStartedForm.NotFound => "the command was not found",
+        _ => throw new ArgumentOutOfRangeException(nameof(form), form, null),
+    };
 
     /// <summary>A stage's program by its own name; null for one whose name isn't plain, so nothing else is ever shown.</summary>
     private static string? Program(IReadOnlyList<ShellWord> stage)
@@ -100,30 +125,37 @@ internal static class MissingTool
             ? name : null;
     }
 
-    /// <summary>The closed set of forms: asdf's, mise's, pyenv's, rbenv's, nvm's and a shell's.</summary>
-    private static bool Says(string said, string program)
+    /// <summary>The closed set of forms: asdf's, mise's, pyenv's, rbenv's, nvm's and a shell's. Null when the line says none of them of <paramref name="program"/>.</summary>
+    private static NotStartedForm? FormIn(string said, string program)
     {
         string[] words = said.Split(Between, StringSplitOptions.RemoveEmptyEntries);
-        if (said.Contains("No version is set for command", StringComparison.Ordinal) || said.Contains("command not found", StringComparison.Ordinal))
+        bool isNamed = words.Contains(program, StringComparer.Ordinal);
+        if (said.Contains("No version is set for command", StringComparison.Ordinal))
         {
-            return words.Contains(program, StringComparer.Ordinal);
+            return isNamed ? NotStartedForm.NoVersionSet : null;
+        }
+
+        if (said.Contains("command not found", StringComparison.Ordinal))
+        {
+            return isNamed ? NotStartedForm.NotFound : null;
         }
 
         VersionedTool? tool = VersionedTool.Of(program);
         if (said.Contains("N/A: version", StringComparison.Ordinal))
         {
-            return tool?.Name == "Node";
+            return tool?.Name == "Node" ? NotStartedForm.NotInstalled : null;
         }
 
         int version = said.IndexOf("version ", StringComparison.Ordinal);
         if (version < 0 || !said.AsSpan(version).Contains(" is not installed", StringComparison.Ordinal))
         {
-            return false;
+            return null;
         }
 
-        return words.Contains(program, StringComparer.Ordinal)
+        return isNamed
             || (tool is not null && words.Any(word => tool.Aliases.Contains(word, StringComparer.Ordinal)
-                || (word == "pyenv" && tool.Name == "Python") || (word == "rbenv" && tool.Name == "Ruby")));
+                || (word == "pyenv" && tool.Name == "Python") || (word == "rbenv" && tool.Name == "Ruby")))
+            ? NotStartedForm.NotInstalled : null;
     }
 
     private static IEnumerable<string> LastLines(string output)

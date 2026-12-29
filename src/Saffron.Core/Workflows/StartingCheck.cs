@@ -82,8 +82,8 @@ public static class StartingCheck
     /// <summary>The check's output text, or empty.</summary>
     public static string OutputOf(JsonElement output) => TextOf(output, RunStepOutput.OutputField);
 
-    /// <summary>Saffron's own sentence on how it ended, or empty.</summary>
-    public static string SummaryOf(JsonElement output) => TextOf(output, RunStepOutput.SummaryField);
+    /// <summary>Feature 0051, AC-28: what Saffron adds of a check that seems not to have started; null when it has none.</summary>
+    public static string? NoteOf(JsonElement output) => TextOf(output, RunStepOutput.NoteField) is { Length: > 0 } note ? note : null;
 
     private static string TextOf(JsonElement output, string field) =>
         output.ValueKind == JsonValueKind.Object && output.TryGetProperty(field, out JsonElement text) && text.ValueKind == JsonValueKind.String

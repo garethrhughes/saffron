@@ -202,7 +202,7 @@ internal sealed partial class ThreadEngine
         RunStepEnded(logger, result.TimedOut ? "timed_out" : "exited", result.ExitCode ?? -1, output.Length);
         // A timeout says the limit it ran into, not the moment the kill was seen.
         string summary = RunStepOutput.Summary(result.ExitCode, result.TimedOut ? RunStepTimeout : took);
-        JsonElement returned = RunStepOutput.Of(result.ExitCode, result.Note is null ? summary : summary + " " + result.Note, output, tail.WasCut);
+        JsonElement returned = RunStepOutput.Of(result.ExitCode, summary, output, tail.WasCut, result.Note);
         if (run.Baseline is string baseline)
         {
             // Feature 0028, AC-3: judged against the baseline step's latest output; one passed over, or not run, is unknown.

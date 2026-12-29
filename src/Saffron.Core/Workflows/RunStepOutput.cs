@@ -16,6 +16,9 @@ public static class RunStepOutput
     public const string SummaryField = "summary";
     public const string OutputField = "output";
 
+    /// <summary>Feature 0051, AC-26: what Saffron adds of a command that seems not to have started; there only when it has one, and never found by its text.</summary>
+    public const string NoteField = "note";
+
     /// <summary>Feature 0028, AC-2: the failing tests the output names (<see cref="TestFailures"/>).</summary>
     public const string Failures = "failures";
 
@@ -89,7 +92,8 @@ public static class RunStepOutput
     /// time, and the failing tests its output names (feature 0028, AC-2): unknown when the kept output was <paramref name="cut"/>
     /// from a longer one.
     /// </summary>
-    public static JsonElement Of(int? exitCode, string summary, string output, bool cut = false)
+    /// <param name="note">What Saffron adds of the command (<see cref="NoteField"/>): at the end of the summary, which an agent step reads, and in its own field.</param>
+    public static JsonElement Of(int? exitCode, string summary, string output, bool cut = false, string? note = null)
     {
         ArgumentNullException.ThrowIfNull(summary);
         ArgumentNullException.ThrowIfNull(output);
@@ -97,10 +101,14 @@ public static class RunStepOutput
         return Written(writer =>
         {
             WriteExit(writer, ExitCode, exitCode);
-            writer.WriteString(SummaryField, summary);
+            writer.WriteString(SummaryField, note is null ? summary : summary + " " + note);
             writer.WriteString(OutputField, output);
             WriteNames(writer, Failures, failures.Names);
             writer.WriteBoolean(FailuresKnown, failures.Known);
+            if (note is not null)
+            {
+                writer.WriteString(NoteField, note);
+            }
         });
     }
 

@@ -100,7 +100,7 @@ public sealed class CommandOutputTests : IAsyncDisposable
             await AllowAsync(thread, view, "saffron-no-such-tool");
             await view.WaitForStateAsync(ThreadState.Done);
 
-            view.ToolCalls.Single().Note.ShouldBe("saffron-no-such-tool may not have started: its output says no version of it is set.");
+            view.ToolCalls.Single().Note.ShouldBe("saffron-no-such-tool may not have started: its output says the command was not found.");
         }
 
         CommandReply told = await reply.Task;
