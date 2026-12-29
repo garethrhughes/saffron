@@ -226,6 +226,30 @@ public sealed class ProjectPartsThreadTests : IAsyncDisposable
         (await Settings.SetPartLeftOutAsync(_projectId, "web", leftOut: false, Token))!.Parts.Select(part => part.IsLeftOut).ShouldBe([false, false]);
     }
 
+    /// <summary>Infosec L-5: a line or a choice kept for a folder that comes back would count again, so it can always be taken back.</summary>
+    [Fact]
+    public async Task What_was_set_for_a_folder_that_is_no_part_now_can_be_cleared()
+    {
+        Found("fp-1", ("", "check", "exit 0"), ("web", "test", "exit 0"));
+        await StartAndAddAsync();
+        await Settings.SetCommandAsync(_projectId, "web", "test", "npm run mine", Token);
+        await Settings.SetPartLeftOutAsync(_projectId, "web", leftOut: true, Token);
+        Found("fp-2", ("", "check", "exit 0"));
+        await RunAgentThreadAsync();
+        (await StoredAsync()).Parts.Select(part => part.Folder).ShouldBe([""]);
+
+        ProjectSettings line = (await Settings.ClearCommandAsync(_projectId, "web", "test", Token)).ShouldNotBeNull();
+        ProjectSettings taken = (await Settings.SetPartLeftOutAsync(_projectId, "web", leftOut: false, Token)).ShouldNotBeNull();
+        ProjectSettings left = (await Settings.SetPartLeftOutAsync(_projectId, "web", leftOut: true, Token)).ShouldNotBeNull();
+
+        (line.Problem, taken.Problem, left.Problem).ShouldBe((null, null, ProjectSettingsService.NoSuchPart));
+        Found("fp-3", ("", "check", "exit 0"), ("web", "test", "exit 0"));
+        await RunAgentThreadAsync();
+        ProjectSettings back = (await Settings.ReadAsync(_projectId, Token)).ShouldNotBeNull();
+        back.Parts.Select(part => (part.Folder, part.IsLeftOut)).ShouldBe([("", false), ("web", false)]);
+        back.Commands.Single(command => command.Folder == "web").Line.ShouldBe("exit 0");
+    }
+
     [Fact]
     public async Task What_the_look_left_is_counted_in_settings()
     {
@@ -233,6 +257,7 @@ public sealed class ProjectPartsThreadTests : IAsyncDisposable
         {
             Look = new ProjectPartsLook(PartsLookState.Cut, Over: 1, TooDeep: 2, Skipped: 3, NotText: 4)
             {
+                NotThere = 7,
                 Members = [new("p/a", ""), new("p/b", ""), new("p/c", ""), new("p/d", "")],
                 MoreMembers = 5,
             },
@@ -241,7 +266,7 @@ public sealed class ProjectPartsThreadTests : IAsyncDisposable
 
         ProjectPartsNotes notes = (await Settings.ReadAsync(_projectId, Token))!.Notes;
 
-        (notes.NotLookedFor, notes.PastCap, notes.TooDeep, notes.Skipped, notes.NotText).ShouldBe((PartsNotLookedFor.TooManyFiles, 1, 2, 3, 4));
+        (notes.NotLookedFor, notes.PastCap, notes.TooDeep, notes.Skipped, notes.NotText, notes.NotThere).ShouldBe((PartsNotLookedFor.TooManyFiles, 1, 2, 3, 4, 7));
         NotKnownCovered known = notes.NotKnown.ShouldHaveSingleItem();
         (string.Join(' ', known.Folders), known.More, known.Of).ShouldBe(("p/a/ p/b/ p/c/", 6, ""));
     }

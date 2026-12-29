@@ -392,7 +392,7 @@ public sealed class ProjectsPageTests : IDisposable
         Ui.Run(() => _page.Opened!.Folders.Select(folder => (folder.HeadingName, folder.Kind, folder.IsHeaded, string.Join(',', folder.Commands.Where(row => row.HasLine).Select(row => row.Name + "=" + row.Line)))).ToArray())
             .ShouldBe([("Top folder", ".NET", true, "test=dotnet test"), ("web/", "Node", true, "test=npm test,e2e=npm run e2e")]);
         Ui.Run(() => _page.Opened!.Folders[1].Commands[1].EditName).ShouldBe("Change your own test command for web/");
-        Ui.Run(() => _page.Opened!.FolderNotes).ShouldBe(ProjectSentences.TopFolderOnly);
+        Ui.Run(() => _page.Opened!.FolderNotes).ShouldBe("For now, a workflow's check runs the top folder's only. It has none, so no check runs. " + AtMostTwenty);
     }
 
     [Fact]
@@ -413,6 +413,26 @@ public sealed class ProjectsPageTests : IDisposable
         Ui.Run(() => (lint.Line, _page.Opened!.Commands.Single(row => row.Name == "lint").HasLine)).ShouldBe(("npm run lint", false));
     }
 
+    /// <summary>Infosec M-3: which check runs, and nothing that isn't so.</summary>
+    [Theory]
+    [InlineData(ProjectCommandOrigin.User, false, "this project's own check only.")]
+    [InlineData(ProjectCommandOrigin.Repository, false, "this project's own check only.")]
+    [InlineData(ProjectCommandOrigin.User, true, "this project's own check only.")]
+    [InlineData(ProjectCommandOrigin.Detected, false, "the top folder's only.")]
+    [InlineData(ProjectCommandOrigin.Agent, false, "the top folder's only.")]
+    [InlineData(ProjectCommandOrigin.Detected, true, "the top folder's only. That is left out, so no check runs.")]
+    [InlineData(ProjectCommandOrigin.Agent, true, "the top folder's only. That is left out, so no check runs.")]
+    [InlineData(null, false, "the top folder's only. It has none, so no check runs.")]
+    public void Under_more_than_one_folder_it_says_what_a_check_runs(ProjectCommandOrigin? topCheck, bool topLeftOut, string runs)
+    {
+        ProjectSettings settings = With(Part("", ".NET") with { IsLeftOut = topLeftOut }, Part("web", "Node")) with
+        {
+            Commands = [.. topCheck is ProjectCommandOrigin origin ? [Row("check", "make all", origin, "")] : (ProjectCommandRow[])[Row("test", "make test", ProjectCommandOrigin.User, "")], Row("check", "npm test", ProjectCommandOrigin.User, "web")],
+        };
+
+        ProjectSentences.FolderNotes(settings).ShouldBe(["For now, a workflow's check runs " + runs, AtMostTwenty]);
+    }
+
     /// <summary>AC-24: only the user's press turns it.</summary>
     [Fact]
     public async Task The_switch_leaves_a_folder_out_and_takes_it_back()
@@ -420,11 +440,11 @@ public sealed class ProjectsPageTests : IDisposable
         _settings.Put(With(Part("", ".NET"), Part("web", "Node")));
         await OpenAsync("notes");
         ProjectFolderItem web = Ui.Run(() => _page.Opened!.Folders[1]);
-        Ui.Run(() => (web.HasSwitch, web.IsInCheck, web.SwitchName)).ShouldBe((true, true, "Check web/: on"));
+        Ui.Run(() => (web.HasSwitch, web.IsInCheck, web.SwitchName)).ShouldBe((true, true, "Leave web/ out of the check: no"));
         _settings.Calls.ShouldAllBe(call => call.StartsWith("read "));
 
         await Ui.RunAsync(() => web.ToggleCommand.ExecuteAsync(null));
-        Ui.Run(() => (web.IsLeftOut, web.SwitchName)).ShouldBe((true, "Check web/: off"));
+        Ui.Run(() => (web.IsLeftOut, web.SwitchName)).ShouldBe((true, "Leave web/ out of the check: yes"));
 
         await Ui.RunAsync(() => web.ToggleCommand.ExecuteAsync(null));
         Ui.Run(() => web.IsInCheck).ShouldBeTrue();
@@ -459,6 +479,7 @@ public sealed class ProjectsPageTests : IDisposable
     {
         ProjectPartsNotes notes = new(PartsNotLookedFor.None, PastCap: 2, TooDeep: 1, Skipped: 3, NotText: 1, KeptFromBefore: true)
         {
+            NotThere = 2,
             NotKnown = [new NotKnownCovered(["packages/api/"], 0, ""), new NotKnownCovered(["web/a/", "web/b/", "web/c/"], 4, "web/")],
         };
 
@@ -469,11 +490,14 @@ public sealed class ProjectsPageTests : IDisposable
             "1 folder with project files is too far down, and left out.",
             "3 folders with project files are in folders Saffron skips, such as examples and vendor.",
             "1 file name isn't valid text, and left out.",
+            "2 folders with project files in the last commit aren't there now, or are behind a link, and left out.",
             "Not known to be covered: packages/api/, a member of the top folder's workspace.",
             "Not known to be covered: web/a/, web/b/, web/c/ and 4 more, members of web/'s workspace.",
         ]);
-        ProjectSentences.FolderNotes(With(Part("", ".NET") with { IsLeftOut = true }, Part("web", "Node") with { IsLeftOut = true })).ShouldBe([ProjectSentences.NoneLeft]);
+        ProjectSentences.FolderNotes(With(Part("", ".NET") with { IsLeftOut = true }, Part("web", "Node") with { IsLeftOut = true })).ShouldBe(["Every folder is left out, so this project has no check.", AtMostTwenty]);
     }
+
+    private const string AtMostTwenty = "Agents are told at most 20 of these commands, the top folder's first.";
 
     private static ProjectPartRow Part(string folder, string kind) => new(folder, folder.Length == 0 ? "" : folder + "/", kind, IsLeftOut: false);
 

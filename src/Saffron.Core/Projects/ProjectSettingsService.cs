@@ -47,10 +47,10 @@ internal sealed class ProjectSettingsService(
     }
 
     public Task<ProjectSettings?> ClearCommandAsync(string projectId, string folder, string name, CancellationToken cancellationToken) =>
-        WriteAsync(projectId, folder, new ClearUserProjectCommand(projectId, name) { Folder = folder }, cancellationToken);
+        WriteAsync(projectId, folder, new ClearUserProjectCommand(projectId, name) { Folder = folder }, cancellationToken, takesBack: true);
 
     public Task<ProjectSettings?> SetPartLeftOutAsync(string projectId, string folder, bool leftOut, CancellationToken cancellationToken) =>
-        WriteAsync(projectId, folder, new SetProjectPartLeftOut(projectId, folder, leftOut), cancellationToken);
+        WriteAsync(projectId, folder, new SetProjectPartLeftOut(projectId, folder, leftOut), cancellationToken, takesBack: !leftOut);
 
     public async Task<ProjectSettings?> DetectAgainAsync(string projectId, CancellationToken cancellationToken)
     {
@@ -84,9 +84,10 @@ internal sealed class ProjectSettingsService(
         : ProjectCommandSets.IsUsable(name, line) ? null : NotAName;
 
     /// <param name="folder">The part it is about: one that isn't there now is refused.</param>
-    private async Task<ProjectSettings?> WriteAsync(string projectId, string folder, WriteOp change, CancellationToken cancellationToken)
+    /// <param name="takesBack">It takes away what was set before: also for a folder that is no part now, or it would count again when the folder comes back (infosec L-5).</param>
+    private async Task<ProjectSettings?> WriteAsync(string projectId, string folder, WriteOp change, CancellationToken cancellationToken, bool takesBack = false)
     {
-        if (folder != ProjectPart.Top && !(await projects.ReadCommandsAsync(projectId, cancellationToken).ConfigureAwait(false)).Parts.Any(part => part.Folder == folder && !part.PastCap))
+        if (!takesBack && folder != ProjectPart.Top && !(await projects.ReadCommandsAsync(projectId, cancellationToken).ConfigureAwait(false)).Parts.Any(part => part.Folder == folder && !part.PastCap))
         {
             return await ViewAsync(projectId, NoSuchPart, cancellationToken).ConfigureAwait(false);
         }
@@ -151,6 +152,6 @@ internal sealed class ProjectSettingsService(
             notKnown[^1] = notKnown[^1] with { More = notKnown[^1].More + look.MoreMembers };
         }
 
-        return new ProjectPartsNotes(not, look.Over, look.TooDeep, look.Skipped, look.NotText, look.KeptFromBefore) { NotKnown = notKnown };
+        return new ProjectPartsNotes(not, look.Over, look.TooDeep, look.Skipped, look.NotText, look.KeptFromBefore) { NotKnown = notKnown, NotThere = look.NotThere };
     }
 }

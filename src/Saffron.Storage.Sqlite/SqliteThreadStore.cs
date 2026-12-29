@@ -1409,7 +1409,8 @@ public sealed partial class SqliteThreadStore : IThreadStore
                     looked.ProjectId, looked.Look.Write());
                 break;
             case SetProjectPartLeftOut part:
-                Execute(transaction, "UPDATE project_part SET left_out = $c WHERE project_id = $a AND folder = $b AND found = 1", part.ProjectId, part.Folder, part.LeftOut ? 1 : 0);
+                // One that wasn't found again keeps its row only for the choice, which can be taken back; the next look takes the row away.
+                Execute(transaction, "UPDATE project_part SET left_out = $c WHERE project_id = $a AND folder = $b AND (found = 1 OR $c = 0)", part.ProjectId, part.Folder, part.LeftOut ? 1 : 0);
                 break;
             case SetAgentProjectCommands agentSet:
                 Execute(transaction, "DELETE FROM project_command WHERE project_id = $a AND source = 'agent'", agentSet.ProjectId);

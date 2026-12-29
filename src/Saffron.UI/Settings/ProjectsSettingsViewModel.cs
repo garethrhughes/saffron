@@ -523,9 +523,7 @@ public sealed partial class OpenedProject : ObservableObject
 public sealed partial class ProjectFolderItem : ObservableObject
 {
     // Each shown even when nothing sets it, in this order; any other name of the project comes after them.
-    private static readonly string[] Always = ["build", "test", "lint", "install", CheckName];
-
-    private const string CheckName = "check";
+    private static readonly string[] Always = ["build", "test", "lint", "install", ProjectSentences.CheckName];
 
     private readonly ProjectSettingsItem _project;
 
@@ -591,7 +589,7 @@ public sealed partial class ProjectFolderItem : ObservableObject
             Commands.Remove(gone);
         }
 
-        bool hasOwn = commands.Any(command => command.Origin == ProjectCommandOrigin.User && command.Name != CheckName);
+        bool hasOwn = commands.Any(command => command.Origin == ProjectCommandOrigin.User && command.Name != ProjectSentences.CheckName);
         for (int index = 0; index < names.Length; index++)
         {
             ProjectCommandItem? item = Commands.FirstOrDefault(shown => shown.Name == names[index]);
@@ -606,7 +604,7 @@ public sealed partial class ProjectFolderItem : ObservableObject
             }
 
             ProjectCommandRow? command = commands.FirstOrDefault(row => row.Name == item.Name);
-            bool isCheck = item.Name == CheckName;
+            bool isCheck = item.Name == ProjectSentences.CheckName;
             item.Take(command, isCheck && hasOwn && command?.Origin == ProjectCommandOrigin.Detected, isCheck && IsTop && isHeaded ? ProjectSentences.OwnCheck(settings.Parts.Count) : string.Empty);
         }
     }

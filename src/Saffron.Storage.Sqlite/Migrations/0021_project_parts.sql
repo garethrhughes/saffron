@@ -1,6 +1,6 @@
 -- Feature 0051 (ADR 0089, points 1 and 9): a project's commands belong to a folder of it, a part. The folder is '' for the top
 -- folder, which every row from before is; it is where the command starts, never text in it. A folder's name is the
--- repository's: internal data as a line is, and never logged. An applied script is never edited.
+-- repository's: confidential, as a line is, and never logged. An applied script is never edited.
 
 CREATE TABLE project_command_new (
     project_id TEXT    NOT NULL REFERENCES project(id) ON DELETE CASCADE,

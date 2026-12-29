@@ -77,6 +77,9 @@ public enum PartsNotLookedFor
 /// <param name="KeptFromBefore">The look at a thread's start failed or took too long, so it took the parts found before.</param>
 public sealed record ProjectPartsNotes(PartsNotLookedFor NotLookedFor, int PastCap, int TooDeep, int Skipped, int NotText, bool KeptFromBefore)
 {
+    /// <summary>Folders with project files in the last commit that aren't on the disk now, or are behind a link.</summary>
+    public int NotThere { get; init; }
+
     public static ProjectPartsNotes None { get; } = new(PartsNotLookedFor.None, 0, 0, 0, 0, KeptFromBefore: false);
 
     /// <summary>The folders a part's workspace names, whose tests Saffron can't tell its check runs, for each such part.</summary>
