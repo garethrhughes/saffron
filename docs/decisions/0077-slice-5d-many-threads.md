@@ -113,6 +113,7 @@ needs the user, and clicking it does nothing: `app.open-thread` was never regist
     - **Amended 2026-12-28** (Gareth Hughes, "yes"; DQ-438; built with round H of [feature 0047](../features/0047-the-2026-12-27-design-answers.md), not before):
       a thread that Saffron itself stopped sends one too, "Needs you", as it waits under Needs you and nothing else says so while the
       window is out of sight. A thread that the user paused or stopped, and a queued one, still send none. The rule on titles below holds for it.
+      *As built, 2026-12-29:* there are two such stops, a next step that can't start after a handoff and after a publish step. None is sent at opening for a thread stopped in an earlier run. Gareth Hughes accepted the addition to PIA 0006 on 2026-12-29 ("Yes to all").
     - **A title that is still the task's first line is never sent.** Until the small model has named the thread (or if it never does),
       the notification says "Saffron" and the sentence only. The first line is task text, which 0063 point 7 forbids. This is stricter
       than what the owner accepted, so it is on record. A model's answer that is the first line, or any start of it, counts as the first line. A new column, `thread.title_source`, says which title it is; existing threads

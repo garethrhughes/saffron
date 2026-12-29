@@ -14,7 +14,7 @@
 | E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Built 2026-12-28; code review PASS WITH COMMENTS, infosec APPROVED (499b2b46) |
 | F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of c892495e: see "As built" below |
 | G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Built 2026-12-28; code review BLOCK (two Majors) and infosec APPROVED WITH COMMENTS, both of aa692fbf, their points fixed; then code review PASS WITH COMMENTS and infosec APPROVED WITH COMMENTS, both of 1d61cb73: see "Round G: as built" below |
-| H, what building the answers brought up | [DELTA-2026-12-28-build-questions](../design/DELTA-2026-12-28-build-questions.md) | DQ-412 to DQ-485 | Built 2026-12-29 in two halves: reviewer and infosec passed both; the notification of DQ-438 is a commit of its own, waiting for the owner on the addition to PIA 0006 |
+| H, what building the answers brought up | [DELTA-2026-12-28-build-questions](../design/DELTA-2026-12-28-build-questions.md) | DQ-412 to DQ-485 | Built 2026-12-29 in two halves: reviewer and infosec passed both; the notification of DQ-438 is a commit of its own, merged once the owner accepted the addition to PIA 0006 (2026-12-29) |
 | Tool rows | [DELTA-2026-12-27-tool-rows](../design/DELTA-2026-12-27-tool-rows.md) | none: a fault from the owner's screenshot | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, their points fixed: see "As built" below |
 
 ## For every round
@@ -713,11 +713,11 @@ Made before its code, 2026-12-29.
 | 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | The desktop's notification service, as before |
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is derived |
 
-**Result:** an addition to PIA [0006](../privacy/0006-thread-titles-in-notifications.md), not yet confirmed by the owner. The part is built last in the round, and doesn't ship before the answer.
+**Result:** an addition to PIA [0006](../privacy/0006-thread-titles-in-notifications.md), accepted by the owner, 2026-12-29 ("Yes to all"). The part was built last in the round.
 
 ### Round H: as built, the first half (connections, tool rows, many threads, committing)
 
-2026-12-29. DQ-438 is a commit by itself, the last one, and waits for the owner's answer on the addition to PIA 0006.
+2026-12-29. DQ-438 is a commit by itself, the last one, merged once the owner accepted the addition to PIA 0006 the same day.
 
 | What | Where | Held by |
 |---|---|---|
@@ -732,6 +732,7 @@ Made before its code, 2026-12-29.
 | The square in the side panel, "Stopped by you" in the header (DQ-433) | `StoppedByUser` on the thread's row and header, from the one place that All threads reads | `AllThreadsRows` (gate, rounds, publish, a failed thread's Stop; now and after a restart), `PublishInThreadTests` |
 | The empty Done list's words (DQ-434) | `AllThreadsSentences` | `AllThreadsViewModelTests` |
 | "Not drafted yet." under the pull request's fields (DQ-437) | `CommitViewModel.PullRequestHint` | `PullRequestPanelTests` |
+| A notification for a thread that Saffron stopped (DQ-438; H-S1 to H-S6) | `OweNotification`: `Stopped`, no reason, not by the user; the sentence is the one there was, "Needs you" | `StoppedNotificationTests` (a handoff, the store's order, the title, every way it goes, the switch, a restart, closing, a gate's Stop), `PublishTests`, `RoundsExhaustedTests`; pause, deletion, a queued thread, the window's focus as before in `NotificationTests`, `QueueNotificationTests` and `GioNotificationsTests` |
 | Why there is no way without hooks (DQ-440; H-S7) | `CommitRefusals` | `CommitRefusalsTests`; `CommitTests` and `PushTests` of Saffron.Git, with the hook in the user's and in the repository's settings |
 | Nothing left to leave out (DQ-441; H-S8 to H-S10) | `HooksAnswerChanged` beside the refusal there was, from the engine to the panel | `CommitTests` and `PublishTests` of the engine, `CommitPanelTests`, `PushPanelTests` |
 | "2 earlier commits" (DQ-445) | `CommitState.EarlierCommits` | `CommitPanelTests` |

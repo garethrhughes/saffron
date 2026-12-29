@@ -826,12 +826,18 @@ public sealed class WorkflowRunTests : IAsyncDisposable
     public async Task A_pause_that_lands_as_a_step_ends_hands_off_and_begins_nothing_until_a_message_begins_the_next_step()
     {
         // Review of 4a, item 6: the next step's start is written when it is sent, not before.
+        TaskCompletionSource settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Signals.NotificationSettled = () => settled.TrySetResult();
         await _fixture.StartAsync();
         TaskCompletionSource<ThreadId> started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _fixture.Provider.Enqueue(EndsAfter(Built, async () => _ = Threads.PauseAsync(await started.Task, CancellationToken.None)));
         ThreadId thread = await StartAsync();
         started.SetResult(thread);
         await WaitForAsync(thread, ThreadState.Stopped);
+
+        // Feature 0047, DQ-438 (H-S1): the user paused it, so nothing tells them.
+        await settled.Task.WaitAsync(Patience.Limit, Token);
+        _fixture.Notifier.Sent.ShouldBeEmpty();
 
         // Review of 4a's re-review, Major 1: read back from the store, the step handed off though the next has not begun.
         (await HeadersReadBackAsync(thread)).ShouldBe([("developer", StepOutcome.HandedOff)]);

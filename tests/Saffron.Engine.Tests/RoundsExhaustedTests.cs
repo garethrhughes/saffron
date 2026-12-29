@@ -242,6 +242,9 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
         (await Threads.AnswerRoundsAsync(thread, Asked(), RoundsAnswer.Stop, note: null, Token)).ShouldBe(SendBlock.None);
         await WaitForAsync(thread, ThreadState.Stopped);
 
+        // DQ-438 (H-S1, H-S2): the loop's end sent one, as before; the user's Stop takes it down and sends none.
+        _fixture.Notifier.Sent.ShouldHaveSingleItem().Kind.ShouldBe(NotificationKind.NeedsYou);
+        _fixture.Notifier.Showing.ShouldBeEmpty();
         await AllThreadsRows.SaysWhoStoppedItAsync(_fixture, thread, byUser: true, Token);
     }
 

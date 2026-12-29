@@ -11,7 +11,8 @@ A desktop notification now names the thread with its short title, and says wheth
 said only that an agent was waiting, with nothing from the thread.
 
 **Addition, 2026-12-29 ([feature 0047](../features/0047-the-2026-12-27-design-answers.md), round H, DQ-438):** the same notification, "Needs you" with the short title, is also sent when Saffron itself stops a thread
-because its next step can't start. None is sent for a thread that the user paused or stopped. The data, its readers and how long it stays are unchanged. Not built yet.
+because its next step can't start. None is sent for a thread that the user paused or stopped. The data, its readers and how long it stays are unchanged.
+Built 2026-12-29, as a commit by itself: `ThreadEngine.OweNotification`, held by `StoppedNotificationTests`. Gareth Hughes accepted it on 2026-12-29 ("Yes to all").
 
 ## Data
 
@@ -86,7 +87,7 @@ legal review needed
   notification row is updated in the same change.
 - **Decided by:** Gareth Hughes accepted title and state on 2026-12-14 ("That's fine", ADR 0063 point 7); this assessment was written on
   Gareth Hughes's behalf and confirmed on 2026-12-22, when they accepted R-089 ("yes, accept").
-- **The addition of 2026-12-29:** Gareth Hughes confirmed the behaviour on 2026-12-28 ("yes", ADR 0077 point 13). This assessment of it waits for their answer.
+- **The addition of 2026-12-29:** Gareth Hughes confirmed the behaviour on 2026-12-28 ("yes", ADR 0077 point 13). They accepted this assessment of it on 2026-12-29 ("Yes to all").
 
 ## Review
 

@@ -24,8 +24,9 @@ internal sealed partial class ThreadEngine
 
     /// <summary>
     /// Reserves the notification for the state the thread was just given, and gives up the one it had. Under the thread's lock,
-    /// once a change. Only a thread that needs the user, finished or failed notifies; never one being deleted, nor one the
-    /// app's quit is ending.
+    /// once a change. Only a thread that needs the user, finished or failed notifies, or one that Saffron itself stopped (DQ-438;
+    /// ADR 0077 point 13 as amended): one the user stopped says so by <see cref="ThreadEntry.StoppedByUser"/>, set before this is
+    /// asked, and one paused by its reason. Never one being deleted, nor one the app's quit is ending.
     /// </summary>
     private OwedNotification OweNotification(ThreadEntry entry)
     {
@@ -33,6 +34,7 @@ internal sealed partial class ThreadEngine
         NotificationKind? kind = entry.State switch
         {
             ThreadState.NeedsYou => NotificationKind.NeedsYou,
+            ThreadState.Stopped when entry is { Reason: ThreadStateReason.None, StoppedByUser: false } => NotificationKind.NeedsYou,
             ThreadState.Done => NotificationKind.Finished,
             ThreadState.Failed => NotificationKind.Failed,
             _ => null,

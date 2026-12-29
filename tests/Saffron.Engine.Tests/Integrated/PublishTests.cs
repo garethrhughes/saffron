@@ -397,7 +397,12 @@ public sealed class PublishTests : IAsyncDisposable
         await Commits.FinishWithoutPublishingAsync(thread, Token);
         await WaitForStateAsync(thread, ThreadState.Stopped);
 
+        // DQ-438 (H-S1): the stop's own Needs you is gone, and this one is for the thread that can't go on.
+        await Fixture.Notifier.SentAsync(2, Token);
+        Fixture.Notifier.Sent.Select(sent => (sent.Thread, sent.Kind)).ShouldBe([(thread, NotificationKind.NeedsYou), (thread, NotificationKind.NeedsYou)]);
+        Fixture.Notifier.Showing.ShouldHaveSingleItem().Id.ShouldBe(Fixture.Notifier.Sent[1].Id);
         await AllThreadsRows.SaysWhoStoppedItAsync(Fixture, thread, byUser: false, Token);
+        Fixture.Notifier.Sent.Count.ShouldBe(2);
     }
 
     [Fact]
