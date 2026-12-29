@@ -70,27 +70,33 @@ public sealed class ReplyInlineTests
     }
 
     [Theory]
-    [InlineData("![a cat](https://example.test/a)", "Image: <a cat (https://example.test/a):→https://example.test/a>")]
+    [InlineData("![a cat](https://example.test/a)", "Image: <a cat:→https://example.test/a>< (https://example.test/a):C>")]
+    [InlineData("![a cat](https://example.test/a \"T\")", "Image: <a cat:→https://example.test/a 'T'>< (https://example.test/a):C>")]
     [InlineData("![](https://example.test/a)", "Image: <https://example.test/a:→https://example.test/a>")]
-    [InlineData("![a cat](cat.png)", "Image: a cat (cat.png)")]
+    [InlineData("![a cat](cat.png)", "Image: a cat< (cat.png):C>")]
     [InlineData("![](cat.png)", "Image: cat.png")]
-    [InlineData("![a cat](javascript:x)", "Image: a cat (javascript:x)")]
-    [InlineData("a ![b](https://example.test/a) c", "a Image: <b (https://example.test/a):→https://example.test/a> c")]
-    [InlineData("**![b](https://example.test/a)**", "<Image: :B><b (https://example.test/a):B→https://example.test/a>")]
-    [InlineData("[![b](https://example.test/i.svg)](https://example.test/a)", "<b (https://example.test/i.svg):→https://example.test/a>")]
+    [InlineData("![a cat](javascript:x)", "Image: a cat< (javascript:x):C>")]
+    [InlineData("a ![b](https://example.test/a) c", "a Image: <b:→https://example.test/a>< (https://example.test/a):C> c")]
+    [InlineData("**![b](https://example.test/a)**", "<Image: :B><b:B→https://example.test/a>< (https://example.test/a):BC>")]
+    [InlineData("[![b](https://example.test/i.svg)](https://example.test/a)", "Image: <b:→https://example.test/a>< (image: https://example.test/i.svg):C>")]
+    [InlineData("[![b](https://example.test/i.svg \"T\")](https://example.test/a)", "Image: <b:→https://example.test/a>< (image: https://example.test/i.svg \"T\"):C>")]
+    [InlineData("[see ![b](i.svg) here](https://example.test/a) x", "Image: <see b here:→https://example.test/a>< (image: i.svg):C> x")]
+    [InlineData("[![](https://example.test/i.svg)](https://example.test/a)", "Image: <https://example.test/a:→https://example.test/a>< (image: https://example.test/i.svg):C>")]
+    [InlineData("[![b](https://example.test/i.svg)![c](https://example.test/j.svg)](https://example.test/a)", "Image: <bc:→https://example.test/a>< (image: https://example.test/i.svg) (image: https://example.test/j.svg):C>")]
+    [InlineData("[![b](https://example.test/i.svg)](javascript:x)", "Image: b (javascript:x)< (image: https://example.test/i.svg):C>")]
     public void An_image_is_its_text_and_address(string text, string spans) => ReplyText.Spans(text).ShouldBe(spans);
 
     /// <summary>Feature 0047, G-S1 and DQ-368: what Core puts beside the reply's own words is drawn quieter than they are.</summary>
     [Theory]
-    [InlineData("![a cat](https://example.test/a)", "Image: ")]
+    [InlineData("![a cat](https://example.test/a)", "Image: | (https://example.test/a)")]
     [InlineData("![](https://example.test/a)", "Image: ")]
     [InlineData("![a cat](cat.png)", "Image: | (cat.png)")]
     [InlineData("![](cat.png)", "Image: ")]
     [InlineData("[t](javascript:x \"T\")", " (javascript:x \"T\")")]
     [InlineData("[t](https://example.test/a \"T\")", "")]
     [InlineData("[](javascript:x)", "")]
-    [InlineData("[![b](https://example.test/i.svg)](https://example.test/a)", "")]
-    [InlineData("[![b](i.svg)](https://example.test/a)", "")]
+    [InlineData("[![b](https://example.test/i.svg)](https://example.test/a)", "Image: | (image: https://example.test/i.svg)")]
+    [InlineData("[![b](i.svg)](https://example.test/a)", "Image: | (image: i.svg)")]
     public void The_words_beside_the_replys_own_are_quiet(string text, string quiet) => QuietIn(text).ShouldBe(quiet);
 
     /// <summary>G-S2: an agent can write the word itself. That says nothing of what follows it, and is drawn as the text it is.</summary>

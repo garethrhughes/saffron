@@ -109,8 +109,8 @@ public static partial class Fixtures
         CodeBlock([], "ts", "const models = await provider.models();"),
         new TextBlock(TextBlockKind.Rule, [T("---")]),
 
-        // As Core gives an image: its address stays, in the link with its words, though the sheet leaves it out (ADR 0084, point 4).
-        Text([], new TextSpan("Image: ", SpanStyle.Quiet), Link("The flow, before and after (https://docs.example.org/flow.png)", "https://docs.example.org/flow.png", NotesHost)),
+        // As Core gives an image: its address after its link (DQ-515; ADR 0084, point 4), though the sheet leaves it out.
+        Text([], new TextSpan("Image: ", SpanStyle.Quiet), Link("The flow, before and after", "https://docs.example.org/flow.png", NotesHost), new TextSpan(" (https://docs.example.org/flow.png)", SpanStyle.Quiet | SpanStyle.Code)),
         Text([], T("The old notes"), new TextSpan(" (http://user@old.example.org/notes)", SpanStyle.Quiet), T(" can't be opened.")),
         Text([], T("The same on another site's name: "), new TextSpan(SheetWarnedLink, SpanStyle.None, new TextLink("https://docs.example.org/notes/adapters?ref=thread&from=github.com", NotesHost) { IsEncrypted = true, OtherHost = "github.com" }), T(".")),
         Table([ColumnAlignment.None, ColumnAlignment.None], ["File", "Risk"], [[T("session.ts"), T("low")], [T("registry.ts"), T("none")]]),

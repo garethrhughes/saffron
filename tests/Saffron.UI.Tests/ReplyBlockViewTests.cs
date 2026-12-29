@@ -54,16 +54,30 @@ public sealed class ReplyBlockViewTests : IDisposable
             .ShouldBe([("Image: ", true, TextDecorations.None), ("plan", false, TextDecorations.None), (" (https://example.test/a)", true, TextDecorations.None), (" x", false, TextDecorations.None)]);
     }
 
-    /// <summary>An image's text ends with its address already (AC-3): where links can't be opened it isn't there twice.</summary>
+    private static readonly TextSpan Address = new(" (https://example.test/a)", SpanStyle.Quiet | SpanStyle.Code);
+
+    /// <summary>An image's address is after it already (AC-3): where links can't be opened it isn't there twice.</summary>
     [Fact]
     public void An_images_address_is_there_once()
     {
         TextLink image = Link with { Title = null };
 
-        TextOf(TextIn(Shown(new TextBlock(TextBlockKind.Paragraph, [new TextSpan("Image: ", SpanStyle.Quiet), new TextSpan("a cat (https://example.test/a)", Link: image)]))))
-            .ShouldBe("Image: a cat (https://example.test/a)");
-        TextOf(TextIn(Shown(new TextBlock(TextBlockKind.Paragraph, [new TextSpan("Image: ", SpanStyle.Quiet), new TextSpan("a cat (https://example.test/a)", Link: Link)]))))
-            .ShouldBe("Image: a cat (https://example.test/a) (\"T\")", "its title is still told");
+        TextOf(TextIn(Shown(new TextBlock(TextBlockKind.Paragraph, [new TextSpan("Image: ", SpanStyle.Quiet), new TextSpan("a cat", Link: image), Address, new TextSpan(" x")]))))
+            .ShouldBe("Image: a cat (https://example.test/a) x");
+        TextOf(TextIn(Shown(new TextBlock(TextBlockKind.Paragraph, [new TextSpan("Image: ", SpanStyle.Quiet), new TextSpan("a cat", Link: Link), Address]))))
+            .ShouldBe("Image: a cat (\"T\") (https://example.test/a)", "its title is still told");
+    }
+
+    /// <summary>DQ-515: in Geist Mono 12, quieter, and no link: only the words are underlined.</summary>
+    [Fact]
+    public void An_images_address_is_quiet_literal_text_after_its_link()
+    {
+        ReplyBlockView view = Shown(new TextBlock(TextBlockKind.Paragraph, [new TextSpan("Image: ", SpanStyle.Quiet), new TextSpan("plan", Link: Link), Address]));
+        view.Resources = new ResourceDictionary { ["Color.TextSecondary"] = Colors.Olive };
+
+        Span address = TextIn(view).FormattedText!.Spans[^1];
+        (address.Text, address.FontFamily, address.FontSize, address.TextColor, address.TextDecorations).ShouldBe((Address.Text, Fonts.GeistMono400, 12, Colors.Olive, TextDecorations.None));
+        ReplyText.LinksIn([new TextSpan("plan", Link: Link), Address]).Single().Text.ShouldBe("plan");
     }
 
     /// <summary>DQ-361, DQ-364, DQ-366: border-color can hardly be seen in flexoki; the lines between a table's rows keep it.</summary>

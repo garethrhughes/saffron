@@ -1113,6 +1113,9 @@ public static class Metrics
         public const double BubblePaddingVertical = 10;
         public const double BubblePaddingHorizontal = 14;
         public const double InlineCodeSize = 12.5;
+
+        /// <summary>An image's address after its link (RunAnswers, DQ-515).</summary>
+        public const double ImageAddressSize = 12;
         public const double ErrorGap = 8;
 
         /// <summary>A row not yet measured is assumed this tall: a paragraph of two or three lines.</summary>
@@ -1431,6 +1434,9 @@ public static class Metrics
     {
         /// <summary>Between why the card is the user's, the model's words and what it refused (feature 0046; no frame, DQ-530).</summary>
         public const double AnswerGap = 4;
+
+        /// <summary>Between where a network card's command starts and the note on the last commit, in the line under it (RunAnswers, DQ-513).</summary>
+        public const double UnderCommandGap = 14;
 
         /// <summary>A connection's card (ConnectionsUse): "Tool" and its name, 10 apart; its input's box.</summary>
         public const double ToolGap = 10;

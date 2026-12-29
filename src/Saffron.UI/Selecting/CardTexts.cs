@@ -68,12 +68,13 @@ internal static class CardTexts
     public const int Source = 21;
     public const int Command = 22;
     public const int StartFolder = 23;
-    public const int Lead = 24;
-    public const int Reason = 25;
-    public const int ReachesLead = 26;
+    public const int CommitNote = 24;
+    public const int Lead = 25;
+    public const int Reason = 26;
+    public const int ReachesLead = 27;
 
     /// <summary>The first of what the network reaches, and the first place after them.</summary>
-    public const int Reaches = 27;
+    public const int Reaches = 28;
     public const int ReachesEnd = 41;
     public const int Rule = 42;
     public const int Allowance = 43;
@@ -125,6 +126,7 @@ internal static class CardTexts
             }
 
             parts.AddFromOutside(StartFolder, row.StartFolderLine)
+                .Add(CommitNote, row.CommitNote)
                 .Add(Lead, row.Lead)
                 .AddFromOutside(Reason, row.Body)
                 .Add(ReachesLead, row.ReachesLead);

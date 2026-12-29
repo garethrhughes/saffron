@@ -722,6 +722,9 @@ public static class RunSentences
     /// <summary>Feature 0031, round 2 (infosec L-4; PLACEHOLDER, a designer question): the card's line naming where a command starts.</summary>
     public static string StartsIn(string folder) => "Starts in " + folder;
 
+    /// <summary>The network card's, before the folder in Geist Mono (DQ-513; RunAnswers): "In web/".</summary>
+    public const string In = "In ";
+
     /// <summary>Feature 0031, AC-6: the thread's allowances in one line, "Allowed for this thread: Reading · Builds and tests".</summary>
     public static string AllowanceSummary(IReadOnlyList<ThreadAllowance> allowances, IReadOnlyList<ConnectionAllowance> tools)
     {
