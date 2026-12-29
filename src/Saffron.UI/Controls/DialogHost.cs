@@ -717,9 +717,8 @@ public sealed class DialogHost : ContentView
         {
             Border area = Scrolled(
                 () => Literal(link.Address, TextStyles.OutsideText, "Color.TitleInk"), string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{link.Address.Length:N0} characters"), Metrics.LinkDialog.AddressMost, Metrics.LinkDialog.AddressPadding);
-            // No edge (DQ-370). A thickness of 0 alone still draws one of 1 on GTK.
-            area.RemoveDynamicResource(Border.StrokeProperty);
-            (area.Stroke, area.StrokeThickness) = (null, 0);
+            // DQ-519: term-bg alone can hardly be told from the dialog in two of the themes.
+            area.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
             return area;
         });
         address.Add(_addressCount);

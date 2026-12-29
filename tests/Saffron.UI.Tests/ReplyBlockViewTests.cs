@@ -580,11 +580,31 @@ public sealed class ReplyBlockViewTests : IDisposable
         KeyboardStop.Offer(Right).ShouldBeFalse();
     }
 
-    /// <summary>Feature 0047, DQ-367 and G-S17: over the table at its top right, saying nothing of what was copied, and moving nothing.</summary>
+    /// <summary>DQ-518: beside a table narrower than its row, 8 from the table's own edge, so that it never covers a header's word.</summary>
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void Copied_stands_beside_a_table_that_leaves_it_room(double lacks, bool isBeside)
+    {
+        AgentBlockRow row = new(2, 0, Table()) { IsCopied = true };
+        ReplyBlockView view = Show(new ReplyBlockView(TextBlockKind.Table), row);
+        CopiedMark mark = view.OfType<CopiedMark>().Single();
+        ReplyTableFrame frame = view.OfType<ReplyTableFrame>().Single();
+        double around = view.Width - frame.Frame.Width;
+        double table = row.TableLayout!.Width;
+
+        LayOut(view, table + 8 + mark.Frame.Width - lacks + around);
+
+        row.TableLayout.Width.ShouldBe(table, "as wide as its words");
+        mark.Frame.X.ShouldBe(isBeside ? frame.Frame.X + table + 8 : frame.Frame.Right - 8 - mark.Frame.Width, 0.001);
+        mark.Frame.Y.ShouldBe(frame.Frame.Y + 7);
+    }
+
+    /// <summary>Feature 0047, DQ-367 and G-S17: over the table at its top right where the table leaves no room, saying nothing of what was copied, and moving nothing.</summary>
     [Fact]
     public void Copied_lies_over_the_tables_corner_while_its_row_says_so()
     {
-        AgentBlockRow row = new(2, 0, Table());
+        AgentBlockRow row = new(2, 0, WideTable());
         ReplyBlockView view = Show(new ReplyBlockView(TextBlockKind.Table), row);
         double height = view.Frame.Height;
         view.OfType<CopiedMark>().ShouldBeEmpty("most tables are never copied");

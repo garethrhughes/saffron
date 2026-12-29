@@ -233,6 +233,8 @@ internal static class LaidOut
             {
                 // Of each part, what is on its first line.
                 int fits = (int)Math.Max(1, boxes.Width / CharacterWidth);
+                boxes.Lasts = [.. boxes.Parts.Select(part => (part, last: part.Start + part.Length - 1)).Select(end => new TextPartBox(
+                    Math.Max(end.part.Start, end.last / fits * fits) % fits * CharacterWidth, end.last / fits * LineHeight, (end.last - Math.Max(end.part.Start, end.last / fits * fits) + 1) * CharacterWidth, LineHeight))];
                 boxes.Boxes = [.. boxes.Parts.Select(part => new TextPartBox(part.Start % fits * CharacterWidth, part.Start / fits * LineHeight, Math.Min(part.Length, fits - (part.Start % fits)) * CharacterWidth, LineHeight))];
             }
 

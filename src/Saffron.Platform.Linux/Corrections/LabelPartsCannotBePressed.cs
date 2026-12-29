@@ -40,8 +40,8 @@ public static partial class LabelPartsCannotBePressed
             : -1;
     }
 
-    /// <summary>Where each of <paramref name="parts"/> is drawn in <paramref name="layout"/>, wrapped at <paramref name="width"/>: of one that wraps, what is on its first line.</summary>
-    internal static TextPartBox[] Boxes(Pango.Layout layout, double width, IReadOnlyList<TextPart> parts)
+    /// <summary>Where each of <paramref name="parts"/> is drawn in <paramref name="layout"/>, wrapped at <paramref name="width"/>: of one that wraps, what is on its first line, and what is on its last.</summary>
+    internal static (TextPartBox[] Firsts, TextPartBox[] Lasts) Boxes(Pango.Layout layout, double width, IReadOnlyList<TextPart> parts)
     {
         using (layout)
         {
@@ -49,6 +49,7 @@ public static partial class LabelPartsCannotBePressed
             string text = layout.GetText();
             (int First, int End)[] bytes = [.. parts.Select(part => Bytes(text, part))];
             TextPartBox?[] boxes = new TextPartBox?[parts.Count];
+            TextPartBox[] lasts = new TextPartBox[parts.Count];
             nint lines = pango_layout_get_iter(layout.Handle.DangerousGetHandle());
             try
             {
@@ -59,9 +60,10 @@ public static partial class LabelPartsCannotBePressed
                     int to = from + pango_layout_line_get_length(line);
                     for (int part = 0; part < bytes.Length; part++)
                     {
-                        if (boxes[part] is null && from < bytes[part].End && to > bytes[part].First)
+                        if (from < bytes[part].End && to > bytes[part].First)
                         {
-                            boxes[part] = BoxOn(lines, line, Math.Max(from, bytes[part].First), Math.Min(to, bytes[part].End));
+                            lasts[part] = BoxOn(lines, line, Math.Max(from, bytes[part].First), Math.Min(to, bytes[part].End));
+                            boxes[part] ??= lasts[part];
                         }
                     }
                 }
@@ -72,7 +74,7 @@ public static partial class LabelPartsCannotBePressed
                 pango_layout_iter_free(lines);
             }
 
-            return [.. boxes.Select(box => box ?? default)];
+            return ([.. boxes.Select(box => box ?? default)], lasts);
         }
     }
 

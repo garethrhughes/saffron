@@ -1173,7 +1173,8 @@ public static class Metrics
         /// <summary>How far Left and Right scroll it.</summary>
         public const double SidewaysStep = 60;
 
-        /// <summary>"Copied" over its top right (ReplyMarkdown, DQ-367).</summary>
+        /// <summary>"Copied" 8 right of the table (DQ-518), or over its top right where there is no room (ReplyMarkdown, DQ-367).</summary>
+        public const double CopiedGap = 8;
         public const double CopiedRight = 8;
         public const double CopiedTop = 7;
         public const double CopiedRadius = 6;

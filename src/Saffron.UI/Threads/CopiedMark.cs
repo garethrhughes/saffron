@@ -7,7 +7,7 @@ using Saffron.UI.Design;
 namespace Saffron.UI.Threads;
 
 /// <summary>
-/// "Copied", over the top right of a table for a moment after Ctrl+C on it (feature 0047, DQ-367). It never says what was copied (G-S17), and takes no press. A screen
+/// "Copied", beside a table, or over the top right of one as wide as its row, for a moment after Ctrl+C on it (feature 0047, DQ-367, DQ-518). It never says what was copied (G-S17), and takes no press. A screen
 /// reader hears of the copy from the thread, as of every other (<c>ThreadSelection.Announced</c>), so this isn't said again.
 /// </summary>
 internal sealed class CopiedMark : Border
