@@ -352,6 +352,33 @@ public sealed class LongViewDrawnTests : IDisposable
         Of(() => Panel.Sections[0].IsFolded).ShouldBeTrue();
     }
 
+    /// <summary>"Show it" in a narrow window closes the panel, which would lie on the card: opened again, it is where it was, with what was folded.</summary>
+    [Fact]
+    public async Task The_place_and_the_folds_are_the_same_after_show_it_and_back()
+    {
+        Lists(10);
+        await OpensAsync();
+        Do(() => _view.Arrange(whole: true, narrow: true, hasRequest: true));
+        ShownPlace window = new(_harness, _view, () => _view.TextSurface, 904, 596);
+        window.Settle();
+        Do(() => Panel.Sections[0].ToggleCommand.Execute(null));
+        await ReadAsync(window);
+        Scrolls(1500);
+        await ReadAsync(window);
+        (string Text, double Over) before = Top();
+
+        Do(() => _view.Arrange(whole: false, narrow: true, hasRequest: true));
+        Do(() => _view.IsVisible = false);
+        await _harness.Ui.Until(() => !Panel.Sections.Any(section => section.State == DiffFileState.Reading));
+        Do(() => _view.IsVisible = true);
+        Do(() => _view.Arrange(whole: true, narrow: true, hasRequest: false));
+        window.Settle();
+        await ReadAsync(window);
+
+        Top().ShouldBe(before);
+        Of(() => Panel.Sections.Select(section => section.IsFolded).ToArray()).ShouldBe([true, .. Enumerable.Repeat(false, 9)]);
+    }
+
     /// <summary>How far from the left the lines in view begin: a line made for the panel is not one of the whole window's.</summary>
     private double[] Sides() => Of(() => ((IVisualTreeElement)_diff).GetVisualTreeDescendants().OfType<SelectableLabel>()
         .Where(label => label is { Parent: Grid { Parent: View { IsVisible: true, BindingContext: DiffLineRow { Kind: DiffRowKind.Added } } } }).Select(label => label.Margin.Left).Distinct().ToArray());

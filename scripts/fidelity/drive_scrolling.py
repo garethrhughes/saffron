@@ -206,23 +206,24 @@ def look():
 
 def read_through(how, move, last):
     """From the first line to the last by one kind of step: every line of every file that isn't folded was in view, in its order, and every header said its state."""
-    lines, says, said, wrong, tops, still = set(), {}, set(), [], [], 0
-    for _ in range(400):
+    lines, says, said, wrong, tops, before = set(), {}, set(), [], [], None
+    for _ in range(600):
         # What is near is read as the view comes: a file that isn't there yet says so, and is there a moment later.
-        wait_for(lambda: not any("being read" in words or "not read yet" in words for _, words, _ in headers()), 4)
-        shown, found, words, is_named, first = look()
+        end = time.time() + 6
+        while True:
+            shown, found, words, is_named, first = look()
+            if time.time() > end or not any("being read" in says_now or "not read yet" in says_now for _, says_now, _ in found):
+                break
+        if (shown, tuple(found)) == before:
+            break
+        before = (shown, tuple(found))
         if not is_named:
             wrong.append((first, found))
-        before = (shown, tuple(found))
         lines |= shown
         said |= words
         says.update({number: state for number, state, _ in found})
         tops.append(found[0][0] if found else None)
         move()
-        now = look()
-        still = still + 1 if (now[0], tuple(now[1])) == before else 0
-        if still:
-            break
     expected = {(number, line) for number in range(1, last + 1) if number not in FOLDED and number not in SAID for line in range(1, lines_of(number) + 1)}
     check(f"{how}: every line of the {last} files is read, from the first to the last", expected <= lines, sorted(expected - lines)[:10])
     check(f"{how}: every file has its header", sorted(says) == list(range(1, last + 1)), sorted(set(range(1, last + 1)) - set(says)))
