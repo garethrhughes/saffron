@@ -31,6 +31,12 @@ public static partial class Fixtures
     /// <summary>The ChangesPanel frame's panel (DELTA-2026-12-07): an R row, a later hunk, hidden characters, a long line, the notes.</summary>
     public const string ChangesPanelFrame = "changes-panel";
 
+    /// <summary>The changes in the whole window with a request waiting (frame ChangesWindow; feature 0050, AC-6 and AC-6a).</summary>
+    public const string ChangesWindow = "changes-window";
+
+    /// <summary>The same, and the request goes, as one that something else answered, once the keyboard is on Show it.</summary>
+    public const string ChangesRequestGoes = "changes-request-goes";
+
     /// <summary>The line bound of section 8.3: what the cut fixture shows and the long one holds.</summary>
     public const int MostDiffLines = 20000;
 
@@ -118,6 +124,77 @@ public static partial class Fixtures
             new DiffLine(DiffLineKind.Removed, "}", OldNumber: 2),
         ]);
         return world;
+    }
+
+    // ChangesWindow: the whole thread's four files, a commit offered, and a command that waits.
+    private static FakeWorld WholeWindow(TimeProvider? time)
+    {
+        FakeWorld world = WithChanges(time);
+        SetWindowFiles(world);
+        world.Commits.Set(DoneState(DoneFiles, WsDoneReview(time)));
+        world.Threads.Publish(MainThread, new ApprovalChanged(new ApprovalCard(
+            RequestSeq: 900, CallSeq: 899, "run", ToolKind.Command, "npm install --save-dev msw", "It adds a dev dependency so the contract tests can fake a provider that stalls.",
+            EveryCommandAsks, ApprovalOfferKind.Exact, OfferLabel: null, MoreWaiting: 0)));
+        world.Threads.Publish(MainThread, new HeaderChanged(MainHeader(ThreadState.NeedsYou) with
+        {
+            Reason = ThreadStateReason.Approval,
+            Location = new ThreadLocation(ThreadLocationKind.Project, ProjectSaffron, WorkspaceKind.Worktree, WorktreeBranch, MainBase, SaffronPath),
+        }));
+        return world;
+    }
+
+    // The four files under each other as the frame has them, letter for letter (feature 0050, AC-13).
+    private static void SetWindowFiles(FakeWorld world)
+    {
+        const string modelsPath = "src/providers/anthropic-models.ts";
+        ChangedFile[] files =
+        [
+            new(FileId(0), ChangeKind.Modified, SessionPath),
+            new(FileId(1), ChangeKind.Modified, ProviderPath),
+            new(FileId(2), ChangeKind.Added, CancelTestPath),
+            new(FileId(3), ChangeKind.Deleted, modelsPath),
+        ];
+        foreach (ChangesScope scope in Enum.GetValues<ChangesScope>())
+        {
+            world.Changes.Set(MainThread, FakeChangesService.Listing(scope, files) with { ThreadIsWorking = true, Round = 1 });
+        }
+
+        world.Changes.SetFile(TextHeader(0, SessionPath, ChangeKind.Modified, 412, 518),
+        [
+            new DiffLine(DiffLineKind.Hunk, "@@ -1,2 +1,2 @@", 1, 1),
+            new DiffLine(DiffLineKind.Context, "import { Session } from './types'", 1, 1),
+            new DiffLine(DiffLineKind.Removed, "import { MODELS } from './anthropic-models'", OldNumber: 2),
+            new DiffLine(DiffLineKind.Added, "import type { Provider } from '../providers/provider'", NewNumber: 2),
+            new DiffLine(DiffLineKind.Hunk, "@@ -210,5 +214,9 @@", 210, 214),
+            new DiffLine(DiffLineKind.Context, "export async function start(", 210, 214),
+            new DiffLine(DiffLineKind.Context, "  session: Session,", 211, 215),
+            new DiffLine(DiffLineKind.Added, "  provider: Provider,", NewNumber: 216),
+            new DiffLine(DiffLineKind.Context, ") {", 212, 217),
+            new DiffLine(DiffLineKind.Removed, "  const model = MODELS[session.model] ?? fallbackModelFor(session.provider, session.region, options)", OldNumber: 213),
+            new DiffLine(DiffLineKind.Added, "  const models = await provider.models()", NewNumber: 218),
+            new DiffLine(DiffLineKind.Added, "  const model = models.find(", NewNumber: 219),
+            new DiffLine(DiffLineKind.Added, "    (m) => m.id === session.model,", NewNumber: 220),
+            new DiffLine(DiffLineKind.Added, "  )", NewNumber: 221),
+            new DiffLine(DiffLineKind.Context, "  if (!model) throw new UnknownModel()", 214, 222),
+        ]);
+        world.Changes.SetFile(TextHeader(1, ProviderPath, ChangeKind.Modified, 96, 141),
+        [
+            new DiffLine(DiffLineKind.Hunk, "@@ -1,3 +1,5 @@", 1, 1),
+            new DiffLine(DiffLineKind.Context, "export interface Provider {", 1, 1),
+            new DiffLine(DiffLineKind.Context, "  readonly id: string", 2, 2),
+            new DiffLine(DiffLineKind.Added, "  models(): Promise<Model[]>", NewNumber: 3),
+            new DiffLine(DiffLineKind.Added, "  stream(request: Request, signal: AbortSignal): AsyncIterable<Part>", NewNumber: 4),
+            new DiffLine(DiffLineKind.Context, "}", 3, 5),
+        ]);
+        string[] test =
+        [
+            "import { contract } from './contract'", string.Empty, "contract('cancel ends the stream', async (provider) => {", "  const stop = new AbortController()",
+            "  const parts = provider.stream(request, stop.signal)", "  await parts.next()", "  stop.abort()", "})",
+        ];
+        world.Changes.SetFile(TextHeader(2, CancelTestPath, ChangeKind.Added, null, 260),
+            [new DiffLine(DiffLineKind.Hunk, "@@ -0,0 +1,8 @@", 0, 1), .. test.Select(static (line, index) => new DiffLine(DiffLineKind.Added, line, NewNumber: index + 1))]);
+        world.Changes.SetFile(TextHeader(3, modelsPath, ChangeKind.Deleted, 2048, null),
+            [new DiffLine(DiffLineKind.Hunk, "@@ -1,88 +0,0 @@", 1, 0), .. Enumerable.Range(1, 88).Select(static number => new DiffLine(DiffLineKind.Removed, string.Create(CultureInfo.InvariantCulture, $"  model{number}: {{}},"), OldNumber: number))]);
     }
 
     // No frame (DQ-67): a Scratchpad thread has no repository.

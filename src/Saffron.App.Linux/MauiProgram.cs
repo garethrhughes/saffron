@@ -142,7 +142,8 @@ public static partial class MauiProgram
         IsRead: KeyboardStop.GetIsRead,
         ReadFocusChanged: static (part, focused) => KeyboardStop.SetFocused((View)part, focused),
         PressBegan: PressStart.GetBegan,
-        PressBeganProperty: PressStart.BeganProperty.PropertyName);
+        PressBeganProperty: PressStart.BeganProperty.PropertyName,
+        WheelMoves: WheelOver.GetList);
 
     /// <summary>The colours the UI declares for an editor's front matter (AgentsMarkdown), in the platform's terms; null when not coloured.</summary>
     // Not coloured until both colours are known, so a missing one never draws text invisible (infosec L-3, 2026-12-07).

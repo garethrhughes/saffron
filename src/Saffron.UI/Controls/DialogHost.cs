@@ -28,9 +28,17 @@ public sealed class DialogHost : ContentView
     private readonly List<FindingRow> _findings = [];
     private CheckRow? _check;
     private Entry? _field;
+    // The file that shows, as its source and drawn as a reply is (feature 0050, AC-11): each list is made when it is first shown, and the one that shows is _fileList.
     private VirtualList? _fileList;
+    private VirtualList? _fileSource;
+    private VirtualList? _fileFormatted;
+    private DialogFile? _file;
+    private FileSwitch? _fileSwitch;
+    private Grid? _fileGround;
+    private Label? _fileWhy;
     private View? _address;
     private Label? _addressCount;
+    private Label? _titleCut;
     private double _addressMost;
     private double _addressLeast;
 
@@ -140,6 +148,9 @@ public sealed class DialogHost : ContentView
     /// <summary>The design id of the file view's text box, the list of its lines.</summary>
     public const string FileTextId = "div:file text";
 
+    /// <summary>The design id of the same file, drawn as a reply is.</summary>
+    public const string FileFormattedId = "div:file formatted";
+
     /// <summary>What a long address scrolls in, while a link shows; for a test and the fidelity hooks.</summary>
     public ScrollView? AddressArea { get; private set; }
 
@@ -167,6 +178,7 @@ public sealed class DialogHost : ContentView
             before.KeysAsked -= TakeKeys;
             before.HasMenu = null;
             before.FocusAsked = null;
+            before.StepInText = null;
             before.MovedByKey = null;
         }
 
@@ -177,6 +189,7 @@ public sealed class DialogHost : ContentView
             after.KeysAsked += TakeKeys;
             after.HasMenu = () => _menu.IsOpen;
             after.FocusAsked = SayWhatHasTheKeyboard;
+            after.StepInText = StepInText;
             after.MovedByKey = static () => KeyboardFocus.KeepShownInPlatform?.Invoke(true);
         }
 
@@ -201,6 +214,7 @@ public sealed class DialogHost : ContentView
         else if (args.PropertyName == nameof(DialogPresenter.IsChecked))
         {
             ShowCheck();
+            ShowFile();
         }
     }
 
@@ -227,7 +241,7 @@ public sealed class DialogHost : ContentView
                 _findings.Clear();
                 _check = null;
                 DropField();
-                _fileList = null;
+                DropFile();
                 _text = null;
                 DropAddress();
                 if (!wasTheShells)
@@ -485,14 +499,14 @@ public sealed class DialogHost : ContentView
         _findings.Clear();
         _check = null;
         DropField();
-        _fileList = null;
+        DropFile();
         _text = null;
         DropAddress();
         _box.WidthRequest = request.Width switch
         {
             DialogWidth.Wide => Metrics.Dialog.WideWidth,
             DialogWidth.Import => Metrics.ImportDialog.Width,
-            DialogWidth.File => Metrics.FileView.Width,
+            DialogWidth.File => Width > 0 ? Metrics.FileView.WidthIn(Width) : Metrics.FileView.LeastWidth,
             DialogWidth.Link => Metrics.LinkDialog.Width,
             DialogWidth.Medium => Metrics.Dialog.MediumWidth,
             DialogWidth.Review => Metrics.Dialog.ReviewWidth,
@@ -590,7 +604,7 @@ public sealed class DialogHost : ContentView
             ShowOpenFindings();
         }
 
-        if (request.Check is { } check)
+        if (request is { Check: { } check, File: null })
         {
             _check = CheckFor(check);
             _parts.Add(_check.Button);
@@ -715,6 +729,11 @@ public sealed class DialogHost : ContentView
         if (link.Title is { } title)
         {
             _parts.Add(BesideOneLine("Title", title));
+            if (link.WhenTitleIsCut is { } cut)
+            {
+                _titleCut = Captioned(new Label { Text = cut });
+                _parts.Add(_titleCut);
+            }
         }
     }
 
@@ -904,12 +923,13 @@ public sealed class DialogHost : ContentView
             }
         }
 
-        if (Presenter?.Current?.Link is not null)
+        if (Presenter?.Current?.Link is { } link)
         {
             // The longest hosts with all there is to warn of are higher than the smallest window: the parts stand closer, and then the dialog is wider. No word goes.
             foreach ((double width, double gap, double least) in Metrics.LinkDialog.Fits)
             {
                 (_box.WidthRequest, _parts.Spacing, _addressLeast) = (width, gap, least);
+                SayTitleIsCut(link, width - frame);
                 if (RoomAt(width - frame) >= least)
                 {
                     break;
@@ -927,6 +947,15 @@ public sealed class DialogHost : ContentView
             - _parts.Children.Sum(part => HeightOf(part, width)) - (_parts.Spacing * (_parts.Count - 1));
 
         static double HeightOf(IView part, double width) => Math.Ceiling(part.Measure(width, double.PositiveInfinity).Height);
+    }
+
+    private void SayTitleIsCut(DialogLink link, double inner)
+    {
+        if (_titleCut is { } words && link.Title is { } title)
+        {
+            double room = inner - Metrics.LinkDialog.CaptionWidth - Metrics.LinkDialog.CaptionColumnGap;
+            words.IsVisible = link.IsTitleCut || DrawnLetters.CutEnd(title, room, TextStyles.SizeOf(TextStyles.BodyLoose)) != title;
+        }
     }
 
     /// <summary>The design id of the area a text to read stands in.</summary>
@@ -973,6 +1002,7 @@ public sealed class DialogHost : ContentView
     {
         _address = null;
         _addressCount = null;
+        _titleCut = null;
         _addressLeast = Metrics.LinkDialog.TextLeast;
         AddressArea = null;
     }
@@ -1020,7 +1050,7 @@ public sealed class DialogHost : ContentView
         {
             Padding = Metrics.FileView.HeaderPadding,
             ColumnSpacing = Metrics.FileView.HeaderGap,
-            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto)],
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto)],
         };
         header.Add(title, 0, 0);
         header.Add(mark, 1, 0);
@@ -1028,16 +1058,87 @@ public sealed class DialogHost : ContentView
         {
             ContentButton close = CloseFor(request.Buttons[0].Text);
             _buttons.Add(close);
-            header.Add(close, 2, 0);
+            header.Add(close, 3, 0);
+        }
+
+        if (request.Check is not null || file.WhyNotFormatted is not null)
+        {
+            _fileSwitch = new FileSwitch(request.Check is null ? null : ChooseForm);
+            header.Add(_fileSwitch, 2, 0);
         }
 
         BoxView rule = new() { HeightRequest = Metrics.FileView.Rule, InputTransparent = true };
         rule.SetDynamicResource(BoxView.ColorProperty, "Color.BorderColor");
 
-        // One row per line in a virtual list (M-3), so only the lines in view have views. Its height is set, never left to
-        // the stack: the content's height, at most 80% of the window less the header (the review's blocker: on GTK a
-        // scroll view in a vertical stack was given one line).
-        _fileList = new VirtualList
+        // The colour is on what the lists stand in, never on a list: GTK would paint it over the text's first and last 40 px wherever there is more.
+        _file = file;
+        _fileGround = [];
+        _parts.Add(header);
+        if (file.WhyNotFormatted is { } why)
+        {
+            _fileWhy = Quiet(why, TextStyles.CaptionWrap, DialogWords.Under);
+            _fileWhy.Margin = Metrics.FileView.WhyMargin;
+            _parts.Add(_fileWhy);
+        }
+
+        _parts.Add(rule);
+        _parts.Add(_fileGround);
+        ShowFile();
+    }
+
+    private void ChooseForm(bool isFormatted)
+    {
+        // The word that was pressed took the keyboard: the switch is one stop.
+        if (_fileSwitch is { } group)
+        {
+            KeyboardStop.Focus(group);
+        }
+
+        Presenter?.CheckFocusMoved();
+        Presenter?.TurnCheck(isFormatted);
+    }
+
+    // The form that is chosen: the other keeps its place while it is hidden.
+    private void ShowFile()
+    {
+        if (_file is not { } file || _fileGround is not { } ground)
+        {
+            return;
+        }
+
+        bool isFormatted = file.Blocks.Count > 0 && Presenter?.IsChecked == true;
+        VirtualList list = isFormatted ? _fileFormatted ??= Placed(FormattedList(file), file.Place.Formatted) : _fileSource ??= Placed(SourceList(file), file.Place.Source);
+        _fileSwitch?.Show(isFormatted);
+        if (ReferenceEquals(list, _fileList))
+        {
+            return;
+        }
+
+        bool isTurned = _fileList is not null;
+        _fileList?.IsVisible = false;
+        _fileList = list;
+        list.IsVisible = true;
+        if (list.Parent is null)
+        {
+            ground.Add(list);
+        }
+
+        // Drawn, it is on what a reply is on: code in it has the ground of its own.
+        ground.SetDynamicResource(BackgroundColorProperty, isFormatted ? "Color.Surface" : "Color.TermBg");
+        FitFileText();
+        if (isTurned)
+        {
+            LeaveText();
+            FollowText();
+        }
+    }
+
+    // One row per line in a virtual list (M-3), so only the lines in view have views. Its height is set, never left to
+    // the stack: the content's height, at most 80% of the window less the header (the review's blocker: on GTK a
+    // scroll view in a vertical stack was given one line).
+    private static VirtualList SourceList(DialogFile file)
+    {
+        VirtualList list = new()
         {
             RowTemplate = FileLineRowTemplate.Instance,
             RowEstimate = Metrics.FileView.LineEstimate,
@@ -1046,25 +1147,120 @@ public sealed class DialogHost : ContentView
             FollowsTail = false,
             Source = FileLineRow.RowsOf(file.Lines),
         };
-        DesignId.SetId(_fileList, FileTextId);
-        // The colour is on what the list stands in, never on the list: GTK would paint it over the text's first and last 40 px wherever there is more.
-        Grid ground = new() { Children = { _fileList } };
-        ground.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
-        _fileList.RowMeasured += _ => FitFileText();
-
-        _parts.Add(header);
-        _parts.Add(rule);
-        _parts.Add(ground);
-        FitFileText();
+        DesignId.SetId(list, FileTextId);
+        return list;
     }
 
-    // DQ-193: the box is at most 80% of the window high; the text scrolls inside it.
+    // The replies' own rows and views: nothing in them is Saffron's look (feature 0041, AC-9a).
+    private static VirtualList FormattedList(DialogFile file)
+    {
+        VirtualRows<Threads.AgentBlockRow> rows = new();
+        rows.Reset(Threads.AgentBlockRow.Of(file.Blocks, file.OpenLink));
+        VirtualList list = new()
+        {
+            RowTemplate = Threads.TranscriptRowTemplate.Instance,
+            MostRowWidth = Metrics.FileView.FormattedRowWidth,
+            TopInset = Metrics.Transcript.PaddingTop,
+            BottomInset = Metrics.FileView.FormattedBottom - Metrics.Transcript.RowGap,
+            FollowsTail = false,
+            Source = rows,
+        };
+        DesignId.SetId(list, FileFormattedId);
+        return list;
+    }
+
+    // Shown again as it was left: once it has a height, and after that layout, before which GTK's scroll view goes nowhere.
+    private VirtualList Placed(VirtualList list, (int Row, double Over) place)
+    {
+        list.RowMeasured += _ => FitFileText();
+        if (place != default)
+        {
+            list.SizeChanged += OnSized;
+        }
+
+        return list;
+
+        void OnSized(object? sender, EventArgs args)
+        {
+            if (list.Height > 0 && list.Source is { } rows)
+            {
+                list.SizeChanged -= OnSized;
+                Dispatcher.DispatchDelayed(TimeSpan.Zero, () => list.ShowFrom(rows.RowAt(Math.Min(place.Row, rows.Count - 1)), place.Over));
+            }
+        }
+    }
+
+    private void DropFile()
+    {
+        if (_file is { } file)
+        {
+            file.Place.Formatted = PlaceOf(_fileFormatted) ?? file.Place.Formatted;
+            file.Place.Source = PlaceOf(_fileSource) ?? file.Place.Source;
+        }
+
+        (_file, _fileGround, _fileSwitch, _fileWhy) = (null, null, null, null);
+        _fileList = _fileSource = _fileFormatted = null;
+
+        static (int Row, double Over)? PlaceOf(VirtualList? list) => list is { Height: > 0 } && list.IndexAt(0) is >= 0 and int row ? (row, -list.ShownTopOf(row)) : null;
+    }
+
+    // DQ-193: the box is at most 80% of the window high; the text scrolls inside it. AC-10: as wide as the window lets it be.
     private void FitFileText()
     {
-        if (_fileList is not null && Height > 0)
+        if (_fileList is null || Height <= 0 || Width <= 0)
         {
-            _fileList.HeightRequest = Metrics.FileView.TextHeight(_fileList.Extent, Height);
+            return;
         }
+
+        _box.WidthRequest = Metrics.FileView.WidthIn(Width);
+        double why = _fileWhy is null ? 0 : Math.Ceiling(((IView)_fileWhy).Measure(_box.WidthRequest - (2 * Metrics.Dialog.Border), double.PositiveInfinity).Height);
+        _fileList.HeightRequest = Metrics.FileView.TextHeight(_fileList.Extent, Height, why);
+    }
+
+    // The links of a drawn file that are in view, from the top: Tab goes from one to the next, and the scroll keys bring more of them.
+    private static IEnumerable<(ContentButton Stop, double Middle)> LinksOf(VirtualList list) => list.RealisedRows.SelectMany(row => row.View.GetVisualTreeDescendants().OfType<ContentButton>()
+        .Where(static stop => stop is { IsLink: true, IsVisible: true, Parent: View { IsVisible: true } })
+        .Select(stop => (stop, list.ShownTopOf(row.Index) + TopIn(stop, row.View) + (stop.Height / 2))));
+
+    private static double TopIn(View view, View row)
+    {
+        double top = 0;
+        for (Element? at = view; at is View part && !ReferenceEquals(at, row); at = at.Parent)
+        {
+            top += part.Y;
+        }
+
+        return top;
+    }
+
+    private bool StepInText(int step)
+    {
+        if (_fileFormatted is not { IsVisible: true } list)
+        {
+            return false;
+        }
+
+        // The one that has the keyboard can be scrolled out of view: the next is the first in view after it.
+        (ContentButton Stop, double Middle)[] links = [.. LinksOf(list).OrderBy(static link => link.Middle)];
+        int at = Array.FindIndex(links, static link => KeyboardFocus.IsIn(link.Stop));
+        if (at < 0 && Presenter?.IsInText == true)
+        {
+            return false;
+        }
+
+        int to = at >= 0 ? at + step : step > 0 ? 0 : links.Length - 1;
+        while (to >= 0 && to < links.Length && (links[to].Middle < 0 || links[to].Middle > list.Height))
+        {
+            to += step;
+        }
+
+        if (to < 0 || to >= links.Length)
+        {
+            return false;
+        }
+
+        links[to].Stop.Focus();
+        return true;
     }
 
     // Review of 4c stream D, Major 3: Page Up, Page Down, Home, End and the arrows scroll the file.
@@ -1179,6 +1375,14 @@ public sealed class DialogHost : ContentView
         {
             presenter.CheckFocusMoved();
         }
+        else if (_fileSwitch is { IsEnabled: true } && KeyboardFocus.IsIn(_fileSwitch))
+        {
+            presenter.CheckFocusMoved();
+        }
+        else if (_fileFormatted is { IsVisible: true } && LinksOf(_fileFormatted).Any(static link => KeyboardFocus.IsIn(link.Stop)))
+        {
+            presenter.TextFocusMoved();
+        }
         else if (_findings.FindIndex(static finding => KeyboardFocus.IsIn(finding.Button)) is >= 0 and int finding)
         {
             presenter.FindingFocusMoved(finding);
@@ -1239,6 +1443,10 @@ public sealed class DialogHost : ContentView
         else if (presenter.CheckFocused && _check is not null)
         {
             _check.Button.Focus();
+        }
+        else if (presenter.CheckFocused && _fileSwitch is not null)
+        {
+            KeyboardStop.Focus(_fileSwitch);
         }
         else if (presenter.FocusIndex >= 0 && presenter.FocusIndex < _buttons.Count)
         {

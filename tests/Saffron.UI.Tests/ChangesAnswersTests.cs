@@ -212,13 +212,13 @@ public sealed class ChangesAnswersTests : IDisposable
     }
 
     [Fact]
-    public async Task The_first_hunk_keeps_the_path_line_and_each_later_one_is_a_divider()
+    public async Task The_first_hunk_gives_way_to_the_files_header_and_each_later_one_is_a_divider()
     {
         (Harness panelHarness, ChangesViewModel panel) = await OpenedAsync(Fixtures.ChangesPanelFrame);
 
-        panelHarness.Ui.Run(() => panel.Lines.Rows.Select(row => (row.Kind, row.Text)).Take(6).ToList()).ShouldBe(
+        panelHarness.Ui.Run(() => panel.Lines.Rows.Where(row => row.Kind != DiffRowKind.Space).Select(row => (row.Kind, row.Text)).Take(6).ToList()).ShouldBe(
         [
-            (DiffRowKind.FileHeader, "@@ src/core/session.ts"), (DiffRowKind.Context, "  import { Session } from './types'"),
+            (DiffRowKind.FileHeader, "src/core/session.ts"), (DiffRowKind.Context, "  import { Session } from './types'"),
             (DiffRowKind.Removed, "- import { MODELS } from './anthropic-models'"), (DiffRowKind.Added, "+ import type { Provider } from '../providers/provider'"),
             (DiffRowKind.Hunk, "Line 214"), (DiffRowKind.Context, "  export async function start("),
         ]);
@@ -250,7 +250,9 @@ public sealed class ChangesAnswersTests : IDisposable
         plain.Width.ShouldBe(Metrics.DiffPanel.DiffWidthOf(102, tags: 0), 1e-9);
         tagged.Width.ShouldBe(Metrics.DiffPanel.DiffWidthOf(4, tags: 1), 1e-9);
         Metrics.DiffPanel.DiffWidthOf(102, tags: 0).ShouldBe(16 + (102 * 7.2) + 16, 1e-9);
-        DiffLineRow.FileHeader("a.txt").Width.ShouldBe(Metrics.DiffPanel.DiffWidthOf(8, tags: 0), 1e-9);
+
+        // The whole window's letters are 12.5 px and its sides 20.
+        Metrics.DiffPanel.WholeWidthOf(plain.Width).ShouldBe(20 + (102 * 7.5) + 20, 1e-9);
     }
 
     [Fact]

@@ -8,6 +8,7 @@ using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Windowing;
 using Saffron.UI.Agents;
+using Saffron.UI.Changes;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Settings;
@@ -91,8 +92,8 @@ public sealed partial class ShellViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowsSidePanel))]
     public partial bool IsSidePanelVisible { get; set; } = true;
 
-    /// <summary>The side panel: toggled by the user, and never on a start-up page.</summary>
-    public bool ShowsSidePanel => IsSidePanelVisible && ShowsDestinations;
+    /// <summary>The side panel: toggled by the user, never on a start-up page, and not while a thread's changes fill the window (feature 0050, AC-6).</summary>
+    public bool ShowsSidePanel => IsSidePanelVisible && ShowsDestinations && !(ShowsWorkspace && Workspace is { ChangesPanel.IsWhole: true });
 
     /// <summary>How many threads are waiting on the user. The status pill is hidden at zero.</summary>
     [ObservableProperty]
@@ -208,6 +209,13 @@ public sealed partial class ShellViewModel : ObservableObject
                 case nameof(WorkspaceViewModel.OpenThreadTitle):
                     UpdateWindowTitle();
                     break;
+            }
+        };
+        workspace.ChangesPanel.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(ChangesPanelState.IsWhole))
+            {
+                OnPropertyChanged(nameof(ShowsSidePanel));
             }
         };
         settings.PropertyChanged += (_, args) =>
@@ -380,6 +388,7 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         MarkSelection();
         OnPropertyChanged(nameof(ShowsWorkspace));
+        OnPropertyChanged(nameof(ShowsSidePanel));
         OnPropertyChanged(nameof(ShowsSettings));
         OnPropertyChanged(nameof(ShowsAgents));
         OnPropertyChanged(nameof(ShowsNotBuilt));

@@ -21,8 +21,8 @@ public sealed class StripPillViewModel(StripPill pill, bool hasRuleBefore, Actio
 
     public string AccessibleName { get; } = StageSentences.PillName(pill);
 
-    /// <summary>Why a step was skipped (ADR 0064; DQ-209). Empty for one that was not.</summary>
-    public string Tooltip { get; } = pill.Note ?? string.Empty;
+    /// <summary>Why a step was skipped (ADR 0064; DQ-209), or its round and its agent's word (DQ-542). Empty for any other.</summary>
+    public string Tooltip { get; } = pill.Note ?? StageSentences.PillWord(pill) ?? string.Empty;
 
     /// <summary>Opens Stages at the step's latest execution (AC-5); at the current one for a step that has not run.</summary>
     public IRelayCommand OpenCommand { get; } = new RelayCommand(() => open(pill.LatestKey));
@@ -36,7 +36,7 @@ public sealed class StripPillViewModel(StripPill pill, bool hasRuleBefore, Actio
 /// <param name="openStages">Opens Stages at a row; null for the step the workflow is at.</param>
 /// <param name="showConversation">Back to the thread's conversation.</param>
 /// <param name="openReport">Opens the report's path in the file view (AC-7); null where nothing opens one.</param>
-public sealed partial class WorkflowStripViewModel(Action<string?> openStages, Action showConversation, Action<string>? openReport = null) : ObservableObject
+public sealed partial class WorkflowStripViewModel(Action<string?> openStages, Action showConversation, Action<string, FileViewReason>? openReport = null) : ObservableObject
 {
     private string? _reportPath;
 
@@ -104,7 +104,7 @@ public sealed partial class WorkflowStripViewModel(Action<string?> openStages, A
     {
         if (_reportPath is { } path)
         {
-            openReport?.Invoke(path);
+            openReport?.Invoke(path, FileViewReason.ToRead);
         }
     }
 

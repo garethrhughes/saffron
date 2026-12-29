@@ -47,6 +47,9 @@ public enum ButtonVariant
     /// <summary>A row of the Changes panel's file list (Main.dc.html lines 198 to 200).</summary>
     FileRow,
 
+    /// <summary>A file's header in the diff, which folds the file or opens it (ChangesWindow).</summary>
+    DiffFileHeader,
+
     /// <summary>The top bar's needs-you pill: opens the thread that has waited longest (items 18, 19).</summary>
     TopBarPill,
     /// <summary>A row of a small menu drawn in the window: the thread's ⋯ menu (docs/design/Dialogs.dc.html).</summary>

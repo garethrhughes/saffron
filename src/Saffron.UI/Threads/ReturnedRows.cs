@@ -34,15 +34,28 @@ public static class ReturnedSentences
 }
 
 /// <summary>One declared field and its value as lines, as Core shaped them.</summary>
+/// <param name="reason">Why a path of it is opened.</param>
 /// <param name="openPath">Opens a path in the file view (AC-7); null where nothing opens one.</param>
-public sealed class ReturnedFieldRow(ReturnedField field, Action<string>? openPath = null)
+public sealed class ReturnedFieldRow(ReturnedField field, FileViewReason reason, Action<string, FileViewReason>? openPath = null)
 {
+    /// <summary>The fields a review is told by: what the shipped reviewer declares.</summary>
+    private static readonly string[] ReviewFields = ["verdict", "findings"];
+
+    /// <summary>
+    /// The rows of a finished step's result. Its paths are opened to be read, a review's to be judged (feature 0050, AC-11a, 2): one that declares a verdict or findings.
+    /// </summary>
+    public static IReadOnlyList<ReturnedFieldRow> OfResult(IReadOnlyList<ReturnedField> fields, Action<string, FileViewReason>? openPath)
+    {
+        FileViewReason reason = fields.Any(static field => ReviewFields.Contains(field.Name, StringComparer.OrdinalIgnoreCase)) ? FileViewReason.ToJudge : FileViewReason.ToRead;
+        return [.. fields.Select(field => new ReturnedFieldRow(field, reason, openPath))];
+    }
+
     /// <summary>
     /// A <c>path</c> or <c>paths</c> field's paths as links, one per line (AC-7): only the lines Core marks as paths, never a
     /// count line after them; empty for any other field.
     /// </summary>
     public IReadOnlyList<PathLink> Links { get; } = openPath is not null && field.Kind == ReturnedValueKind.Paths && field.IsReturned
-        ? [.. field.Lines.Take(field.PathLines).Select(line => new PathLink(line, openPath))]
+        ? [.. field.Lines.Take(field.PathLines).Select(line => new PathLink(line, reason, openPath))]
         : [];
 
     /// <summary>The lines after the links, drawn as text: "And 10 more."</summary>
@@ -104,10 +117,10 @@ public sealed partial class ReturnedRow : TranscriptRow
 
     /// <param name="toggled">Told when the toggle changed the block, so the thread measures it again.</param>
     /// <param name="openPath">Opens a path field's value in the file view (AC-7).</param>
-    public ReturnedRow(ReturnedItem item, Action<ReturnedRow>? toggled = null, Action<string>? openPath = null)
+    public ReturnedRow(ReturnedItem item, Action<ReturnedRow>? toggled = null, Action<string, FileViewReason>? openPath = null)
         : base(item.Seq)
     {
-        Fields = [.. item.Fields.Select(field => new ReturnedFieldRow(field, openPath))];
+        Fields = ReturnedFieldRow.OfResult(item.Fields, openPath);
         Json = item.Json;
         MayHoldCodes = item.MayHoldCodes;
         CountText = ReturnedSentences.FieldCount(Fields.Count);

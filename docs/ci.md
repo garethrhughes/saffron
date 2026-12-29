@@ -73,7 +73,7 @@ prints that it was not built.
 Every project has a committed `packages.lock.json`, and restore runs with `--locked-mode`.
 `Saffron.App` restores a different target framework on each OS, so it has `packages.windows.lock.json` and
 `packages.maccatalyst.lock.json`, which cannot be generated on Linux. Both are committed: the Windows one from the
-hand-back artifacts of CI run 47001504936, the Mac one made on a Mac with Xcode 27.3 (feature 0051, 2026-12-29); if one is ever missing, the project restores **unlocked** on that OS, and the
+hand-back artifacts of CI run 47001504936, the Mac one made on a Mac with Xcode 27.3 (feature 0052, 2026-12-29); if one is ever missing, the project restores **unlocked** on that OS, and the
 job warns and uploads the generated file. `saffron-bridge` lists every host's runtime identifier, because `PublishAot`
 adds the host's own at restore and a list without it changed its lockfile on Windows and macOS (NU1004).
 

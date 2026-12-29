@@ -22,7 +22,7 @@
     <!-- The lowest the .NET 11 Mac Catalyst workload accepts: Mac Catalyst 17.0, macOS 14 (CI run 47001504936). -->
     <SupportedOSPlatformVersion>17.0</SupportedOSPlatformVersion>
     <!-- Apple silicon only: Release would add x64, which the lockfile does not hold and MacTrafficLights' calls are not made for
-         (an x64 CGRect comes back through objc_msgSend_stret). Feature 0051. -->
+         (an x64 CGRect comes back through objc_msgSend_stret). Feature 0052. -->
     <RuntimeIdentifier>maccatalyst-arm64</RuntimeIdentifier>
   </PropertyGroup>
 

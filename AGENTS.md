@@ -151,7 +151,7 @@ Do not revisit these without the owner saying so. Detail is in the linked record
 - Replies are drawn as Markdown by Saffron's own parser; nothing in a reply is fetched. A link opens in the user's browser only on their press, after a dialog shows its whole address; http and https only, Linux only ([0084](docs/decisions/0084-replies-are-drawn-as-markdown.md), owner, 2026-12-25, security exception; R-096 accepted; feature 0041, built).
 - Slice 7, the terminal drawer, is in three parts: 7a the drawer and command tabs (built 2026-12-27, [feature 0044](docs/features/0044-slice-7a-the-drawer-and-command-tabs.md)), 7b the user's own shell, outside the sandbox (built 2026-12-27, not yet tried on a real desktop, [feature 0045](docs/features/0045-slice-7b-your-shell.md)), 7c background commands, left out for now ([0085](docs/decisions/0085-slice-7-in-three-parts.md), owner, 2026-12-26, security exception; R-074's addition, R-098 and R-099 accepted).
 - Before slice 8 come the fixes from the owner's first real run, in seven parts ([0088](docs/decisions/0088-the-fixes-from-the-first-real-run-come-before-slice-8.md), owner, 2026-12-29; amends 0068, 0072, 0077 and 0086): part 1
-  [feature 0049](docs/features/0049-leave-it-and-come-back.md) is built (2026-12-29; reviewer PASS WITH COMMENTS and infosec APPROVED WITH EXCEPTION, R-102, 2026-12-29) and part 2 [feature 0050](docs/features/0050-see-the-changes.md) is planned. The read check on approval cards goes (security exception, R-102); no containers for now (issue #106).
+  [feature 0049](docs/features/0049-leave-it-and-come-back.md) is built (2026-12-29; reviewer PASS WITH COMMENTS and infosec APPROVED WITH EXCEPTION, R-102, 2026-12-29) and part 2 [feature 0050](docs/features/0050-see-the-changes.md) is built (2026-12-30; reviewer PASS WITH COMMENTS, fixed, and infosec APPROVED); part 3, a check that covers the projects of a repository, is accepted and being built ([0089](docs/decisions/0089-a-check-covers-the-projects-of-a-repository.md), owner, 2026-12-30, security exception; amends 0074 and 0069; [feature 0051](docs/features/0051-a-check-that-covers-the-project.md)). The read check on approval cards goes (security exception, R-102); no containers for now (issue #106).
 - A stray file in the CLI preflight canary is named and, if only plain files were added, can be allowed per pin and
   exact file set, not Blocked; amends 0020 ([0060](docs/decisions/0060-a-stray-file-in-the-canary-is-not-blocked.md),
   [feature 0017](docs/features/0017-the-canary-names-a-stray-file.md); R-068 accepted by the owner, 2026-12-10).
@@ -253,7 +253,7 @@ GitHub for Linux, macOS and Windows, unsigned; signing is not planned
 ## Not set up yet
 
 - CI's Windows and macOS jobs are off (owner, 2026-12-03); `src/Saffron.App` built once on Windows, and on Mac Catalyst
-  locally, Apple silicon only (2026-12-29, [feature 0051](docs/features/0051-the-mac-head-on-main.md): the shell runs; keychain, folder picker and file identity are still stubs); both of its lockfiles are committed ([docs/ci.md](docs/ci.md)).
+  locally, Apple silicon only (2026-12-29, [feature 0052](docs/features/0052-the-mac-head-on-main.md): the shell runs; keychain, folder picker and file identity are still stubs); both of its lockfiles are committed ([docs/ci.md](docs/ci.md)).
 - The fidelity suite compares element boxes only; colour sampling and the pixel diff
   ([0015](docs/decisions/0015-design-fidelity.md)) are not built.
 - .NET SDK 11 on every dev machine and CI image; the `maui` workload on macOS and

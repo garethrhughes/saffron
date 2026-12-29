@@ -305,14 +305,20 @@ public enum StepWordMeaning
     /// <summary>What the step returned met the condition of its loop.</summary>
     Met,
 
-    /// <summary>It is against the change.</summary>
+    /// <summary>It is against the change, or doesn't meet the condition of its loop (feature 0050, AC-7).</summary>
     Danger,
 
     /// <summary>The agent said that it is blocked.</summary>
     Blocked,
+
+    /// <summary>The agent said that it failed, in a value that the workflow reads (DQ-537). Whether a step failed is Saffron's to say, so it is a warning.</summary>
+    SaysFailed,
 }
 
-/// <param name="Text">The agent's own value, in words: no hidden character, no underscore, a capital first.</param>
+/// <param name="Text">
+/// The agent's own value, in words: no hidden character, no underscore, a capital first; "Says it failed" for one that says so. Empty when what the step returned goes against its
+/// loop and is no word, such as a count: "Handed off" and "Done" stay, in the colour of <paramref name="Meaning"/>.
+/// </param>
 public sealed record StepWord(string Text, StepWordMeaning Meaning)
 {
     /// <summary>Never the word: it is the agent's.</summary>

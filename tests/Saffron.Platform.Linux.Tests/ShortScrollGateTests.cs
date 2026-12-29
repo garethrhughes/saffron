@@ -1,3 +1,4 @@
+using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Saffron.Platform.Linux.Corrections;
 using Shouldly;
@@ -19,4 +20,12 @@ public sealed class ShortScrollGateTests
     [Fact]
     public void The_marked_scroll_view_is_corrected() =>
         ScrollIsClampedBeforeTheExtentArrives.Corrects(Transcript, Marked).ShouldBeTrue();
+
+    /// <summary>Feature 0050: the workflow strip and the terminal's tabs, which bring their current item into view as they are first laid out.</summary>
+    [Theory]
+    [InlineData(ScrollOrientation.Horizontal, true)]
+    [InlineData(ScrollOrientation.Vertical, false)]
+    [InlineData(ScrollOrientation.Both, false)]
+    public void What_scrolls_only_sideways_is_corrected_without_a_mark(ScrollOrientation orientation, bool corrected) =>
+        ScrollIsClampedBeforeTheExtentArrives.GoesSideways(new ScrollView { Orientation = orientation }).ShouldBe(corrected);
 }

@@ -61,7 +61,8 @@ public sealed class ShortScroll
 /// change of extent, unless the user moved up first.
 /// <para>
 /// Only for a scroll view the head marks (infosec L-2): the transcript, a list that follows its end. Every other scroll
-/// view is left to the backend. Delete when the backend applies a scroll after the content's allocation.
+/// view is left to the backend, but for one that scrolls only sideways (feature 0050): the workflow strip and the terminal's
+/// tabs bring their current item into view as they are first laid out, and stayed at their start. Delete when the backend applies a scroll after the content's allocation.
 /// </para>
 /// </summary>
 public static class ScrollIsClampedBeforeTheExtentArrives
@@ -74,14 +75,24 @@ public static class ScrollIsClampedBeforeTheExtentArrives
         ScrollViewHandler.CommandMapper.AppendToMapping(nameof(IScrollView.RequestScrollTo), (handler, view, request) =>
         {
             // Runs after the backend's own mapping: the adjustment already holds where the scroll landed.
-            if (!Corrects(view, marked) || request is not ScrollToRequest asked || handler.PlatformView is not Gtk.ScrolledWindow scroller
-                || scroller.GetVadjustment() is not { } adjustment)
+            if (request is not ScrollToRequest asked || handler.PlatformView is not Gtk.ScrolledWindow scroller)
             {
                 return;
             }
 
-            Of(adjustment).Asked(asked.VerticalOffset, adjustment.GetValue());
+            if (Corrects(view, marked) && scroller.GetVadjustment() is { } down)
+            {
+                Of(down).Asked(asked.VerticalOffset, down.GetValue());
+            }
+
+            if (GoesSideways(view) && scroller.GetHadjustment() is { } across)
+            {
+                Of(across).Asked(asked.HorizontalOffset, across.GetValue());
+            }
         });
+
+    /// <summary>True for a scroll view that scrolls only sideways.</summary>
+    public static bool GoesSideways(object? view) => view is IScrollView { Orientation: ScrollOrientation.Horizontal };
 
     /// <summary>True only for a scroll view the head marked; every other one is left alone.</summary>
     public static bool Corrects(object? view, Func<BindableObject, bool> marked) => view is BindableObject bindable && marked(bindable);

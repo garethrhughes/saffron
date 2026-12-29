@@ -192,6 +192,35 @@ public sealed class ReplyLinkDialogTests : IDisposable
         AllIsInTheWindow(link, isFailed: true);
     }
 
+    /// <summary>Feature 0050, AC-11b: Formatted shows a link's whole title, and says so where it doesn't. A reply's stays as it was.</summary>
+    [Theory]
+    [InlineData(101, 'i', true, true)]
+    [InlineData(100, 'i', true, false)]
+    [InlineData(99, 'W', true, true)]
+    [InlineData(20, 'W', true, false)]
+    [InlineData(101, 'i', false, false)]
+    [InlineData(99, 'W', false, false)]
+    public void Of_a_files_link_it_is_said_when_the_title_is_cut_by_count_or_by_width(int length, char letter, bool isOfFile, bool isSaid)
+    {
+        _ = _harness.Dialogs.ShowAsync(ReplyLinkSentences.DialogFor(Plain with { Title = new string(letter, length) }, "the guide", isOfFile: isOfFile));
+        LayOut();
+
+        Texts().Contains("The title is cut. Source shows all of it.").ShouldBe(isSaid);
+        Texts().ShouldContain(text => text.StartsWith(letter + new string(letter, 10), StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [MemberData(nameof(LongLinks))]
+    public void With_that_said_too_everything_is_still_in_the_smallest_window(TextLink link, string text)
+    {
+        _letters = Drawn;
+        _ = _harness.Dialogs.ShowAsync(ReplyLinkSentences.DialogFor(link with { Title = new string('W', 5000) }, text, failed: true, isOfFile: true));
+        LayOut();
+
+        Texts().ShouldContain("The title is cut. Source shows all of it.");
+        AllIsInTheWindow(link, isFailed: true, ReplyLinkSentences.WhatTheSiteGetsOfFile);
+    }
+
     /// <summary>What was given up for room comes back with it.</summary>
     [Fact]
     public void A_larger_window_gives_the_sheets_layout_back()
@@ -213,12 +242,12 @@ public sealed class ReplyLinkDialogTests : IDisposable
         AllIsInTheWindow(link, isFailed: false);
     }
 
-    private void AllIsInTheWindow(TextLink link, bool isFailed)
+    private void AllIsInTheWindow(TextLink link, bool isFailed, string sentence = ReplyLinkSentences.WhatTheSiteGets)
     {
         Rect window = new(0, 0, Metrics.MinimumWindow.Width, Metrics.MinimumWindow.Height);
         List<View> parts = [.. _host.Buttons, .. Labels().Where(label => TextOf(label) != link.Address)];
         string[] said = [.. parts.OfType<Label>().Select(TextOf)];
-        foreach (string? words in (string?[])[link.Site, link.ReadableHost, ReplyLinkSentences.Local, ReplyLinkSentences.NotEncrypted, ReplyLinkSentences.WhatTheSiteGets, isFailed ? ReplyLinkSentences.NotOpened : null])
+        foreach (string? words in (string?[])[link.Site, link.ReadableHost, ReplyLinkSentences.Local, ReplyLinkSentences.NotEncrypted, sentence, isFailed ? ReplyLinkSentences.NotOpened : null])
         {
             if (words is not null)
             {

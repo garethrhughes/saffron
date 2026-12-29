@@ -169,6 +169,39 @@ public sealed class VirtualListPagingTests
     }
 
     [Fact]
+    public void End_is_the_end_also_when_the_rows_turn_out_higher_than_was_guessed()
+    {
+        // Feature 0050: a file's last lines were left under the edge, by what every line there was higher than its guess.
+        VirtualList list = Long(lines: 100, height: 300, estimate: 10);
+
+        Press(list, ListKey.End, Platform.Moves);
+
+        list.ScrollY.ShouldBe(list.Extent - list.Height, 1);
+        list.RealisedRows.Last().Index.ShouldBe(99);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void A_list_that_does_not_follow_its_tail_stays_where_End_left_it_as_rows_are_added(int presses)
+    {
+        // Review of feature 0050, Major 1: pressed where the list already was, End asked for no scroll and waited for one; the next rows then took the view to the new end.
+        VirtualList list = Long(lines: 100, height: 300, estimate: LineHeight);
+        for (int press = 0; press < presses; press++)
+        {
+            Press(list, ListKey.End, Platform.Moves);
+        }
+
+        double at = list.ScrollY;
+        _rows.AddRange([.. Enumerable.Range(0, 50).Select(static number => "more " + number)]);
+        Settle(list, Platform.Moves);
+        LaidOutAgain(list);
+        Settle(list, Platform.Moves);
+
+        (at, list.ScrollY).ShouldBe((1928, 1928));
+    }
+
+    [Fact]
     public void Page_Down_moves_a_long_list_by_the_height_its_rows_are_seen_through()
     {
         // The row under the bottom edge of the rows' view comes to the top of it: no row is passed over in the insets.

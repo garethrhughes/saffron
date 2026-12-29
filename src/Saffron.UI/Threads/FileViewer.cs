@@ -3,6 +3,16 @@ using Saffron.UI.Controls;
 
 namespace Saffron.UI.Threads;
 
+/// <summary>Why a file is opened (feature 0050, AC-11): whoever opens the file view says so, and nothing is taken for granted.</summary>
+public enum FileViewReason
+{
+    /// <summary>To read it: it starts as it reads best, unless what it is or what waits for an answer says otherwise.</summary>
+    ToRead,
+
+    /// <summary>To judge it: an answer, a commit or a review hangs on it. It starts on its source, which leaves nothing for a drawing to change.</summary>
+    ToJudge,
+}
+
 /// <summary>The file view's words (WorkflowCards; DQ-193, DQ-194) and how its text is cut into rows.</summary>
 public static class FileViewSentences
 {
@@ -10,6 +20,23 @@ public static class FileViewSentences
     public const string ReadOnly = "Read-only";
 
     public const string Close = "Close";
+
+    /// <summary>The switch at the right of the title of a Markdown file (DQ-544).</summary>
+    public const string Formatted = "Formatted";
+
+    public const string Source = "Source";
+
+    /// <summary>The switch as a whole, for a screen reader.</summary>
+    public static string SwitchName(bool isFormatted) => $"Show as: {(isFormatted ? Formatted : Source)}";
+
+    /// <summary>AC-12: why a Markdown file is its source only.</summary>
+    public static string WhyNotFormatted(FileNotFormatted reason) => reason switch
+    {
+        FileNotFormatted.TooManyBlocks => "This file has more than 5,000 parts, so only its source is shown.",
+        FileNotFormatted.LongLine => "This file has a line of more than 2,000 characters, so only its source is shown.",
+        FileNotFormatted.LargeBlock => "This file has a part of more than 30,000 characters, so only its source is shown.",
+        _ => "Saffron couldn't read this file as Markdown, so only its source is shown.",
+    };
 
     public const string OutsideThread = "This file is outside the thread's folder, so Saffron won't open it.";
 
@@ -86,11 +113,20 @@ public static class FileViewSentences
         string.Create(System.Globalization.CultureInfo.InvariantCulture, $"…{left:N0} more characters");
 
     /// <summary>The dialog for <paramref name="path"/>: its text read-only, or DQ-194's sentence under the path.</summary>
-    public static DialogRequest DialogFor(string path, FileViewResult result) => result switch
+    /// <param name="startsFormatted">Whether a Markdown file starts on Formatted (AC-11a); nothing for any other.</param>
+    /// <param name="openLink">What a press on a link of a formatted file does; null: links are text with their address.</param>
+    public static DialogRequest DialogFor(string path, FileViewResult result, bool startsFormatted, Action<TextLink, string>? openLink = null) => result switch
     {
         FileViewText text => new DialogRequest(
             path, [], [], [new DialogButton(Close, DialogButtonKind.Ghost)], FocusedButton: 0, CancelButton: 0,
-            DialogWidth.File, LiteralTitle: true, File: new DialogFile(LinesOf(text.Text)), TitleMark: ReadOnly),
+            DialogWidth.File, LiteralTitle: true, TitleMark: ReadOnly,
+            Check: text.Blocks.Count > 0 ? new DialogCheck(Formatted, Source, startsFormatted) : null,
+            File: new DialogFile(LinesOf(text.Text))
+            {
+                Blocks = text.Blocks,
+                WhyNotFormatted = text.NotFormatted is { } why ? WhyNotFormatted(why) : null,
+                OpenLink = openLink,
+            }),
         FileViewRefused refused => Refused(path, refused.Reason),
         _ => Refused(path, FileViewRefusal.NotText),
     };
@@ -107,18 +143,25 @@ public static class FileViewSentences
 /// handed to the OS to open. Closing it puts keyboard focus back where it was: the link. One open at a time: another asked
 /// for while one is being read or shown is ignored (infosec over 4c, L-4).
 /// </summary>
+/// <param name="isOnWaitingCard">Whether a card that waits for an answer shows a path (feature 0050, AC-11a, 3): then it is opened to be judged, wherever it is opened from. Asked on the UI thread.</param>
+/// <param name="copy">Puts a link's address on the clipboard, in the thread's one way; null without a clipboard.</param>
 /// <param name="stopped">Cancelled when the thread's view goes: a read still running is stopped.</param>
-public sealed class FileViewer(ThreadServices services, ThreadId thread, CancellationToken stopped)
+public sealed class FileViewer(ThreadServices services, ThreadId thread, Func<string, bool> isOnWaitingCard, Action<string>? copy, CancellationToken stopped)
 {
+    private readonly ReplyLinkDialog _links = new(services, copy) { IsOfFile = true };
     private int _open;
 
+    // The link that was pressed in the file, which gives way to the question about it.
+    private (TextLink Link, string Text)? _pressed;
+
     /// <summary>Asks the engine for <paramref name="path"/> and shows what it gave, unless one is already open.</summary>
-    public void Open(string path)
+    /// <param name="reason">Said by whoever opens it: there is no default (AC-11).</param>
+    public void Open(string path, FileViewReason reason)
     {
         ArgumentNullException.ThrowIfNull(path);
         if (Interlocked.Exchange(ref _open, 1) == 0)
         {
-            _ = ShowAsync(() => RequestAsync(path));
+            _ = ShowAsync(() => RequestAsync(path, reason));
         }
     }
 
@@ -159,7 +202,7 @@ public sealed class FileViewer(ThreadServices services, ThreadId thread, Cancell
         return lines is null
             ? new DialogRequest(title, [new DialogRun(Terminal.TerminalSentences.UnreadableText)], [], [new DialogButton(FileViewSentences.Close, DialogButtonKind.Ghost)], FocusedButton: 0, CancelButton: 0, LiteralTitle: true)
             : isFromShell ? Terminal.ShellDialogs.Lines(string.Join('\n', lines), lines.Count, from: null, reminder: null)
-            : FileViewSentences.DialogFor(title, new FileViewText(string.Join('\n', lines), IsMarkdown: false));
+            : FileViewSentences.DialogFor(title, new FileViewText(string.Join('\n', lines), IsMarkdown: false), startsFormatted: false);
     }
 
     private async Task ShowAsync(Func<Task<DialogRequest>> ask)
@@ -168,7 +211,19 @@ public sealed class FileViewer(ThreadServices services, ThreadId thread, Cancell
         {
             // Off the UI thread: the read, and cutting up to 2 MiB into rows.
             DialogRequest request = await Task.Run(ask, stopped).ConfigureAwait(false);
-            await services.Dialogs.ShowFromAnyThreadAsync(services.Ui, request).ConfigureAwait(false);
+            while (true)
+            {
+                _pressed = null;
+                DialogAnswer answer = await services.Dialogs.AskFromAnyThreadAsync(services.Ui, request).ConfigureAwait(false);
+                if (_pressed is not { } pressed || stopped.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                // There is one dialog at a time: the file gives way to the question, and comes back as it was left.
+                await AskAboutAsync(pressed.Link, pressed.Text).ConfigureAwait(false);
+                request = request with { Check = request.Check! with { IsChecked = answer.Checked } };
+            }
         }
         catch (OperationCanceledException) when (stopped.IsCancellationRequested)
         {
@@ -180,15 +235,48 @@ public sealed class FileViewer(ThreadServices services, ThreadId thread, Cancell
         }
     }
 
+    private Task AskAboutAsync(TextLink link, string text)
+    {
+        TaskCompletionSource answered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        services.Ui.Post(() => _ = RelayAsync());
+        return answered.Task;
+
+        async Task RelayAsync()
+        {
+            await _links.OpenAsync(link, text).ConfigureAwait(false);
+            answered.TrySetResult();
+        }
+    }
+
+    // A link of the file, on the UI thread.
+    private void OnLink(TextLink link, string text)
+    {
+        if (services.Dialogs.Current?.File is not null)
+        {
+            _pressed = (link, text);
+            services.Dialogs.Cancel();
+        }
+    }
+
+    // A symbolic link has two names, and a card can show either (AC-11a, 3).
+    private Task<bool> IsOnWaitingCardAsync(string path, string? opened)
+    {
+        TaskCompletionSource<bool> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        services.Ui.Post(() => answer.TrySetResult(isOnWaitingCard(path) || (opened is not null && isOnWaitingCard(opened))));
+        return answer.Task.WaitAsync(stopped);
+    }
+
     // The engine logs whether a path was shown or refused, and why, never the path; the UI has no log of its own. A read
     // that failed some other way is said as the not-text refusal, the nearest of DQ-194's four: the user is never left
     // with nothing.
-    private async Task<DialogRequest> RequestAsync(string path)
+    private async Task<DialogRequest> RequestAsync(string path, FileViewReason reason)
     {
         try
         {
             FileViewResult result = await services.Files.ReadForViewAsync(thread, path, stopped).ConfigureAwait(false);
-            return FileViewSentences.DialogFor(path, result);
+            // Once it is read: a card may have come meanwhile, and only now is it known which file was opened.
+            bool startsFormatted = reason == FileViewReason.ToRead && result is FileViewText { IsMarkdown: true, InstructsAgents: false } text && !await IsOnWaitingCardAsync(path, text.OpenedName).ConfigureAwait(false);
+            return FileViewSentences.DialogFor(path, result, startsFormatted, _links.CanOpen ? OnLink : null);
         }
         catch (Exception failure) when (failure is not OperationCanceledException || !stopped.IsCancellationRequested)
         {

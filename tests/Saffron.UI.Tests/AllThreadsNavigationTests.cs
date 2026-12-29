@@ -294,4 +294,29 @@ public sealed class AllThreadsNavigationTests
 
         harness.World.Workspace.Selections.ShouldBe([new AllThreadsSelected()]);
     }
+
+    [Fact]
+    public async Task The_side_panel_makes_room_while_the_changes_fill_the_window_and_only_then()
+    {
+        // Feature 0050, AC-6: the rail stays, the side panel comes back with the way back, another page, or the thread's end.
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        ShellViewModel shell = await StartAsync(harness);
+        WorkspaceViewModel workspace = shell.Workspace!;
+        await harness.Ui.Until(() => workspace.OpenThread is { Title.Length: > 0 });
+        void Whole() => harness.Ui.Post(() => workspace.OpenThread!.ToggleWholeWindowCommand.Execute(null));
+
+        Whole();
+        harness.Ui.Run(() => shell.ShowsSidePanel).ShouldBeFalse();
+        Press(harness, shell, RailDestination.Settings);
+        harness.Ui.Run(() => shell.ShowsSidePanel).ShouldBeTrue();
+        Press(harness, shell, RailDestination.Workspace);
+        harness.Ui.Run(() => shell.ShowsSidePanel).ShouldBeFalse();
+        Whole();
+        harness.Ui.Run(() => shell.ShowsSidePanel).ShouldBeTrue();
+
+        Whole();
+        harness.Ui.Post(() => workspace.OpenThread!.Apply(new ThreadDeltaBatch([new ThreadRemoved()])));
+        await harness.Ui.Until(() => workspace.IsAllThreads);
+        harness.Ui.Run(() => shell.ShowsSidePanel).ShouldBeTrue();
+    }
 }

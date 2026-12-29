@@ -1,0 +1,36 @@
+{
+  "frame": "Every fade of the app in one window (no frame)",
+  "note": "Feature 0050, AC-4 (issue #21), on the changes-fades fixture: the strip and the terminal are in the middle of what they have and the diff has long lines, so all five fades are drawn. A REGRESSION GUARD: each is there and 24 px wide (DQ-70, DQ-189), so that the colour check samples it; a fade that GTK paints as a solid grey fails there.",
+  "elements": [
+    {
+      "id": "fade:diff right",
+      "compare": [
+        "w"
+      ]
+    },
+    {
+      "id": "fade:strip left",
+      "compare": [
+        "w"
+      ]
+    },
+    {
+      "id": "fade:strip right",
+      "compare": [
+        "w"
+      ]
+    },
+    {
+      "id": "fade:tabs left",
+      "compare": [
+        "w"
+      ]
+    },
+    {
+      "id": "fade:tabs right",
+      "compare": [
+        "w"
+      ]
+    }
+  ]
+}

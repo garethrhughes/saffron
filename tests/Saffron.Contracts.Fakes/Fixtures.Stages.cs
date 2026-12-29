@@ -46,7 +46,7 @@ public static partial class Fixtures
             new StageSection(StageSectionKind.LoopRound, "Loop · round 1", [1], null,
             [
                 new StageRow("s8", StageKind.Agent, "build", "Developer", 2, 1, StageMark.Done, "diff"),
-                new StageRow("s12", StageKind.Agent, "review", "Reviewer", 3, 1, StageMark.Done, "changes requested", ReturnedMeaning.Danger),
+                new StageRow("s12", StageKind.Agent, "review", "Reviewer", 3, 1, StageMark.Against, "changes requested"),
             ]),
             new StageSection(StageSectionKind.LoopRound, "Loop · round 2", [2], null,
             [
@@ -72,12 +72,12 @@ public static partial class Fixtures
             new StageSection(StageSectionKind.LoopRound, "Loop · round 1", [1], null,
             [
                 new StageRow("s8", StageKind.Agent, "build", "Developer", 2, 1, StageMark.Done, "diff"),
-                new StageRow(ReviewerRoundOneKey, StageKind.Agent, "review", "Reviewer", 3, 1, StageMark.Done, "changes requested", ReturnedMeaning.Danger),
+                new StageRow(ReviewerRoundOneKey, StageKind.Agent, "review", "Reviewer", 3, 1, StageMark.Against, "changes requested"),
             ]),
             new StageSection(StageSectionKind.LoopRound, "Loop · round 2", [2], null,
             [
                 new StageRow("s20", StageKind.Agent, "build", "Developer", 2, 2, StageMark.Done, "diff"),
-                new StageRow("s24", StageKind.Agent, "review", "Reviewer", 3, 2, StageMark.Done, "approved", ReturnedMeaning.Ok),
+                new StageRow("s24", StageKind.Agent, "review", "Reviewer", 3, 2, StageMark.Done, "approved"),
             ]),
             new StageSection(StageSectionKind.If, "If · Security check needed?", [], "Security check needed?",
             [
@@ -111,7 +111,7 @@ public static partial class Fixtures
 
     /// <summary>RunView's opened stage: the reviewer of round 1, what it returned, and the loop going round again.</summary>
     public static StageDetail ReviewerRoundOne { get; } = new(
-        new StageRow(ReviewerRoundOneKey, StageKind.Agent, "review", "Reviewer", 3, 1, StageMark.Done, "changes requested", ReturnedMeaning.Danger),
+        new StageRow(ReviewerRoundOneKey, StageKind.Agent, "review", "Reviewer", 3, 1, StageMark.Against, "changes requested"),
         new ReturnedItem(
             14,
             [

@@ -51,6 +51,12 @@ internal sealed record RowPart(int Id, string Text, string Before = "", string I
     /// <summary>It comes and goes, which changes nothing else of the row: a line of output, a sentence over a card's buttons.</summary>
     public bool ComesAndGoes { get; init; }
 
+    /// <summary>
+    /// It says what of the row isn't in a copy, in Saffron's words, which change with that: a diff's header, as its file is read or folded (feature 0050, AC-13f). A selection
+    /// that goes over all of it stays, and has the words of the moment. Never what the row itself says: a line of output that changed is no longer what was selected (AC-5).
+    /// </summary>
+    public bool SaysWhatIsLeftOut { get; init; }
+
     /// <summary>What looks like a code in it, <c>\u{202E}</c>, is Saffron's, in place of a character that can't be seen (AC-14).</summary>
     public bool MayHoldCodes { get; init; }
 

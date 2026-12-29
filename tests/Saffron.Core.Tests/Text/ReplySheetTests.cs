@@ -9,50 +9,17 @@ namespace Saffron.Core.Tests.Text;
 /// <summary>Feature 0047, round G: the fixture the sheet is judged with is what Core makes of its Markdown, styles and links and all. A picture of a reply Core never gives holds nothing.</summary>
 public sealed class ReplySheetTests
 {
-    private const string Markdown = """
-        # What I changed
-
-        Core now asks the provider for its models. The change is in `session.ts`, and the idea is from [the adapter notes](https://docs.example.org/notes/adapters).
-
-        ## The files
-
-        | File | Why | Lines |
-        |---|---|---:|
-        | `src/core/session.ts` | Asks the provider, and no longer knows any model by name | 38 |
-        | `src/providers/registry.ts` | New. See [issue 12](https://example.com/issues/12) | 61 |
-
-        ### Still to do
-
-        - [x] Cancel part-way
-        - [ ] Retry after a drop
-          1. Read the retry header
-          2. Wait, then ask again
-
-        > A provider that stalls must be cancelled within one second.
-        >
-        > > From the plan.
-
-        ```ts
-        const models = await provider.models();
-        ```
-
-        ---
-
-        ![The flow, before and after](https://docs.example.org/flow.png)
-
-        [The old notes](http://user@old.example.org/notes) can't be opened.
-
-        The same on another site's name: [github.com/example/adapters](https://docs.example.org/notes/adapters?ref=thread&from=github.com).
-
-        | File | Risk |
-        |---|---|
-        | session.ts | low |
-        | registry.ts | none |
-        """;
-
     [Fact]
     public void The_sheets_reply_is_what_core_makes_of_it() =>
-        Fixtures.SheetReply.Select(Written).ShouldBe(BlockParser.ParseMessage(Markdown).Select(Written));
+        Fixtures.SheetReply.Select(Written).ShouldBe(BlockParser.ParseMessage(Fixtures.SheetText).Select(Written));
+
+    /// <summary>Feature 0050: the same for the two files the fixtures open.</summary>
+    [Fact]
+    public void The_files_the_fixtures_open_are_what_core_makes_of_them()
+    {
+        Fixtures.FormattedFile.Blocks.Select(Written).ShouldBe(FormattedFile.Read(Fixtures.FormattedFile.Text).Blocks.Select(Written));
+        Fixtures.FileViewShown.Blocks.Select(Written).ShouldBe(FormattedFile.Read(Fixtures.FileViewShown.Text).Blocks.Select(Written));
+    }
 
     // A table's own spans are its source, which the fixture has no need of.
     private static string Written(TextBlock block) =>

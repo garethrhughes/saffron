@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Commit in the header of the whole window (feature 0050, AC-6; ChangesWindow.dc.html): back beside the thread, on the Commit panel. There while the thread offers a commit. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:g="clr-namespace:Saffron.UI.Changes"
+             xmlns:t="clr-namespace:Saffron.UI.Threads"
+             x:Class="Saffron.UI.Threads.WholeWindowCommit"
+             x:DataType="t:ThreadViewModel" VerticalOptions="Center" IsVisible="{Binding OffersCommitInWhole}">
+    <c:ContentButton Variant="Raised" d:DesignId.Id="button:Commit in the whole window"
+                     SemanticProperties.Description="{Binding ChangesButtonText}" Command="{Binding CommitFromWholeCommand}">
+        <Border StrokeThickness="{x:Static d:Metrics+ApprovalCard.RaisedBorder}" Stroke="{DynamicResource Color.BorderColor}"
+                Padding="{x:Static d:Metrics+ChangesWindow.CommitPadding}">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="{x:Static d:Metrics+ApprovalCard.RaisedRadius}" />
+            </Border.StrokeShape>
+            <Label Text="{Binding ChangesButtonText}" Style="{StaticResource Text.BodyMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+        </Border>
+    </c:ContentButton>
+</ContentView>

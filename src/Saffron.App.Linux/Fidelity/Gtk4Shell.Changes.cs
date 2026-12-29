@@ -13,10 +13,11 @@ namespace Saffron.App.Linux;
 /// <summary>
 /// Check V2d-16 of feature 0005 (sections 8.4 and 13), compiled only with SAFFRON_FIDELITY_HOOKS. With
 /// <c>--fidelity-fixture changes-20000-lines --fidelity-measure &lt;seconds&gt;</c> it closes the Changes panel, opens it
-/// again and writes to <c>perf.json</c>: the time from asking for the list to the file's first lines (applied, and
-/// painted) and to its last, every post to the UI thread while the eleven batches arrive, the frame times meanwhile and
-/// while the list is then scrolled for the seconds given, the box of the one 5,000-character line, and the same for a
-/// 2,000-row file list. Nothing is asserted: the numbers go into section 13.1.
+/// again and writes to <c>perf.json</c>: the time from asking for the list to the file's header with its count, and from
+/// opening that file to its lines (applied, and painted), every post to the UI thread and the frame times meanwhile and
+/// while the diff is then scrolled for the seconds given, the box of the one 5,000-character line, and the same for a
+/// 2,000-row file list. With <c>changes-many-files</c> it opens forty files and scrolls once through them all, each read as
+/// it comes near (feature 0050, AC-13). Nothing is asserted: the numbers go into the features' documents.
 /// </summary>
 public sealed partial class Gtk4Shell
 {
@@ -27,7 +28,7 @@ public sealed partial class Gtk4Shell
     private static readonly TimeSpan LoadPatience = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan ChangesSettle = TimeSpan.FromMilliseconds(400);
 
-    private static bool MeasuresChanges(string? fixture) => fixture == Fixtures.Changes20000Lines;
+    private static bool MeasuresChanges(string? fixture) => fixture is Fixtures.Changes20000Lines or Fixtures.ManyFiles;
 
     private static VirtualList? FindList(Page page, string name) =>
         ((IVisualTreeElement)page).GetVisualTreeDescendants().OfType<VirtualList>()
@@ -49,16 +50,22 @@ public sealed partial class Gtk4Shell
         using Utf8JsonWriter json = new(stream, new JsonWriterOptions { Indented = true });
         json.WriteStartObject();
 
-        // 1. The 20,000-line file: closed, then opened. The fake sends its eleven batches unpaced: the worst case.
+        // A closed panel has no files.
+        bool hasMany = changes.Files.Count > 1;
         workspace.ChangesPanel.IsOpen = false;
         await Task.Delay(ChangesSettle);
-        long firstLinesAt = 0;
-        long lastLinesAt = 0;
-        void OnInserted(int index, int count)
+        if (hasMany)
         {
-            lastLinesAt = Stopwatch.GetTimestamp();
-            firstLinesAt = firstLinesAt == 0 ? lastLinesAt : firstLinesAt;
+            await MeasureManyFilesAsync(page, changes, () => workspace.ChangesPanel.IsOpen = true, frames, posts, json);
+            json.WriteEndObject();
+            clock.OnBeforePaint -= frames.OnBefore;
+            clock.OnAfterPaint -= frames.OnAfter;
+            return;
         }
+
+        // 1. The 20,000-line file: closed, then the panel opened, where it stands folded with its count, then the file opened. The fake sends its eleven batches unpaced: the worst case.
+        long linesAt = 0;
+        void OnInserted(int index, int count) => linesAt = Stopwatch.GetTimestamp();
 
         changes.Lines.Inserted += OnInserted;
         frames.Clear();
@@ -67,6 +74,23 @@ public sealed partial class Gtk4Shell
         long opened = Stopwatch.GetTimestamp();
         workspace.ChangesPanel.IsOpen = true;
         await UntilAsync(() => changes.IsLoaded && !changes.IsFileLoading);
+        long countedAt = Stopwatch.GetTimestamp();
+        await Task.Delay(ChangesSettle);
+        json.WriteStartObject("openPanelWith20000Lines");
+        json.WriteNumber("rows", changes.Lines.Count);
+        json.WriteNumber("headerWithCountMs", Since(opened, countedAt));
+        json.WriteNumber("headerWithCountPaintedMs", frames.FirstPaintAfter(countedAt, opened));
+        WriteTimes(json, "post", posts.Take());
+        WriteTimes(json, "frame", frames.Milliseconds());
+        json.WriteEndObject();
+
+        frames.Clear();
+        opened = Stopwatch.GetTimestamp();
+        linesAt = 0;
+        DiffFileRow longFile = HeadersOf(changes).First();
+        longFile.ToggleCommand.Execute(null);
+        double pressed = Since(opened, Stopwatch.GetTimestamp());
+        await UntilAsync(() => longFile.State == DiffFileState.Read);
         await Task.Delay(ChangesSettle);
         posts.Recording = false;
         changes.Lines.Inserted -= OnInserted;
@@ -75,10 +99,9 @@ public sealed partial class Gtk4Shell
         Gtk.ScrolledWindow? scrolled = diff?.Handler?.PlatformView as Gtk.ScrolledWindow;
         json.WriteStartObject("open20000Lines");
         json.WriteNumber("lines", changes.Lines.Count);
-        json.WriteNumber("firstLinesAppliedMs", Since(opened, firstLinesAt));
-        json.WriteNumber("firstLinesPaintedMs", frames.FirstPaintAfter(firstLinesAt, opened));
-        json.WriteNumber("lastLinesAppliedMs", Since(opened, lastLinesAt));
-        json.WriteNumber("lastLinesPaintedMs", frames.FirstPaintAfter(lastLinesAt, opened));
+        json.WriteNumber("pressMs", pressed);
+        json.WriteNumber("linesAppliedMs", Since(opened, linesAt));
+        json.WriteNumber("linesPaintedMs", frames.FirstPaintAfter(linesAt, opened));
         WriteTimes(json, "post", posts.Take());
         WriteTimes(json, "frame", frames.Milliseconds());
         json.WriteNumber("rowViewsCreated", diff?.PooledViews ?? -1);
@@ -167,6 +190,61 @@ public sealed partial class Gtk4Shell
         clock.OnBeforePaint -= frames.OnBefore;
         clock.OnAfterPaint -= frames.OnAfter;
     }
+
+    /// <summary>Forty files: from asking for the list to the first lines, then once through all of them.</summary>
+    private static async Task MeasureManyFilesAsync(Page page, ChangesViewModel changes, Action open, FrameTimes frames, TimedUiDispatcher posts, Utf8JsonWriter json)
+    {
+        long firstLinesAt = 0;
+        void OnInserted(int index, int count) => firstLinesAt = firstLinesAt == 0 && HeadersOf(changes).Any(static file => file.State == DiffFileState.Read) ? Stopwatch.GetTimestamp() : firstLinesAt;
+
+        changes.Lines.Inserted += OnInserted;
+        frames.Clear();
+        posts.Take();
+        posts.Recording = true;
+        long opened = Stopwatch.GetTimestamp();
+        open();
+        await UntilAsync(() => changes.IsLoaded && !changes.IsFileLoading);
+        long nearAt = Stopwatch.GetTimestamp();
+        await Task.Delay(ChangesSettle);
+        changes.Lines.Inserted -= OnInserted;
+        VirtualList? diff = FindList(page, ChangesSentences.DiffList);
+        json.WriteStartObject("openManyFiles");
+        json.WriteNumber("files", changes.Files.Count);
+        json.WriteNumber("filesRead", HeadersOf(changes).Count(static file => file.State == DiffFileState.Read));
+        json.WriteNumber("firstLinesAppliedMs", Since(opened, firstLinesAt));
+        json.WriteNumber("firstLinesPaintedMs", frames.FirstPaintAfter(firstLinesAt, opened));
+        json.WriteNumber("allNearReadMs", Since(opened, nearAt));
+        WriteTimes(json, "post", posts.Take());
+        WriteTimes(json, "frame", frames.Milliseconds());
+        json.WriteEndObject();
+
+        frames.Clear();
+        int steps = 0;
+        long started = Stopwatch.GetTimestamp();
+        if ((diff?.Handler?.PlatformView as Gtk.ScrolledWindow)?.GetVadjustment() is { } vertical)
+        {
+            while (vertical.GetValue() < vertical.GetUpper() - vertical.GetPageSize() - 1 || changes.IsFileLoading)
+            {
+                changes.UserMoved();
+                vertical.SetValue(Math.Min(vertical.GetValue() + ScrollStepPixels, vertical.GetUpper() - vertical.GetPageSize()));
+                steps++;
+                await Task.Delay(ScrollStepMilliseconds);
+            }
+        }
+
+        json.WriteStartObject("scrollManyFiles");
+        json.WriteNumber("tookMs", Since(started, Stopwatch.GetTimestamp()));
+        json.WriteNumber("steps", steps);
+        json.WriteNumber("rows", changes.Lines.Count);
+        json.WriteNumber("filesRead", HeadersOf(changes).Count(static file => file.State == DiffFileState.Read));
+        WriteTimes(json, "post", posts.Take());
+        WriteTimes(json, "frame", frames.Milliseconds());
+        json.WriteNumber("rowViewsCreated", diff?.PooledViews ?? -1);
+        json.WriteEndObject();
+        posts.Recording = false;
+    }
+
+    private static IEnumerable<DiffFileRow> HeadersOf(ChangesViewModel changes) => changes.Lines.Rows.OfType<DiffFileRow>();
 
     private static double Since(long from, long at) => at == 0 ? -1 : Math.Round(Stopwatch.GetElapsedTime(from, at).TotalMilliseconds, BoxDecimals);
 

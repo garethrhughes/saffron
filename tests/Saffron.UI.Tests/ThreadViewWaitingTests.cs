@@ -93,6 +93,38 @@ public sealed class ThreadViewWaitingTests : IDisposable
         _focused.Count.ShouldBe(1);
     }
 
+    /// <summary>As from the bar over the whole window: with no drawer to wait in, the keyboard is nowhere until the card has it, or the user puts it somewhere.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void With_no_drawer_it_waits_nowhere_and_goes_to_the_card_unless_the_user_moved_on(bool hasMoved)
+    {
+        ThreadView view = Opened();
+        object? holder = null;
+        KeyboardFocus.HolderInPlatform = () => holder;
+        try
+        {
+            _harness.Ui.Run(() =>
+            {
+                _thread.Terminal.Close();
+                _focused.Clear();
+                _thread.Terminal.ShowWaiting(byKey: true);
+                return 0;
+            });
+            holder = hasMoved ? new object() : null;
+            for (int frame = 0; frame < 8; frame++)
+            {
+                Frame(view);
+            }
+        }
+        finally
+        {
+            KeyboardFocus.HolderInPlatform = null;
+        }
+
+        _focused.Count.ShouldBe(hasMoved ? 0 : 1);
+    }
+
     /// <summary>What was pressed goes away with the maximised drawer: had it the keyboard, that waits in the drawer, and not where the platform puts it.</summary>
     [Theory]
     [InlineData(true)]

@@ -21,6 +21,9 @@ public abstract class TextRow : ObservableObject
     /// <summary>That text never changes.</summary>
     internal virtual bool IsTextFixed => true;
 
+    /// <summary>A copy that goes over it doesn't have all that it stands for: a file whose lines are folded, or not read yet. Its text says so, and so does the notice.</summary>
+    internal virtual bool LeavesOut => false;
+
     /// <summary>What it draws in a place so wide, as it is now; null when there is no text in it.</summary>
     internal virtual RowText? TextAt(double width) => null;
 

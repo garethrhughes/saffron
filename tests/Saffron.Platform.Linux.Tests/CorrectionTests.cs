@@ -1,4 +1,5 @@
 using Microsoft.Maui;
+using Microsoft.Maui.Graphics;
 using Saffron.Platform.Linux.Corrections;
 using Shouldly;
 using Xunit;
@@ -145,4 +146,21 @@ public sealed class CorrectionTests
     [InlineData(Microsoft.Maui.TextAlignment.End, Gtk.Justification.Right)]
     public void Each_line_of_a_wrapped_label_follows_its_alignment(Microsoft.Maui.TextAlignment alignment, Gtk.Justification justification) =>
         SelectableLabelHandler.JustifyOf(alignment).ShouldBe(justification);
+
+    /// <summary>Feature 0050, AC-4 (issue #21): a fade to the right, as the diff's, the strip's and the terminal's tabs' are.</summary>
+    [Fact]
+    public void A_gradient_from_left_to_right_is_css_that_goes_to_the_right()
+    {
+        LinearGradientPaint fade = new(
+            [new PaintGradientStop(1, Color.FromRgba(0x21, 0x25, 0x2b, 0xff)), new PaintGradientStop(0, Color.FromRgba(0x21, 0x25, 0x2b, 0x00))], new Point(0, 0), new Point(1, 0));
+
+        ABorderPaintsNoGradient.CssFor(fade).ShouldBe("* { background-image: linear-gradient(90deg, rgba(33, 37, 43, 0) 0%, rgba(33, 37, 43, 1) 100%); }");
+    }
+
+    [Fact]
+    public void Any_other_background_is_the_backends()
+    {
+        ABorderPaintsNoGradient.CssFor(new SolidPaint(Colors.Red)).ShouldBeNull();
+        ABorderPaintsNoGradient.CssFor(null).ShouldBeNull();
+    }
 }

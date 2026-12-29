@@ -469,7 +469,7 @@ internal sealed partial class ThreadSelector
     /// <summary>What says something at a point: nothing beside the rows, or under the last of them.</summary>
     private (TextRow Row, View View, TextArea Area, IDrawsSelection Texts)? TextUnder(Point point)
     {
-        if (_screen.RowAt(point.Y) is not { } on || !on.Row.HasText || TextOnScreen.TextsOn(on.View, on.Area) is not { } texts)
+        if (_surface.IsCoveredAt?.Invoke(point) == true || _screen.RowAt(point.Y) is not { } on || !on.Row.HasText || TextOnScreen.TextsOn(on.View, on.Area) is not { } texts)
         {
             return null;
         }

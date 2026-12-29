@@ -194,6 +194,26 @@ public sealed partial class Gtk4Shell
                 WhenOpenThread(stagesWorkspace, thread => WhenStagesArrive(thread, () => thread.OpenStages(Fixtures.ReviewerRoundOneKey)));
             }
 
+            // ChangesWindow (feature 0050): the whole thread's changes, in the whole window.
+            if (world is not null && options.FidelityFixture is Fixtures.ChangesWindow or Fixtures.ChangesRequestGoes && shell.Workspace is { } wholeWorkspace)
+            {
+                WhenOpenThread(wholeWorkspace, thread =>
+                {
+                    thread.Changes.SelectScope(Saffron.Contracts.Changes.ChangesScope.WholeThread);
+                    thread.ToggleWholeWindowCommand.Execute(null);
+                    if (options.FidelityFixture == Fixtures.ChangesRequestGoes)
+                    {
+                        KeyboardFocus.Moved += () =>
+                        {
+                            if (thread.HasWaitingRequest && ((IVisualTreeElement)page).GetVisualTreeDescendants().OfType<WaitingRequestBar>().Any(KeyboardFocus.IsIn))
+                            {
+                                world.Threads.Publish(Fixtures.MainThread, new Saffron.Contracts.Threads.ApprovalChanged(null));
+                            }
+                        };
+                    }
+                });
+            }
+
             // The same, on What it was given (review of 3206997, Minor 7), short and past the tab's room.
             if (world is not null && (options.FidelityFixture == Fixtures.StagesGiven || options.FidelityFixture == Fixtures.StagesGivenLong)
                 && shell.Workspace is { } givenWorkspace)
@@ -240,6 +260,12 @@ public sealed partial class Gtk4Shell
                 && shell.Workspace is { } fileWorkspace)
             {
                 WhenOpenThread(fileWorkspace, thread => WhenGateCard(thread, card => card.Fields.SelectMany(field => field.Links).First().OpenCommand.Execute(null)));
+            }
+
+            // The report opened to be read (feature 0050, AC-11): drawn, or its source with why.
+            if (world is not null && options.FidelityFixture is Fixtures.FileViewFormatted or Fixtures.FileViewNotFormatted && shell.Workspace is { } reportWorkspace)
+            {
+                WhenOpenThread(reportWorkspace, thread => WhenStagesArrive(thread, () => thread.Strip.OpenReportCommand.Execute(null)));
             }
 
             // Issues #83 and #84: the box the drive types in, and its text set from code when the drive asks.
@@ -643,6 +669,10 @@ public sealed partial class Gtk4Shell
             {
                 await ShowPartOfReplyAsync(page, world, options.FidelityFixture);
             }
+            else if (options.FidelityFixture == Fixtures.Fades)
+            {
+                await LayUnderFadesAsync(page);
+            }
             else
             {
                 world?.Start();
@@ -785,6 +815,7 @@ public sealed partial class Gtk4Shell
             json.WriteEndObject();
         }
 
+        WriteFades(json, boxes, palette);
         json.WriteEndArray();
     }
 

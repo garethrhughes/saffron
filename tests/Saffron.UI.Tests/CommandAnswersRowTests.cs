@@ -213,7 +213,7 @@ public sealed class CommandAnswersRowTests
 
         row.Update(new StepHeaderItem(1, 1, "command-finder", "command-finder", "haiku", outcome) { Search = new CommandSearch(found) }).ShouldBeTrue();
 
-        (row.OutcomeWord, row.OutcomeColourRole, row.HasMark, row.Note).ShouldBe((word, colour, false, note));
+        (row.OutcomeWord, row.OutcomeColourRole, row.Mark, row.Note).ShouldBe((word, colour, StatusMarkKind.None, note));
         row.AccessibleName.ShouldBe("Saffron, Find this project's commands, " + word + (note.Length > 0 ? ", " + note : string.Empty));
         Label shown = Find<Label>(Bound(row), TranscriptRowTemplate.StepNoteId);
         (shown.Text, shown.IsVisible).ShouldBe((note, note.Length > 0));
@@ -225,7 +225,7 @@ public sealed class CommandAnswersRowTests
     {
         StepHeaderRow row = new(new StepHeaderItem(1, 1, "command-finder", "command-finder", "haiku", StepOutcome.Failed) { Search = new CommandSearch(null) });
 
-        (row.OutcomeWord, row.OutcomeColourRole, row.HasMark, row.Note).ShouldBe(("Failed", "Color.Danger", true, string.Empty));
+        (row.OutcomeWord, row.OutcomeColourRole, row.Mark, row.Note).ShouldBe(("Failed", "Color.Danger", StatusMarkKind.Stopped, string.Empty));
     }
 
     private static SelectableLabel Target(View view) => ((IDrawsSelection)view).Texts.Single(text => text.Part == CallTexts.Target).Label;

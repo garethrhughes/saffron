@@ -31,6 +31,9 @@ internal sealed class TextSurface
 
     public View Root { get; }
 
+    /// <summary>Something drawn over the texts is at a point: a file's header that stays at the top of the diff. A press there is its own.</summary>
+    public Func<Point, bool>? IsCoveredAt { get; set; }
+
     /// <summary>In the order they are read.</summary>
     public IReadOnlyList<TextArea> Areas { get; private set; } = [];
 

@@ -108,7 +108,7 @@ public sealed class SaffronApp : Application
 
     /// <summary>
     /// Starts the engine off the UI thread; its services are resolved only once it has answered Ready.
-    /// Run on a Mac (feature 0051), without tests: the Linux head's AppLifetime is the tested form.
+    /// Run on a Mac (feature 0052), without tests: the Linux head's AppLifetime is the tested form.
     /// </summary>
     private AppSession? StartEngine(ShellPage page)
     {

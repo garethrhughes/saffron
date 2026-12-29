@@ -1,0 +1,27 @@
+{
+ "frame": "REGRESSION GUARD FileViewNotFormatted (feature 0050, DQ-543 and DQ-544; not a designer frame)",
+ "title": "Its source, with one line of why between the header and the rule: 17.4 of it, on 18 whole pixels, and 12 under",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "div",
+   "label": "dialog",
+   "x": 144,
+   "y": 90,
+   "w": 1152,
+   "h": 720
+  },
+  {
+   "tag": "div",
+   "label": "file text",
+   "x": 145,
+   "y": 174,
+   "w": 1150,
+   "h": 635
+  }
+ ]
+}

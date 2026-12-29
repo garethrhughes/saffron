@@ -79,6 +79,24 @@ public static partial class Fixtures
         43. Contract test 40: the provider reports usage
         """;
 
+    /// <summary>A thread's report opened to be read, drawn as a reply is (feature 0050, AC-11): the reply sheet twice, with front matter and a comment, which nothing leaves out.</summary>
+    public const string FileViewFormatted = "file-view-formatted";
+
+    /// <summary>The same, with a line too long to be drawn (AC-12).</summary>
+    public const string FileViewNotFormatted = "file-view-not-formatted";
+
+    /// <summary>The plan as the engine gives it.</summary>
+    public static FileViewText FileViewShown => new(FileViewPlan.ReplaceLineEndings("\n"), IsMarkdown: true) { Blocks = PlanBlocks() };
+
+    /// <summary>The report as the engine gives it: ReplySheetTests of Core's tests holds its text and its blocks together.</summary>
+    public static FileViewText FormattedFile => new(
+        "---\nname: provider-interface\nstatus: draft\n---\n\n" + SheetText.ReplaceLineEndings("\n") + "\n\n<!-- run this -->\n\n" + SheetText.ReplaceLineEndings("\n"), IsMarkdown: true)
+    {
+        Blocks = [new TextBlock(TextBlockKind.Code, [new TextSpan("---\nname: provider-interface\nstatus: draft\n---")]), .. SheetReply, Text([], T("<!-- run this -->")), .. SheetReply],
+    };
+
+    private const string OpenedReport = "docs/plans/provider-interface.md";
+
     /// <summary>The large fixture's text: 2 MiB less a byte.</summary>
     public static string FileViewLargeText { get; } = LargeText();
 
@@ -94,6 +112,27 @@ public static partial class Fixtures
         }
 
         return text.Append('c', Size - text.Length).ToString();
+    }
+
+    private static List<TextBlock> PlanBlocks()
+    {
+        List<TextBlock> blocks = [];
+        foreach (string line in FileViewPlan.ReplaceLineEndings("\n").Split('\n').Where(static line => line.Length > 0))
+        {
+            int words = line.IndexOf(' ') + 1;
+            blocks.Add(line.StartsWith('#') ? Heading(words - 1, line[words..])
+                : char.IsAsciiDigit(line[0]) ? Item(InItem, line[..(words - 1)], T(line[words..]))
+                : Text([], T("Every model call goes through one "), Code("Provider"), T(", so Bedrock can be added without touching core.")));
+        }
+
+        return blocks;
+    }
+
+    private static FakeWorld WithReport(TimeProvider? time, FileViewText report)
+    {
+        FakeWorld world = WithStagesOpen(time, RunViewStages with { ReportPath = OpenedReport });
+        world.Files.Set(MainThread, OpenedReport, report);
+        return world;
     }
 
     private static FakeWorld WithFileView(TimeProvider? time, FileViewResult result)

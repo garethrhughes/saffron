@@ -6,44 +6,75 @@ using Saffron.Contracts.Changes;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Selecting;
+using Saffron.UI.Threads;
 
 namespace Saffron.UI.Changes;
 
 /// <summary>
-/// One line of the diff (Main.dc.html lines 203 to 217; ChangesPanel): Geist Mono 12 in a 20.4px row, 16px each side,
+/// How the diff is drawn in one of its two places: the panel (Main, ChangesPanel) or the whole window (ChangesWindow), whose letters and sides are larger. It also says what
+/// of the diff is seen sideways, so that a header, a gap's words and Try again stay in view while the lines go by under them.
+/// </summary>
+internal sealed class DiffLook(bool isWhole)
+{
+    public bool IsWhole { get; } = isWhole;
+
+    public double Side => IsWhole ? Metrics.ChangesWindow.DiffLinePaddingHorizontal : Metrics.DiffPanel.DiffLinePaddingHorizontal;
+
+    public double LineHeight => IsWhole ? Metrics.ChangesWindow.DiffLineHeight : Metrics.DiffPanel.DiffLineHeight;
+
+    public string LineStyle => IsWhole ? TextStyles.DiffLineWhole : TextStyles.DiffLine;
+
+    /// <summary>What is seen of the diff: how wide, and how much of it is past the left edge.</summary>
+    public (double Width, double X) Seen
+    {
+        get;
+        set
+        {
+            if (field != value)
+            {
+                field = value;
+                SeenChanged?.Invoke();
+            }
+        }
+    }
+
+    public event Action? SeenChanged;
+
+    /// <summary>Every row's height is known without a measure. The first header is a pixel up, as the frame has it.</summary>
+    public double HeightOf(object row) => row is not DiffLineRow line ? LineHeight : line.Kind switch
+    {
+        DiffRowKind.FileHeader => line is DiffFileRow { First: 0 } ? Metrics.ChangesWindow.FileHeaderHeight - Metrics.DiffPanel.BorderWidth : Metrics.ChangesWindow.FileHeaderHeight,
+        DiffRowKind.Hunk => Metrics.ChangesWindow.GapHeight,
+        DiffRowKind.Space => Metrics.ChangesWindow.FileSpace,
+        DiffRowKind.Pending => (2 * Metrics.ChangesWindow.FileSpace) + (Math.Max(1, line.Lines) * LineHeight),
+        DiffRowKind.Failed => Metrics.ChangesWindow.FailedHeight,
+        _ => LineHeight,
+    };
+}
+
+/// <summary>
+/// One row of the diff (Main.dc.html lines 203 to 217; ChangesPanel; ChangesWindow): Geist Mono 12 in a 20.4px row, 16px each side, or 12.5 in 21.25 with 20 in the whole window,
 /// never wrapped: the diff scrolls sideways, all its lines together (DQ-70). A removed line on danger at 16%, an added
-/// one on ok at 16%; the "@@ path" line in the secondary ink; a later hunk a dashed "Line 214" divider (DQ-69); a
+/// one on ok at 16%; a file's header; a later hunk a dashed "Line 214" divider (DQ-69); a
 /// sentence in Geist 12, secondary (DQ-68); a hidden character a warn tag with its code point (DQ-74). A view is
 /// pooled per look, so showing a row sets its text and its name and nothing else.
 /// </summary>
-public sealed class DiffLineRowTemplate : IVirtualRowTemplate
+internal sealed class DiffLineRowTemplate(DiffLook look) : IVirtualRowTemplate
 {
-    private static readonly object Plain = new();
-    private static readonly object Added = new();
-    private static readonly object Removed = new();
-    private static readonly object Header = new();
-    private static readonly object Divider = new();
-    private static readonly object Sentence = new();
+    public object KeyOf(object row) => ((DiffLineRow)row).Kind;
 
-    public static DiffLineRowTemplate Instance { get; } = new();
-
-    public object KeyOf(object row) => ((DiffLineRow)row).Kind switch
+    public View Create(object key) => (DiffRowKind)key switch
     {
-        DiffRowKind.Added => Added,
-        DiffRowKind.Removed => Removed,
-        DiffRowKind.Context => Plain,
-        DiffRowKind.FileHeader => Header,
-        DiffRowKind.Hunk => Divider,
-        _ => Sentence,
+        DiffRowKind.FileHeader => new FileHeaderView(look, stays: false),
+        DiffRowKind.Hunk => new DividerView(look),
+        DiffRowKind.Space => new SpaceView(),
+        DiffRowKind.Pending => new PendingView(look),
+        DiffRowKind.Failed => new FailedView(look),
+        DiffRowKind.Note => new RowView(look, null, "Color.TextSecondary", TextStyles.DiffNote),
+        DiffRowKind.Added => new RowView(look, "Color.DiffAddBg", "Color.TextPrimary", look.LineStyle),
+        DiffRowKind.Removed => new RowView(look, "Color.DiffDelBg", "Color.TextPrimary", look.LineStyle),
+        _ => new RowView(look, null, "Color.TextPrimary", look.LineStyle),
     };
-
-    public View Create(object key) =>
-        ReferenceEquals(key, Divider) ? new DividerView()
-        : ReferenceEquals(key, Sentence) ? new RowView(null, "Color.TextSecondary", TextStyles.DiffNote)
-        : new RowView(
-            ReferenceEquals(key, Added) ? "Color.DiffAddBg" : ReferenceEquals(key, Removed) ? "Color.DiffDelBg" : null,
-            ReferenceEquals(key, Header) ? "Color.TextSecondary" : "Color.TextPrimary",
-            TextStyles.DiffLine);
 
     private static void Name(View view, DiffLineRow? row)
     {
@@ -57,19 +88,19 @@ public sealed class DiffLineRowTemplate : IVirtualRowTemplate
         // Filled both ways, so the row never depends on the label's measured size: the style centres the text in its
         // 20.4px line box. The row is as wide as the diff's widest line, and the list scrolls it sideways.
         private readonly SelectableLabel _text = Said();
-        private readonly HorizontalStackLayout _runs = new() { Margin = Metrics.DiffPanel.DiffLineInset, IsVisible = false };
+        private readonly HorizontalStackLayout _runs = new() { IsVisible = false };
         private readonly string _style;
         private readonly string _inkRole;
 
-        public RowView(string? fillRole, string inkRole, string style)
+        public RowView(DiffLook look, string? fillRole, string inkRole, string style)
         {
             _style = style;
             _inkRole = inkRole;
-            _text.Margin = Metrics.DiffPanel.DiffLineInset;
+            _text.Margin = _runs.Margin = new Thickness(look.Side, 0, 0, 0);
             (_text.VerticalOptions, _text.HorizontalOptions) = (LayoutOptions.Fill, LayoutOptions.Fill);
             _text.SetDynamicResource(StyleProperty, style);
             _text.SetDynamicResource(Label.TextColorProperty, inkRole);
-            HeightRequest = Metrics.DiffPanel.DiffLineHeight;
+            HeightRequest = look.LineHeight;
             IsClippedToBounds = true;
             if (fillRole is not null)
             {
@@ -165,31 +196,87 @@ public sealed class DiffLineRowTemplate : IVirtualRowTemplate
         }
     }
 
-    /// <summary>DQ-69: a 10px dashed stub, 8, "Line 214" in Geist Mono 11, 8, then a dashed line to the row's end.</summary>
-    private sealed class DividerView : ContentView
+    /// <summary>What stays where it is seen while the lines go sideways: as wide as what is seen of them.</summary>
+    internal abstract class SeenView : LineView
+    {
+        private readonly DiffLook _look;
+        private readonly Grid _place = new() { HorizontalOptions = LayoutOptions.Start };
+
+        protected SeenView(DiffLook look)
+        {
+            _look = look;
+            IsClippedToBounds = true;
+            Content = _place;
+        }
+
+        protected View Seen
+        {
+            set
+            {
+                _place.Children.Add(value);
+                Stand();
+            }
+        }
+
+        // Only while it is on the screen: a look outlives none of its views, but a pooled one has nothing to follow.
+        protected override void OnBindingContextChanged()
+        {
+            base.OnBindingContextChanged();
+            _look.SeenChanged -= Stand;
+            if (BindingContext is not null)
+            {
+                _look.SeenChanged += Stand;
+                Stand();
+            }
+        }
+
+        protected virtual void Stand()
+        {
+            (double width, double x) = _look.Seen;
+            if (width > 0 && (_place.WidthRequest != width || _place.Margin.Left != x))
+            {
+                _place.WidthRequest = width;
+                _place.Margin = new Thickness(x, 0, 0, 0);
+
+                // The list knows its rows' heights and measures one again only when the row's own width changes: it would be laid out at the width it had.
+                if (Width > 0)
+                {
+                    ((IView)this).Measure(Width, Height);
+                }
+            }
+        }
+    }
+
+    private sealed class SpaceView : ContentView
+    {
+        public SpaceView()
+        {
+            HeightRequest = Metrics.ChangesWindow.FileSpace;
+            AutomationProperties.SetIsInAccessibleTree(this, false);
+        }
+    }
+
+    /// <summary>A gap between two hunks (ChangesWindow; DQ-69): a dashed line, 10, "Line 214" in Geist 11, 10, a dashed line.</summary>
+    private sealed class DividerView : SeenView
     {
         private readonly Label _text = new() { VerticalOptions = LayoutOptions.Fill };
-        private readonly Line _rest = Dashed();
 
-        public DividerView()
+        public DividerView(DiffLook look)
+            : base(look)
         {
             _text.SetDynamicResource(StyleProperty, TextStyles.DiffDivider);
             _text.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
-            Line stub = Dashed();
-            stub.X2 = Metrics.DiffPanel.DividerStub;
             Grid grid = new()
             {
-                Padding = new Thickness(Metrics.DiffPanel.DiffLinePaddingHorizontal, 0),
-                ColumnSpacing = Metrics.DiffPanel.DividerGap,
-                ColumnDefinitions = [new ColumnDefinition(Metrics.DiffPanel.DividerStub), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)],
+                Padding = new Thickness(look.Side, 0),
+                ColumnSpacing = Metrics.ChangesWindow.GapSpace,
+                ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)],
             };
-            grid.Add(stub, 0, 0);
+            grid.Add(Dashed(), 0, 0);
             grid.Add(_text, 1, 0);
-            grid.Add(_rest, 2, 0);
-            _rest.SizeChanged += (_, _) => _rest.X2 = _rest.Width;
-            HeightRequest = Metrics.DiffPanel.DiffLineHeight;
-            IsClippedToBounds = true;
-            Content = grid;
+            grid.Add(Dashed(), 2, 0);
+            HeightRequest = Metrics.ChangesWindow.GapHeight;
+            Seen = grid;
         }
 
         private static Line Dashed()
@@ -200,12 +287,16 @@ public sealed class DiffLineRowTemplate : IVirtualRowTemplate
                 Y1 = Metrics.DiffPanel.DividerStroke / 2,
                 Y2 = Metrics.DiffPanel.DividerStroke / 2,
                 HeightRequest = Metrics.DiffPanel.DividerStroke,
-                VerticalOptions = LayoutOptions.Center,
+
+                // On a whole pixel: in the middle of an even height it would lie half on two, and be seen as neither.
+                VerticalOptions = LayoutOptions.Start,
+                Margin = new Thickness(0, Math.Floor((Metrics.ChangesWindow.GapHeight - Metrics.DiffPanel.DividerStroke) / 2), 0, 0),
                 HorizontalOptions = LayoutOptions.Fill,
                 StrokeThickness = Metrics.DiffPanel.DividerStroke,
                 StrokeDashArray = [Metrics.DiffPanel.DividerDash, Metrics.DiffPanel.DividerDash],
             };
             line.SetDynamicResource(Shape.StrokeProperty, "Color.BorderColor");
+            line.SizeChanged += (_, _) => line.X2 = line.Width;
             return line;
         }
 
@@ -214,7 +305,229 @@ public sealed class DiffLineRowTemplate : IVirtualRowTemplate
             base.OnBindingContextChanged();
             DiffLineRow? row = BindingContext as DiffLineRow;
             _text.Text = row?.Text ?? string.Empty;
+            DesignId.SetId(this, row is null ? null : "gap:" + row.Text);
             Name(this, row);
+        }
+    }
+
+    /// <summary>In place of a file's lines while they aren't there: it says so, and that they are being read.</summary>
+    private sealed class PendingView : SeenView
+    {
+        private readonly Label _text = new() { VerticalOptions = LayoutOptions.Start };
+        private DiffFileRow? _file;
+
+        public PendingView(DiffLook look)
+            : base(look)
+        {
+            _text.SetDynamicResource(StyleProperty, TextStyles.DiffNote);
+            _text.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            _text.Margin = new Thickness(look.Side, Metrics.ChangesWindow.FileSpace, 0, 0);
+            Seen = _text;
+        }
+
+        protected override void OnBindingContextChanged()
+        {
+            base.OnBindingContextChanged();
+            if (_file is not null)
+            {
+                _file.PropertyChanged -= OnFileChanged;
+            }
+
+            _file = (BindingContext as DiffLineRow)?.File;
+            if (_file is not null)
+            {
+                _file.PropertyChanged += OnFileChanged;
+            }
+
+            Say();
+        }
+
+        private void OnFileChanged(object? sender, PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(DiffFileRow.State))
+            {
+                Say();
+            }
+        }
+
+        private void Say()
+        {
+            DiffLineRow? row = BindingContext as DiffLineRow;
+            _text.Text = row?.Text ?? string.Empty;
+            Name(this, row);
+        }
+    }
+
+    /// <summary>In place of the lines of a file that couldn't be read: that, and Try again.</summary>
+    private sealed class FailedView : SeenView
+    {
+        private readonly ContentButton _again;
+
+        public FailedView(DiffLook look)
+            : base(look)
+        {
+            Label text = new() { Text = ChangesSentences.Unreadable, VerticalOptions = LayoutOptions.Center, LineBreakMode = LineBreakMode.TailTruncation };
+            text.SetDynamicResource(StyleProperty, TextStyles.DiffNote);
+            text.SetDynamicResource(Label.TextColorProperty, "Color.Danger");
+            Label again = new() { Text = ChangesSentences.TryAgain, VerticalOptions = LayoutOptions.Center };
+            again.SetDynamicResource(StyleProperty, TextStyles.CaptionMedium);
+            again.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
+            Border face = new()
+            {
+                StrokeThickness = Metrics.ApprovalCard.RaisedBorder,
+                StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.RaisedRadius },
+                Padding = Metrics.DiffPanel.SmallButtonPadding,
+                Content = again,
+            };
+            face.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
+            _again = new ContentButton { Variant = ButtonVariant.Raised, VerticalOptions = LayoutOptions.Center, Content = face };
+            Grid grid = new()
+            {
+                Padding = new Thickness(look.Side, 0),
+                ColumnSpacing = Metrics.ChangesWindow.FileHeaderGap,
+                ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto)],
+            };
+            grid.Add(text, 0, 0);
+            grid.Add(_again, 1, 0);
+            HeightRequest = Metrics.ChangesWindow.FailedHeight;
+            Seen = grid;
+        }
+
+        protected override void OnBindingContextChanged()
+        {
+            base.OnBindingContextChanged();
+            DiffLineRow? row = BindingContext as DiffLineRow;
+            _again.Command = row?.File?.RetryCommand;
+            SemanticProperties.SetDescription(_again, row?.File is { } file ? ChangesSentences.TryAgainFor(file.Path) : null);
+            Name(this, row);
+        }
+    }
+
+    /// <summary>
+    /// A file's header (ChangesWindow): a chevron, the letter of what happened, the path, and what isn't shown under it, on surface between two lines. All of it is the button
+    /// that folds the file. One is a row; another stands over the diff's top edge while its file is there.
+    /// </summary>
+    /// <param name="stays">It is that other one: it doesn't go sideways, and a selection doesn't go through it.</param>
+    internal sealed class FileHeaderView : SeenView
+    {
+        // Geist at 12 px: a letter is about so wide. It only says how much of a long path there is room for.
+        private const double CaptionAdvance = 6.4;
+
+        private readonly DiffLook _look;
+        private readonly bool _stays;
+        private readonly ContentButton _button = new() { Variant = ButtonVariant.DiffFileHeader };
+        private readonly Microsoft.Maui.Controls.Shapes.Path _chevron = new() { VerticalOptions = LayoutOptions.Center };
+        private readonly Label _mark = new() { VerticalOptions = LayoutOptions.Center };
+        private readonly SelectableLabel _path = Said();
+        private readonly Label _says = new() { VerticalOptions = LayoutOptions.Center, LineBreakMode = LineBreakMode.TailTruncation };
+        private DiffFileRow? _file;
+
+        public FileHeaderView(DiffLook look, bool stays)
+            : base(look)
+        {
+            (_look, _stays) = (look, stays);
+            Icon.SetSize(_chevron, Metrics.ChangesWindow.FileHeaderChevron);
+            Icon.SetStrokeWidth(_chevron, Metrics.ChangesWindow.FileHeaderChevronStroke);
+            _chevron.SetDynamicResource(Shape.StrokeProperty, "Color.TextPrimary");
+            _mark.SetDynamicResource(StyleProperty, TextStyles.DiffMark);
+            _path.VerticalOptions = LayoutOptions.Center;
+            _path.InputTransparent = true;
+            _path.SetDynamicResource(StyleProperty, TextStyles.Mono12);
+            _path.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
+            _says.SetDynamicResource(StyleProperty, TextStyles.Caption);
+            _says.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            Grid parts = new()
+            {
+                Padding = new Thickness(look.Side, 0),
+                ColumnSpacing = Metrics.ChangesWindow.FileHeaderGap,
+                HeightRequest = Metrics.ChangesWindow.FileHeaderHeight - Metrics.DiffPanel.BorderWidth,
+                ColumnDefinitions =
+                [
+                    new ColumnDefinition(Metrics.ChangesWindow.FileHeaderChevron), new ColumnDefinition(Metrics.ChangesWindow.FileHeaderMark),
+                    new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star),
+                ],
+            };
+            parts.Add(_chevron, 0);
+            parts.Add(_mark, 1);
+            parts.Add(_path, 2);
+            parts.Add(_says, 3);
+            _button.Content = parts;
+            Seen = new Grid { Children = { _button, Edge(LayoutOptions.Start), Edge(LayoutOptions.End) } };
+            SetDynamicResource(BackgroundColorProperty, "Color.Surface");
+            AutomationProperties.SetIsInAccessibleTree(this, false);
+        }
+
+        private static BoxView Edge(LayoutOptions at)
+        {
+            BoxView edge = new() { HeightRequest = Metrics.DiffPanel.BorderWidth, VerticalOptions = at, InputTransparent = true };
+            edge.SetDynamicResource(BoxView.ColorProperty, "Color.BorderColor");
+            return edge;
+        }
+
+        protected override void OnBindingContextChanged()
+        {
+            base.OnBindingContextChanged();
+            if (_file is not null)
+            {
+                _file.PropertyChanged -= OnFileChanged;
+            }
+
+            _file = BindingContext as DiffFileRow;
+            _button.Command = _file?.ToggleCommand;
+            DesignId.SetId(_button, _file is null || _stays ? null : "header:" + _file.Path);
+            if (_file is null)
+            {
+                Shows(null, []);
+                return;
+            }
+
+            _file.PropertyChanged += OnFileChanged;
+            _mark.Text = _file.Mark;
+            _mark.SetDynamicResource(Label.TextColorProperty, _file.Change switch
+            {
+                ChangeKind.Added => "Color.Ok",
+                ChangeKind.Deleted => "Color.Danger",
+                ChangeKind.Renamed => "Color.Accent",
+                _ => "Color.TitleInk",
+            });
+            Say();
+        }
+
+        private void OnFileChanged(object? sender, PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName is nameof(DiffFileRow.AccessibleName) or nameof(DiffFileRow.Says))
+            {
+                Say();
+            }
+        }
+
+        protected override void Stand()
+        {
+            base.Stand();
+            if (_file is not null)
+            {
+                Say();
+            }
+        }
+
+        private void Say()
+        {
+            DiffFileRow file = _file!;
+            SemanticProperties.SetDescription(_button, file.AccessibleName);
+            Icon.SetData(_chevron, file.IsFolded ? IconPaths.ChevronRight : IconPaths.Chevron);
+            _says.Text = file.Says;
+            string path = file.Shown;
+            if (_look.Seen.Width > 0)
+            {
+                double room = _look.Seen.Width - (2 * _look.Side) - Metrics.ChangesWindow.FileHeaderChevron - Metrics.ChangesWindow.FileHeaderMark
+                    - (2 * Metrics.ChangesWindow.FileHeaderGap) - (file.Says.Length == 0 ? 0 : (file.Says.Length * CaptionAdvance) + Metrics.ChangesWindow.FileHeaderGap);
+                path = DrawnCells.CutMiddle(path, ToolTargets.CharactersThatFit(Math.Max(1, room), Metrics.ChangesWindow.FileHeaderPathSize));
+            }
+
+            _path.Text = path;
+
+            // What is copied is the whole path, so a cut one can't draw which letters of it are chosen.
+            Shows(file, _stays || path != file.Path ? [] : [new PartLabel(DiffFileRow.PathPart, _path, path.Length)]);
         }
     }
 }

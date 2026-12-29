@@ -188,7 +188,7 @@ public sealed class ChangesSelectionTests : IDisposable
     }
 
     [Fact]
-    public async Task Another_file_or_a_closed_panel_lets_go_of_it_and_the_same_list_read_again_does_not()
+    public async Task A_closed_panel_lets_go_of_it_and_another_file_or_the_same_list_read_again_does_not()
     {
         await ReadAsync();
         _panel.Drag(_panel.PointOf("keep"), _panel.PointOf("gone", 4));
@@ -205,7 +205,7 @@ public sealed class ChangesSelectionTests : IDisposable
         {
             _thread.Changes.Select(_thread.Changes.Files[1]);
             return Selection.Exists;
-        }).ShouldBeFalse();
+        }).ShouldBeTrue();
 
         await ReadAsync();
         _panel.Drag(_panel.PointOf("keep"), _panel.PointOf("gone", 4));

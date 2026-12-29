@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The last button of the panel's header (feature 0050, AC-6; DQ-541; ChangesWindow.dc.html, "Back to the thread"): the changes fill the window beside the rail, and go back.
+     30 by 30, no edge, its key in the tooltip. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:g="clr-namespace:Saffron.UI.Changes"
+             xmlns:t="clr-namespace:Saffron.UI.Threads"
+             x:Class="Saffron.UI.Threads.WholeWindowButton"
+             x:DataType="t:ThreadViewModel" VerticalOptions="Center">
+    <c:ContentButton Variant="HeaderToggle" d:DesignId.Id="button:Whole window"
+                     SemanticProperties.Description="{Binding WholeWindowName}"
+                     c:Tooltip.Text="{Binding WholeWindowName}" c:Tooltip.KeyShortcuts="{Binding WholeWindowKeys}"
+                     Command="{Binding ToggleWholeWindowCommand}">
+        <Grid WidthRequest="{x:Static d:Metrics+DiffPanel.WholeButtonSize}" HeightRequest="{x:Static d:Metrics+DiffPanel.WholeButtonSize}">
+            <Path c:Icon.Data="{x:Static c:IconPaths.WholeWindow}" c:Icon.Size="{x:Static d:Metrics+DiffPanel.WholeIconSize}"
+                  c:Icon.StrokeWidth="{x:Static d:Metrics+DiffPanel.WholeIconStroke}" Stroke="{DynamicResource Color.TitleInk}"
+                  HorizontalOptions="Center" VerticalOptions="Center" IsVisible="{Binding ShowsHeader}" />
+            <Path c:Icon.Data="{x:Static c:IconPaths.BackFromWhole}" c:Icon.Size="{x:Static d:Metrics+DiffPanel.WholeIconSize}"
+                  c:Icon.StrokeWidth="{x:Static d:Metrics+DiffPanel.WholeIconStroke}" Stroke="{DynamicResource Color.TitleInk}"
+                  HorizontalOptions="Center" VerticalOptions="Center" IsVisible="{Binding IsWholeWindow}" />
+        </Grid>
+    </c:ContentButton>
+</ContentView>

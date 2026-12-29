@@ -28,9 +28,49 @@ public enum FileViewRefusal
 /// <summary>What the file view was given.</summary>
 public abstract record FileViewResult;
 
-/// <summary>The file's text, read-only. <paramref name="IsMarkdown"/>: drawn as the Agents screen draws Markdown; otherwise as mono text.</summary>
+/// <summary>Why a Markdown file is shown as its source only (feature 0050, AC-12).</summary>
+public enum FileNotFormatted
+{
+    /// <summary>More blocks than the parser cuts a text into.</summary>
+    TooManyBlocks,
+
+    /// <summary>A line over <see cref="FileViewText.MostLineCharacters"/>.</summary>
+    LongLine,
+
+    /// <summary>A block over <see cref="FileViewText.MostBlockCharacters"/>.</summary>
+    LargeBlock,
+
+    /// <summary>The parser failed on it.</summary>
+    NotRead,
+}
+
+/// <summary>The file's text, read-only. <paramref name="IsMarkdown"/>: it can be drawn as a reply is too, from <see cref="Blocks"/>.</summary>
 public sealed record FileViewText(string Text, bool IsMarkdown) : FileViewResult
 {
+    public const int MostLineCharacters = 2000;
+    public const int MostBlockCharacters = 30_000;
+
+    /// <summary>A Markdown file as a reply's blocks, with nothing of it left out; empty for any other file, an empty one, and where <see cref="NotFormatted"/> says why not.</summary>
+    public IReadOnlyList<TextBlock> Blocks { get; init; } = [];
+
+    /// <summary>Why a Markdown file has no <see cref="Blocks"/>.</summary>
+    public FileNotFormatted? NotFormatted { get; init; }
+
+    /// <summary>
+    /// The file that was opened is one an agent is told by, or is among such files (AC-11a, 4): a folder that agents read their files from is on its real path, or its name is
+    /// one such as <c>AGENTS.md</c>. It is shown as its source first, wherever it was opened from.
+    /// </summary>
+    public bool InstructsAgents { get; init; }
+
+    /// <summary>
+    /// The name of the file that was opened, links resolved: another than the one asked for where that is a symbolic link. A card that waits can name it by either
+    /// (AC-11a, 3). Null: not known.
+    /// </summary>
+    public string? OpenedName { get; init; }
+
+    /// <summary>Its name alone: a log or an exception must never hold a file's text.</summary>
+    public override string ToString() => nameof(FileViewText);
+
     /// <summary>The largest file the view opens: 2 MiB.</summary>
     public const int MaxBytes = 2 * 1024 * 1024;
 }

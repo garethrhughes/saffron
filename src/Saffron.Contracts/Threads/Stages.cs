@@ -4,7 +4,11 @@ namespace Saffron.Contracts.Threads;
 /// A step execution's mark in the strip and in Stages (feature 0018, AC-1 and AC-4), as <c>WsStates</c> draws them.
 /// <see cref="NotYet"/> is a pill whose step has not run.
 /// </summary>
-public enum StageMark { NotYet, Done, Working, NeedsYou, Failed, Stopped, Skipped }
+/// <remarks>
+/// Feature 0050, AC-7: an agent's step that finished is <see cref="Against"/> when what it returned goes against the workflow, and <see cref="Warned"/> when the agent says that it is
+/// blocked or that it failed. Both are finished steps: they change how a step is drawn, and nothing else.
+/// </remarks>
+public enum StageMark { NotYet, Done, Working, NeedsYou, Failed, Stopped, Skipped, Against, Warned }
 
 /// <summary>Words of the strip and Stages that the engine and the UI both write (DQ-191).</summary>
 public static class StageLabels
@@ -30,13 +34,9 @@ public enum StageSectionKind { Steps, LoopRound, If, Else, Finish }
 /// <param name="Number">"STEP n": the step's place among the agent, gate and run steps in file order, as the strip counts; null for a report and the Done row.</param>
 /// <param name="Round">The round of the innermost loop the execution ran in; null outside a loop.</param>
 /// <param name="RightLabel">
-/// The label at the row's right (DQ-191): "working", "needs you"; once done, an agent's first <c>one_of</c> value, a gate's
-/// decision (both with <c>_</c> as spaces), a run's "exit n" or "timed out", "written"; "skipped, branch not taken";
-/// "ready to commit"; null for none (a failed or stopped row, an agent with no <c>one_of</c>).
-/// </param>
-/// <param name="LabelMeaning">
-/// What the returned block makes of the value <paramref name="RightLabel"/> shows (DQ-86: changes_requested is Danger,
-/// approved Ok): its class only, never the value. Plain for every other label.
+/// The label at the row's right (DQ-191): "working", "needs you"; once done, the word on an agent step's header ("changes requested", "handed off", "done"; DQ-484), a gate's
+/// decision, a run's "exit n" or "timed out", "written"; "skipped, branch not taken";
+/// "ready to commit"; null for none (a failed or stopped row).
 /// </param>
 /// <param name="Note">
 /// A line under the row's name: the Done row's headline, such as "Security review: approved" (infosec's final review of 4c,
@@ -45,7 +45,7 @@ public enum StageSectionKind { Steps, LoopRound, If, Else, Finish }
 /// <param name="NoteWarns">The <paramref name="Note"/> says the review ended against the change (DQ-207): the warn triangle, and the primary ink. The row keeps its tick.</param>
 public sealed record StageRow(
     string Key, StageKind Kind, string Step, string Name, int? Number, int? Round, StageMark Mark, string? RightLabel,
-    ReturnedMeaning LabelMeaning = ReturnedMeaning.Plain, string? Note = null, bool NoteWarns = false);
+    string? Note = null, bool NoteWarns = false);
 
 /// <summary>A run of consecutive rows in the same block (feature 0018, AC-1).</summary>
 /// <param name="Title">
@@ -60,14 +60,17 @@ public sealed record StageSection(StageSectionKind Kind, string? Title, IReadOnl
 
 /// <summary>One pill of the workflow strip (feature 0018, AC-4): an agent, gate or run step, in file order.</summary>
 /// <param name="Label">The agent's name for an agent step; the step's id otherwise.</param>
-/// <param name="Mark">Its latest execution's mark; <see cref="StageMark.NotYet"/> before it has run.</param>
+/// <param name="Mark">Its latest execution's mark; <see cref="StageMark.NotYet"/> before it has run, and again once a later round of its loop has begun (DQ-542).</param>
 /// <param name="IsCurrent">The step the workflow is at: the accent pill.</param>
 /// <param name="LatestKey">The row of its latest execution, which a click opens Stages at; null before it has run.</param>
 /// <param name="Note">
 /// Why its latest execution was skipped, such as "Skipped: no check command, so no tests ran." (ADR 0064) or "Skipped: its branch wasn't taken." (DQ-209): its
 /// tooltip and part of its name. Null for a step that was not skipped.
 /// </param>
-public sealed record StripPill(string Step, StageKind Kind, string Label, StageMark Mark, bool IsCurrent, string? LatestKey, string? Note = null);
+/// <param name="Word">The agent's own word that its latest execution ended with, as Stages has it; null for none, and while the mark is another round's.</param>
+/// <param name="Round">The round of that execution; null outside a loop.</param>
+public sealed record StripPill(
+    string Step, StageKind Kind, string Label, StageMark Mark, bool IsCurrent, string? LatestKey, string? Note = null, string? Word = null, int? Round = null);
 
 /// <summary>The innermost loop the workflow is in (feature 0018, AC-4): its sentence and "round n of m".</summary>
 /// <param name="Agents">The loop's agents, each once, in file order.</param>

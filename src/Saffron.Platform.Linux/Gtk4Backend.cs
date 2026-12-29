@@ -20,6 +20,7 @@ namespace Saffron.Platform.Linux;
 /// <param name="FinishesShortScrolls">True for the scroll views whose clamped programmatic scrolls are finished (feature 0027: the transcript); null registers none.</param>
 /// <param name="IsRead">True for a border that takes the keyboard itself, before the buttons in it (issue #86); null registers none.</param>
 /// <param name="ReadFocusChanged">Told when such a border itself gets or loses the keyboard; one with keys of its own needs it (a reply's table).</param>
+/// <param name="WheelMoves">The list that a wheel over a view moves, though the view lies over it; null registers none (feature 0050).</param>
 public sealed record Gtk4ControlAdapters(
     Func<BindableObject, string?> CssClassOf,
     string CssClassProperty,
@@ -32,7 +33,8 @@ public sealed record Gtk4ControlAdapters(
     Func<BindableObject, bool>? IsRead = null,
     Action<BindableObject, bool>? ReadFocusChanged = null,
     Func<BindableObject, Action<bool>?>? PressBegan = null,
-    string? PressBeganProperty = null);
+    string? PressBeganProperty = null,
+    Func<BindableObject, Microsoft.Maui.Controls.View?>? WheelMoves = null);
 
 /// <summary>
 /// Registers the whole GTK4 correction layer. Each line is one named gap in the experimental backend
@@ -48,6 +50,7 @@ public static class Gtk4Backend
         builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Border, SizedBorderHandler>()); // gap 1, and the S6 stroke offset
         builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Entry, WholePixelEntryHandler>().AddHandler<Editor, WholePixelEditorHandler>()); // gap 31
         BorderStrokeIsWholePixels.Register(); // gap 2
+        ABorderPaintsNoGradient.Register(); // feature 0050: the fades of the strip and the tabs were never painted
         LabelIgnoresLineBreakMode.Register(); // gap 4
         LabelHyphenatesAtCharacterWraps.Register();
         SelectableLabelHandler.Register(); // a very long text is not selectable
@@ -65,6 +68,7 @@ public static class Gtk4Backend
         EditorTrapsTab.Register(); // gap 25
         EditorReportsAPassingEmptyText.Register(); // issue #84: text set from code over other text never ended
         EditorIgnoresArrangedHeight.Register(); // gap 18
+        AHiddenBarStopsTheScrolling.Register(); // feature 0050: a scroll view with no bar didn't scroll
         EditorWithoutScrollerIgnoresTheWheel.Register(); // 2026-12-07: a text view with no scrolled window ignores the wheel
 
         // Gap 24's icon slot (EntryIconSlotAddsHeight) is a stylesheet rule: Gtk4Stylesheet writes it.
@@ -102,6 +106,11 @@ public static class Gtk4Backend
         if (controls is { PressBegan: { } began, PressBeganProperty: { } property })
         {
             ButtonPressBeginsUnseen.Register(began, property); // feature 0041: a press that began before a dialog could be read
+        }
+
+        if (controls.WheelMoves is { } listOf)
+        {
+            WhatLiesOverAListStopsTheWheel.Register(listOf); // feature 0050: the header at the top of the diff
         }
 
         if (controls.TextFieldLeft is { } left)

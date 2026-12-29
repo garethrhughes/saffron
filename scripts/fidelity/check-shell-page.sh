@@ -21,8 +21,9 @@ export SAFFRON_APP="$REPO/src/Saffron.App.Linux/bin/${2:-Debug}/net11.0/Saffron"
 export GTK_IM_MODULE="${GTK_IM_MODULE:-gtk-im-context-simple}"
 STATUS=0
 
-# Two short runs of their own: in "last" the only shell ends under a dialog, in "away" a dialog opens while the window is at the back.
-for NAME in $(for SIZE in ${SIZES:-1440x900 960x640}; do echo "$SIZE $SIZE.last $SIZE.away"; done); do
+# Three short runs of their own: in "last" the only shell ends under a dialog, in "away" a dialog opens while the window is at the back, in
+# "whole" the changes fill the window and Settings lies over the thread (feature 0050): no shell that isn't shown gets a key.
+for NAME in $(for SIZE in ${SIZES:-1440x900 960x640}; do echo "$SIZE $SIZE.last $SIZE.away $SIZE.whole"; done); do
   SIZE="${NAME%%.*}"
   KIND="${NAME#"$SIZE"}"
   AT="$OUT/$NAME"

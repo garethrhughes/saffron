@@ -90,7 +90,7 @@ Each goes through `create-feature`, with its own brief. Parts 3 to 8 need infose
 
 | Part | What it adds | It ends when |
 |---|---|---|
-| **1, the head on main** ([feature 0051](../features/0051-the-mac-head-on-main.md)) | The first Mac build brought onto main; the data folder (#8) | Main builds and opens on a Mac, with its data in `~/Library/Application Support` |
+| **1, the head on main** ([feature 0052](../features/0052-the-mac-head-on-main.md)) | The first Mac build brought onto main; the data folder (#8) | Main builds and opens on a Mac, with its data in `~/Library/Application Support` |
 | **2, the probes and the ADR** | S10 part B corrected and finished; the owner's answers recorded | Each row of B is same, another mechanism or weaker, with a probe for each |
 | **3, a neutral command path** | Linux's search path, `/tmp`, `/run`, GNU `env` options and self-test move out of Core | Linux's sandbox arguments are byte for byte as before; the command wrapper's tests pass on the Mac's bash 3.2 too |
 | **4, the Mac sandbox** | The profile, hidden folders, no internet, the self-test, ending processes | The shared probes pass; a detached process is gone after Stop; a failed self-test refuses commands |

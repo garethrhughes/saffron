@@ -8,6 +8,12 @@ public sealed class FakeWindowSizes : IWindowSizes
     /// <summary>What is kept: a test sets what the last launch left.</summary>
     public double? TerminalHeight { get; set; }
 
+    /// <summary>The panel's width that is kept.</summary>
+    public double? PanelWidth { get; set; }
+
+    /// <summary>Every width written, in order.</summary>
+    public List<double?> WidthsWritten { get; } = [];
+
     /// <summary>Every height written, in order.</summary>
     public List<double?> Written { get; } = [];
 
@@ -30,6 +36,25 @@ public sealed class FakeWindowSizes : IWindowSizes
         }
 
         TerminalHeight = height;
+        return Task.CompletedTask;
+    }
+
+    public Task<double?> ReadPanelWidthAsync(CancellationToken cancellationToken) =>
+        Failure is { } failure ? Task.FromException<double?>(failure) : Task.FromResult(PanelWidth);
+
+    public Task SetPanelWidthAsync(double? width, CancellationToken cancellationToken)
+    {
+        lock (WidthsWritten)
+        {
+            WidthsWritten.Add(width);
+        }
+
+        if (Failure is { } failure)
+        {
+            return Task.FromException(failure);
+        }
+
+        PanelWidth = width;
         return Task.CompletedTask;
     }
 }

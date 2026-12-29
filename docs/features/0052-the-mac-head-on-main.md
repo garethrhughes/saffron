@@ -1,7 +1,7 @@
-# 0051 — The Mac head on main
+# 0052 — The Mac head on main
 
 **Date:** 2026-12-29
-**Status:** Built, 2026-12-29; not merged. Works on the owner's Mac; AC-3's resizing confirmed by the owner, 2026-12-29. Reviewed and fixed, 2026-12-29: reviewer PASS WITH COMMENTS on the code, infosec APPROVED. AC-8's issues are filed (#107 to #111). Still owed: AC-7 on Linux.
+**Status:** Built, 2026-12-29; not merged. Numbered 0051 until main took that number (2026-12-30); its first commits say 0051. Works on the owner's Mac; AC-3's resizing confirmed by the owner, 2026-12-29. Reviewed and fixed, 2026-12-29: reviewer PASS WITH COMMENTS on the code, infosec APPROVED. AC-8's issues are filed (#107 to #111). Still owed: AC-7 on Linux.
 **Source:** Manual (Gareth Hughes, 2026-12-29) · GitHub: #8
 **Related proposal:** [0005](../proposals/0005-saffron-on-the-mac.md), part 1
 

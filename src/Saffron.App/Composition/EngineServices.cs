@@ -20,7 +20,7 @@ namespace Saffron.App.Composition;
 /// Registers the engine behind the Saffron.Contracts services for the Windows and Mac Catalyst head: the
 /// thread model, the store, the provider adapter and the secret store (feature brief 0001, section 7). The
 /// engine workstream owns this file; the rest of the head only calls it.
-/// Built and run on Mac Catalyst (feature 0051); built once on Windows.
+/// Built and run on Mac Catalyst (feature 0052); built once on Windows.
 ///
 /// The secret store here fails closed (section 5.4): the app starts and says plainly that it cannot keep a
 /// token on this operating system yet. The real keychain stores come with the slice that first runs here.
