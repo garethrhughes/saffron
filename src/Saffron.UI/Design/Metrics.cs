@@ -2675,6 +2675,9 @@ public static class Metrics
         public const double ChevronGap = 4;
         public const double LiteralSize = 12;
         public static readonly Thickness ActionMargin = new(0, 3, 0, 0);
+
+        /// <summary>The points of a refusal, 10 under its sentence (RunAnswers, DQ-440).</summary>
+        public static readonly Thickness PointsMargin = new(0, 10, 0, 0);
     }
 
     /// <summary>A sentence with a mark before it (CommitPanel): the mark's slot 12 by 18, 8 before the sentence; a literal in it at 12.</summary>

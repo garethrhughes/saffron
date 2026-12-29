@@ -104,9 +104,14 @@ public static class CommitRefusals
         "The file is in this project's folder, or is named in a way Saffron can't follow, such as ~name/. If it is outside, write its path in full. If the project is your home folder, open a folder inside it that has its own repository. If ~/.gitconfig is a link into the project, make it a real file outside.";
 
     // All of it in view (infosec): what the button leaves out is said before it is pressed, or why there is none (DQ-440, H-S7), and that a terminal runs the changed hooks.
-    private static RefusalText HooksChanged(string nothing, bool offersWithoutHooks, string cant, string leavesOut, string there) => new(
-        $"{nothing}: the repository's hooks changed since this thread started.",
-        $"Saffron won't run them. {(offersWithoutHooks ? leavesOut + " Or look" : $"Git's settings have a hook too, which Saffron can't leave out, so {cant} without hooks here. Look")} at what changed, then start a new thread or {there}, where they run.");
+    private static RefusalText HooksChanged(string nothing, bool offersWithoutHooks, string cant, string leavesOut, string there)
+    {
+        string changed = $"{nothing}: the repository's hooks changed since this thread started.";
+        string look = $"ook at what changed, then start a new thread or {there}, where they run.";
+        return offersWithoutHooks
+            ? new(changed, $"Saffron won't run them. {leavesOut} Or l{look}")
+            : new(changed) { Strong = $"{cant} without hooks here.", Points = ["Saffron won't run them, and git's settings have a hook too, which Saffron can't leave out.", $"L{look}"] };
+    }
 
     // DQ-441 in infosec's words (H-S8): the press without hooks found nothing to leave out. Nothing is tried again; the next press is an ordinary one.
     private static RefusalText NoChangedHook(string nothing, string? button) =>
@@ -118,9 +123,9 @@ public static class CommitRefusals
     // H-S10: no button is named that isn't there.
     private static string PressAgain(string? button, string then) => button is null ? string.Empty : $"Press {button} again. {then}";
 
-    private const string CantCommit = "you can't commit";
+    private const string CantCommit = "You can't commit";
 
-    private const string CantPush = "you can't push";
+    private const string CantPush = "You can't push";
 
     private const string CommitLeavesOut = CommitWithoutHooks + " leaves out every hook, your own checks too, and doesn't push.";
 

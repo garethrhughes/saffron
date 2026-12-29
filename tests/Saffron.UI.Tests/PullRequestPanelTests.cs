@@ -157,6 +157,33 @@ public sealed class PullRequestPanelTests : IDisposable
         _harness.World.PullRequests.DraftHold.SetResult();
     }
 
+    /// <summary>DQ-533: with nothing to commit there is no "Draft a message", so "Draft it" stands beside "Not drafted yet." and starts the pull request's text alone.</summary>
+    [Fact]
+    public async Task With_nothing_to_commit_draft_it_starts_the_pull_requests_text_alone()
+    {
+        _harness.World.PullRequests.DraftHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _harness.Ui.Post(_panel.HoldDrafts);
+        await ShowAsync(NothingToCommit(OnGitHub with { On = true }, somethingToPush: true));
+        _harness.Ui.Run(() => (_panel.PullRequestHint, _panel.ShowsPullRequestDraftOffer, _panel.ShowsPullRequestHint)).ShouldBe(("Not drafted yet.", true, false));
+
+        _harness.Ui.Post(() => _panel.DraftPullRequestCommand.Execute(null));
+
+        await _harness.World.PullRequests.DraftStarted.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        _harness.Ui.Run(() => (_panel.ShowsPullRequestDraftOffer, _panel.ShowsPullRequestHint)).ShouldBe((false, true));
+        _harness.World.CommitDrafts.Asked.ShouldBeEmpty();
+        _harness.World.PullRequests.DraftHold.SetResult();
+    }
+
+    /// <summary>DQ-533: with something to commit the text is made from the commit's message, so "Draft a message" starts both and there is no second link.</summary>
+    [Fact]
+    public async Task With_something_to_commit_the_one_link_is_draft_a_message()
+    {
+        _harness.Ui.Post(_panel.HoldDrafts);
+        await ShowAsync(WithChanges(OnGitHub with { On = true }));
+
+        _harness.Ui.Run(() => (_panel.ShowsDraftOffer, _panel.PullRequestHint, _panel.ShowsPullRequestDraftOffer, _panel.ShowsPullRequestHint)).ShouldBe((true, "Not drafted yet.", false, true));
+    }
+
     public static TheoryData<string> PanelCommands => [.. typeof(CommitViewModel).GetProperties()
         .Where(property => property.PropertyType.IsAssignableTo(typeof(System.Windows.Input.ICommand))).Select(property => property.Name)];
 

@@ -225,7 +225,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>"Drafted from the commit message…", or "Drafting…" (DQ-250).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsPullRequestProblem))]
+    [NotifyPropertyChangedFor(nameof(ShowsPullRequestProblem), nameof(ShowsPullRequestDraftOffer), nameof(ShowsPullRequestHint))]
     public partial string PullRequestHint { get; private set; } = string.Empty;
 
     /// <summary>Why the editor's text cannot be sent as it is: an empty or long title, a long body (AC-5); empty when it can.</summary>
@@ -235,6 +235,18 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>Not beside "Not drafted yet.", which says why there is no title (DQ-437).</summary>
     public bool ShowsPullRequestProblem => PullRequestProblem.Length > 0 && PullRequestHint != CommitSentences.DraftWaits;
+
+    /// <summary>
+    /// "Not drafted yet." has "Draft it" beside it (DQ-533). Only with nothing to commit: the text is drafted from the commit's message otherwise, so
+    /// "Draft a message" starts both.
+    /// </summary>
+    public bool ShowsPullRequestDraftOffer => !HasChanges && PullRequestHint == CommitSentences.DraftWaits;
+
+    public bool ShowsPullRequestHint => !ShowsPullRequestDraftOffer;
+
+    /// <summary>Draft it: the user's press, which lets the held draft go as any other act in the window does.</summary>
+    [RelayCommand]
+    private void DraftPullRequest() => AllowDrafts();
 
     /// <summary>"Open as a draft", as the project last left it (AC-6).</summary>
     [ObservableProperty]
@@ -397,7 +409,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// <summary>There is something to commit.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsOffered), nameof(CanCommit), nameof(CanCommitWithoutReview), nameof(ShowsNothingToCommit), nameof(ShowsRuleLine), nameof(ShowsStrips), nameof(CommitButtonText),
-        nameof(ShowsPushRow), nameof(ShowsPushToggle), nameof(ShowsCommitButton), nameof(ShowsRuleOverSwitches), nameof(ShowsRuleUnderSwitches))]
+        nameof(ShowsPushRow), nameof(ShowsPushToggle), nameof(ShowsCommitButton), nameof(ShowsRuleOverSwitches), nameof(ShowsRuleUnderSwitches), nameof(ShowsPullRequestDraftOffer), nameof(ShowsPullRequestHint))]
     public partial bool HasChanges { get; private set; }
 
     /// <summary>The file name of the report the workflow wrote, in the thread's reports folder; set by the thread. Null: none.</summary>
@@ -2106,7 +2118,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
         if (_draftsHeld)
         {
-            // DQ-437: no link here; the one under the message starts both, as any act in the window does.
+            // DQ-437: with something to commit the link under the message starts both; without, "Draft it" stands beside this (DQ-533).
             PullRequestHint = _pullRequestDraftAsked ? PullRequestHint : CommitSentences.DraftWaits;
             return;
         }
