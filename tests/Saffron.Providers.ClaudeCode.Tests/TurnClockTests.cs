@@ -89,6 +89,40 @@ public sealed class TurnClockTests
         Left.ShouldBe(TimeSpan.FromMinutes(25), "the five minutes before are not given back");
     }
 
+    /// <summary>
+    /// AC-1: the deadline is that of a call whose time counts. One in line, with more time spent than the one that runs, ends no turn meanwhile; and the time before a call
+    /// was open is none of its own.
+    /// </summary>
+    [Fact]
+    public void A_call_in_line_with_more_time_spent_does_not_shorten_the_running_ones_ceiling()
+    {
+        _clock.Opened("in line");
+        Pass(20);
+        _clock.Opened("runs");
+        Answer("runs", allowed: true);
+        Left.ShouldBe(Ceiling);
+
+        Pass(29);
+        Left.ShouldBe(TimeSpan.FromMinutes(1));
+
+        _clock.Finished("runs");
+        Left.ShouldBe(TimeSpan.FromMinutes(10));
+    }
+
+    /// <summary>AC-1: only a call Core was not asked about is in line. A refused one whose result is still to come spends its time beside the one that runs.</summary>
+    [Fact]
+    public void A_refused_call_that_is_still_open_spends_its_time_while_another_runs()
+    {
+        _clock.Opened("refused");
+        _clock.Opened("runs");
+        Answer("refused", allowed: false);
+        Answer("runs", allowed: true);
+        Pass(10);
+        _clock.Finished("runs");
+
+        Left.ShouldBe(TimeSpan.FromMinutes(20));
+    }
+
     /// <summary>AC-3: hidden, while the runtime opens and refuses others by itself, writes text and gets results.</summary>
     [Fact]
     public void Nothing_that_is_written_gives_a_call_the_hub_never_sees_more_time()
