@@ -237,6 +237,12 @@ internal sealed class DiffLineRowTemplate(DiffLook look) : IVirtualRowTemplate
             {
                 _place.WidthRequest = width;
                 _place.Margin = new Thickness(x, 0, 0, 0);
+
+                // The list knows its rows' heights and measures one again only when the row's own width changes: it would be laid out at the width it had.
+                if (Width > 0)
+                {
+                    ((IView)this).Measure(Width, Height);
+                }
             }
         }
     }
@@ -281,7 +287,10 @@ internal sealed class DiffLineRowTemplate(DiffLook look) : IVirtualRowTemplate
                 Y1 = Metrics.DiffPanel.DividerStroke / 2,
                 Y2 = Metrics.DiffPanel.DividerStroke / 2,
                 HeightRequest = Metrics.DiffPanel.DividerStroke,
-                VerticalOptions = LayoutOptions.Center,
+
+                // On a whole pixel: in the middle of an even height it would lie half on two, and be seen as neither.
+                VerticalOptions = LayoutOptions.Start,
+                Margin = new Thickness(0, Math.Floor((Metrics.ChangesWindow.GapHeight - Metrics.DiffPanel.DividerStroke) / 2), 0, 0),
                 HorizontalOptions = LayoutOptions.Fill,
                 StrokeThickness = Metrics.DiffPanel.DividerStroke,
                 StrokeDashArray = [Metrics.DiffPanel.DividerDash, Metrics.DiffPanel.DividerDash],

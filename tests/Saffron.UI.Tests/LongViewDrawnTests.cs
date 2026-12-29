@@ -377,6 +377,23 @@ public sealed class LongViewDrawnTests : IDisposable
         Top().ShouldBe(before);
     }
 
+    /// <summary>A header, and the words of a gap in the middle, are as wide as what is seen of the diff, also once that is another width than they were first drawn at.</summary>
+    [Fact]
+    public async Task What_stays_in_view_is_as_wide_as_the_diff_after_it_changes_its_width()
+    {
+        Lists(2);
+        await OpensAsync();
+        ShownPlace window = new(_harness, _view, () => _view.TextSurface, 1384, 700);
+        foreach (bool narrow in (bool[])[true, false, true])
+        {
+            Do(() => _view.Arrange(whole: true, narrow: narrow, hasRequest: false));
+            window.Settle();
+            await ReadAsync(window);
+            Of(() => ((IVisualTreeElement)_diff).GetVisualTreeDescendants().OfType<ContentButton>().Where(static header => header.BindingContext is DiffFileRow && header.IsVisible)
+                .Select(static header => header.Width).Distinct().ToArray()).ShouldBe([Of(() => _diff.Width)], $"narrow {narrow}");
+        }
+    }
+
     /// <summary>"Show it" in a narrow window closes the panel, which would lie on the card: opened again, it is where it was, with what was folded.</summary>
     [Fact]
     public async Task The_place_and_the_folds_are_the_same_after_show_it_and_back()
