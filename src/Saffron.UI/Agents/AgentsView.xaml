@@ -194,7 +194,7 @@
                           BackgroundColor="{DynamicResource Color.SurfaceAlt}">
                         <BoxView WidthRequest="{x:Static d:Metrics+SidePanel.BorderWidth}" HorizontalOptions="End"
                                  Color="{DynamicResource Color.BorderColor}" />
-                        <ScrollView Orientation="Vertical" VerticalScrollBarVisibility="Never">
+                        <ScrollView Orientation="Vertical">
                             <VerticalStackLayout Padding="{x:Static d:Metrics+Skills.FilesColumnPadding}" Spacing="{x:Static d:Metrics+Skills.FilesGap}">
                                 <Label Text="{x:Static a:AgentsViewModel.FilesLabel}" Style="{StaticResource Text.Eyebrow}"
                                        Margin="{x:Static d:Metrics+Skills.FilesLabelMargin}"

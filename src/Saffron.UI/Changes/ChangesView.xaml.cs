@@ -29,7 +29,7 @@ public sealed partial class ChangesView : ContentView
 
         // Three stops in the Tab order (section 10.4): the scope group, the file list, the diff.
         KeyboardStop.SetKeys(ScopeGroup, chord => Leaves(chord) || (_changes is { } changes && ChangesKeys.ForScope(changes, chord)));
-        KeyboardStop.SetKeys(FileStop, chord => Leaves(chord) || (_changes is { } changes && ChangesKeys.ForFiles(changes, chord)));
+        KeyboardStop.SetKeys(FileStop, chord => Leaves(chord) || (_changes is { } changes && ChangesKeys.ForFiles(changes, chord, RowsSeen)));
         KeyboardStop.SetKeys(DiffStop, chord => Leaves(chord)
             || (ChangesKeys.ForDiff(chord) is { } move && DiffList.HandleKey(move))
             || (ChangesKeys.SidewaysFor(chord) is { } direction && DiffList.ScrollSideways(direction * Metrics.DiffPanel.SidewaysStep)));
@@ -144,6 +144,7 @@ public sealed partial class ChangesView : ContentView
         {
             _changes.PropertyChanged -= OnChangesChanged;
             _changes.SelectionMoved -= OnSelectionMoved;
+            _changes.FilePressed -= OnFilePressed;
         }
 
         _changes = BindingContext as ChangesViewModel;
@@ -157,6 +158,7 @@ public sealed partial class ChangesView : ContentView
         {
             _changes.PropertyChanged += OnChangesChanged;
             _changes.SelectionMoved += OnSelectionMoved;
+            _changes.FilePressed += OnFilePressed;
             SizeFileList(_changes);
             Spin(_changes.ShowsSpinner);
         }
@@ -184,6 +186,10 @@ public sealed partial class ChangesView : ContentView
 
     // The list is as tall as its rows up to the eighth (DQ-66); XAML cannot multiply.
     private void SizeFileList(ChangesViewModel changes) => FileStop.HeightRequest = Metrics.DiffPanel.FileListHeight(changes.VisibleFileRows);
+
+    private int RowsSeen => (int)Math.Round(FileList.Height / Metrics.DiffPanel.FileRowSlot);
+
+    private void OnFilePressed() => KeyboardStop.Focus(FileStop);
 
     private void OnSelectionMoved(int index) => FileList.BringIntoView(index);
 

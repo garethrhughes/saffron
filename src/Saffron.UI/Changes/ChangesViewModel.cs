@@ -14,6 +14,8 @@ public enum FileMove
 {
     Up,
     Down,
+    PageUp,
+    PageDown,
     Home,
     End,
 }
@@ -51,6 +53,9 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
 
     /// <summary>Raised on the UI thread with the selected row's index when a key moved the selection: the view keeps it in sight.</summary>
     public event Action<int>? SelectionMoved;
+
+    /// <summary>The user pressed a file: the list takes the keyboard, so that its keys go on from there.</summary>
+    public event Action? FilePressed;
 
     /// <summary>Raised when Open Providers was pressed under "Saffron can't run git" (DQ-67).</summary>
     public event Action? ProvidersRequested;
@@ -218,13 +223,15 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
         StopRest();
         Mark(row);
         OpenSelected();
+        FilePressed?.Invoke();
     }
 
     /// <summary>
     /// A key in the file list: the selection moves at once and its file is read once the selection has rested.
     /// Returns false when there is no file to select.
     /// </summary>
-    public bool MoveSelection(FileMove move)
+    /// <param name="rowsSeen">How many rows the list shows at once: a page is one less, so that one row of it is still seen.</param>
+    public bool MoveSelection(FileMove move, int rowsSeen = MostFileRowsShown)
     {
         int last = Files.LastIndexOf(static row => !row.IsMore);
         if (last < 0)
@@ -233,10 +240,13 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
         }
 
         int current = Selected is { } selected ? Files.LastIndexOf(row => ReferenceEquals(row, selected)) : -1;
+        int page = Math.Max(1, rowsSeen - 1);
         int target = move switch
         {
             FileMove.Up => Math.Max(0, current - 1),
             FileMove.Down => Math.Min(last, current + 1),
+            FileMove.PageUp => Math.Max(0, current - page),
+            FileMove.PageDown => Math.Min(last, current + page),
             FileMove.Home => 0,
             _ => last,
         };

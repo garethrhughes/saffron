@@ -132,7 +132,7 @@ public static partial class Fixtures
     public static readonly DefinitionRef OpenSkill = new(DefinitionKind.Skill, "caveman", AgentOrigin.Project);
 
     /// <summary>The definition the fixture called <paramref name="name"/> opens on the Agents and skills screen.</summary>
-    public static DefinitionRef OpenedDefinition(string? name) => name == Skills ? OpenSkill : OpenDefinition;
+    public static DefinitionRef OpenedDefinition(string? name) => name is Skills or SkillsMoreThanFit ? OpenSkill : OpenDefinition;
 
     /// <summary>12:30 on the day the frames were exported: the usage-limit fixture's reset time.</summary>
     public static readonly DateTimeOffset UsageLimitResetsAt = new(2026, 11, 30, 12, 30, 0, TimeSpan.Zero);
@@ -144,7 +144,7 @@ public static partial class Fixtures
         Tools, ToolRows, TextSelection, TextSelectionLong, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
         WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork, WaitingConnection, WaitingConnectionLong, WaitingConnectionNumbered, ConnectionRows, RegistryRow, RunRowSource, CardAfterScroll, MessageBox, MessageBoxNewThread,
         NewThreadProject, NewThreadNotARepo, ThreadInWorktree, ProjectMissing, DeleteWorktreeThread,
-        ThreadWithChanges, ThreadMoreMenu, ChangesScratchpad, ChangesNothingYet, ChangesNoChanges, ChangesNotRecorded, ChangesBinary, ChangesCut, ChangesNotes, Changes20000Lines,
+        ThreadWithChanges, ThreadMoreMenu, ChangesScratchpad, ChangesNothingYet, ChangesNoChanges, ChangesNotRecorded, ChangesBinary, ChangesCut, ChangesNotes, Changes20000Lines, MoreThanFits, Fades, SkillsMoreThanFit,
         ThreadReturned, SecondMiss,
         ChangesGitMissing, ChangesPanelFrame,
         WorkflowSteps, WorkflowMenu, AgentMenu, WorkflowNeverStarts, RoundsBlockedLong, WorkflowRefused, WorkflowRows, RoundsExhausted, RoundsUnchanged, RoundsBlocked, GateWaiting, CommandsCard,
@@ -270,6 +270,9 @@ public static partial class Fixtures
             ChangesCut => Cut(time),
             ChangesNotes => WithEveryNote(time),
             Changes20000Lines => LongDiff(time),
+            MoreThanFits => WithMoreThanFits(time),
+            Fades => WithMoreThanFits(time, currentStep: ManySteps / 2),
+            SkillsMoreThanFit => WithManySkillFiles(time),
             ThreadReturned => WithReturned(time),
             SecondMiss => MissedTwice(time),
             ChangesGitMissing => GitMissing(time),

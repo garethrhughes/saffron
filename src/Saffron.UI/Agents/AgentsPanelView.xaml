@@ -64,7 +64,7 @@
                Style="{StaticResource Text.PanelTitle}" Margin="{x:Static d:Metrics+SidePanel.TitleMargin}"
                TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Start" />
 
-        <ScrollView Grid.Row="1" Orientation="Vertical" VerticalScrollBarVisibility="Never">
+        <ScrollView Grid.Row="1" Orientation="Vertical">
             <VerticalStackLayout Padding="{x:Static d:Metrics+SidePanel.ListPadding}"
                                  Spacing="{x:Static d:Metrics+SidePanel.ListGap}">
                 <!-- Each section owns its New button; the import sits below both after a divider, since a folder can hold

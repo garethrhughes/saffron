@@ -121,8 +121,7 @@
                                Source="{Binding Files}"
                                RowTemplate="{x:Static g:ChangedFileRowTemplate.Instance}"
                                FixedRowHeight="{x:Static d:Metrics+DiffPanel.FileRowSlot}"
-                               FollowsTail="False"
-                               VerticalScrollBarVisibility="Never" />
+                               FollowsTail="False" />
             </ContentView>
 
             <!-- DQ-73, DQ-82, DQ-84: one line per note, 12 px text-secondary after a 12 px info icon, in the frame's order. -->

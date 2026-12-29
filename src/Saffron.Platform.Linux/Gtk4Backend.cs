@@ -65,6 +65,7 @@ public static class Gtk4Backend
         EditorTrapsTab.Register(); // gap 25
         EditorReportsAPassingEmptyText.Register(); // issue #84: text set from code over other text never ended
         EditorIgnoresArrangedHeight.Register(); // gap 18
+        AHiddenBarStopsTheScrolling.Register(); // feature 0050: a scroll view with no bar didn't scroll
         EditorWithoutScrollerIgnoresTheWheel.Register(); // 2026-12-07: a text view with no scrolled window ignores the wheel
 
         // Gap 24's icon slot (EntryIconSlotAddsHeight) is a stylesheet rule: Gtk4Stylesheet writes it.

@@ -724,13 +724,14 @@ public sealed partial class TerminalDrawer : ContentView
             TabScroll.HeightRequest = height;
         }
 
-        // The tabs have what they need, within what "+" and the buttons at the right leave.
+        // The tabs have what they need, within what "+" and the buttons at the right leave. The box around the scroller takes the width, as the strip's does: once laid out,
+        // GTK keeps the scroller itself at its content's width, over the buttons.
         double needed = ((IView)TabRow).Measure(double.PositiveInfinity, double.PositiveInfinity).Width;
         double room = Bar.Width - Bar.Padding.HorizontalThickness - BarButtons.Width - Bar.ColumnSpacing
             - (NewShellButton.IsVisible ? NewShellButton.Width + Bar.ColumnSpacing : 0) - Bar.ColumnSpacing;
-        if (needed > 0 && room > 0 && Math.Min(needed, room) is var width && Math.Abs(TabScroll.WidthRequest - width) > 0.5)
+        if (needed > 0 && room > 0 && Math.Min(needed, room) is var width && Math.Abs(TabStop.WidthRequest - width) > 0.5)
         {
-            TabScroll.WidthRequest = width;
+            TabStop.WidthRequest = width;
         }
 
         object? tab = _terminal?.Shells is { ShowsCommands: false } shells ? (shells.Active == DrawerPane.Right ? shells.Right ?? shells.Left : shells.Left) : _shown;

@@ -47,8 +47,9 @@ public static class ChangesKeys
         return true;
     }
 
-    /// <summary>The file list: Up and Down move the selection, Home and End jump; the diff follows after a rest.</summary>
-    public static bool ForFiles(ChangesViewModel changes, KeyChord chord)
+    /// <summary>The file list: Up and Down move the selection, Page Up and Page Down by a page, Home and End jump; the diff follows after a rest.</summary>
+    /// <param name="rowsSeen">How many rows the list shows at once.</param>
+    public static bool ForFiles(ChangesViewModel changes, KeyChord chord, int rowsSeen = ChangesViewModel.MostFileRowsShown)
     {
         ArgumentNullException.ThrowIfNull(changes);
         ArgumentNullException.ThrowIfNull(chord);
@@ -61,11 +62,13 @@ public static class ChangesKeys
         {
             KeyboardStop.Up => FileMove.Up,
             KeyboardStop.Down => FileMove.Down,
+            KeyboardStop.PageUp => FileMove.PageUp,
+            KeyboardStop.PageDown => FileMove.PageDown,
             KeyboardStop.Home => FileMove.Home,
             KeyboardStop.End => FileMove.End,
             _ => null,
         };
-        return move is { } to && changes.MoveSelection(to);
+        return move is { } to && changes.MoveSelection(to, rowsSeen);
     }
 
     /// <summary>The diff: how the list moves for a key, or null for a key that is not the diff's.</summary>
