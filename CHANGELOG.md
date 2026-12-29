@@ -6,6 +6,9 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **A reminder when a thread still waits for you.** If you press nothing in Saffron for two minutes while a thread waits, it sends one more notification, also when its window is in front. The switch for notifications in Settings, General turns it off too.
+- **Agents know which sites a command can reach.** They are told the names on your list in Settings, Sandbox, so they ask for the network less often. The names go to the provider of the agent's model.
+- **A long command says how long it is.** Directly over the buttons of an approval, when it may not all be on screen: a command, a connection's input, or a list of commands. The buttons no longer wait until you have scrolled through all of it, only a moment after they appear or move.
 - **Let a model answer approvals for you.** In a thread's permission chip, Answer for me sends commands that would ask you to a model you choose in Settings, Providers. Each row says what was allowed or refused, and why. Off in every new thread; it can be wrong. Some requests still come to you.
 - **A notification when a workflow can't go on.** If Saffron itself stops a thread because its next step can't start, it now sends "Needs you", as for any thread that waits for you. A thread you paused or stopped still sends none.
 - **Saffron says why, where it matters.** A connection that can't be used gives its reason in the list. A commit refused for git hooks says why and what to do. A thread you stopped has its mark in the side panel too. A plain tool request has Copy, and an open command shows its end once.
@@ -107,6 +110,9 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A thread left waiting for hours goes on after your answer.** An approval answered late could end the turn at once with a timeout, though nothing had run for that long.
+- **Notifications reach the desktop.** On Linux none came: Saffron asked for them in the name of a part of itself that had already ended.
+- **The commit message is drafted when a thread finishes.** In a thread you left open and sent on, the message could stay empty until you opened another thread and came back. After a workflow with a report, the Commit panel now opens by itself too.
 - **Enter answers a dialog with the button that has the ring.** After an arrow key, or a press dragged off a button, Enter could answer with another: Push while the ring was on Cancel or nowhere. The arrow keys now stay in the dialog and always show the ring, and nothing behind gets what you type.
 - **A large copy no longer freezes Saffron.** When Saffron copied a very long text, from about 256 KB on X11 and more on Wayland, such as a long reply or a shell's output, the whole app froze once another program read it. What you select in a text field, such as the message box, can still do so.
 - **Hidden characters in your own messages and in failed calls are drawn.** A character that can't be seen, or that turns text around, shows as a mark in a message you sent, and as its code in the last lines of a failed or denied call. What was sent isn't changed.

@@ -17,6 +17,7 @@ public sealed class RecordingNotifier : IUserNotifier
     private readonly List<SentNotification> _sent = [];
     private readonly List<SentNotification> _showing = [];
     private readonly List<string> _withdrawn = [];
+    private readonly List<(SentNotification Notification, bool Shown)> _reminders = [];
     private NotificationSlots _slots = new();
     private readonly List<(int Count, TaskCompletionSource Done)> _waiting = [];
 
@@ -25,6 +26,52 @@ public sealed class RecordingNotifier : IUserNotifier
 
     /// <summary>Called once a notification is withdrawn.</summary>
     public Action<string>? OnWithdraw { get; set; }
+
+    /// <summary>The window has the focus, so a notification is skipped and only a reminder is shown.</summary>
+    public bool Focused { get; set; }
+
+    /// <summary>Every reminder asked for, with whether it was shown.</summary>
+    public IReadOnlyList<(SentNotification Notification, bool Shown)> Reminders
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _reminders];
+            }
+        }
+    }
+
+    /// <summary>Called as a reminder is asked for, before it is.</summary>
+    public Action? BeforeRemind { get; set; }
+
+    /// <summary>Called once it is known whether the reminder is shown, before the engine is told.</summary>
+    public Action? AfterRemind { get; set; }
+
+    public bool Remind(ThreadId thread, string notificationId, string? title)
+    {
+        BeforeRemind?.Invoke();
+        bool reminded = RemindNow(thread, notificationId, title);
+        AfterRemind?.Invoke();
+        return reminded;
+    }
+
+    private bool RemindNow(ThreadId thread, string notificationId, string? title)
+    {
+        lock (_gate)
+        {
+            SentNotification notification = new(thread, notificationId, NotificationKind.NeedsYou, title);
+            bool isUp = _slots.IsUp(thread);
+            bool shown = !isUp && _slots.TryPut(thread, notificationId, NotificationKind.NeedsYou);
+            _reminders.Add((notification, shown));
+            if (shown)
+            {
+                _showing.Add(notification);
+            }
+
+            return shown;
+        }
+    }
 
     /// <summary>Every notification asked for, shown or not.</summary>
     public IReadOnlyList<SentNotification> Sent
@@ -71,7 +118,11 @@ public sealed class RecordingNotifier : IUserNotifier
         {
             SentNotification notification = new(thread, notificationId, kind, title);
             _sent.Add(notification);
-            if (_slots.TryPut(thread, notificationId, kind))
+            if (Focused)
+            {
+                _slots.Skip(thread, notificationId);
+            }
+            else if (_slots.TryPut(thread, notificationId, kind))
             {
                 _showing.RemoveAll(up => up.Thread == thread);
                 _showing.Add(notification);

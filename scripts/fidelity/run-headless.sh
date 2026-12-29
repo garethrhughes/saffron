@@ -14,6 +14,7 @@
 #   PRIVATE_HOME      1 for a HOME, config, cache and runtime folder of the run's own under <out-dir>
 #   KEYRING           1 (with PRIVATE_HOME=1) for a throwaway, unlocked, empty gnome-keyring on the private bus
 #   NO_HOOKS          1 for a build without the fidelity hooks (Release): no dump is waited for
+#   BEFORE_APP        a command started before the app and left running for the run; the app starts once it has printed a line
 #   AFTER_READY       a command run once the window is up, before the capture (the input and AT-SPI driver)
 #
 # Writes into <out-dir>: geometry.json, ready, screen.png, app.log, session.log, and data/ (the app's own
@@ -107,6 +108,13 @@ if [ -n "${WM:-}" ]; then
   sleep 2
 fi
 
+BEFORE_PID=""
+if [ -n "${BEFORE_APP:-}" ]; then
+  exec {BEFORE_FD}< <(OUT="$OUT" exec bash -c "$BEFORE_APP")
+  BEFORE_PID=$!
+  read -r -t 30 -u "$BEFORE_FD" _ || fail "BEFORE_APP did not say that it is ready"
+fi
+
 "$APP" --fidelity-out "$OUT" "$@" > "$OUT/app.log" 2>&1 &
 APP_PID=$!
 
@@ -142,6 +150,9 @@ fi
 
 kill "$APP_PID" 2> /dev/null
 wait "$APP_PID" 2> /dev/null
+if [ -n "$BEFORE_PID" ]; then
+  kill "$BEFORE_PID" 2> /dev/null
+fi
 if [ -n "$KEYRING_PID" ]; then
   kill "$KEYRING_PID" 2> /dev/null
   wait "$KEYRING_PID" 2> /dev/null

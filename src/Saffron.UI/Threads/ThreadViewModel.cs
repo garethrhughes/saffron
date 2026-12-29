@@ -63,6 +63,12 @@ public sealed record ThreadServices(
     /// <summary>Told the type's name of an exception that ends in the thread's view, for the log. Never the exception: its message may hold what the thread says.</summary>
     public Action<string>? Failed { get; init; }
 
+    /// <summary>Told that the user is at the window, for a waiting thread's one reminder (feature 0049, AC-6); null: nobody asks.</summary>
+    public IUserPresence? Presence { get; init; }
+
+    /// <summary>Told why a thread's commit message is not being drafted, for the log (feature 0049, AC-16): a code and the thread, never a word of either.</summary>
+    public Action<ThreadId, string>? DraftNotStarted { get; init; }
+
     /// <summary>Opens a reply's link in the browser, from its dialog alone (feature 0041, AC-13); null: links are text with their address, and nothing presses.</summary>
     public IReplyLinkOpener? LinkOpener { get; init; }
 
@@ -184,7 +190,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Changes.Selectable = PlaceFor(Changes.Reading);
         Changes.Announced += OnChangesAnnounced;
         Changes.ProvidersRequested += services.OpenProviders;
-        Commit = new CommitViewModel(services.Commits, services.CommitDrafts, services.Ui, services.Dialogs, id, new CardPointerGuard(services.Time, services.Keyboard)) { Rules = services.ReviewRules, ThreadFiles = services.Files, PullRequests = services.PullRequests, Agents = (project, stop) => services.Threads.ListAgentsAsync(new ProjectSource(project), stop) };
+        Commit = new CommitViewModel(services.Commits, services.CommitDrafts, services.Ui, services.Dialogs, id, new CardPointerGuard(services.Time, services.Keyboard)) { Rules = services.ReviewRules, ThreadFiles = services.Files, PullRequests = services.PullRequests, Agents = (project, stop) => services.Threads.ListAgentsAsync(new ProjectSource(project), stop), DraftNotStarted = why => services.DraftNotStarted?.Invoke(id, why.Code()) };
         Commit.WholeDiffRequested += ShowWholeDiff;
         Commit.OfferChanged += OnCommitOfferChanged;
         Commit.Announced += OnChangesAnnounced;
@@ -324,8 +330,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     // View the whole diff was chosen: the Changes view shows the diff until the header's Commit is pressed again.
     private bool _wholeDiff;
 
-    // The thread was seen working and is now Done: when its commit is offered, the panel opens on it (AC-3).
-    private bool _openCommitWhenOffered;
+    private bool _inView = true;
 
     // Feature 0035, AC-1: the thread is held at a workflow's publish step, as its header last said.
     private bool _heldAtPublish;
@@ -615,6 +620,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         SetMoreMenu(false);
         IsStagesOpen = true;
         Strip.IsStagesOpen = true;
+        FollowCommitShown();
         Stages.Show(key);
         _stagesEscape ??= _services.Keyboard.Register(EscapeChord, () =>
         {
@@ -644,6 +650,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     {
         IsStagesOpen = false;
         Strip.IsStagesOpen = false;
+        FollowCommitShown();
         Stages.Hide();
         _stagesEscape?.Dispose();
         _stagesEscape = null;
@@ -1074,18 +1081,29 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(ChangesButtonText));
         OnPropertyChanged(nameof(ChangesButtonName));
-        if (_openCommitWhenOffered && (Commit.HasChanges || Commit.IsPublishStop))
+        FollowChangesPanel();
+        HeaderTextChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// The thread was seen to reach Done or a publish stop, and its commit has been read since: the panel opens on what there is to commit or
+    /// publish (AC-3). Decided once, from what was read: the offer may have been there already, for a report, and then says nothing of what
+    /// the end added (feature 0049, AC-15).
+    /// </summary>
+    private void OpenCommitIfAny()
+    {
+        if (!Commit.HasChanges && !Commit.IsPublishStop)
         {
-            _openCommitWhenOffered = false;
-            _wholeDiff = false;
-            if (_isShown && !(HasRequestToSee && PanelOverlays))
-            {
-                Open(ThreadPanelView.Changes, PanelFocusReturn.ChangesButton);
-            }
+            return;
+        }
+
+        _wholeDiff = false;
+        if (_isShown && !(HasRequestToSee && PanelOverlays))
+        {
+            Open(ThreadPanelView.Changes, PanelFocusReturn.ChangesButton);
         }
 
         FollowChangesPanel();
-        HeaderTextChanged?.Invoke();
     }
 
     /// <summary>The header's button changed its words: the view measures it again.</summary>
@@ -1118,8 +1136,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     partial void OnPanelOverlaysChanged(bool value) => _ = CloseOverlayOverRequest();
 
     /// <summary>
-    /// The panel over the thread would hide the right of a waiting card that allows something, which is then never seen and so can't be allowed
-    /// (infosec review of the third round, M-1; feature 0044, M-4). While a request waits in the shown thread it closes, and the screen
+    /// The panel over the thread would hide the right of a waiting card that allows something (infosec review of the third round, M-1). While a request waits in the shown thread it closes, and the screen
     /// reader is told; opening it over the thread then closes it again with the same sentence. It never reopens by
     /// itself. The docked panel hides nothing and is left open.
     /// </summary>
@@ -1136,8 +1153,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         return true;
     }
 
-    /// <summary>A card waits that is to be seen before it allows: an approval, or the question about a project's commands. A sign-off is not: the changes are read for it.</summary>
-    private bool HasRequestToSee => _approval is not null || _question is { OutOfView: not null };
+    /// <summary>A card waits that asks to allow something: an approval, or the question about a project's commands. A sign-off is not: the changes are read for it.</summary>
+    private bool HasRequestToSee => _approval is not null || _question is GateCardRow { Card.Kind: GateCardKind.ProjectCommands };
 
     /// <summary>The close button of the panel over the thread (DQ-91; Details). Focus goes back as DQ-114 says.</summary>
     [RelayCommand]
@@ -1217,7 +1234,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(EventsViewName));
         OnPropertyChanged(nameof(ShowsCommit));
         OnPropertyChanged(nameof(ShowsChangesList));
-        Commit.SetShown(ShowsCommit, IsChangesOpen);
+        FollowCommitShown();
         if (ShowsChangesList)
         {
             Changes.Open();
@@ -1233,6 +1250,19 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             EventLog.Activate();
         }
     }
+
+    /// <summary>
+    /// The window shows the Workspace, and in it this thread, or another destination (on the UI thread): a thread that finishes while the
+    /// user is elsewhere drafts nothing until they come back to it (feature 0049, AC-15).
+    /// </summary>
+    public void SetInView(bool inView)
+    {
+        _inView = inView;
+        FollowCommitShown();
+    }
+
+    // Stages has the panel's place while it is open.
+    private void FollowCommitShown() => Commit.SetShown(ShowsCommit && _inView && !IsStagesOpen, IsChangesOpen);
 
     // AC-21 of feature 0045: once for the thread, from when the list first shows after a shell was opened until it goes.
     private void SayShellChanges()
@@ -1846,7 +1876,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             // AC-3: a thread seen working that reaches Done opens on its commit, and (feature 0035, AC-1) one that reaches a
             // publish stop. A working thread offers none; any other state reads the commit again. A Scratchpad thread never
             // reads it (AC-9).
-            _openCommitWhenOffered = !first
+            bool opens = !first
                 && ((header.State == ThreadState.Done && before != ThreadState.Done) || (_heldAtPublish && !heldBefore));
             if (header.State is ThreadState.Working or ThreadState.Queued)
             {
@@ -1854,7 +1884,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             }
             else
             {
-                CommitRead = Commit.RefreshAsync();
+                CommitRead = Commit.RefreshAsync(opens ? OpenCommitIfAny : null);
             }
         }
     }

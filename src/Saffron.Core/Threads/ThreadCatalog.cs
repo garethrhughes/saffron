@@ -539,6 +539,9 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// </summary>
     public string? Notification { get; set; }
 
+    /// <summary>What the thread waits for the user for, until it has its answer (feature 0049, AC-6); null while it needs nothing. Written under <see cref="Gate"/>.</summary>
+    public ThreadEngine.UserWait? Wait { get; set; }
+
     /// <summary>
     /// A turn's end, an answer or a Retry moved the thread to a gate or a loop's question, and the store has not yet said it holds it
     /// (review of stream B, Minor 1; issue #76). Until then, and for good when it refuses, no card is shown and no answer is taken.

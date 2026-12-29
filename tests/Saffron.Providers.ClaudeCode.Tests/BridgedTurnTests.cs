@@ -719,6 +719,156 @@ public sealed class BridgedTurnTests : IDisposable
         }
     }
 
+    public static TheoryData<string, string> LongWaits()
+    {
+        TheoryData<string, string> data = [];
+        foreach (string answeredBy in (string[])["allow", "deny", "agent allows", "agent refuses"])
+        {
+            foreach (string shape in (string[])["alone", "one in line", "one allowed before"])
+            {
+                data.Add(answeredBy, shape);
+            }
+        }
+
+        return data;
+    }
+
+    /// <summary>
+    /// Feature 0049, AC-2: a call waits far past the ceiling for its answer, and the turn goes on after it: the call alone, its
+    /// result ten minutes late; with a second still in line, which Core has not seen, and which then runs; and with another allowed
+    /// before the wait and still open. The approving agent answers through a call of its own to the same provider while the request
+    /// is open, as Core has it do.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(LongWaits))]
+    public async Task A_turn_goes_on_after_a_wait_longer_than_the_ceiling(string answeredBy, string shape)
+    {
+        string[] recorded = Recorded.Lines("tools");
+        string calling = shape == "alone" ? Runs("t1") : Runs("t1", "t2");
+        (string Tool, string Arguments, string? Meta)[] calls = [.. AdapterFixture.BridgeCalls(calling)];
+        FakeChildProcess process = _fixture.EnqueueBridged([recorded[0], calling], ask: false);
+        TaskCompletionSource asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool allows = answeredBy is "allow" or "agent allows";
+        _fixture.Host.Decide = async (request, _) =>
+        {
+            if (request.CallId != "t1")
+            {
+                return new PermissionAllowed();
+            }
+
+            asked.TrySetResult();
+            await answer.Task;
+            if (answeredBy.StartsWith("agent", StringComparison.Ordinal))
+            {
+                (await AskApprovingAgentAsync()).ShouldNotBeNull();
+            }
+
+            return allows ? new PermissionAllowed() : new PermissionDenied("no");
+        };
+        long ceiling = Core.Timing.Deadline.Ticks(_fixture.Time, TurnTimeouts.Default.ToolCeiling);
+        Task<List<ProviderEvent>> turn = _fixture.RunAsync(_fixture.ToolRequest());
+        await _fixture.Time.ArmedAtAsync(ceiling, Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+        if (shape == "one allowed before")
+        {
+            await CallAsync(calls[1]);
+        }
+
+        Task<BridgeReply> first = CallAsync(calls[0]);
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+        _fixture.Time.Advance(5 * TurnTimeouts.Default.ToolCeiling);
+        long answeredAt = _fixture.Time.GetTimestamp();
+
+        answer.SetResult();
+
+        await GoesOnAsync(answeredAt + ceiling);
+        await first;
+        _fixture.Time.Advance(TimeSpan.FromMinutes(10));
+        process.Emit(ResultOf("t1", isError: !allows));
+        if (shape == "one in line")
+        {
+            (await CallAsync(calls[1])).Text.ShouldNotBe(PermissionTool.UndecidedCode);
+        }
+
+        if (shape != "alone")
+        {
+            process.Emit(ResultOf("t2", isError: false));
+        }
+
+        process.Emit(recorded[^1]);
+
+        List<ProviderEvent> events = await turn.WaitAsync(TimeSpan.FromSeconds(20), Token);
+        events[^1].ShouldBe(new TurnCompleted());
+        events.OfType<ToolResult>().First().Outcome.ShouldBe(allows ? ToolOutcome.Succeeded : ToolOutcome.Denied);
+        events.OfType<ToolResult>().Skip(1).ShouldAllBe(result => result.Outcome == ToolOutcome.Succeeded);
+        _fixture.Host.Commands.Count.ShouldBe(calls.Length);
+    }
+
+    /// <summary>AC-3: a call in line that is never handed over, once the one before it has ended: its time goes on from there and still ends the turn.</summary>
+    [Fact]
+    public async Task A_call_in_line_that_is_never_handed_over_ends_the_turn_at_the_ceiling()
+    {
+        string calling = Runs("t1", "t2");
+        FakeChildProcess process = _fixture.EnqueueBridged([Recorded.Lines("tools")[0], calling], ask: false);
+        process.ExitsWhenInputCloses = false;
+        long ceiling = Core.Timing.Deadline.Ticks(_fixture.Time, TurnTimeouts.Default.ToolCeiling);
+        Task<List<ProviderEvent>> turn = _fixture.RunAsync(_fixture.ToolRequest());
+        await _fixture.Time.ArmedAtAsync(ceiling, Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+        await CallAsync(AdapterFixture.BridgeCalls(calling).First());
+
+        // The first runs for ten minutes after it was allowed: the second's time does not count.
+        _fixture.Time.Advance(TimeSpan.FromMinutes(10));
+        long endedAt = _fixture.Time.GetTimestamp();
+        process.Emit(ResultOf("t1", isError: false));
+        await GoesOnAsync(endedAt + ceiling);
+        _fixture.Time.Advance(TurnTimeouts.Default.ToolCeiling);
+
+        (await turn.WaitAsync(TimeSpan.FromSeconds(20), Token))[^1].ShouldBe(new TurnFailed(RunErrorKind.TimedOut, Retryable: true, RetryAfter: null, "tool_timeout"));
+    }
+
+    private Task<BridgeReply> CallAsync((string Tool, string Arguments, string? Meta) call) => _fixture.Hub.Runs[^1].CallAsync(call.Tool, call.Arguments, call.Meta, CancellationToken.None);
+
+    /// <summary>The loop waits for a line until <paramref name="deadline"/>; a turn that ended instead says so with log 4016, the ceiling reached.</summary>
+    private async Task GoesOnAsync(long deadline)
+    {
+        Task armed = _fixture.Time.ArmedAtAsync(deadline, Token);
+        await Task.WhenAny(armed, _fixture.Log.LoggedAsync(4016, TimeSpan.FromSeconds(20), Token)).WaitAsync(TimeSpan.FromSeconds(20), Token);
+        _fixture.Log.Lines.ShouldNotContain(line => line.StartsWith("4016 ", StringComparison.Ordinal), "the turn ended where it should have gone on");
+        await armed;
+    }
+
+    /// <summary>The approving agent's own call, as Core makes it while the thread's turn waits.</summary>
+    private Task<CheckReply?> AskApprovingAgentAsync()
+    {
+        _fixture.Launcher.EnqueueFor(start =>
+        {
+            List<string> arguments = [.. start.Arguments];
+            string session = arguments[arguments.IndexOf("--session-id") + 1];
+            return [Recorded.Init(session, start.WorkingDirectory), .. Recorded.Lines("completed", session, start.WorkingDirectory)];
+        });
+        CheckRequest check = new()
+        {
+            Instructions = "Decide.",
+            Message = "May this command run once?",
+            WorkingDirectory = Path.Combine(_fixture.Root, "scratch", "check-key"),
+            ProviderStateDirectory = Path.Combine(_fixture.Root, "provider", "claude", "threads", "check-key"),
+            Credential = ClaudeCredentialScheme.Token,
+            Runtime = _fixture.Pin(),
+        };
+        return ((IProvider)_fixture.Provider).CheckAsync(check, new StubTurnHost(), Token);
+    }
+
+    /// <summary>One message that calls Saffron's command tool once for each id: the CLI asks for one after the other.</summary>
+    private static string Runs(params string[] ids) =>
+        """{"type":"assistant","message":{"model":"m","content":[CALLS]}}""".Replace(
+            "CALLS",
+            string.Join(',', ids.Select(id => $$$"""{"type":"tool_use","id":"{{{id}}}","name":"{{{SpawnContract.RunTool}}}","input":{"command":"ls"}}""")),
+            StringComparison.Ordinal);
+
+    private static string ResultOf(string id, bool isError) =>
+        """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"ID","is_error":ERROR,"content":"ok"}]}}"""
+            .Replace("ID", id, StringComparison.Ordinal).Replace("ERROR", isError ? "true" : "false", StringComparison.Ordinal);
+
     private static async Task<List<ProviderEvent>> RestAsync(IAsyncEnumerator<ProviderEvent> stream, List<ProviderEvent> events)
     {
         while (await stream.MoveNextAsync())
@@ -739,94 +889,6 @@ public sealed class BridgedTurnTests : IDisposable
         _fixture.Host.Marks.ShouldBeEmpty();
         _fixture.Hub.Runs.ShouldBeEmpty();
         _fixture.Launcher.Starts.ShouldHaveSingleItem().OwnSession.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void The_clock_has_no_deadline_while_a_request_waits_and_the_ceiling_from_the_allow_after()
-    {
-        TurnClock clock = new(_fixture.Time);
-        long openedAt = _fixture.Time.GetTimestamp();
-        clock.RequestStarted();
-        clock.Deadline([("c1", openedAt)], idleDeadline: 5, TimeSpan.FromMinutes(30)).ShouldBe(TurnClock.Never);
-        _fixture.Time.Advance(TimeSpan.FromHours(3));
-        Task changed = clock.Changed;
-
-        clock.RequestEnded("c1", allowed: true);
-
-        changed.IsCompleted.ShouldBeTrue();
-        clock.Deadline([("c1", openedAt)], idleDeadline: 5, TimeSpan.FromMinutes(30))
-            .ShouldBe(_fixture.Time.GetTimestamp() + Core.Timing.Deadline.Ticks(_fixture.Time, TimeSpan.FromMinutes(30)));
-        clock.Deadline([], idleDeadline: 5, TimeSpan.FromMinutes(30)).ShouldBe(5);
-    }
-
-    /// <summary>
-    /// CI runs 47789864042 and 47792803214: a deadline read before a request started must be known stale the moment it
-    /// starts, so a timer that fires after the start is never taken for the turn's deadline.
-    /// </summary>
-    [Fact]
-    public void A_deadline_read_before_a_request_started_is_stale_as_soon_as_it_starts()
-    {
-        TurnClock clock = new(_fixture.Time);
-        long openedAt = _fixture.Time.GetTimestamp();
-        TurnClock.Reading reading = clock.Read([("c1", openedAt)], idleDeadline: 5, TimeSpan.FromMinutes(30), new TaskCompletionSource().Task);
-        reading.Changed!.IsCompleted.ShouldBeFalse();
-
-        clock.RequestStarted();
-
-        reading.Changed.IsCompleted.ShouldBeTrue();
-        reading.Deadline.ShouldBe(openedAt + Core.Timing.Deadline.Ticks(_fixture.Time, TimeSpan.FromMinutes(30)));
-    }
-
-    /// <summary>
-    /// Reviewer of 360bd11: a timer that fires at a read's deadline after a request started is stale, decided at once
-    /// with nothing scheduled in between (a task built on the clock's signal completes only when a queued continuation
-    /// runs).
-    /// </summary>
-    [Fact]
-    public void A_timer_firing_at_a_read_deadline_is_stale_once_a_request_started_after_the_read()
-    {
-        TurnClock clock = new(_fixture.Time);
-        TurnClock.Reading reading = clock.Read([("c1", _fixture.Time.GetTimestamp())], idleDeadline: 5, TimeSpan.FromMinutes(30), new TaskCompletionSource().Task);
-
-        clock.RequestStarted();
-
-        reading.Stale.ShouldBeTrue();
-    }
-
-    /// <summary>
-    /// Reviewer of 360bd11: the reading carries the clock's own change task, never a task built on it. A built one (the
-    /// old <c>WhenAny(changed, lost)</c>) completes only when a queued continuation runs, so whether it is complete when a
-    /// timer fires is a race; the test above cannot catch it every time, as the pool often wins.
-    /// </summary>
-    [Fact]
-    public void A_reading_carries_the_clocks_own_change_task()
-    {
-        TurnClock clock = new(_fixture.Time);
-        Task signal = clock.Changed;
-
-        TurnClock.Reading reading = clock.Read([("c1", _fixture.Time.GetTimestamp())], idleDeadline: 5, TimeSpan.FromMinutes(30), new TaskCompletionSource().Task);
-
-        reading.Changed.ShouldBeSameAs(signal);
-    }
-
-    /// <summary>
-    /// Reviewer of 360bd11: the deadline and the change task are one reading. A request that starts while the deadline is
-    /// being worked out (here, as the open calls are listed) is either in the deadline or completes the task.
-    /// </summary>
-    [Fact]
-    public void A_request_that_starts_while_the_deadline_is_read_completes_the_readings_change_task()
-    {
-        TurnClock clock = new(_fixture.Time);
-        long openedAt = _fixture.Time.GetTimestamp();
-        IEnumerable<(string Id, long OpenedAt)> OpenWhileARequestStarts()
-        {
-            clock.RequestStarted();
-            yield return ("c1", openedAt);
-        }
-
-        TurnClock.Reading reading = clock.Read(OpenWhileARequestStarts(), idleDeadline: 5, TimeSpan.FromMinutes(30), new TaskCompletionSource().Task);
-
-        reading.Changed!.IsCompleted.ShouldBeTrue();
     }
 
     /// <summary>

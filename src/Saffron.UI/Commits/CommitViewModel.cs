@@ -17,6 +17,23 @@ public sealed record CommitFileRow(string Mark, string Path, bool IsAdded)
     public string AccessibleName => CommitSentences.FileRowName(Mark, Path);
 }
 
+/// <summary>Why no commit message is being drafted (feature 0049, AC-16): the whole set, as the log says it.</summary>
+public enum DraftHeldBack { NotShown, AwaitingRead, NoChanges, Typed, Held }
+
+public static class DraftHeldBackCodes
+{
+    /// <summary>The reason as the log says it.</summary>
+    public static string Code(this DraftHeldBack why) => why switch
+    {
+        DraftHeldBack.NotShown => "not_shown",
+        DraftHeldBack.AwaitingRead => "awaiting_read",
+        DraftHeldBack.NoChanges => "no_changes",
+        DraftHeldBack.Typed => "typed",
+        DraftHeldBack.Held => "held",
+        _ => throw new ArgumentOutOfRangeException(nameof(why)),
+    };
+}
+
 /// <summary>One reviewer of the rule and where it stands, in plain words (AC-3).</summary>
 public sealed record ReviewerLine(string Text, bool Passed)
 {
@@ -47,6 +64,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     private CommitState? _state;
     private bool _draftAsked;
     private bool _shown;
+    private bool _offerTold;
+    private DraftHeldBack? _heldBack;
     private bool _draftsHeld;
     private bool _disposed;
     private bool _savingReport;
@@ -80,6 +99,9 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     private int _reads;
     private int _newestShown;
     private int _outdatedRead;
+
+    // What the thread wants done once the panel has what this read, or a newer one, says (RefreshAsync).
+    private (int Read, Action Then)? _whenApplied;
 
     // A commit was made and no read begun since has ended well: what the panel has is from before it, so it offers no commit and drafts nothing.
     private bool _awaitsRead;
@@ -340,7 +362,6 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     private void ShowOpened(PullRequestView view)
     {
-        bool offered = IsOffered;
         _opened = view;
         if (!_removeTurns.IsUnderWay)
         {
@@ -354,10 +375,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         }
 
         ShowPullRequestPart();
-        if (offered != IsOffered)
-        {
-            OfferChanged?.Invoke();
-        }
+        TellOffer();
     }
 
     /// <summary>Saves the workflow's report into the project; null: the report row is not drawn.</summary>
@@ -386,6 +404,15 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasReport), nameof(IsOffered))]
     public partial string? ReportName { get; set; }
+
+    partial void OnReportNameChanged(string? value)
+    {
+        // Before the first read nothing is known of the thread's folder: a Scratchpad thread offers no commit panel (feature 0020, AC-9).
+        if (_state is not null)
+        {
+            TellOffer();
+        }
+    }
 
     public bool HasReport => ReportName is not null && ThreadFiles is not null && _state?.Unavailable is not (CommitUnavailable.Scratchpad or CommitUnavailable.NotARepository or CommitUnavailable.NotFound);
 
@@ -900,15 +927,28 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// Reads the thread's commit state again, off the UI thread. Nothing leaves the machine here: the draft is asked for only while
     /// the panel is shown (<see cref="SetShown"/>; reviewer, Major 1).
     /// </summary>
-    public async Task RefreshAsync()
+    public Task RefreshAsync() => ReadAsync(BeginRead());
+
+    /// <summary>The same for a new state of the thread, on the UI thread. What an earlier one wished done is dropped.</summary>
+    /// <param name="applied">
+    /// Called once, on the UI thread, when the panel has what a read says: this one, or one that overtook it. Never once this one has failed or
+    /// the thread works again. Before a draft is started, so a panel that is opened for what was read asks for its draft at once.
+    /// </param>
+    internal Task RefreshAsync(Action? applied)
+    {
+        ReadMark mark = BeginRead();
+        _whenApplied = applied is null ? null : (mark.Read, applied);
+        return ReadAsync(mark);
+    }
+
+    /// <param name="mark">Noted before the read begins: what changed by then is in it, and what changes from here on may not be.</param>
+    private async Task ReadAsync(ReadMark mark)
     {
         if (_commits is null || _disposed)
         {
             return;
         }
 
-        // Noted before the read begins: what changed by then is in it, and what changes from here on may not be.
-        ReadMark mark = BeginRead();
         CommitState? state = null;
         ReviewRuleView? rule = null;
         HostTokenState? tokenState = null;
@@ -951,6 +991,11 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             FollowReadFailed();
             if (state is null)
             {
+                if (_whenApplied?.Read == mark.Read)
+                {
+                    _whenApplied = null;
+                }
+
                 return;
             }
 
@@ -966,6 +1011,11 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 FollowReadFailed();
                 NoteSwitchesSaved(state, mark);
                 Apply(WithNewer(state, mark));
+                if (_whenApplied is { } wish && mark.Read >= wish.Read)
+                {
+                    _whenApplied = null;
+                    wish.Then();
+                }
             }
 
             if (!_ruleChanges.Since(mark.Rule))
@@ -1088,6 +1138,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     public void Withdraw()
     {
         _outdatedRead = Volatile.Read(ref _reads);
+        _whenApplied = null;
         CommittedLine = string.Empty;
         _committed = null;
         Refusal = null;
@@ -1139,14 +1190,34 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     private void StartDraftIfWanted()
     {
-        if (!_shown || _disposed || _awaitsRead || !HasChanges || _typed || _draftAsked || _drafts is null || _state?.Tree is not { } tree)
+        if (_disposed || _drafts is null)
         {
             ShowsDraftOffer = false;
             return;
         }
 
-        ShowsDraftOffer = _draftsHeld;
-        if (_draftsHeld)
+        if (_draftAsked)
+        {
+            // This tree's draft was started: nothing is held back.
+            ShowsDraftOffer = false;
+            _heldBack = null;
+            return;
+        }
+
+        DraftHeldBack? why = !_shown ? DraftHeldBack.NotShown
+            : _awaitsRead ? DraftHeldBack.AwaitingRead
+            : !HasChanges || _state?.Tree is null ? DraftHeldBack.NoChanges
+            : _typed ? DraftHeldBack.Typed
+            : _draftsHeld ? DraftHeldBack.Held
+            : null;
+        ShowsDraftOffer = why == DraftHeldBack.Held;
+        if (why != _heldBack && why is { } reason)
+        {
+            DraftNotStarted?.Invoke(reason);
+        }
+
+        _heldBack = why;
+        if (why is not null || _state?.Tree is not { } tree)
         {
             return;
         }
@@ -1178,6 +1249,9 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>Told on the UI thread why no message is being drafted, once for each change of the reason, for the log (feature 0049, AC-16).</summary>
+    public Action<DraftHeldBack>? DraftNotStarted { get; init; }
+
     private static void Report(Exception failure)
     {
         if (failure is not OperationCanceledException and not ObjectDisposedException)
@@ -1188,7 +1262,6 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     private void Apply(CommitState state)
     {
-        bool offered = IsOffered;
         if (_draftAsked && !string.Equals(state.Tree, _draftTree, StringComparison.Ordinal))
         {
             DropDraft();
@@ -1214,10 +1287,23 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanGoWithoutHooks));
         FollowPressAgain(isRead: true);
         FollowRefusedHooks();
-        if (offered != IsOffered)
+        TellOffer();
+    }
+
+    /// <summary>
+    /// Tells the thread when what it was last told of the offer no longer holds (on the UI thread). Compared with what was told, never with
+    /// what was offered a moment before: a report that arrived in between made the offer true without a word, so the changes at the end of
+    /// the run told nothing either, the panel was taken as not shown and no message was drafted (feature 0049, AC-15).
+    /// </summary>
+    private void TellOffer()
+    {
+        if (_offerTold == IsOffered)
         {
-            OfferChanged?.Invoke();
+            return;
         }
+
+        _offerTold = IsOffered;
+        OfferChanged?.Invoke();
     }
 
     /// <summary>Feature 0035: the switch, its caption, the Push offer, the pre-push line and the publish stop, from the state read.</summary>

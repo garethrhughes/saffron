@@ -8,13 +8,18 @@ internal sealed partial class ThreadEngine
 {
     /// <summary>
     /// The project's named commands as the thread took them when it started (<see cref="ThreadEntry.ProjectCommands"/>), and a
-    /// failed starting check's output once the user carried on past it.
+    /// failed starting check's output once the user carried on past it; and the sites commands may reach as the turn starts (feature 0049, AC-8).
     /// </summary>
-    private static PreambleContext PreambleContextOf(ThreadEntry entry)
+    private PreambleContext PreambleContextOf(ThreadEntry entry)
     {
         lock (entry.Gate)
         {
-            return new PreambleContext([.. entry.ProjectCommands], entry.Workflow?.CheckFailedBefore()) { KeepsRepositories = KeepsRepositories(entry), CheckerAnswers = entry.Checker is not null };
+            return new PreambleContext([.. entry.ProjectCommands], entry.Workflow?.CheckFailedBefore())
+            {
+                KeepsRepositories = KeepsRepositories(entry),
+                Sites = Registries?.Current ?? [],
+                CheckerAnswers = entry.Checker is not null,
+            };
         }
     }
 }

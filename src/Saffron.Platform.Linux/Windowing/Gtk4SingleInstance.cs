@@ -9,7 +9,7 @@ namespace Saffron.Platform.Linux.Windowing;
 /// </summary>
 public static class Gtk4SingleInstance
 {
-    /// <summary>The action the running instance answers by bringing its window forward.</summary>
+    /// <summary>The action the running instance answers by presenting its window; the desktop decides whether that brings it to the front.</summary>
     public const string PresentAction = "present";
 
     /// <summary>
@@ -20,8 +20,11 @@ public static class Gtk4SingleInstance
     {
         try
         {
-            // A launcher only looks for the primary instance; registering fails when there is none.
-            Gio.Application launcher = Gio.Application.New(applicationId, Gio.ApplicationFlags.IsLauncher);
+            // A launcher only looks for the primary instance; registering fails when there is none. Let go of here, never left to the garbage
+            // collector: GLib makes the first application of a process its default one, and never the next while the first is there. The
+            // default was then this launcher, and none once it was collected, so the window's own application sent no notification and had
+            // neither of its actions (feature 0049, AC-4).
+            using Gio.Application launcher = Gio.Application.New(applicationId, Gio.ApplicationFlags.IsLauncher);
             if (!launcher.Register(null))
             {
                 return false;

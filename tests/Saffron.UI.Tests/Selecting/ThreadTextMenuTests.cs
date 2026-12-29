@@ -409,25 +409,23 @@ public sealed class ThreadTextMenuTests : IDisposable
         thread.Harness.Ui.Run(card.AcceptsPointerPress).ShouldBeTrue();
     }
 
-    /// <summary>AC-6b: a card that comes while the menu is open isn't read behind it.</summary>
+    /// <summary>AC-6b: a card that comes while the menu is open takes no press behind it, and waits once it is closed.</summary>
     [Fact]
-    public void A_card_that_comes_under_the_menu_is_not_read()
+    public void A_card_that_comes_under_the_menu_takes_no_press()
     {
         using ShownThread thread = new(High, Message(1, "before"));
         thread.PressSecond(thread.PointOf(0, 2));
         thread.Apply(new ApprovalChanged(Card(5)));
         thread.Settle();
         thread.Harness.Time.Advance(TimeSpan.FromSeconds(2));
-        thread.Settle();
         ApprovalCardRow card = (ApprovalCardRow)thread.Row(1);
-        card.Sight.IsWhole.ShouldBeFalse();
+        thread.Harness.TakesPress(() => card.AcceptsPointerPress()).ShouldBe((false, false));
 
         thread.Do(thread.Menu.Close);
-        thread.Frame();
-        thread.Frame();
-        card.Sight.IsWhole.ShouldBeFalse("its 250 ms begin now");
         thread.Settle();
-        card.Sight.IsWhole.ShouldBeTrue();
+        thread.Harness.Ui.Run(card.AcceptsPointerPress).ShouldBeFalse("its 400 ms begin now");
+        thread.Harness.Time.Advance(CardPointerGuard.Length);
+        thread.Harness.Ui.Run(card.AcceptsPointerPress).ShouldBeTrue();
     }
 
     [Fact]

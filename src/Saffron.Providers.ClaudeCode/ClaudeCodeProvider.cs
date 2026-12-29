@@ -570,14 +570,14 @@ public sealed partial class ClaudeCodeProvider : IProvider
         bool breached = false;
 
         // The calls the CLI has started and not answered, oldest first (section 5.1). While any is open the
-        // idle deadline is replaced by the tool ceiling, measured from the oldest. Kept outside the loop so the
+        // idle limit is replaced by each call's own ceiling (TurnClock). Kept outside the loop so the
         // lines read while the CLI answers an interrupt are checked against them too.
         List<OpenCall> open = [];
         HashSet<string> structuredCalls = new(StringComparer.Ordinal);
         try
         {
             // The connect time runs from the spawn, not from when the message was written.
-            long deadline = Deadline.In(_time, request.Timeouts.Connect);
+            long connectBy = Deadline.In(_time, request.Timeouts.Connect);
             if (bridged)
             {
                 // Section 3.5, steps 5 to 7: the tree is recorded, the bridge's parent named, and the running image
@@ -611,12 +611,11 @@ public sealed partial class ClaudeCodeProvider : IProvider
             {
                 read ??= process.ReadLineAsync(CancellationToken.None).AsTask();
 
-                // Section 5.4: while a request waits there is no deadline; an allowed call's ceiling runs from its allow.
+                // Section 5.4 and feature 0049: while a request waits no time counts; each open call has one ceiling.
                 // The deadline and the clock's change signal are read together, so a request that starts after the read
                 // always completes the signal this wait checks.
-                TurnClock.Reading reading = !bridged ? new TurnClock.Reading(deadline, Changed: null, Lost: null)
-                    : verified ? clock.Read(open.Select(call => (call.Id, call.OpenedAt)), deadline, request.Timeouts.ToolCeiling, bridge!.Lost)
-                    : new TurnClock.Reading(deadline, clock.Changed, bridge!.Lost);
+                TurnClock.Reading reading = verified ? clock.Read(request.Timeouts.Idle, request.Timeouts.ToolCeiling, bridge?.Lost)
+                    : new TurnClock.Reading(connectBy, clock.Changed, bridge?.Lost);
                 (bool arrived, bool woken, string? line) = await LineWithinAsync(read, reading, cancellationToken).ConfigureAwait(false);
                 if (woken)
                 {
@@ -666,7 +665,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                         {
                             failure = new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, InitVerifier.CodePrefix + mismatch);
                         }
-                        else if (bridged && !verified && !await ClaimedWithinAsync(bridge!, deadline, cancellationToken).ConfigureAwait(false))
+                        else if (bridged && !verified && !await ClaimedWithinAsync(bridge!, connectBy, cancellationToken).ConfigureAwait(false))
                         {
                             // Section 3.4: no verified bridge claimed the run, so whatever answers the prompt tool is not Saffron's.
                             killReason = BridgeUnverified;
@@ -675,7 +674,6 @@ public sealed partial class ClaudeCodeProvider : IProvider
                         else if (!verified)
                         {
                             verified = true;
-                            deadline = Deadline.In(_time, request.Timeouts.Idle);
                             await DropMissingAsync(init, connections, host, cancellationToken).ConfigureAwait(false);
                             yield return new SessionStarted(init.SessionId!, init.Version ?? string.Empty);
                         }
@@ -758,6 +756,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                             string target = isConnection ? string.Empty : FolderToolPolicy.Target(inputJson, request.WorkingDirectory);
                             string loggedName = ToolNames.ForLog(name, KnownToolNames);
                             open.Add(new OpenCall(use.Id, name, loggedName, verdict, FolderToolPolicy.ListsPaths(name, inputJson), inputJson != use.InputJson ? inputJson : null, _time.GetTimestamp()));
+                            clock.Opened(use.Id);
                             ToolCallSeen(_logger, loggedName, effect, verdict, inputJson.Length);
                             yield return new ToolCallStarted(use.Id, name, effect, target, inputJson, verdict) { Filter = isConnection ? null : FolderToolPolicy.FilterIn(name, use.InputJson, inputJson, target) };
                         }
@@ -875,8 +874,8 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
                 if (verified)
                 {
-                    // Idle restarts from this line when no call is open; otherwise the oldest open call's ceiling holds.
-                    deadline = open.Count == 0 ? Deadline.In(_time, request.Timeouts.Idle) : open[0].OpenedAt + Deadline.Ticks(_time, request.Timeouts.ToolCeiling);
+                    // The idle limit begins again from this line; an open call's time does not.
+                    clock.Heard();
                 }
             }
 

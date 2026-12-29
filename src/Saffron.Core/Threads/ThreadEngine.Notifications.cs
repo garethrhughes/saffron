@@ -10,7 +10,7 @@ namespace Saffron.Core.Threads;
 /// <see cref="ThreadEntry.Notification"/>. It is reserved under the thread's lock where the state changes, and sent outside the
 /// lock once the store holds that state; whoever answers, runs, opens, stops or deletes the thread takes it and withdraws it.
 /// </summary>
-internal sealed partial class ThreadEngine
+internal sealed partial class ThreadEngine : IUserPresence
 {
     private long _notifications;
 
@@ -20,7 +20,9 @@ internal sealed partial class ThreadEngine
     /// <summary>What a thread's new state owes the user, reserved under its lock.</summary>
     /// <param name="Id">The notification to send, or null when the state sends none.</param>
     /// <param name="Replaces">The thread's notification until now, which the new state makes out of date; null when it had none.</param>
-    private readonly record struct OwedNotification(string? Id, NotificationKind Kind, string? Replaces);
+    /// <param name="Wait">The wait for the user that began with it; null when the state asks nothing of them.</param>
+    /// <param name="ReplacesWait">The wait it took the place of.</param>
+    private readonly record struct OwedNotification(string? Id, NotificationKind Kind, string? Replaces, UserWait? Wait = null, UserWait? ReplacesWait = null);
 
     /// <summary>
     /// Reserves the notification for the state the thread was just given, and gives up the one it had. Under the thread's lock,
@@ -30,23 +32,27 @@ internal sealed partial class ThreadEngine
     /// </summary>
     private OwedNotification OweNotification(ThreadEntry entry)
     {
+        UserWait? before = entry.Wait;
         string? replaces = TakeNotification(entry);
-        NotificationKind? kind = entry.State switch
-        {
-            ThreadState.NeedsYou => NotificationKind.NeedsYou,
-            ThreadState.Stopped when entry is { Reason: ThreadStateReason.None, StoppedByUser: false } => NotificationKind.NeedsYou,
-            ThreadState.Done => NotificationKind.Finished,
-            ThreadState.Failed => NotificationKind.Failed,
-            _ => null,
-        };
+        NotificationKind? kind = KindOf(entry);
         if (kind is null || entry.Deleted || !lifecycle.IsReady)
         {
-            return new OwedNotification(Id: null, default, replaces);
+            return new OwedNotification(Id: null, default, replaces, ReplacesWait: before);
         }
 
         entry.Notification = NotificationSlots.IdOf(Interlocked.Increment(ref _notifications));
-        return new OwedNotification(entry.Notification, kind.Value, replaces);
+        return new OwedNotification(entry.Notification, kind.Value, replaces, kind == NotificationKind.NeedsYou ? BeginWait(entry) : null, before);
     }
+
+    /// <summary>What the thread's state tells the user; null when it tells nothing. Under its lock.</summary>
+    private static NotificationKind? KindOf(ThreadEntry entry) => entry.State switch
+    {
+        ThreadState.NeedsYou => NotificationKind.NeedsYou,
+        ThreadState.Stopped when entry is { Reason: ThreadStateReason.None, StoppedByUser: false } => NotificationKind.NeedsYou,
+        ThreadState.Done => NotificationKind.Finished,
+        ThreadState.Failed => NotificationKind.Failed,
+        _ => null,
+    };
 
     /// <summary>
     /// Sends what <see cref="OweNotification"/> reserved, once the store holds the state, and withdraws what it replaces. Sent
@@ -91,6 +97,11 @@ internal sealed partial class ThreadEngine
             {
                 entry.Notification = null;
             }
+
+            if (owed.Wait is not null && entry.Wait == owed.Wait)
+            {
+                _ = EndWait(entry);
+            }
         }
 
         Withdraw(entry, owed.Replaces);
@@ -103,6 +114,17 @@ internal sealed partial class ThreadEngine
     /// </summary>
     private static OwedNotification PutBackNotification(ThreadEntry entry, OwedNotification owed)
     {
+        if (entry.Pending.Count > 0 && owed.Wait is not null && entry.Wait == owed.Wait)
+        {
+            TakeUpWait(entry, owed.ReplacesWait);
+        }
+
+        if (entry.Pending.Count == 0 && owed.Wait is not null && entry.Wait == owed.Wait)
+        {
+            // Here, not only as it is dropped: the state has changed in this hold, and the reminder looks at the wait alone.
+            _ = EndWait(entry);
+        }
+
         if (owed.Replaces is null || entry.Notification != owed.Id || entry.Pending.Count == 0)
         {
             return owed;
@@ -112,21 +134,24 @@ internal sealed partial class ThreadEngine
         return default;
     }
 
-    /// <param name="title">The thread's short title; null while it has only its first line, which is task text (PIA 0006).</param>
+    /// <summary>The thread's short title; null while it has only its first line, which is task text (PIA 0006). Under its lock.</summary>
+    private static string? TitleToShow(ThreadEntry entry) => entry.TitleSource == ThreadTitleSource.Named && !string.IsNullOrWhiteSpace(entry.Title) ? entry.Title : null;
+
     private bool IsStillOwed(ThreadEntry entry, string id, out string? title)
     {
         using (entry.Enter())
         {
-            title = entry.TitleSource == ThreadTitleSource.Named && !string.IsNullOrWhiteSpace(entry.Title) ? entry.Title : null;
+            title = TitleToShow(entry);
             return entry.Notification == id && lifecycle.IsReady;
         }
     }
 
-    /// <summary>The thread's notification, no longer its own: the caller withdraws it outside the lock. Under the thread's lock.</summary>
+    /// <summary>The thread's notification, no longer its own, and with it the wait for a reminder: the caller withdraws it outside the lock. Under the thread's lock.</summary>
     private static string? TakeNotification(ThreadEntry entry)
     {
         string? taken = entry.Notification;
         entry.Notification = null;
+        _ = EndWait(entry);
         return taken;
     }
 
@@ -141,7 +166,7 @@ internal sealed partial class ThreadEngine
         }
     }
 
-    /// <summary>The user opened the thread: its notification has done its work.</summary>
+    /// <summary>The user opened the thread: its notification has done its work. What it waits for has no answer yet, so its two minutes begin again.</summary>
     public void OnOpened(ThreadId thread)
     {
         if (catalog.Find(thread) is not ThreadEntry entry)
@@ -152,7 +177,12 @@ internal sealed partial class ThreadEngine
         string? opened;
         using (entry.Enter())
         {
-            opened = TakeNotification(entry);
+            opened = entry.Notification;
+            entry.Notification = null;
+            if (entry.Wait is { ReminderId: null } wait)
+            {
+                WaitAgain(wait);
+            }
         }
 
         Withdraw(entry, opened);

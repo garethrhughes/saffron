@@ -124,6 +124,9 @@
    "id": "div:card-input"
   },
   {
+   "id": "p:card-length"
+  },
+  {
    "id": "p:card-server-length"
   },
   {

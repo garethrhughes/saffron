@@ -18,6 +18,7 @@ public sealed unsafe partial class LibGio : IGioNotificationApi
     [
         (Gio, "g_application_get_default"),
         (Gio, "g_application_get_application_id"),
+        (Gio, "g_application_get_is_registered"),
         (Gio, "g_notification_new"),
         (Gio, "g_notification_set_body"),
         (Gio, "g_themed_icon_new"),
@@ -41,17 +42,33 @@ public sealed unsafe partial class LibGio : IGioNotificationApi
 
     private volatile bool _closed;
 
-    public bool TryGetApplicationId(out string? applicationId)
+    public string? WhyNot(out string applicationId)
     {
+        applicationId = string.Empty;
         nint application = g_application_get_default();
         if (application == 0)
         {
-            applicationId = null;
-            return false;
+            return NotificationObstacles.NoApplication;
         }
 
-        applicationId = Marshal.PtrToStringUTF8(g_application_get_application_id(application));
-        return true;
+        if (Marshal.PtrToStringUTF8(g_application_get_application_id(application)) is not { Length: > 0 } id)
+        {
+            return NotificationObstacles.NoApplicationId;
+        }
+
+        // Only a registered application may be asked for its connection.
+        if (g_application_get_is_registered(application) == 0)
+        {
+            return NotificationObstacles.NotRegistered;
+        }
+
+        if (g_application_get_dbus_connection(application) == 0)
+        {
+            return NotificationObstacles.NoBus;
+        }
+
+        applicationId = id;
+        return null;
     }
 
     public void Send(GioNotification notification)
@@ -173,6 +190,9 @@ public sealed unsafe partial class LibGio : IGioNotificationApi
 
     [LibraryImport(Gio)]
     private static partial nint g_application_get_application_id(nint application);
+
+    [LibraryImport(Gio)]
+    private static partial int g_application_get_is_registered(nint application);
 
     [LibraryImport(Gio, StringMarshalling = StringMarshalling.Utf8)]
     private static partial nint g_notification_new(string title);

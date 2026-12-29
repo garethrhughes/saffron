@@ -664,6 +664,77 @@ public sealed class SettingsAndSessionTests
         harness.World.Workspace.Selections.ShouldContain(new ThreadSelected(Fixtures.WorkflowFileThread));
     }
 
+    /// <summary>
+    /// Feature 0049, AC-6 and AC-7: each press is told, as nothing more than that; the thread is named only while it is the one on screen.
+    /// </summary>
+    [Fact]
+    public async Task A_press_says_that_the_user_is_there_and_names_the_thread_on_screen_only()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.Workspace?.Current is ThreadViewModel);
+
+        harness.Ui.Post(shell.UserActed);
+        harness.Ui.Post(() => shell.SelectedDestination = RailDestination.Settings);
+        harness.Ui.Post(shell.UserActed);
+
+        harness.Ui.Run(() => harness.Presence.Told.ToList()).ShouldBe([null, Fixtures.MainThread, null]);
+    }
+
+    /// <summary>Feature 0049, AC-15: a thread that is open while Settings is on screen drafts no commit message; back in the Workspace it does.</summary>
+    [Fact]
+    public async Task A_thread_drafts_its_commit_message_only_while_the_workspace_is_on_screen()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        // Kept from answering, or it could be drafted before the look at it.
+        harness.World.CommitDrafts.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.Workspace?.Current is ThreadViewModel { Commit.HasArrived: true });
+        ThreadViewModel thread = harness.Ui.Run(() => (ThreadViewModel)shell.Workspace!.Current!);
+
+        harness.Ui.Post(() =>
+        {
+            shell.SelectedDestination = RailDestination.Settings;
+            thread.ChangesPanel.IsOpen = true;
+        });
+        harness.Ui.Run(() => (thread.ShowsCommit, thread.Commit.IsDrafting, thread.Commit.DraftLine)).ShouldBe((true, false, string.Empty));
+
+        harness.Ui.Run(() =>
+        {
+            shell.SelectedDestination = RailDestination.Workspace;
+            return thread.Commit.IsDrafting;
+        }).ShouldBeTrue();
+    }
+
+    /// <summary>The same for a thread that comes to be the one shown while Settings is on screen.</summary>
+    [Fact]
+    public async Task A_thread_chosen_while_settings_is_on_screen_drafts_nothing_until_the_workspace_is_back()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        harness.World.CommitDrafts.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.Workspace?.Current is ThreadViewModel { Commit.HasArrived: true });
+        ThreadViewModel before = harness.Ui.Run(() => (ThreadViewModel)shell.Workspace!.Current!);
+        harness.Ui.Post(() =>
+        {
+            shell.SelectedDestination = RailDestination.Settings;
+            before.ChangesPanel.IsOpen = true;
+            shell.Workspace!.Apply(new WorkspaceDeltaBatch([new SelectionChanged(new AllThreadsSelected())]));
+            shell.Workspace.Apply(new WorkspaceDeltaBatch([new SelectionChanged(new ThreadSelected(Fixtures.MainThread))]));
+        });
+        ThreadViewModel thread = harness.Ui.Run(() => (ThreadViewModel)shell.Workspace!.Current!);
+        await harness.Ui.Until(() => thread.Commit.HasArrived);
+
+        thread.ShouldNotBeSameAs(before);
+        harness.Ui.Run(() => (thread.ShowsCommit, thread.Commit.HasChanges, thread.Commit.IsDrafting)).ShouldBe((true, true, false));
+
+        harness.Ui.Post(() => shell.SelectedDestination = RailDestination.Workspace);
+        harness.Ui.Run(() => thread.Commit.IsDrafting).ShouldBeTrue();
+    }
+
     /// <summary>Feature 0037, AC-15: a click on a thread's notification, from whichever destination is on screen.</summary>
     [Fact]
     public async Task A_notifications_click_moves_to_the_workspace_and_opens_its_thread()

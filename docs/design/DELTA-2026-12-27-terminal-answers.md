@@ -69,7 +69,7 @@ when it becomes a point (DQ-405).
 - **A command of several lines. Change:** "git add . … 2 more lines", "… 1 more line". Still 32 characters in all.
 - The × in the lock's place, the low drawer's one row, half a line under the end line, and the chips' cap of two and a half rows: as
   built.
-- "Part of this command is out of view." with Show it, and "It can be pressed once all of it has been shown.": as built.
+- "Part of this command is out of view." with Show it, and "It can be pressed once all of it has been shown.": as built (gone since feature 0049, 2026-12-29).
 
 ## Rows, chips and questions
 

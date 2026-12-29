@@ -34,7 +34,7 @@ public sealed partial class TranscriptRowTemplate
     /// line above the buttons. It never takes focus by itself; Tab reaches the card, then its buttons in the order drawn. Once answered,
     /// every button is disabled and the pressed one spins until the card goes.
     /// </summary>
-    private sealed class QuestionCardView : SaidView, IWatchesTheView
+    private sealed class QuestionCardView : SaidView, IWatchesTheView, IFitsTheView
     {
         private readonly Border _card;
         private readonly ReadBox _said = new(SaidBoxId, Metrics.QuestionCard.SaidMostHeight, CardTexts.Said);
@@ -56,7 +56,7 @@ public sealed partial class TranscriptRowTemplate
         private readonly SelectableLabel _filler;
         private readonly List<(QuestionButton Button, View View, ActivityIndicator Spinner)> _drawn = [];
         private readonly CardWatch _watch;
-        private readonly HeldLine _held;
+        private readonly LengthLines _length;
         private QuestionCardRow? _row;
 
         public QuestionCardView()
@@ -112,14 +112,13 @@ public sealed partial class TranscriptRowTemplate
             _takenOverLine.Add(info, 0, 0);
             _takenOverLine.Add(takenOver, 1, 0);
 
-            View[] questioned = [_saidPart, _body, _commandsPlace, _fieldsBox, _hint];
-            _watch = new CardWatch(this, () => questioned, _buttons);
+            _watch = new CardWatch(this, _buttons);
             _card = new StopWithOthers();
-            _held = new HeldLine(this, _watch, _card, text => Drawn(CardTexts.Held, text));
+            _length = new LengthLines(Drawn);
             _card.StrokeThickness = Metrics.ApprovalCard.Border;
             _card.StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.Radius };
             _card.Padding = Metrics.ApprovalCard.Padding;
-            _card.Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _saidPart, _body, _commandsPlace, _fieldsBox, _hint, problem, _held, _buttons, _takenOverLine } };
+            _card.Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _saidPart, _body, _commandsPlace, _fieldsBox, _hint, problem, _length, _buttons, _takenOverLine } };
             _card.SetDynamicResource(Border.StrokeProperty, "Color.Accent");
             _card.SetDynamicResource(BackgroundColorProperty, "Color.Surface");
             AutomationProperties.SetIsInAccessibleTree(_card, true);
@@ -134,6 +133,18 @@ public sealed partial class TranscriptRowTemplate
         {
             FitWhatItSaid(view.Bottom - view.Top);
             _watch.InView(view, scrolled, settling);
+            if (_row is { LengthOfText: not null } row && VirtualList.Around(this) is { Height: > 0 } list && _length.MayNotFit(list.Height) != row.MayNotFit)
+            {
+                row.HeightChanged?.Invoke();
+            }
+        }
+
+        public void Fit(double width, double listHeight)
+        {
+            if (_row is { LengthOfText: { } length } row)
+            {
+                row.MayNotFit = _length.MayNotFit(this, length, server: null, width, listHeight);
+            }
         }
 
         /// <summary>
@@ -171,7 +182,6 @@ public sealed partial class TranscriptRowTemplate
             if (_row is not null)
             {
                 _row.PropertyChanged -= OnRowChanged;
-                _row.Sight.Changed -= OnSightChanged;
                 _watch.Unfollow();
             }
 
@@ -189,8 +199,7 @@ public sealed partial class TranscriptRowTemplate
 
             // Infosec L-1: the card has just moved under the pointer; a press aimed at what was there is ignored for a while.
             row.Arm();
-            row.Sight.Changed += OnSightChanged;
-            _watch.Follow(row.Sight, holds: row.OutOfView is not null, row.Presses, row.Time, row.Restart);
+            _watch.Follow(row.Sight, row.Presses, row.Restart);
             SemanticProperties.SetDescription(_card, row.AccessibleName);
             _mark.Margin = row is GateCardRow ? Metrics.QuestionCard.GateMarkMargin : Metrics.ApprovalCard.MarkMargin;
             _hint.SetDynamicResource(StyleProperty, row is GateCardRow { Card.Kind: GateCardKind.ProjectCommands } ? TextStyles.CaptionLoose : TextStyles.CaptionWrap);
@@ -224,8 +233,8 @@ public sealed partial class TranscriptRowTemplate
             foreach (QuestionButton button in row.Buttons)
             {
                 (ContentButton view, ActivityIndicator spinner) = Draw(button);
-                view.AcceptsPointerPress = row.Allows(button) ? row.AllowsPointerPress : row.AcceptsPointerPress;
-                view.AcceptsKeyPress = row.Allows(button) ? row.AllowsKeyPress : row.AcceptsKeyPress;
+                view.AcceptsPointerPress = row.AcceptsPointerPress;
+                view.AcceptsKeyPress = row.AcceptsKeyPress;
                 if (QuestionCardRow.GoesOn(button))
                 {
                     view.AcceptsKeyPress = _watch.InView(view, view.AcceptsKeyPress);
@@ -248,7 +257,7 @@ public sealed partial class TranscriptRowTemplate
             }
 
             ShowPending(row);
-            ShowHeld(row);
+            _length.Show(row.Length);
             ShowTakenOver(row);
             Say(row);
         }
@@ -263,35 +272,6 @@ public sealed partial class TranscriptRowTemplate
         private void ShowTakenOver(QuestionCardRow row)
         {
             _takenOverLine.IsVisible = row is RoundsCardRow { TakenOver: not null };
-        }
-
-        // As the approval card does.
-        private void ShowHeld(QuestionCardRow row)
-        {
-            string? outOfView = row.HeldSentence;
-            _held.Show(outOfView, row.IsPending);
-            foreach ((QuestionButton button, View view, _) in _drawn)
-            {
-                SayHeld((ContentButton)view, row.Allows(button) ? outOfView : null);
-            }
-        }
-
-        private void OnSightChanged()
-        {
-            if (_row is not { } row)
-            {
-                return;
-            }
-
-            if (!row.Sight.IsHeld)
-            {
-                row.Restart();
-            }
-
-            ShowPending(row);
-            ShowHeld(row);
-            row.TellSight();
-            row.HeightChanged?.Invoke();
         }
 
         private static (ContentButton View, ActivityIndicator Spinner) Draw(QuestionButton button)
@@ -314,7 +294,7 @@ public sealed partial class TranscriptRowTemplate
         {
             foreach ((QuestionButton button, View view, ActivityIndicator spinner) in _drawn)
             {
-                view.IsEnabled = row.IsPending && !(row.Sight.IsHeld && row.Allows(button));
+                view.IsEnabled = row.IsPending;
                 bool pressed = row.Pressed == button.Word;
                 spinner.IsVisible = pressed;
                 spinner.IsRunning = pressed;
@@ -326,7 +306,6 @@ public sealed partial class TranscriptRowTemplate
             if (_row is not null && args.PropertyName is nameof(QuestionCardRow.IsPending) or nameof(QuestionCardRow.Pressed) or nameof(QuestionCardRow.Problem))
             {
                 ShowPending(_row);
-                ShowHeld(_row);
             }
             else if (_row is not null && args.PropertyName == nameof(RoundsCardRow.TakenOver))
             {
