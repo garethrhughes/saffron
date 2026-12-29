@@ -153,6 +153,7 @@ public sealed class Harness : IDisposable
         {
             Commits = World.Commits,
             CommitDrafts = World.CommitDrafts,
+            Presence = Presence,
             ReviewRules = World.ReviewRules,
             PullRequests = World.PullRequests,
             Clipboard = new CopiedText(Copied),
@@ -190,6 +191,9 @@ public sealed class Harness : IDisposable
 
     /// <summary>The browser: which addresses it was asked for, and whether it opens.</summary>
     public FakeReplyLinkOpener Links { get; } = new();
+
+    /// <summary>What the window told of the user being there.</summary>
+    public FakeUserPresence Presence { get; } = new();
 
     public ThreadServices Services { get; }
 

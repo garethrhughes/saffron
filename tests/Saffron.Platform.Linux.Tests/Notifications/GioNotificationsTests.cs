@@ -231,6 +231,60 @@ public sealed class GioNotificationsTests
         }
     }
 
+    /// <summary>Feature 0049, AC-6: the reminder of one that was skipped is sent while the window has the focus, with the same words, once.</summary>
+    [Fact]
+    public void A_reminder_is_sent_though_the_window_has_the_focus()
+    {
+        GioNotifications notifications = Create(() => true);
+        notifications.Send(Thread, "request-1", NotificationKind.NeedsYou, ThreadTitle);
+        _gio.Sent.ShouldBeEmpty();
+
+        notifications.Remind(Thread, "request-2", ThreadTitle).ShouldBeTrue();
+        notifications.Remind(Thread, "request-3", ThreadTitle).ShouldBeFalse();
+
+        _gio.Sent.ShouldHaveSingleItem().ShouldBe(new GioNotification("thread-7", ThreadTitle, "Needs you", "app.open-thread", "thread-7", "dev.saffron.app"));
+        _log.Lines.ShouldBe(["Notification skipped_focused: needs_you", "Notification reminder_queued: needs_you"]);
+        notifications.Withdraw(Thread, "request-2");
+        _gio.Withdrawn.ShouldBe(["thread-7"]);
+    }
+
+    [Fact]
+    public void No_reminder_is_added_to_one_that_is_up()
+    {
+        GioNotifications notifications = Create();
+        notifications.Send(Thread, "request-1", NotificationKind.NeedsYou, title: null);
+
+        notifications.Remind(Thread, "request-2", title: null).ShouldBeFalse();
+
+        _gio.Sent.Count.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("withdrawn")]
+    [InlineData("closed")]
+    public void A_reminder_that_comes_too_late_is_not_shown(string how)
+    {
+        GioNotifications notifications = Create();
+        if (how == "closed")
+        {
+            notifications.Close();
+        }
+        else
+        {
+            notifications.Withdraw(Thread, "request-2");
+        }
+
+        notifications.Remind(Thread, "request-2", title: null);
+
+        _gio.Sent.ShouldBeEmpty();
+        _log.Lines.ShouldBeEmpty();
+    }
+
+    /// <summary>AC-7: Do not disturb and the lock screen's own setting hold, as nothing here can ask for more than any notification has.</summary>
+    [Fact]
+    public void No_notification_can_raise_its_priority() =>
+        LibGio.Functions.Select(function => function.Function).ShouldNotContain(function => function.Contains("priority", StringComparison.Ordinal) || function.Contains("urgent", StringComparison.Ordinal));
+
     /// <summary>Feature 0049, AC-5: nothing is sent, and the log says why once in a run, as a code and nothing more.</summary>
     [Theory]
     [InlineData(NotificationObstacles.NoApplication, "no_application")]

@@ -63,6 +63,9 @@ public sealed record ThreadServices(
     /// <summary>Told the type's name of an exception that ends in the thread's view, for the log. Never the exception: its message may hold what the thread says.</summary>
     public Action<string>? Failed { get; init; }
 
+    /// <summary>Told that the user is at the window, for a waiting thread's one reminder (feature 0049, AC-6); null: nobody asks.</summary>
+    public IUserPresence? Presence { get; init; }
+
     /// <summary>Told why a thread's commit message is not being drafted, for the log (feature 0049, AC-16): a code and the thread, never a word of either.</summary>
     public Action<ThreadId, string>? DraftNotStarted { get; init; }
 

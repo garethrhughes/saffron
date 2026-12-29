@@ -44,7 +44,8 @@ public interface IGioNotificationApi
 /// The system notification on Linux (feature 0003, section 6.5; feature 0037, AC-14): a <c>GNotification</c> sent through the
 /// <c>GApplication</c> the GTK head already runs, by <c>libgio</c>, with no package. Its title is the thread's short title, or
 /// "Saffron" when it has none; its body one fixed sentence for the kind; its icon the app's (DQ-40). It is sent only while the
-/// window does not have focus (DQ-40): with the window in front, the pill and the card already say it. Clicking it activates
+/// window does not have focus (DQ-40): with the window in front, the pill and the card already say it. Only the one reminder of a thread that
+/// still waits (feature 0049, AC-6) is sent whether it has or not. Clicking it activates
 /// <c>app.open-thread</c> with the thread id; the head serves that action (<see cref="OpenThreadAction"/>). Where none can be
 /// sent, the log says why once in a run (2201), as a code; the in-app diamond and card remain.
 /// <para>
@@ -111,11 +112,42 @@ public sealed partial class GioNotifications : IUserNotifier
                 return;
             }
 
-            _gio.Send(new GioNotification(thread.Value, string.IsNullOrWhiteSpace(title) ? UntitledTitle : title, Sentence(kind), OpenThreadAction, thread.Value, IconName: applicationId));
+            Show(thread, kind, title, applicationId);
         }
 
         LogChanged(_logger, "send_queued", word);
     }
+
+    public bool Remind(ThreadId thread, string notificationId, string? title)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(notificationId);
+        string word = LogWord(NotificationKind.NeedsYou);
+        if (!CanNotify(out string applicationId))
+        {
+            return true;
+        }
+
+        lock (_gate)
+        {
+            if (_slots.IsUp(thread))
+            {
+                return false;
+            }
+
+            if (_closed || !_slots.TryPut(thread, notificationId, NotificationKind.NeedsYou))
+            {
+                return true;
+            }
+
+            Show(thread, NotificationKind.NeedsYou, title, applicationId);
+        }
+
+        LogChanged(_logger, "reminder_queued", word);
+        return true;
+    }
+
+    private void Show(ThreadId thread, NotificationKind kind, string? title, string applicationId) =>
+        _gio.Send(new GioNotification(thread.Value, string.IsNullOrWhiteSpace(title) ? UntitledTitle : title, Sentence(kind), OpenThreadAction, thread.Value, IconName: applicationId));
 
     public void Withdraw(ThreadId thread, string notificationId)
     {

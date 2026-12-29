@@ -195,6 +195,8 @@ internal sealed class SilentNotifier : IUserNotifier
     {
     }
 
+    public bool Remind(ThreadId thread, string notificationId, string? title) => true;
+
     public void Close()
     {
     }
@@ -385,6 +387,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
 
     /// <summary>A workflow thread's strip and Stages (feature 0018, section 1).</summary>
     public IThreadStages Stages => _threads;
+
+    /// <summary>That the user pressed something in the window, for a thread's reminder (feature 0049, AC-6).</summary>
+    public IUserPresence Presence => _threads;
 
     /// <summary>A path a step returned, opened read-only in the window (feature 0018, section 4).</summary>
     public IThreadFiles Files => _threads;

@@ -132,6 +132,7 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
             Markdown = new Saffron.Core.Text.MarkdownWriter(),
             WindowSizes = services.GetRequiredService<IWindowSizes>(),
             LinkOpener = services.GetRequiredService<IReplyLinkOpener>(),
+            Presence = services.GetService<IUserPresence>(),
             Shells = services.GetService<IUserShells>(),
             ShellScreens = services.GetService<IShellScreens>(),
         };

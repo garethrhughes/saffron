@@ -664,6 +664,24 @@ public sealed class SettingsAndSessionTests
         harness.World.Workspace.Selections.ShouldContain(new ThreadSelected(Fixtures.WorkflowFileThread));
     }
 
+    /// <summary>
+    /// Feature 0049, AC-6 and AC-7: each press is told, as nothing more than that; the thread is named only while it is the one on screen.
+    /// </summary>
+    [Fact]
+    public async Task A_press_says_that_the_user_is_there_and_names_the_thread_on_screen_only()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.Workspace?.Current is ThreadViewModel);
+
+        harness.Ui.Post(shell.UserActed);
+        harness.Ui.Post(() => shell.SelectedDestination = RailDestination.Settings);
+        harness.Ui.Post(shell.UserActed);
+
+        harness.Ui.Run(() => harness.Presence.Told.ToList()).ShouldBe([null, Fixtures.MainThread, null]);
+    }
+
     /// <summary>Feature 0049, AC-15: a thread that is open while Settings is on screen drafts no commit message; back in the Workspace it does.</summary>
     [Fact]
     public async Task A_thread_drafts_its_commit_message_only_while_the_workspace_is_on_screen()

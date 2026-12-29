@@ -506,6 +506,7 @@ internal sealed partial class ThreadEngine
         private readonly long? _roundsRequest = entry.RoundsRequestSeq;
         private readonly bool _questionUnsaved = entry.QuestionUnsaved;
         private readonly string? _notification = entry.Notification;
+        private readonly UserWait? _wait = entry.Wait;
 
         /// <summary>The thread had a card, which the stored move takes away.</summary>
         public bool HadFailure => _failure is not null;
@@ -523,6 +524,7 @@ internal sealed partial class ThreadEngine
             entry.RoundsRequestSeq = _roundsRequest;
             entry.QuestionUnsaved = _questionUnsaved;
             entry.Notification = _notification;
+            TakeUpWait(entry, _wait);
             entry.Turn = null;
         }
     }

@@ -73,6 +73,12 @@ public sealed class EngineSignals
     public Func<Task>? BeforeNotification { get; set; }
 
     /// <summary>
+    /// A thread's two minutes are over and the thread is about to be looked at again for its reminder (feature 0049, AC-6). Only a test sets
+    /// it, to answer, delete or turn the switch off in that window.
+    /// </summary>
+    public Action? BeforeReminder { get; set; }
+
+    /// <summary>
     /// A turn's end was not made and memory is put back, and the end made in its place is about to be (ADR 0069, amendment 8). Awaited,
     /// so a test can act between the two.
     /// </summary>
