@@ -57,8 +57,8 @@ public sealed record FileViewText(string Text, bool IsMarkdown) : FileViewResult
     public FileNotFormatted? NotFormatted { get; init; }
 
     /// <summary>
-    /// The file that was opened is one an agent is told by, or what holds such files (AC-11a, 4): a folder <c>.saffron</c>, <c>.claude</c>, <c>.opencode</c> or <c>.agents</c> on
-    /// its real path, or a name such as <c>AGENTS.md</c>. It is shown as its source first, wherever it was opened from.
+    /// The file that was opened is one an agent is told by, or is among such files (AC-11a, 4): a folder that agents read their files from is on its real path, or its name is
+    /// one such as <c>AGENTS.md</c>. It is shown as its source first, wherever it was opened from.
     /// </summary>
     public bool InstructsAgents { get; init; }
 
