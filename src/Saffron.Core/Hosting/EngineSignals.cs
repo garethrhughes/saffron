@@ -67,6 +67,12 @@ public sealed class EngineSignals
     public Action? NotificationSettled { get; set; }
 
     /// <summary>
+    /// A request the store refused is off its thread, and its notification is about to be dropped (issue #55): the thread's lock is free in
+    /// between. Only a test sets it, to have the thread's two minutes end there (feature 0049, AC-6).
+    /// </summary>
+    public Action? RequestTakenBack { get; set; }
+
+    /// <summary>
     /// A thread's notification is reserved and about to be sent, unless the switch is off or it was withdrawn meanwhile (feature 0037,
     /// AC-14): the engine waits for the task first. Only a test sets it, to answer, quit or turn the switch off in that window.
     /// </summary>

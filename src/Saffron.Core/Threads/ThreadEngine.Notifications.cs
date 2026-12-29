@@ -119,6 +119,12 @@ internal sealed partial class ThreadEngine : IUserPresence
             TakeUpWait(entry, owed.ReplacesWait);
         }
 
+        if (entry.Pending.Count == 0 && owed.Wait is not null && entry.Wait == owed.Wait)
+        {
+            // Here, not only as it is dropped: the state has changed in this hold, and the reminder looks at the wait alone.
+            _ = EndWait(entry);
+        }
+
         if (owed.Replaces is null || entry.Notification != owed.Id || entry.Pending.Count == 0)
         {
             return owed;

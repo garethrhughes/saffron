@@ -459,16 +459,28 @@ public sealed class ReminderTests : IAsyncDisposable
     }
 
     /// <summary>The only request, which the store refused: its card never came, and the agent works on.</summary>
-    [Fact]
-    public async Task A_request_the_store_refused_is_not_reminded_of_while_the_agent_works_on()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_request_the_store_refused_is_not_reminded_of_while_the_agent_works_on(bool asItIsTakenBack)
     {
         await _fixture.StartAsync();
         TurnGate gate = new();
         _fixture.Provider.Enqueue(new FakeTurn().Session().Host(async (host, cancellationToken) =>
             await Should.ThrowAsync<StoreWriteException>(async () => await host.RequestPermissionAsync(FakeAsk.Command("c1", "ls").Request, cancellationToken))).Wait(gate).Emit(new TurnCompleted()));
         _store!.FailWrite = command => command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Request);
+        bool takenBack = false;
+        _fixture.Signals.RequestTakenBack = () =>
+        {
+            takenBack = true;
+            if (asItIsTakenBack)
+            {
+                _time.Advance(Wait);
+            }
+        };
         await _fixture.StartThreadAsync();
         await gate.Reached.WaitAsync(Patience.Limit, Token);
+        takenBack.ShouldBeTrue();
 
         _time.Advance(Wait);
 
