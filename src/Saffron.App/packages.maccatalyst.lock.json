@@ -1,12 +1,12 @@
 {
   "version": 2,
   "dependencies": {
-    "net11.0-maccatalyst27.2": {
+    "net11.0-maccatalyst27.3": {
       "Microsoft.NET.ILLink.Tasks": {
         "type": "Direct",
-        "requested": "[11.0.0, )",
-        "resolved": "11.0.0",
-        "contentHash": "gK2aq4XvChj5kvozpPHrkfKkr7zc5Z4xoTrJb4GPZzDEPMlCk0TX632bwY3LsWcX2UVcVRQBBGzsBGC2lq6YhA=="
+        "requested": "[11.0.1, )",
+        "resolved": "11.0.1",
+        "contentHash": "ip8/LkbVXCEuHXMQnySmDfEk0ggxwmpE91sv5gyiDr0V9YHocO2Sy0GqrT6RYunyuIMpIjse5To5t3mom8NtSg=="
       },
       "Microsoft.Data.Sqlite.Core": {
         "type": "Transitive",
@@ -130,21 +130,21 @@
       "saffron.core": {
         "type": "Project",
         "dependencies": {
-          "Saffron.Bridge.Protocol": "[0.0.0, )",
-          "Saffron.Contracts": "[0.0.0, )"
+          "Saffron.Bridge.Protocol": "[0.1.0, )",
+          "Saffron.Contracts": "[0.1.0, )"
         }
       },
       "saffron.git": {
         "type": "Project",
         "dependencies": {
-          "Saffron.Core": "[0.0.0, )"
+          "Saffron.Core": "[0.1.0, )"
         }
       },
       "saffron.platform": {
         "type": "Project",
         "dependencies": {
           "Microsoft.Extensions.Logging": "[11.0.0, )",
-          "Saffron.Core": "[0.0.0, )",
+          "Saffron.Core": "[0.1.0, )",
           "Serilog": "[4.4.1, )",
           "Serilog.Extensions.Logging": "[11.0.0, )",
           "Serilog.Formatting.Compact": "[3.0.0, )",
@@ -154,14 +154,14 @@
       "saffron.providers.claudecode": {
         "type": "Project",
         "dependencies": {
-          "Saffron.Core": "[0.0.0, )"
+          "Saffron.Core": "[0.1.0, )"
         }
       },
       "saffron.storage.sqlite": {
         "type": "Project",
         "dependencies": {
           "Microsoft.Data.Sqlite": "[11.0.0, )",
-          "Saffron.Core": "[0.0.0, )"
+          "Saffron.Core": "[0.1.0, )"
         }
       },
       "saffron.ui": {
@@ -169,7 +169,14 @@
         "dependencies": {
           "CommunityToolkit.Mvvm": "[8.4.2, )",
           "Microsoft.Maui.Controls": "[11.0.10, )",
-          "Saffron.Contracts": "[0.0.0, )"
+          "Saffron.Contracts": "[0.1.0, )"
+        }
+      },
+      "saffron.yaml": {
+        "type": "Project",
+        "dependencies": {
+          "Saffron.Core": "[0.1.0, )",
+          "YamlDotNet": "[18.1.2, )"
         }
       },
       "CommunityToolkit.Mvvm": {
@@ -243,9 +250,15 @@
         "dependencies": {
           "Serilog": "4.2.0"
         }
+      },
+      "YamlDotNet": {
+        "type": "CentralTransitive",
+        "requested": "[18.1.2, )",
+        "resolved": "18.1.2",
+        "contentHash": "tICOyA2dfHxfaz1zYUQuos988sMUk/EMjmZ+BR97Y0I6vdjwSdAsIiZM5ev8abxYc+8Sbej1mYCYT2J3sjJ98w=="
       }
     },
-    "net11.0-maccatalyst27.2/maccatalyst-arm64": {
+    "net11.0-maccatalyst27.3/maccatalyst-arm64": {
       "SQLite": {
         "type": "Transitive",
         "resolved": "3.53.4",

@@ -37,6 +37,10 @@ public sealed class SaffronApp : Application
 
         Themes.Apply(Resources, Themes.Default);
         TextStyles.AddTo(Resources, TextRendering.Standard);
+        if (OperatingSystem.IsMacCatalyst())
+        {
+            IgnoreSafeArea(Resources);
+        }
 
         string version = typeof(SaffronApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
         string platform = OperatingSystem.IsMacCatalyst() ? "maccatalyst" : "windows";
@@ -55,12 +59,23 @@ public sealed class SaffronApp : Application
             MinimumHeight = Metrics.MinimumWindow.Height,
         };
 
+        // macOS: the app's own 44px top bar is the title bar (design README, "Top bar"). A hidden MAUI title bar
+        // gives the page the title-bar region; the system still draws the traffic lights over its leading inset.
+        if (OperatingSystem.IsMacCatalyst())
+        {
+            window.TitleBar = new TitleBar { IsVisible = false };
+
+            // MAUI keeps a page, and every layout in it, out of the top safe area by default, which on Catalyst is
+            // the title-bar strip: the top bar has to run to the window's top edge, under the traffic lights.
+            page.SafeAreaEdges = SafeAreaEdges.None;
+        }
+
         AppSession? session = StartEngine(page);
         window.Destroying += (_, _) =>
         {
             AppLog.Stopping(_logger);
 
-            // NOT BUILT OR RUN YET (slice 9): the engine is asked to stop and the window does not wait for it.
+            // For now (slice 9) the engine is asked to stop and the window does not wait for it.
             _ = session?.StopAsync(CancellationToken.None);
         };
         long elapsedMilliseconds = (long)Stopwatch.GetElapsedTime(_started).TotalMilliseconds;
@@ -69,8 +84,31 @@ public sealed class SaffronApp : Application
     }
 
     /// <summary>
+    /// Mac Catalyst: no layout insets itself by the safe area (the title-bar strip); the window has no notch or home
+    /// indicator to avoid. One implicit style per base type that carries SafeAreaEdges, applied to derived types.
+    /// </summary>
+    private static void IgnoreSafeArea(ResourceDictionary resources)
+    {
+        (Type Type, BindableProperty Property)[] targets =
+        [
+            (typeof(Layout), Layout.SafeAreaEdgesProperty),
+            (typeof(ContentView), ContentView.SafeAreaEdgesProperty),
+            (typeof(Border), Border.SafeAreaEdgesProperty),
+            (typeof(ScrollView), ScrollView.SafeAreaEdgesProperty),
+        ];
+        foreach ((Type type, BindableProperty property) in targets)
+        {
+            resources.Add(new Style(type)
+            {
+                ApplyToDerivedTypes = true,
+                Setters = { new Setter { Property = property, Value = SafeAreaEdges.None } },
+            });
+        }
+    }
+
+    /// <summary>
     /// Starts the engine off the UI thread; its services are resolved only once it has answered Ready.
-    /// NOT BUILT OR RUN YET, like the rest of this head: the Linux head's AppLifetime is the tested form.
+    /// Run on a Mac (feature 0052), without tests: the Linux head's AppLifetime is the tested form.
     /// </summary>
     private AppSession? StartEngine(ShellPage page)
     {

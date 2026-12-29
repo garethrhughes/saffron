@@ -37,12 +37,26 @@ public sealed class AppPaths : IAppPaths
     public string BlobRoot => Path.Combine(DataDirectory, BlobsFolderName);
 
     /// <summary>
-    /// Resolves the folder for this machine. .NET maps <see cref="Environment.SpecialFolder.LocalApplicationData"/>
-    /// to each of the three locations above, including XDG_DATA_HOME, so no environment variable is read here.
+    /// Resolves the folder for this machine. On Linux and Windows .NET maps <see cref="Environment.SpecialFolder.LocalApplicationData"/>
+    /// to the locations above, including XDG_DATA_HOME, so no environment variable is read here. In a Mac Catalyst app it gives
+    /// <c>~/Documents</c> (issue #8), so on a Mac the folder is found from the home folder (<see cref="ApplicationSupport"/>).
     /// </summary>
     public static AppPaths ForThisMachine() => Under(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
+        AppData(
+            OperatingSystem.IsLinux() || OperatingSystem.IsWindows(),
+            Folder(Environment.SpecialFolder.UserProfile),
+            Folder(Environment.SpecialFolder.LocalApplicationData)),
         OperatingSystem.IsLinux());
+
+    /// <summary>.NET's own answer where it can be used, on Linux and Windows. Anything else is a Mac, as macOS or as Mac Catalyst, whose answer may be <c>~/Documents</c>.</summary>
+    public static string AppData(bool isLinuxOrWindows, string home, string localApplicationData) =>
+        isLinuxOrWindows ? localApplicationData : ApplicationSupport(home);
+
+    /// <summary>Where a Mac keeps applications' data, in <paramref name="home"/>; no folder when there is no home, which <see cref="Under"/> refuses.</summary>
+    public static string ApplicationSupport(string home) => home.Length == 0 ? string.Empty : Path.Combine(home, "Library", "Application Support");
+
+    private static string Folder(Environment.SpecialFolder folder) =>
+        Environment.GetFolderPath(folder, Environment.SpecialFolderOption.DoNotVerify);
 
     public static AppPaths Under(string localApplicationData, bool linuxNaming)
     {
