@@ -66,6 +66,27 @@ public sealed class CommandAnswersRowTests
         Find<Label>(view, TranscriptRowTemplate.ToolWhatToDoId).IsVisible.ShouldBeFalse();
     }
 
+    /// <summary>Feature 0051, AC-26: the note stands under the command's own last lines and status, which stay as they are; a recycled view drops it.</summary>
+    [Fact]
+    public void A_command_that_seems_not_to_have_started_has_a_note_beside_its_own_output()
+    {
+        const string Note = "npm may not have started: its output says no version of it is set.";
+        ToolCallItem item = new(1, "run", ToolKind.Command, "npm test", ToolCallStatus.Failed, "No version is set for command npm") { Run = Ran(CommandState.Exited) };
+        ToolCallRow plain = new(item, GroupPosition.Only, null);
+        ToolCallRow row = new(item, GroupPosition.Only, null);
+
+        row.Update(item with { Note = Note }).ShouldBeTrue("the row is higher by its note");
+
+        (row.StatusText, row.StatusColourRole, row.TailText).ShouldBe((plain.StatusText, plain.StatusColourRole, "No version is set for command npm"));
+        (row.IsMeasured, plain.IsMeasured).ShouldBe((true, false));
+        row.AccessibleName.ShouldContain(", " + Note);
+        row.TextAt(700)!.Find(CallTexts.Note)!.Text.ShouldBe(Note);
+        View view = Bound(row);
+        SelectableText(view, TranscriptRowTemplate.ToolNoteId).ShouldBe((Note, true));
+        view.BindingContext = plain;
+        Find<Label>(view, TranscriptRowTemplate.ToolNoteId).IsVisible.ShouldBeFalse();
+    }
+
     /// <summary>D-S27: the whole text opens under the row, whatever its length, and is never the kept output, which is the agent's words alone.</summary>
     [Fact]
     public void Opened_it_shows_the_whole_text_the_agent_read()

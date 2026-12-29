@@ -393,6 +393,12 @@ public sealed record ToolCallItem(
     /// </summary>
     public WhyLines? Why { get; init; }
 
+    /// <summary>
+    /// Feature 0051, AC-26: what Saffron adds under a command's own <see cref="Tail"/> when it seems not to have started for want of a tool's version. Saffron's words, with
+    /// a program's name from the command, plain versions and plain file names in them. Null for any other call.
+    /// </summary>
+    public string? Note { get; init; }
+
     /// <summary>Feature 0047, DQ-276: for a search with a filter, its two parts as they are drawn; null for any other call.</summary>
     public SearchShown? Search { get; init; }
 }
@@ -877,6 +883,9 @@ public sealed record GateCard(
 
     /// <summary>For <see cref="GateCardKind.CheckFailsBefore"/>, the check's line, drawn safe (DQ-229); null for any other card, and where the copy has none.</summary>
     public string? CheckLine { get; init; }
+
+    /// <summary>Feature 0051, AC-28: for <see cref="GateCardKind.CheckFailsBefore"/>, that the check seems not to have started, and why, as its row's <see cref="ToolCallItem.Note"/>; null for any other end.</summary>
+    public string? CheckNote { get; init; }
 
     /// <summary>Feature 0034, AC-7: for <see cref="GateCardKind.ProjectCommands"/>, the commands it asks the user to accept; empty otherwise.</summary>
     public IReadOnlyList<CommandToAccept> Commands { get; init; } = [];

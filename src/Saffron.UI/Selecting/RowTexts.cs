@@ -88,16 +88,19 @@ internal static class CallTexts
     public const int Answer = 4;
     public const int AnswerSites = 5;
     public const int Tail = 6;
-    public const int Source = 8;
-    public const int Registries = 9;
+
+    /// <summary>What Saffron adds under a command's own last lines (feature 0051, AC-26).</summary>
+    public const int Note = 8;
+    public const int Source = 9;
+    public const int Registries = 10;
 
     /// <summary>From here on a part comes and goes as the row opens and closes (<see cref="RowPart.ComesAndGoes"/>).</summary>
-    public const int AllowedBy = 11;
-    public const int Input = 12;
-    public const int Result = 13;
+    public const int AllowedBy = 12;
+    public const int Input = 13;
+    public const int Result = 14;
 
     /// <summary>All of what Saffron said of a command it didn't run.</summary>
-    public const int Reason = 14;
+    public const int Reason = 15;
 
     /// <summary>What stands under the box of an opened output, after any line of it, and before <see cref="TextPlace.End"/>.</summary>
     public const int Foot = int.MaxValue - 1;
@@ -137,6 +140,7 @@ internal static class CallTexts
         double room = width <= 0 ? 0 : Math.Max(1, TargetRoom(row, width));
         (bool network, string status, IReadOnlyList<string> tail, string source, IReadOnlyList<string> registries) = (row.Network, row.StatusText, row.TailLines, row.SourceLine, row.RegistryLines);
         (string whyFirst, string whySecond, string reason) = (row.WhyFirst, row.WhySecond, row.OpenReason ?? string.Empty);
+        string note = row.Note ?? string.Empty;
         (string answer, string answerSites) = (row.AnswerLine, row.AnswerSites);
         OpenedOutput? boxes = row.HasBoxes ? row.Boxes : null;
         string allowedBy = boxes is null ? string.Empty : row.AllowedBy;
@@ -177,6 +181,11 @@ internal static class CallTexts
             if (whySecond.Length > 0)
             {
                 parts.Add(UnderLine(Tail + 1, whySecond) with { IsLiteral = false, MayHoldCodes = true });
+            }
+
+            if (note.Length > 0)
+            {
+                parts.Add(UnderLine(Note, note) with { IsLiteral = false });
             }
 
             if (source.Length > 0)

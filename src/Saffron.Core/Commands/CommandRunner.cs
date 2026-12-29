@@ -41,6 +41,9 @@ public sealed record CommandResult(string ForModel, string Kept, bool KeptTrunca
     /// the run had no proxy.
     /// </summary>
     public RegistryTally? Registry { get; init; }
+
+    /// <summary>Feature 0051, AC-26: what Saffron's row and a run step's summary say of a program that seems not to have started; never in <see cref="ForModel"/>.</summary>
+    public string? Note { get; init; }
 }
 
 /// <summary>What follows one command while it runs (feature 0044).</summary>

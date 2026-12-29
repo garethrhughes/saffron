@@ -116,6 +116,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         Status = item.Status;
         Tail = item.Tail;
         Why = item.Why;
+        Note = item.Note;
         Answer = item.Checker;
         Decision = item.Decision;
         Network = item.Network;
@@ -230,6 +231,14 @@ public sealed partial class ToolCallRow : TranscriptRow
     [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusColourRole), nameof(StatusWidth), nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(Height), nameof(AccessibleName), nameof(IsMeasured), nameof(WhyFirst), nameof(WhySecond))]
     public partial WhyLines? Why { get; private set; }
 
+    /// <summary>Feature 0051, AC-26: what Saffron adds under the command's own last lines, whole: it wraps and is never cut. Null for any other call.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NoteHeight), nameof(Height), nameof(AccessibleName), nameof(IsMeasured))]
+    public partial string? Note { get; private set; }
+
+    /// <summary>The least height of the note: it wraps, and the view has the rest (<see cref="IsMeasured"/>).</summary>
+    public double NoteHeight => Note is null ? 0 : Metrics.ToolBox.Gap + Metrics.ToolBox.WhyLineHeight;
+
     /// <summary>Feature 0046, AC-13 and AC-17: what the model that answers for the user does, or did, with the command; null when it wasn't asked.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusWidth), nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(AnswerLine), nameof(AnswerSites), nameof(AnswerHeight), nameof(Height), nameof(AccessibleName), nameof(IsMeasured))]
@@ -286,7 +295,7 @@ public sealed partial class ToolCallRow : TranscriptRow
     public bool HasBoxes => IsOpen && Boxes is not null;
 
     /// <summary>The row is as high as its view: its boxes, or what Saffron says in it, hold texts that wrap.</summary>
-    public bool IsMeasured => HasBoxes || Why is not null || AnswerLine.Length > 0 || OpenReason is not null;
+    public bool IsMeasured => HasBoxes || Why is not null || Note is not null || AnswerLine.Length > 0 || OpenReason is not null;
 
     /// <summary>All of what Saffron said of a command it didn't run, the text the agent read, while the row is open (CommandRows, DQ-228); null otherwise.</summary>
     public string? OpenReason => IsOpen ? Reason : null;
@@ -496,7 +505,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         : Metrics.ToolBox.Gap + Metrics.ToolBox.TailMarginTop + (TailLines.Count * Metrics.ToolBox.TailLineHeight) + Metrics.ToolBox.TailMarginBottom;
 
     /// <summary>What the transcript gives this row, in full. Never measured from the text, unless it <see cref="IsMeasured"/>.</summary>
-    public double Height => Top + Metrics.ToolBox.LineHeight + AnswerHeight + TailHeight + UnderHeight + OutputHeight + Bottom;
+    public double Height => Top + Metrics.ToolBox.LineHeight + AnswerHeight + TailHeight + NoteHeight + UnderHeight + OutputHeight + Bottom;
 
     /// <summary>"{tool} {target}, {status}", for example "Edit notes.md, denied" (section 6.2); ", output shown" while open (AC-4), or ", reason shown" (issue #31).</summary>
     public string AccessibleName => (Kind == ToolKind.Connection ? RunSentences.ConnectionRowNamed(Target, Status, Decision, CallEnd) : $"{Tool} {Target}, {StatusText}")
@@ -504,6 +513,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         + (AnswerSites.Length > 0 ? ", " + AnswerSites : string.Empty)
         + (WhyFirst.Length > 0 ? ", " + WhyFirst : string.Empty)
         + (WhySecond.Length > 0 ? " " + WhySecond : string.Empty)
+        + (Note is null ? string.Empty : ", " + Note)
         + (Network ? ", " + RunSentences.WithTheNetwork : string.Empty)
         + (SourceLine.Length > 0 ? ", " + SourceLine : string.Empty)
         + string.Concat(RegistryLines.Select(line => ", " + line))
@@ -523,6 +533,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         Status = item.Status;
         Tail = item.Tail;
         Why = item.Why;
+        Note = item.Note;
         Answer = item.Checker;
         Decision = item.Decision;
         Network = item.Network;

@@ -265,6 +265,12 @@ public sealed record ToolResultPayload(
     /// second can hold a path of the user's (confidential). Like <c>Tail</c> it is the user's only: nothing that builds a prompt reads either (D-S24).
     /// </summary>
     public string[]? Why { get; init; }
+
+    /// <summary>
+    /// Feature 0051, AC-26: for a command that seems not to have started for want of a tool's version, what Saffron says of it (<see cref="ToolCallItem.Note"/>); left out for any
+    /// other. It can hold a program, a version and a CI file's name of the project's (confidential).
+    /// </summary>
+    public string? Note { get; init; }
 }
 
 /// <summary>What the checker answered for a command (feature 0046).</summary>

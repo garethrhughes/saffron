@@ -80,8 +80,13 @@ public static class StartingCheck
         && (!output.TryGetProperty(RunStepOutput.ExitCode, out JsonElement code) || code.ValueKind != JsonValueKind.Number || !code.TryGetInt32(out int exit) || exit != 0);
 
     /// <summary>The check's output text, or empty.</summary>
-    public static string OutputOf(JsonElement output) =>
-        output.ValueKind == JsonValueKind.Object && output.TryGetProperty(RunStepOutput.OutputField, out JsonElement text) && text.ValueKind == JsonValueKind.String
+    public static string OutputOf(JsonElement output) => TextOf(output, RunStepOutput.OutputField);
+
+    /// <summary>Saffron's own sentence on how it ended, or empty.</summary>
+    public static string SummaryOf(JsonElement output) => TextOf(output, RunStepOutput.SummaryField);
+
+    private static string TextOf(JsonElement output, string field) =>
+        output.ValueKind == JsonValueKind.Object && output.TryGetProperty(field, out JsonElement text) && text.ValueKind == JsonValueKind.String
             ? text.GetString() ?? string.Empty
             : string.Empty;
 }

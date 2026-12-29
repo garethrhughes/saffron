@@ -335,13 +335,17 @@ internal sealed partial class ThreadEngine
         if (gate.Own)
         {
             // Feature 0023, AC-9: the check's last lines, Carry on and Stop; feature 0034, AC-9: and where the check came from.
-            string output = workflow.Outputs.TryGetValue(StartingCheck.StepId, out JsonElement ran) ? StartingCheck.OutputOf(ran) : string.Empty;
+            bool hasRun = workflow.Outputs.TryGetValue(StartingCheck.StepId, out JsonElement ran);
+            string output = hasRun ? StartingCheck.OutputOf(ran) : string.Empty;
             JsonElement lines = JsonSerializer.SerializeToElement(SaffronPreamble.LastLines(output), EventJson.Default.String);
             return new GateCard(requestSeq, gate.StepId, [EventProjection.ShownField(RunStepOutput.OutputField, "text", lines) with { MayHoldCodes = true }], gate.Answers)
             {
                 Kind = GateCardKind.CheckFailsBefore,
                 CheckOrigin = check is null ? ProjectCommandOrigin.Repository : Projects.ProjectCommandSets.OriginOf(check.Source),
                 CheckLine = check is null ? null : Permissions.CommandRules.ForDisplay(check.Line),
+
+                // Feature 0051, AC-28: from its summary, which is Saffron's own.
+                CheckNote = hasRun ? Projects.MissingTool.NoteIn(StartingCheck.SummaryOf(ran)) : null,
             };
         }
 

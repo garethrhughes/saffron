@@ -106,20 +106,34 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
 
         AddKind(found, overflowed, MarkerKind.Solutions, (root, string.Empty), rootNames, SolutionExtensions, budget, cancellationToken);
         AddKind(found, overflowed, MarkerKind.Projects, (root, string.Empty), rootNames, ProjectExtensions, budget, cancellationToken);
-        if (IsRealFolder(Path.Combine(root, ".github")) && IsRealFolder(Path.Combine(root, WorkflowsFolder)))
-        {
-            if (Names(Path.Combine(root, WorkflowsFolder), cancellationToken) is { } ciNames)
-            {
-                AddKind(found, overflowed, MarkerKind.Workflows, (root, WorkflowsFolder + "/"), ciNames, WorkflowExtensions, budget, cancellationToken);
-            }
-            else
-            {
-                overflowed.Add(MarkerKind.Workflows);
-            }
-        }
-
+        AddWorkflows(found, overflowed, root, budget, cancellationToken);
         bool hasPythonTests = HasPythonTests(root, overflowed, cancellationToken);
         return new MarkerFiles(found, hasPythonTests, overflowed);
+    }
+
+    /// <summary>The CI files alone, by the same rules (feature 0051, AC-27); none past their caps.</summary>
+    internal IReadOnlyList<MarkerFile> WorkflowFiles(string root, ReadBudget budget, CancellationToken cancellationToken)
+    {
+        List<MarkerFile> found = [];
+        AddWorkflows(found, [], root, budget, cancellationToken);
+        return found;
+    }
+
+    private void AddWorkflows(List<MarkerFile> found, HashSet<MarkerKind> overflowed, string root, ReadBudget? budget, CancellationToken cancellationToken)
+    {
+        if (!IsRealFolder(Path.Combine(root, ".github")) || !IsRealFolder(Path.Combine(root, WorkflowsFolder)))
+        {
+            return;
+        }
+
+        if (Names(Path.Combine(root, WorkflowsFolder), cancellationToken) is { } names)
+        {
+            AddKind(found, overflowed, MarkerKind.Workflows, (root, WorkflowsFolder + "/"), names, WorkflowExtensions, budget, cancellationToken);
+        }
+        else
+        {
+            overflowed.Add(MarkerKind.Workflows);
+        }
     }
 
     /// <summary>Adds the kind's files, or, when more than <see cref="MaxFilesOpenedPerKind"/> names match, none and names it overflowed.</summary>

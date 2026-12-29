@@ -131,6 +131,7 @@ internal sealed partial class ThreadEngine
             return new CommandReply(SandboxMessages.For(reason), IsError: true, Allowed: true);
         }
 
+        result = await WithToolNoteAsync(policy!, request.Command!, running, result, either.Token).ConfigureAwait(false);
         string told = ranWithout ? CommandRunner.RanWithoutNetworkNote + "\n" + result.ForModel : result.ForModel;
         lock (entry.Gate)
         {
@@ -152,6 +153,22 @@ internal sealed partial class ThreadEngine
         }
 
         return new CommandReply(told, result.IsError, Allowed: true);
+    }
+
+    /// <summary>
+    /// <paramref name="result"/> with what Saffron says of it when a program of the line seems not to have started for want of a tool's version (feature 0051, AC-26 and AC-27). The
+    /// project's files are read only then. Its code, its output and what the agent is told stay as they are.
+    /// </summary>
+    private async Task<CommandResult> WithToolNoteAsync(SandboxPolicy policy, string line, RunningCommand running, CommandResult result, CancellationToken cancellationToken)
+    {
+        if (Projects.MissingTool.ProgramOf(line, result.ExitCode, CleanedEnd(result.Kept)) is not string program)
+        {
+            return result;
+        }
+
+        Projects.NamedVersions named = await Task.Run(
+            () => new Projects.ToolVersionFinder(Files).Find(policy.WorkingDirectory, running.Folder ?? string.Empty, program, cancellationToken), cancellationToken).ConfigureAwait(false);
+        return result with { Note = Projects.MissingTool.Note(program, named.Versions, named.HasToolVersions) };
     }
 
     /// <summary>Its end was not read (ADR 0079): it ran, so its opened row shows its output, and its tail is what the agent is told of it.</summary>

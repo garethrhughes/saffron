@@ -23,6 +23,9 @@ public static partial class Fixtures
     /// <summary>Settings, Projects with a project open (docs/design/SettingsProjectCommands.dc.html; feature 0047, round D).</summary>
     public const string SettingsProjectCommands = "SettingsProjectCommands";
 
+    /// <summary>The same with a project of three folders with project files (feature 0051, AC-31; the headings of docs/design/RunAnswers.dc.html, DQ-552).</summary>
+    public const string SettingsProjectParts = "SettingsProjectParts";
+
     /// <summary>Settings, Sandbox (docs/design/SettingsSandbox.dc.html; feature 0047, round D).</summary>
     public const string SettingsSandbox = "SettingsSandbox";
     public const string Agents = "Agents";
@@ -81,6 +84,9 @@ public static partial class Fixtures
 
     /// <summary>Feature 0034, AC-9 (DQ-238): a workflow's run of a detected project command, its source under its row.</summary>
     public const string RunRowSource = "run-row-source";
+
+    /// <summary>A check that seems not to have started for want of a tool's version: its row, and the question before the change (feature 0051, AC-26 to AC-28).</summary>
+    public const string MissingVersion = "missing-version";
 
     /// <summary>Issues #83 and #84: the Main and WsNew frames' message boxes, whose text the head sets from code once <see cref="SetTextTwice"/> is typed.</summary>
     public const string MessageBox = "message-box";
@@ -142,7 +148,7 @@ public static partial class Fixtures
         WsNew, Main, Providers, Agents, AgentsMarkdown, Skills, AgentsLongFile, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
         Streaming, ReplyForms, ReplyTables, ReplyNested, ReplyLinks, ReplySheet, ReplySite, ReplyCopied, ReplyLinkWarning, ReplyLinkFailed, ReplyLinkFull, ReplyLong, ReplySlow, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
         Tools, ToolRows, TextSelection, TextSelectionLong, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
-        WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork, WaitingConnection, WaitingConnectionLong, WaitingConnectionNumbered, ConnectionRows, RegistryRow, RunRowSource, CardAfterScroll, MessageBox, MessageBoxNewThread,
+        WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork, WaitingConnection, WaitingConnectionLong, WaitingConnectionNumbered, ConnectionRows, RegistryRow, RunRowSource, MissingVersion, CardAfterScroll, MessageBox, MessageBoxNewThread,
         NewThreadProject, NewThreadNotARepo, ThreadInWorktree, ProjectMissing, DeleteWorktreeThread,
         ThreadWithChanges, ThreadMoreMenu, ChangesScratchpad, ChangesNothingYet, ChangesNoChanges, ChangesNotRecorded, ChangesBinary, ChangesCut, ChangesNotes, Changes20000Lines, MoreThanFits, ManyFiles, Fades, SkillsMoreThanFit,
         ThreadReturned, SecondMiss,
@@ -170,6 +176,7 @@ public static partial class Fixtures
         ThreadPaused,
         SettingsGeneral,
         SettingsProjectCommands,
+        SettingsProjectParts,
         SettingsSandbox,
         AnswersList, AnswersRows, AnswersCard, AnswersSetting, AnswersWarning, AnswersNewThread,
         ConnectionsServers, ConnectionsLeft, ConnectionsEmpty, ConnectionsValue, ConnectionsFailed, ConnectionsFolder, ConnectionsFileProblem, ConnectionsRemoving, ConnectionsAdding,
@@ -231,6 +238,7 @@ public static partial class Fixtures
             ConnectionRows => WithConnectionRows(time),
             RegistryRow => WithRegistryUse(time),
             RunRowSource => WithRunRowSource(time),
+            MissingVersion => WithMissingVersion(time),
             CardAfterScroll => WithCardToCome(time),
             MessageBox => ActiveThread(time),
             Terminal => WithTerminal(time),
@@ -307,6 +315,7 @@ public static partial class Fixtures
             ThreadPaused => WithPausedThreadOpen(time),
             SettingsGeneral => Connected(time, FixtureScreen.General),
             SettingsProjectCommands => WithProjectCommands(time),
+            SettingsProjectParts => WithProjectParts(time),
             SettingsSandbox => WithSandboxLists(time),
             AnswersList or AnswersRows or AnswersCard or AnswersSetting or AnswersWarning or AnswersNewThread => WithAnswers(parts[0], time),
             FileViewLarge => WithFileView(time, new FileViewText(FileViewLargeText, IsMarkdown: false)),
@@ -683,6 +692,36 @@ public static partial class Fixtures
             ExampleEvents);
         world.Workspace.Publish(
             new ThreadRowChanged(new ThreadRow(ScriptedThread, title, ThreadState.Done, ThreadStateReason.None), null, 0),
+            new SelectionChanged(new ThreadSelected(ScriptedThread)));
+        return world;
+    }
+
+    // No frame (feature 0051, AC-26 to AC-28): the note under a row's own last lines, over its source line, and the same words on the question before the change.
+    private static FakeWorld WithMissingVersion(TimeProvider? time)
+    {
+        FakeWorld world = Connected(time, FixtureScreen.Workspace);
+        const string title = "Add a search page";
+        const string line = "npm run lint && npm test";
+        const string said = "No version is set for command npm";
+        const string note = "npm may not have started: its output says no version of it is set. This project names Node 20.1 in .nvmrc and Node 22 in ci.yml. Add a .tool-versions file that says which one to use.";
+        GateCard check = new(3, "baseline-gate", [new ReturnedField("output", ReturnedValueKind.Text, [said])], [GateAnswers.Accept])
+        {
+            Kind = GateCardKind.CheckFailsBefore,
+            CheckOrigin = ProjectCommandOrigin.Detected,
+            CheckLine = line,
+            CheckNote = note,
+        };
+        world.Threads.AddThread(
+            new ThreadHeader(ScriptedThread, title, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.NeedsYou, ThreadStateReason.Gate, CanPause: false),
+            [
+                new UserMessageItem(1, "Add a page that searches the notes."),
+                new ToolCallItem(2, "run", ToolKind.Command, line, ToolCallStatus.Failed, said, ToolCallDecision.AllowedOnce) { CommandOrigin = ProjectCommandOrigin.Detected, CommandName = "check", Note = note },
+            ],
+            new ComposerState(SendBlock.AwaitingApproval, ReplyChips),
+            ExampleEvents,
+            gate: check);
+        world.Workspace.Publish(
+            new ThreadRowChanged(new ThreadRow(ScriptedThread, title, ThreadState.NeedsYou, ThreadStateReason.Gate), null, 0),
             new SelectionChanged(new ThreadSelected(ScriptedThread)));
         return world;
     }

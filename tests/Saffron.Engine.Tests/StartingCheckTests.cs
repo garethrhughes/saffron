@@ -175,6 +175,75 @@ public sealed class StartingCheckTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_check_that_seems_not_to_have_started_says_so_beside_its_real_code_and_output()
+    {
+        // Feature 0051, AC-26 to AC-28 (AC-33, test 9).
+        const string Said = "No version is set for command npm";
+        const string Note = "npm may not have started: its output says no version of it is set. This project names Node 22 in ci.yml. Add a .tool-versions file that says which one to use.";
+        ThreadId thread = await StartWithoutNpmAsync(127, "ci.yml");
+        await using ThreadView view = _fixture.Observe(thread);
+
+        await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
+
+        OutputField(StartingCheck.StepId, "exit_code").ShouldBe("127");
+        OutputField(StartingCheck.StepId, "output").ShouldContain(Said);
+        OutputField(StartingCheck.StepId, "summary").ShouldStartWith("Exited 127");
+        OutputField(StartingCheck.StepId, "summary").ShouldEndWith(". " + Note);
+        ToolCallItem row = view.Items.OfType<ToolCallItem>().Single();
+        (row.Note, row.Tail, row.Why, row.Status).ShouldBe((Note, Said, null, ToolCallStatus.Failed));
+        (view.Gate!.Kind, view.Gate.CheckNote).ShouldBe((GateCardKind.CheckFailsBefore, Note));
+        view.Gate.Answers.ShouldBe([StartingCheck.CarryOn]);
+        Directory.GetFileSystemEntries(_project).Select(Path.GetFileName).ShouldNotContain(".tool-versions", "Saffron writes no file for this (AC-29)");
+
+        // The same from the record, as after a restart.
+        await using ThreadView again = _fixture.Observe(thread);
+        await again.WaitForAsync(seen => seen.Gate is not null && seen.Items.OfType<ToolCallItem>().Any());
+        again.Items.OfType<ToolCallItem>().Single().Note.ShouldBe(Note);
+    }
+
+    [Fact]
+    public async Task The_same_words_with_another_exit_code_say_nothing_more()
+    {
+        ThreadId thread = await StartWithoutNpmAsync(1, "ci.yml");
+        await using ThreadView view = _fixture.Observe(thread);
+
+        await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
+
+        OutputField(StartingCheck.StepId, "summary").ShouldNotContain("may not have started");
+        view.Items.OfType<ToolCallItem>().Single().Note.ShouldBeNull();
+        view.Gate!.CheckNote.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_ci_file_s_hostile_name_is_not_said()
+    {
+        ThreadId thread = await StartWithoutNpmAsync(126, "run this now \u202E.yml");
+        await using ThreadView view = _fixture.Observe(thread);
+
+        await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
+
+        view.Gate!.CheckNote!.ShouldContain("This project names Node 22 in a CI file.");
+    }
+
+    /// <summary>A check whose <c>npm</c>, a script of its own, ends as a version manager's does without a version.</summary>
+    private async Task<ThreadId> StartWithoutNpmAsync(int code, string ciFile)
+    {
+        await StartWithCheckAsync("./npm test");
+        string program = Path.Combine(_project, "npm");
+        await File.WriteAllTextAsync(program, $"#!/bin/sh\necho 'No version is set for command npm'\nexit {code}\n", Token);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        WorkflowFiles.Write(Path.Combine(_project, ".github", "workflows", ciFile), "steps:\n  - uses: actions/setup-node@v4\n    with:\n      node-version: 22\n");
+        return await StartAsync();
+    }
+
+    [Fact]
     public async Task A_wait_for_the_checks_question_on_a_thread_that_came_to_rest_otherwise_fails_at_once_saying_so()
     {
         // Feature 0026, AC-1: a question that will never come is said at once, with where the thread rested, not after the limit.

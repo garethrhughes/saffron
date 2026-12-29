@@ -90,6 +90,27 @@ public sealed class CommandOutputTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_command_that_seems_not_to_have_started_has_a_note_for_the_user_that_the_agent_is_not_told()
+    {
+        // Feature 0051, AC-26: the program is the line's own; the code and what the agent is told are as they were.
+        TaskCompletionSource<CommandReply> reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        (ThreadId thread, ThreadView view) = await StartAsync(Ending(Running((Command("c1", "saffron-no-such-tool --check"), reply)), ("c1", reply.Task)));
+        await using (view)
+        {
+            await AllowAsync(thread, view, "saffron-no-such-tool");
+            await view.WaitForStateAsync(ThreadState.Done);
+
+            view.ToolCalls.Single().Note.ShouldBe("saffron-no-such-tool may not have started: its output says no version of it is set.");
+        }
+
+        CommandReply told = await reply.Task;
+        told.IsError.ShouldBeTrue();
+        told.Text.ShouldContain("127");
+        told.Text.ShouldNotContain("may not have started");
+        EngineFixture.FilesContaining(_fixture.LogDirectory, "saffron-no-such-tool").ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task An_opened_finished_command_reads_its_whole_kept_output_cleaned_as_lines()
     {
         // AC-3: past the event's inline size, the output is in its blob.

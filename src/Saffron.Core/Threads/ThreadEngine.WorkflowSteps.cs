@@ -172,6 +172,7 @@ internal sealed partial class ThreadEngine
             return new Failed(RunErrorKind.RunFailed, Retryable: true, RetryAfter: null, reason);
         }
 
+        result = await WithToolNoteAsync(policy!, command, running, result, turn.Token).ConfigureAwait(false);
         lock (entry.Gate)
         {
             // Recorded as it ran, whole, as an agent's command is (feature 0006, section 3.4).
@@ -196,7 +197,8 @@ internal sealed partial class ThreadEngine
 
         RunStepEnded(logger, result.TimedOut ? "timed_out" : "exited", result.ExitCode ?? -1, output.Length);
         // A timeout says the limit it ran into, not the moment the kill was seen.
-        JsonElement returned = RunStepOutput.Of(result.ExitCode, RunStepOutput.Summary(result.ExitCode, result.TimedOut ? RunStepTimeout : took), output, tail.WasCut);
+        string summary = RunStepOutput.Summary(result.ExitCode, result.TimedOut ? RunStepTimeout : took);
+        JsonElement returned = RunStepOutput.Of(result.ExitCode, result.Note is null ? summary : summary + " " + result.Note, output, tail.WasCut);
         if (run.Baseline is string baseline)
         {
             // Feature 0028, AC-3: judged against the baseline step's latest output; one passed over, or not run, is unknown.

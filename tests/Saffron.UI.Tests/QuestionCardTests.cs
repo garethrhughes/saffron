@@ -388,6 +388,17 @@ public sealed class QuestionCardTests : IDisposable
     }
 
     [Fact]
+    public void A_check_that_seems_not_to_have_started_says_why_under_the_same_title_with_carry_on_still_there()
+    {
+        // Feature 0051, AC-28.
+        const string Note = "npm may not have started: its output says no version of it is set.";
+        GateCardRow card = new(Gate with { Kind = GateCardKind.CheckFailsBefore, Answers = ["accept"], CheckNote = Note }, (_, _) => Task.CompletedTask, new TestKeyboard());
+
+        (card.Title, card.Body).ShouldBe(("The check fails before any change.", Note));
+        card.Buttons.Select(button => button.Label).ShouldBe(["Carry on", "Stop"]);
+    }
+
+    [Fact]
     public void A_sign_off_card_has_no_source_sentence()
     {
         new GateCardRow(Gate, (_, _) => Task.CompletedTask, new TestKeyboard()).HasBody.ShouldBeFalse();

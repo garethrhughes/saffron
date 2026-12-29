@@ -581,6 +581,7 @@ public static class EventProjection
                 Run = call.Run is CommandRun run ? CommandRuns.Ended(run, payload) : null,
                 CanRunAgain = call.Kind == ToolKind.Command && CommandRuns.RanIn(payload) is not null,
                 Why = payload.Why switch { [var first] => new WhyLines(first), [var first, var second, ..] => new WhyLines(first, second), _ => null },
+                Note = call.Kind == ToolKind.Command ? payload.Note : null,
                 CallEnd = call.Kind == ToolKind.Connection ? ThreadEngine.CallEndOf(tail) : ConnectionCallEnd.None,
                 Checker = NoteOf(payload.Checker, call.Run),
                 FileCheck = payload.Check switch { LoadsName => FileCheckResult.Loads, DoesNotLoadName => FileCheckResult.DoesNotLoad, _ => FileCheckResult.None },

@@ -36,6 +36,26 @@ public static partial class Fixtures
         return world;
     }
 
+    /// <summary>The same page with a project of three folders (feature 0051, AC-31), one left out, one whose name is long and holds a character that can't be seen.</summary>
+    private static FakeWorld WithProjectParts(TimeProvider? time)
+    {
+        FakeWorld world = WithProjectCommands(time);
+        static ProjectCommandRow Row(string folder, string name, string line, ProjectCommandOrigin origin = ProjectCommandOrigin.Detected) => new(name, line, origin, IsAccepted: true) { Folder = folder };
+        const string Long = "services/a-folder-whose-name-is-long\u202E";
+        world.ProjectSettings.Put(new ProjectSettings(
+            ProjectSaffron,
+            [
+                Row("", "test", "dotnet test --solution Saffron.slnx"), Row("", "check", "dotnet test --solution Saffron.slnx", ProjectCommandOrigin.User),
+                Row("web", "test", "npm test", ProjectCommandOrigin.User), Row("web", "check", "npm run lint && npm test"), Row(Long, "check", "go vet ./... && go test ./..."),
+            ],
+            WorkspaceKind.Worktree, FileProblem: null, HasAcceptance: true)
+        {
+            Parts = [new("", "", ".NET", IsLeftOut: false), new("web", "web/", "Node", IsLeftOut: false), new(Long, "services/a-folder-whose-name-is-long\\u{202E}/", "Go, Make", IsLeftOut: true)],
+            Notes = ProjectPartsNotes.None with { Skipped = 2, NotKnown = [new NotKnownCovered(["packages/api/"], 0, "")] },
+        });
+        return world;
+    }
+
     private static FakeWorld WithSandboxLists(TimeProvider? time)
     {
         FakeWorld world = Connected(time, FixtureScreen.Sandbox);
