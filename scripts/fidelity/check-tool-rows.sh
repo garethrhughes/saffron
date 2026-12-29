@@ -24,6 +24,8 @@ if [ "${SAFFRON_TOOL_ROWS_INNER:-}" != 1 ]; then
   [ -z "$(ls -A "$OUT")" ] || fail "$OUT is not empty"
   export SAFFRON_APP="${SAFFRON_APP:-$REPO/src/Saffron.App.Linux/bin/${2:-Debug}/net11.0/Saffron}"
   [ -x "$SAFFRON_APP" ] || fail "$SAFFRON_APP is not built"
+  # Nothing of a run is left when it ends, or when this script is stopped.
+  . "$REPO/scripts/lib/own-session.sh"
   STATUS=0
   for SIZE in ${SIZES:-1440x900 960x640}; do
     for THEME in ${THEMES:-dark light flexoki-dark}; do
@@ -33,12 +35,10 @@ if [ "${SAFFRON_TOOL_ROWS_INNER:-}" != 1 ]; then
         # Not in <out-dir>: a socket's whole path has 107 characters at most.
         RUNTIME="$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/saffron-rows-XXXXXX")" || fail "cannot create a runtime folder"
         # A home, a data folder and a session of the run's own, with no display of the desktop's in it.
-        env -u DISPLAY -u WAYLAND_DISPLAY SAFFRON_TOOL_ROWS_INNER=1 HOME="$RUN/home" XDG_CONFIG_HOME="$RUN/home/.config" XDG_CACHE_HOME="$RUN/home/.cache" \
+        in_own_session env -u DISPLAY -u WAYLAND_DISPLAY SAFFRON_TOOL_ROWS_INNER=1 HOME="$RUN/home" XDG_CONFIG_HOME="$RUN/home/.config" XDG_CACHE_HOME="$RUN/home/.cache" \
           XDG_DATA_HOME="$RUN/data" XDG_RUNTIME_DIR="$RUNTIME" DOTNET_ROOT="${DOTNET_ROOT:-$HOME/.dotnet}" SIZE="$SIZE" THEME="$THEME" SCALE="$SCALE" \
-          setsid --wait dbus-run-session --config-file="$HERE/private-bus.conf" -- "$0" "$RUN" > "$RUN/check.log" 2> "$RUN/session.log" < /dev/null
+          dbus-run-session --config-file="$HERE/private-bus.conf" -- "$0" "$RUN" > "$RUN/check.log" 2> "$RUN/session.log" < /dev/null
         RESULT=$?
-        SID="$(tr -d ' ' < "$RUN/session.sid" 2> /dev/null)"
-        case "$SID" in ''|*[!0-9]*) ;; *) for PID in $(pgrep -s "$SID"); do kill "$PID" 2> /dev/null; done ;; esac
         rm -rf --one-file-system "$RUNTIME" 2> /dev/null
         echo "$SIZE $THEME $SCALE: $(tail -n 1 "$RUN/check.log")"
         grep '^FAIL ' "$RUN/check.log"
@@ -50,7 +50,6 @@ if [ "${SAFFRON_TOOL_ROWS_INNER:-}" != 1 ]; then
 fi
 
 OUT="$1"
-ps -o sid= -p $$ > "$OUT/session.sid"
 
 # The app's window fills the screen from the start: KWin forces it.
 cat > "$XDG_CONFIG_HOME/kwinrulesrc" << 'RULES'
