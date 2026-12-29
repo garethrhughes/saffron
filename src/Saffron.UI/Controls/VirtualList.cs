@@ -216,12 +216,12 @@ public sealed class VirtualList : ScrollView
 
     /// <summary>
     /// Opts this list in to the Linux head's correction that finishes a programmatic scroll GTK clamped short (feature 0027,
-    /// infosec L-2): set on the transcript and on the terminal's lines (feature 0044) only.
+    /// infosec L-2): set on the transcript, on the terminal's lines (feature 0044) and on the diff (feature 0050, AC-13), which is moved to a file as its rows come.
     /// </summary>
     public bool FinishesClampedScrolls { get; set; }
 
-    /// <summary>True for a scroll view whose clamped scrolls the Linux head finishes: a marked list that follows its end, and a page of fields.</summary>
-    public static bool FinishesShortScrolls(BindableObject view) => view is VirtualList { FinishesClampedScrolls: true, FollowsTail: true } or FormScroll;
+    /// <summary>True for a scroll view whose clamped scrolls the Linux head finishes: a marked list, and a page of fields.</summary>
+    public static bool FinishesShortScrolls(BindableObject view) => view is VirtualList { FinishesClampedScrolls: true } or FormScroll;
 
     /// <summary>True for the list that Page Up, Page Down, Home and End move while it is shown.</summary>
     public bool TakesPagingKeys { get; set; }
@@ -343,6 +343,65 @@ public sealed class VirtualList : ScrollView
     /// </summary>
     private RowAnchor AnchorAtScroll(double scrollY) =>
         scrollY < TopInset ? new RowAnchor(0, scrollY - TopInset) : _layout.AnchorAt(scrollY - TopInset);
+
+    /// <summary>Where the view is, or is on its way to: the scroll offset, before the platform shows it.</summary>
+    internal double GoingTo => ScrollTarget() ?? ScrollY;
+
+    /// <summary>The row at a scroll offset, the nearest one when there is none; -1 without rows.</summary>
+    internal int IndexAtOffset(double offset) => _layout.Count == 0 ? -1 : Math.Clamp(_layout.AnchorAt(Math.Max(0, offset - TopInset)).Index, 0, _layout.Count - 1);
+
+    /// <summary>The scroll offset a row begins at.</summary>
+    internal double OffsetOfRow(int index) => TopInset + _layout.TopOf(index);
+
+    /// <summary>
+    /// Goes to a place that the list's owner chose, not the user: <paramref name="over"/> px of the row above the view's edge, or under it when that is less than nothing, or as
+    /// near as there is to go. False while the list has no size: its owner asks again once it has.
+    /// </summary>
+    internal bool Aim(int index, double over)
+    {
+        if (Height <= 0 || index < 0 || index >= _layout.Count)
+        {
+            return false;
+        }
+
+        _layout.StickToBottom = false;
+        _landingsToEnd = 0;
+        _restore = AnchorAtScroll(Math.Clamp(OffsetOfRow(index) + over, 0, Math.Max(0, Extent - Height)));
+        TellFollowing();
+        Refresh();
+        return true;
+    }
+
+    /// <summary>Goes to the end again: rows came there after End was pressed.</summary>
+    internal void SeekEnd()
+    {
+        if (Height > 0 && _layout.Count > 0)
+        {
+            _landingsToEnd = LandingsToEnd;
+            _restore = EndAnchor();
+            Refresh();
+        }
+    }
+
+    /// <summary>The same rows are drawn in another way, with other heights that are known. The view stays at its row.</summary>
+    /// <param name="line">What an arrow key moves by.</param>
+    internal void Restyle(IVirtualRowTemplate template, Func<object, double> heights, double line)
+    {
+        RowAnchor? here = _layout.Count > 0 ? Place() : null;
+        if (RowTemplate is not null)
+        {
+            ReleaseAll();
+        }
+
+        (RowTemplate, RowHeight, RowEstimate) = (template, heights, line);
+        TakeKnownHeights(0, _layout.Count);
+        if (here is { } place)
+        {
+            Hold(place);
+        }
+
+        Refresh();
+    }
 
     /// <summary>Moves the rows sideways by <paramref name="step"/>, within their width. Returns false when it cannot move that way.</summary>
     public bool ScrollSideways(double step)

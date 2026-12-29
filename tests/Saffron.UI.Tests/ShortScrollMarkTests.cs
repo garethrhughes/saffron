@@ -20,9 +20,10 @@ public sealed class ShortScrollMarkTests
     public void A_list_that_is_not_marked_is_not_corrected() =>
         VirtualList.FinishesShortScrolls(new VirtualList()).ShouldBeFalse();
 
+    /// <summary>The diff (feature 0050, AC-13) goes to a file in the same turn as its rows come. Only the first change of the extent after the request is used, so nothing later jumps.</summary>
     [Fact]
-    public void A_marked_list_read_from_its_top_is_not_corrected() =>
-        VirtualList.FinishesShortScrolls(new VirtualList { FinishesClampedScrolls = true, FollowsTail = false }).ShouldBeFalse();
+    public void A_marked_list_read_from_its_top_is_corrected() =>
+        VirtualList.FinishesShortScrolls(new VirtualList { FinishesClampedScrolls = true, FollowsTail = false }).ShouldBeTrue();
 
     [Fact]
     public void The_marked_list_that_follows_its_end_is_corrected() =>

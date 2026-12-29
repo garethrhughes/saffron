@@ -1,0 +1,51 @@
+{
+ "frame": "ChangesWindow.dc.html, the long view at the right",
+ "title": "The files under each other: reckoned from the frame's own numbers (a header of 34 that is a pixel up, 8 over and under the lines, lines of 21.25, a gap of 26.7), since its geometry file has no box there; the first header stays at the area's top",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "src/core/session.ts",
+   "x": 356,
+   "y": 144.5,
+   "w": 1084,
+   "h": 34
+  },
+  {
+   "tag": "gap",
+   "label": "Line 214",
+   "x": 356,
+   "y": 249.25,
+   "w": 1084,
+   "h": 26.7
+  },
+  {
+   "tag": "header",
+   "label": "src/providers/provider.ts",
+   "x": 356,
+   "y": 517.7,
+   "w": 1084,
+   "h": 34
+  },
+  {
+   "tag": "header",
+   "label": "test/providers/contract.cancel.test.ts",
+   "x": 356,
+   "y": 673.95,
+   "w": 1084,
+   "h": 34
+  },
+  {
+   "tag": "header",
+   "label": "src/providers/anthropic-models.ts",
+   "x": 356,
+   "y": 893.95,
+   "w": 1084,
+   "h": 34
+  }
+ ]
+}

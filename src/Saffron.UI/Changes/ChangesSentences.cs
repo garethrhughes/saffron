@@ -44,6 +44,20 @@ public static class ChangesSentences
     /// <summary>DQ-67: the small button beside "Saffron can't run git".</summary>
     public const string OpenProviders = "Open Providers";
 
+    /// <summary>Feature 0050, AC-13: in place of the lines of a file nobody was near yet, and while they come.</summary>
+    public const string NotReadYet = "Not read yet.";
+    public const string ReadingFile = "Reading…";
+
+    /// <summary>On the header of a file that failed; under it stands <see cref="Unreadable"/>, with this button.</summary>
+    public const string CouldNotBeRead = "Couldn't be read";
+    public const string TryAgain = "Try again";
+
+    /// <summary>That button's name, which says of which file it is.</summary>
+    public static string TryAgainFor(string path) => $"Try again to read {path}";
+
+    /// <summary>With a copy across files, some of which weren't open.</summary>
+    public const string CopyLeavesOut = "Files that are folded or not read yet are named in the copy, without their lines.";
+
     /// <summary>
     /// A rename whose content and mode are as they were (DQ-94, as built). A rename that also changed its content shows
     /// its diff; one that also changed its mode takes DQ-68's mode sentence.
@@ -159,6 +173,41 @@ public static class ChangesSentences
     /// <summary>The list's last row when it was cut at the file bound (DQ-66).</summary>
     public static string MoreFiles(int count) => string.Create(Invariant, $"and {count:N0} more {(count == 1 ? "file" : "files")}");
 
+    /// <summary>The end of the long view when the list was cut: the files it doesn't have.</summary>
+    public static string MoreFilesNotShown(int count) => $"{MoreFiles(count)} changed. {(count == 1 ? "It isn't" : "They aren't")} listed or shown here.";
+
+    /// <summary>What a file's header says after its path; empty for one whose lines are there.</summary>
+    public static string HeaderSays(ChangeKind change, DiffFileState state, bool isFolded, int? lines, bool atLeast)
+    {
+        string said = isFolded ? $"folded, {Folded(state, lines, atLeast)}" : state == DiffFileState.Failed ? "couldn't be read" : string.Empty;
+        string all = change == ChangeKind.Deleted ? said.Length == 0 ? "deleted" : "deleted, " + said : said;
+        return all.Length == 0 ? all : char.ToUpperInvariant(all[0]) + all[1..];
+    }
+
+    /// <summary>Its name for a screen reader: "Modified, src/x.ts, open", "Deleted, src/y.ts, folded, 88 lines".</summary>
+    public static string HeaderName(string file, DiffFileState state, bool isFolded, int? lines, bool atLeast)
+    {
+        string said = isFolded ? $"folded, {Folded(state, lines, atLeast)}" : state switch
+        {
+            DiffFileState.Failed => "couldn't be read",
+            DiffFileState.Read => "open",
+            DiffFileState.Reading => "being read",
+            _ => "not read yet",
+        };
+        return $"{file}, {said}";
+    }
+
+    /// <summary>What a copy has in place of a file's lines.</summary>
+    public static string LeftOutOfCopy(DiffFileState state, bool isFolded, int? lines, bool atLeast) =>
+        isFolded ? $"(Folded: {(lines is { } count ? $"{Lines(count, atLeast)} not copied" : "its lines aren't copied")}.)"
+        : state == DiffFileState.Failed ? "(Couldn't be read: its lines aren't copied.)"
+        : "(Not read yet: its lines aren't copied.)";
+
+    private static string Folded(DiffFileState state, int? lines, bool atLeast) =>
+        state == DiffFileState.Failed ? "couldn't be read" : lines is { } count ? count == 0 ? "no lines" : Lines(count, atLeast) : "not read yet";
+
+    private static string Lines(int count, bool atLeast) => string.Create(Invariant, $"{(atLeast ? "more than " : string.Empty)}{count:N0} {(count == 1 ? "line" : "lines")}");
+
     /// <summary>
     /// A rename's two paths as git draws them (DQ-65): the folders both share at the start and the end outside the
     /// braces, <c>src/providers/{registry.ts → provider-registry.ts}</c>; with nothing shared, the two whole paths.
@@ -198,7 +247,7 @@ public static class ChangesSentences
         return $"{start}{{{Middle(before)} {Arrow} {Middle(after)}}}{end}";
     }
 
-    /// <summary>The lines under a file's "@@ path" line, from its header alone (DQ-68): none for ordinary text.</summary>
+    /// <summary>The lines under a file's header, from its header alone (DQ-68): none for ordinary text.</summary>
     public static IReadOnlyList<DiffLineRow> ForFile(FileDiffHeader header)
     {
         ArgumentNullException.ThrowIfNull(header);
@@ -270,7 +319,6 @@ public static class ChangesSentences
         string said = text.Trim() is { Length: > 0 } trimmed ? trimmed : "blank line";
         return kind switch
         {
-            DiffRowKind.FileHeader => $"Changes in {said}",
             DiffRowKind.Added => $"Added: {said}",
             DiffRowKind.Removed => $"Removed: {said}",
             DiffRowKind.Context => $"Unchanged: {said}",

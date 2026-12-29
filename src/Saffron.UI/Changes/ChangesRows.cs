@@ -81,7 +81,7 @@ public sealed partial class ChangedFileRow : TextRow
 /// <summary>What one line of the diff area is.</summary>
 public enum DiffRowKind
 {
-    /// <summary>"@@ path": a file's first line (Main.dc.html line 203).</summary>
+    /// <summary>A file's own row, above its lines (feature 0050, AC-13): <see cref="DiffFileRow"/>.</summary>
     FileHeader,
 
     /// <summary>A later hunk: a dashed divider naming its first new line, "Line 214" (DQ-69).</summary>
@@ -92,6 +92,15 @@ public enum DiffRowKind
 
     /// <summary>A sentence: why a file is not rendered, a missing final newline, what was cut.</summary>
     Note,
+
+    /// <summary>The empty line's worth above a file's lines and under them.</summary>
+    Space,
+
+    /// <summary>Where the lines of a file that isn't read yet will stand, about as high as they will be: it says that they aren't there.</summary>
+    Pending,
+
+    /// <summary>In place of the lines of a file that couldn't be read, with Try again.</summary>
+    Failed,
 }
 
 /// <summary>What a run of a line is drawn as: its text, a hidden character's code point in a warn tag (DQ-74), or a literal in mono inside a sentence (DQ-68).</summary>
@@ -110,15 +119,14 @@ public sealed record DiffRun(string Text, DiffRunKind Kind)
 }
 
 /// <summary>One line of the diff area, ready to draw: built off the UI thread and never changed.</summary>
-public sealed class DiffLineRow : TextRow
+public class DiffLineRow : TextRow
 {
-    private const string HeaderMarker = "@@ ";
     private const string AddedMarker = "+ ";
     private const string RemovedMarker = "- ";
     private const string ContextMarker = "  ";
     private const char Replacement = '\uFFFD';
 
-    private DiffLineRow(DiffRowKind kind, string text, string name, IReadOnlyList<DiffRun>? runs = null, double width = 0)
+    private protected DiffLineRow(DiffRowKind kind, string text, string name, IReadOnlyList<DiffRun>? runs = null, double width = 0)
     {
         Kind = kind;
         Text = text;
@@ -130,21 +138,17 @@ public sealed class DiffLineRow : TextRow
     /// <summary>How many letters stand before the line's own, and are neither selected nor copied: its marker (feature 0048, AC-24).</summary>
     internal int Marker => Kind switch
     {
-        DiffRowKind.FileHeader => HeaderMarker.Length,
         DiffRowKind.Added or DiffRowKind.Removed or DiffRowKind.Context => ContextMarker.Length,
         _ => 0,
     };
 
-    // "Line 214" is a line's number, which isn't copied either.
-    internal override bool HasText => Kind != DiffRowKind.Hunk;
+    // "Line 214" is a line's number, which isn't copied either; and of what isn't there the file's header says so (AC-13f).
+    internal override bool HasText => Kind is not (DiffRowKind.Hunk or DiffRowKind.Space or DiffRowKind.Pending or DiffRowKind.Failed);
 
     // The line as it is drawn: each hidden character as its tag.
     internal override RowText? TextAt(double width) => !HasText ? null : new RowText(RowShape.Line, () => Runs is not { } runs || Kind == DiffRowKind.Note
         ? [new RowPart(0, Text[Marker..]) { IsOfLine = true, IsLiteral = Kind != DiffRowKind.Note, IsCode = true, Literals = LiteralsOf(Runs) }]
-        : [.. runs.Select((run, index) => new RowPart(index, index == 0 ? run.Text[Marker..] : run.Text) { IsOfLine = true, IsLiteral = true, IsCode = true, HoldsCodes = run.Kind == DiffRunKind.Tag })])
-    {
-        BeginsAnew = Kind == DiffRowKind.FileHeader,
-    };
+        : [.. runs.Select((run, index) => new RowPart(index, index == 0 ? run.Text[Marker..] : run.Text) { IsOfLine = true, IsLiteral = true, IsCode = true, HoldsCodes = run.Kind == DiffRunKind.Tag })]);
 
     // The names in Geist Mono in a sentence.
     private static List<Contracts.Windowing.TextPart> LiteralsOf(IReadOnlyList<DiffRun>? runs)
@@ -169,10 +173,16 @@ public sealed class DiffLineRow : TextRow
 
     public DiffRowKind Kind { get; }
 
-    /// <summary>The line as the frame writes it: its marker, a space, then the text. A divider's words; a note's sentence.</summary>
-    public string Text { get; }
+    /// <summary>The file it is of; null for the row that says that the list was cut.</summary>
+    public DiffFileRow? File { get; internal set; }
 
-    public string AccessibleName { get; }
+    /// <summary>For <see cref="DiffRowKind.Pending"/>: how many lines' height it takes.</summary>
+    internal int Lines { get; private init; } = 1;
+
+    /// <summary>The line as the frame writes it: its marker, a space, then the text. A divider's words; a note's sentence.</summary>
+    public string Text => Kind == DiffRowKind.Pending && File is { State: DiffFileState.Reading } ? ChangesSentences.ReadingFile : field;
+
+    public virtual string AccessibleName => Kind == DiffRowKind.Pending ? Text : field;
 
     /// <summary>The line in runs when it is not one piece of text: a hidden character's tag, a sentence's literal. Null otherwise.</summary>
     public IReadOnlyList<DiffRun>? Runs { get; }
@@ -180,11 +190,11 @@ public sealed class DiffLineRow : TextRow
     /// <summary>How wide the line draws in Geist Mono, its padding included (DQ-70): the diff scrolls sideways through the widest. 0 for a sentence or a divider.</summary>
     public double Width { get; }
 
-    public static DiffLineRow FileHeader(string path)
-    {
-        string text = HeaderMarker + path;
-        return new(DiffRowKind.FileHeader, text, ChangesSentences.LineName(DiffRowKind.FileHeader, path), width: Metrics.DiffPanel.DiffWidthOf(DisplayColumns.Of(text), tags: 0));
-    }
+    internal static DiffLineRow Space(DiffFileRow file) => new(DiffRowKind.Space, string.Empty, string.Empty) { File = file, DrawsNothing = true };
+
+    internal static DiffLineRow Pending(DiffFileRow file, int lines) => new(DiffRowKind.Pending, ChangesSentences.NotReadYet, ChangesSentences.NotReadYet) { File = file, Lines = lines };
+
+    internal static DiffLineRow Failed(DiffFileRow file) => new(DiffRowKind.Failed, ChangesSentences.Unreadable, ChangesSentences.Unreadable) { File = file };
 
     public static DiffLineRow Note(string sentence) => new(DiffRowKind.Note, sentence, ChangesSentences.LineName(DiffRowKind.Note, sentence));
 
@@ -274,6 +284,137 @@ public sealed class DiffLineRow : TextRow
 
         return said.ToString();
     }
+}
+
+/// <summary>What there is of a file in the long view. A folded one says that first, whatever this is.</summary>
+public enum DiffFileState
+{
+    /// <summary>Nobody was near it yet, or its lines were let go again.</summary>
+    NotRead,
+    Reading,
+
+    /// <summary>Its length is known, and nothing else was read: it is folded.</summary>
+    Counted,
+
+    /// <summary>All of its lines are there, or the sentence that says why it has none. Only then is any of them drawn.</summary>
+    Read,
+    Failed,
+}
+
+/// <summary>
+/// A file's header in the long view (feature 0050, AC-13; ChangesWindow): what happened to the file, its path, and what of it isn't shown under it. It knows its own lines and
+/// where in the list it stands. Changed on the UI thread only.
+/// </summary>
+public sealed partial class DiffFileRow : DiffLineRow
+{
+    /// <summary>Its path, and then what a copy leaves out of it: the parts of what is copied.</summary>
+    internal const int PathPart = 0;
+    private const int MissingPart = 1;
+
+    /// <summary>How high a file is before anything is known of it, in lines.</summary>
+    private const int UnknownLines = 10;
+
+    public DiffFileRow(ChangedFile file, int ordinal, Action<DiffFileRow> toggle, Action<DiffFileRow> retry)
+        : base(DiffRowKind.FileHeader, file.Path, string.Empty)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        File = this;
+        Id = file.Id;
+        Change = file.Kind;
+        Path = file.Path;
+        Shown = file is { Kind: ChangeKind.Renamed, OldPath: { } oldPath } ? ChangesSentences.RenamedPath(oldPath, file.Path) : file.Path;
+        Mark = ChangesSentences.Mark(file.Kind);
+        _name = ChangesSentences.FileName(file.Kind, file.Path, file.OldPath);
+        Ordinal = ordinal;
+        IsFolded = file.Kind == ChangeKind.Deleted;
+        ToggleCommand = new RelayCommand(() => toggle(this));
+        RetryCommand = new RelayCommand(() => retry(this));
+    }
+
+    private readonly string _name;
+
+    /// <summary>Opaque: handed back to the service to open the file, never read. It names the two snapshots the list is of.</summary>
+    public string Id { get; }
+
+    public ChangeKind Change { get; }
+
+    public string Path { get; }
+
+    /// <summary>The path as it is drawn: a rename's names both.</summary>
+    public string Shown { get; }
+
+    public string Mark { get; }
+
+    /// <summary>Which file of the list it is.</summary>
+    public int Ordinal { get; }
+
+    public IRelayCommand ToggleCommand { get; }
+
+    /// <summary>Try again, on a file that couldn't be read.</summary>
+    public IRelayCommand RetryCommand { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Says), nameof(AccessibleName))]
+    public partial DiffFileState State { get; internal set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Says), nameof(AccessibleName))]
+    public partial bool IsFolded { get; internal set; }
+
+    /// <summary>How many lines the change has; null until that is known. With <see cref="IsAtLeast"/>, there are more.</summary>
+    internal int? Length { get; set; }
+
+    internal bool IsAtLeast { get; set; }
+
+    /// <summary>Where it stands among all the rows, and how many are its own, itself included.</summary>
+    internal int First { get; set; }
+
+    internal int Count { get; set; } = 1;
+
+    /// <summary>Its lines, once they are read; kept while it is folded.</summary>
+    internal IReadOnlyList<DiffLineRow> Body { get; set; } = [];
+
+    /// <summary>The widest of them.</summary>
+    internal double BodyWidth { get; set; }
+
+    /// <summary>What stands after the path: that it is folded and how much that hides, that it is deleted, that it couldn't be read. Empty for a file whose lines are there.</summary>
+    public string Says => ChangesSentences.HeaderSays(Change, State, IsFolded, Length, IsAtLeast);
+
+    public override string AccessibleName => ChangesSentences.HeaderName(_name, State, IsFolded, Length, IsAtLeast);
+
+    /// <summary>What stands under it now.</summary>
+    internal IReadOnlyList<DiffLineRow> Under => IsFolded ? []
+        : State == DiffFileState.Read ? Body
+        : State == DiffFileState.Failed ? [Failed(this)]
+        : [Pending(this, Length ?? UnknownLines)];
+
+    /// <summary>Some of it isn't in a copy that goes over it: what is folded and what isn't read.</summary>
+    internal override bool LeavesOut => IsFolded ? Length != 0 : State != DiffFileState.Read;
+
+    // What it says of its lines changes as they are read and folded.
+    internal override bool IsTextFixed => false;
+
+    internal override RowText? TextAt(double width)
+    {
+        string missing = LeavesOut ? ChangesSentences.LeftOutOfCopy(State, IsFolded, Length, IsAtLeast) : string.Empty;
+        return new RowText(RowShape.Line, () =>
+        {
+            RowPart path = new(PathPart, Path) { IsOfLine = true, IsLiteral = true, IsCode = true };
+            return missing.Length == 0 ? [path] : [path, new RowPart(MissingPart, missing, "\n") { IsCode = true, ComesAndGoes = true }];
+        })
+        {
+            BeginsAnew = true,
+        };
+    }
+
+    public override string ToString() => nameof(DiffFileRow);
+}
+
+/// <summary>A place in the long view: a file, the row under its header (0 for the header itself) and how much of that row is above the view.</summary>
+public readonly record struct DiffPlace(string Path, int Row, double Over)
+{
+    /// <summary>Never the path: a log must not hold it.</summary>
+    public override string ToString() => nameof(DiffPlace);
 }
 
 /// <summary>How many monospace columns a line takes: a wide East Asian character or an emoji takes two.</summary>

@@ -1,0 +1,420 @@
+using System.Globalization;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
+using Saffron.Contracts.Changes;
+using Saffron.Contracts.Fakes;
+using Saffron.Contracts.Input;
+using Saffron.Contracts.Threads;
+using Saffron.UI.Changes;
+using Saffron.UI.Controls;
+using Saffron.UI.Selecting;
+using Saffron.UI.Tests.Selecting;
+using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.UI.Tests;
+
+/// <summary>
+/// All the changed files under each other (feature 0050, AC-13), as they are drawn: the header at the top is that of the file under it, what the reader sees stays where it is
+/// as files are read, folded and opened, and a copy says what isn't in it. On the desktop <c>check-scrolling.sh</c> does the same with the wheel and the keys.
+/// </summary>
+public sealed class LongViewDrawnTests : IDisposable
+{
+    private const int LinesInAFile = 30;
+
+    private readonly Harness _harness = new();
+    private readonly ThreadViewModel _thread;
+    private readonly ChangesView _view;
+    private readonly VirtualList _diff;
+    private readonly ShownPlace _shown;
+
+    static LongViewDrawnTests() => PopoverHeightTests.Prepare();
+
+    public LongViewDrawnTests()
+    {
+        _thread = new ThreadViewModel(_harness.Services, Fixtures.MainThread);
+        ChangesView view = null!;
+        Do(() => view = new ChangesView { BindingContext = _thread.Changes });
+        _view = view;
+        _diff = (VirtualList)view.FindByName("DiffList");
+        _shown = new ShownPlace(_harness, view, () => view.TextSurface, 420, 700);
+    }
+
+    public void Dispose()
+    {
+        Do(_thread.Dispose);
+        _harness.Dispose();
+    }
+
+    private ChangesViewModel Panel => _thread.Changes;
+
+    private FakeChangesService Changes => _harness.World.Changes;
+
+    private void Do(Action act) => _harness.Ui.Run(() =>
+    {
+        act();
+        return true;
+    });
+
+    private T Of<T>(Func<T> read) => _harness.Ui.Run(read);
+
+    private static string Path(int ordinal) => string.Create(CultureInfo.InvariantCulture, $"src/file-{ordinal:D2}.ts");
+
+    private static string Line(int ordinal, int number) => string.Create(CultureInfo.InvariantCulture, $"line {number:D2} of file {ordinal:D2}");
+
+    private void Lists(int count, string snapshot = "a:b", ChangesScope scope = ChangesScope.ThisRound, int more = 0)
+    {
+        ChangedFile[] files = [.. Enumerable.Range(0, count).Select(ordinal => new ChangedFile(string.Create(CultureInfo.InvariantCulture, $"{snapshot}:{ordinal}"), ChangeKind.Modified, Path(ordinal)))];
+        for (int ordinal = 0; ordinal < count; ordinal++)
+        {
+            ChangedFile file = files[ordinal];
+            Changes.SetFile(
+                new FileDiffHeader(file.Id, file.Path, file.Kind, FileDiffKind.Text, 1, 1, IsLink: false, "100644", "100644"),
+                [new DiffLine(DiffLineKind.Hunk, "@@ -1 +1 @@"), .. Enumerable.Range(1, LinesInAFile).Select(number => new DiffLine(DiffLineKind.Added, Line(ordinal, number), NewNumber: number))]);
+        }
+
+        Changes.Set(Fixtures.MainThread, FakeChangesService.Listing(scope, files) with { MoreFiles = more });
+    }
+
+    private async Task OpensAsync()
+    {
+        Do(Panel.Open);
+        await ReadAsync();
+    }
+
+    /// <summary>Everything near the view is read, and drawn: a file that came in may have brought another near, also while the view was being laid out.</summary>
+    private async Task ReadAsync(ShownPlace? place = null)
+    {
+        await _harness.Ui.Until(() => Panel.IsLoaded);
+        int opened;
+        do
+        {
+            await _harness.Ui.Until(() => !Panel.IsFileLoading);
+            opened = Changes.Opened.Count;
+            (place ?? _shown).Settle();
+        }
+        while (Changes.Opened.Count != opened || Of(() => Panel.IsFileLoading));
+    }
+
+    /// <summary>The wheel, as far as the list goes.</summary>
+    private void Scrolls(double to)
+    {
+        Do(() =>
+        {
+            Panel.UserMoved();
+            ((IScrollViewController)_diff).SetScrolledPosition(_diff.ScrollX, Math.Clamp(to, 0, Math.Max(0, _diff.Extent - _diff.Height)));
+        });
+        _shown.Settle();
+    }
+
+    private bool Press(string key) => Of(() => KeyboardStop.GetKeys((View)_view.FindByName("DiffStop"))!(new KeyChord(KeyModifiers.None, key)));
+
+    /// <summary>The row at the diff's top edge and how much of it is above.</summary>
+    private (string Text, double Over) Top() => Of(() =>
+    {
+        int top = _diff.IndexAt(0);
+        return (Panel.Lines[top].Text, Math.Round(-_diff.ShownTopOf(top), 1));
+    });
+
+    private double TopOf(int ordinal) => Of(() => _diff.ShownTopOf(Panel.Sections[ordinal].First));
+
+    /// <summary>The header that stays at the top, when it does: its file and its height.</summary>
+    private (string Path, double Height)? AtTheTop() => Of(() =>
+    {
+        ContentView header = (ContentView)_view.FindByName("TopHeader");
+        return header.IsVisible ? (((DiffFileRow)header.Content!.BindingContext).Path, header.HeightRequest) : ((string, double)?)null;
+    });
+
+    [Fact]
+    public async Task The_header_at_the_top_is_always_the_one_of_the_file_under_it()
+    {
+        Lists(8);
+        await OpensAsync();
+        AtTheTop().ShouldBeNull();
+
+        // By steps smaller than a header, and by leaps over many files, down and up.
+        double end = Of(() => _diff.Extent);
+        double[] stops = [.. Enumerable.Range(0, 200).Select(static step => step * 7d), end, 3, end / 2, 11, end / 3, 1500];
+        foreach (double stop in stops)
+        {
+            Scrolls(stop);
+            await ReadAsync();
+            (int File, double Top, double Next) at = Of(() =>
+            {
+                DiffFileRow file = Panel.Sections.Last(file => _diff.ShownTopOf(file.First) <= 0);
+                return (file.Ordinal, _diff.ShownTopOf(file.First), file.Ordinal + 1 < Panel.Sections.Count ? _diff.ShownTopOf(file.First + file.Count) : double.MaxValue);
+            });
+            (string, double)? expected = at.Top == 0 || at.Next < 1 ? null : (Path(at.File), Math.Min(34, Math.Floor(at.Next)));
+            AtTheTop().ShouldBe(expected, string.Create(CultureInfo.InvariantCulture, $"at {stop}"));
+            Of(() => Panel.Selected!.Path).ShouldBe(Path(at.File));
+        }
+    }
+
+    [Fact]
+    public async Task What_is_seen_stays_where_it_is_as_a_file_above_is_read()
+    {
+        Lists(12);
+        await OpensAsync();
+        TaskCompletionSource hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Do(() => Panel.Select(Panel.Files[6]));
+        await ReadAsync();
+        Changes.OpenWaitsFor = hold.Task;
+
+        // A leap back to a file whose neighbours above aren't read, and on into its lines.
+        Do(() => Panel.Select(Panel.Files[10]));
+        _shown.Settle();
+        Scrolls(Of(() => _diff.ScrollY) + 1);
+        (string Text, double Over) before = Top();
+        double next = TopOf(11);
+        Of(() => Panel.Sections[9].State).ShouldNotBe(DiffFileState.Read);
+
+        hold.SetResult();
+        await ReadAsync();
+
+        Of(() => Panel.Sections[9].State).ShouldBe(DiffFileState.Read);
+        Top().ShouldBe(before);
+        TopOf(11).ShouldBeGreaterThan(next);
+    }
+
+    [Fact]
+    public async Task Come_to_from_below_a_file_is_read_with_its_last_lines_over_the_next_ones_header()
+    {
+        Lists(12);
+        await OpensAsync();
+        Do(() => Panel.Select(Panel.Files[8]));
+        await ReadAsync();
+        int first = Of(() => Panel.Sections.First(file => file.Ordinal > 0 && file.State == DiffFileState.Read).Ordinal);
+        TaskCompletionSource hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Changes.OpenWaitsFor = hold.Task;
+        Scrolls(Of(() => _diff.ScrollY) + TopOf(first) - 100);
+        double next = TopOf(first);
+        next.ShouldBe(100, 1);
+
+        hold.SetResult();
+        await ReadAsync();
+
+        Of(() => Panel.Sections[first - 1].State).ShouldBe(DiffFileState.Read);
+        TopOf(first).ShouldBe(next, 1);
+        _shown.Drawn.ShouldContain(Line(first - 1, LinesInAFile));
+    }
+
+    [Fact]
+    public async Task Folding_the_file_in_view_brings_its_header_to_the_top_and_opening_it_goes_nowhere()
+    {
+        Lists(6);
+        await OpensAsync();
+        Scrolls(300);
+        await ReadAsync();
+        AtTheTop()!.Value.Path.ShouldBe(Path(0));
+
+        // The header at the top is the same button.
+        Do(() => ((IVisualTreeElement)_view.FindByName("TopHeader")).GetVisualTreeDescendants().OfType<ContentButton>().Single().Activate());
+        await ReadAsync();
+        Top().ShouldBe((Path(0), 0));
+        TopOf(1).ShouldBe(33, 1);
+
+        Press(KeyboardStop.Space).ShouldBeTrue();
+        await ReadAsync();
+        Top().ShouldBe((Path(0), 0));
+        _shown.Drawn.ShouldContain(Line(0, 1));
+    }
+
+    [Fact]
+    public async Task Folding_a_file_above_or_under_the_one_in_view_moves_nothing()
+    {
+        Lists(6);
+        await OpensAsync();
+        Scrolls(1000);
+        await ReadAsync();
+        (string Text, double Over) before = Top();
+        before.Text.ShouldContain("file 01");
+
+        Do(() => Panel.Sections[0].ToggleCommand.Execute(null));
+        await ReadAsync();
+        Top().ShouldBe(before);
+        Do(() => Panel.Sections[2].ToggleCommand.Execute(null));
+        await ReadAsync();
+        Top().ShouldBe(before);
+        Do(() => Panel.Sections[0].ToggleCommand.Execute(null));
+        await ReadAsync();
+        Top().ShouldBe(before);
+    }
+
+    /// <summary>The owner's case: 40 files, from the first line to the last with a key, none passed over; and in the other scope.</summary>
+    [Theory]
+    [InlineData(ChangesScope.ThisRound)]
+    [InlineData(ChangesScope.WholeThread)]
+    public async Task Forty_files_are_read_from_the_first_line_to_the_last_page_by_page(ChangesScope scope)
+    {
+        Lists(40, scope: scope);
+        Do(() => Panel.SelectScope(scope));
+        await OpensAsync();
+        HashSet<string> seen = [];
+        List<int> marked = [];
+
+        for (int page = 0; page < 400; page++)
+        {
+            seen.UnionWith(_shown.Drawn);
+            marked.Add(Of(() => Panel.Selected!.Path) is { } path ? int.Parse(path.AsSpan(9, 2), CultureInfo.InvariantCulture) : -1);
+            double at = Of(() => _diff.ScrollY);
+            Press(KeyboardStop.PageDown).ShouldBeTrue();
+            _shown.Settle();
+            await ReadAsync();
+            if (Of(() => _diff.ScrollY) == at)
+            {
+                break;
+            }
+        }
+
+        string[] all = [.. Enumerable.Range(0, 40).SelectMany(static ordinal => Enumerable.Range(1, LinesInAFile).Select(number => Line(ordinal, number)))];
+        all.Where(line => !seen.Contains(line)).ShouldBeEmpty();
+        marked.ShouldBe(marked.Order());
+        Of(() => Panel.Sections.All(static file => file.State == DiffFileState.Read)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task End_goes_to_the_last_line_also_when_the_last_files_are_read_only_then()
+    {
+        Lists(40);
+        await OpensAsync();
+
+        Press(KeyboardStop.End).ShouldBeTrue();
+        await ReadAsync();
+
+        _shown.Drawn.ShouldContain(Line(39, LinesInAFile));
+        Of(() => _diff.Extent - _diff.Height - _diff.ScrollY).ShouldBe(0, 1);
+        Changes.Opened.Count.ShouldBeLessThan(8);
+
+        Press(KeyboardStop.Home).ShouldBeTrue();
+        await ReadAsync();
+        Top().ShouldBe((Path(0), 0));
+    }
+
+    [Fact]
+    public async Task The_place_and_the_folds_are_the_same_in_the_whole_window_and_back()
+    {
+        Lists(10);
+        await OpensAsync();
+        Do(() => Panel.Sections[0].ToggleCommand.Execute(null));
+        await ReadAsync();
+        Scrolls(1500);
+        await ReadAsync();
+        (string Text, double Over) before = Top();
+
+        ShownPlace window = new(_harness, _view, () => _view.TextSurface, 1384, 856);
+        Do(() => _view.Arrange(whole: true, narrow: false, hasRequest: false));
+        window.Settle();
+        await ReadAsync(window);
+        Of(() => Panel.Sections[0].IsFolded).ShouldBeTrue();
+        Top().Text.ShouldBe(before.Text);
+
+        Do(() => _view.Arrange(whole: false, narrow: false, hasRequest: false));
+        await ReadAsync();
+        Top().ShouldBe(before);
+        Of(() => Panel.Sections[0].IsFolded).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task When_the_changes_are_read_again_the_line_in_view_is_still_in_view()
+    {
+        Lists(12);
+        await OpensAsync();
+        Do(() => Panel.Select(Panel.Files[7]));
+        await ReadAsync();
+        Scrolls(Of(() => _diff.ScrollY) + 205);
+        await ReadAsync();
+        (string Text, double Over) before = Top();
+        before.Text.ShouldContain("file 07");
+
+        Lists(12, "b:c");
+        await _harness.Ui.Until(() => Panel.Sections[0].Id == "b:c:0");
+        _shown.Settle();
+        await ReadAsync();
+
+        Top().ShouldBe(before);
+        Of(() => Panel.Selected!.Path).ShouldBe(Path(7));
+    }
+
+    [Fact]
+    public async Task A_copy_across_files_names_those_whose_lines_are_not_in_it_and_the_notice_says_so()
+    {
+        Lists(4);
+        await OpensAsync();
+        Do(() => Panel.Sections[1].ToggleCommand.Execute(null));
+        await ReadAsync();
+
+        Scrolls(400);
+        _shown.Drag(_shown.PointOf(Line(0, 28)), _shown.PointOf(Line(2, 2), Line(2, 2).Length));
+        string copied = await _shown.CopyAsync();
+
+        copied.ShouldBe(string.Join('\n', Enumerable.Range(28, 3).Select(static number => Line(0, number))) + $"\n\n{Path(1)}\n(Folded: 30 lines not copied.)\n\n{Path(2)}\n{Line(2, 1)}\n{Line(2, 2)}");
+        Of(() => Panel.Selectable!.Selection.Notice).ShouldContain(ChangesSentences.CopyLeavesOut);
+    }
+
+    [Fact]
+    public async Task All_of_it_has_every_file_and_says_which_were_not_read()
+    {
+        Lists(40, more: 3);
+        await OpensAsync();
+        _shown.Press(_shown.PointOf(Line(0, 1)));
+        _shown.Release();
+        _shown.Key(KeyModifiers.Primary, "A").ShouldBeTrue();
+
+        string copied = await _shown.CopyAsync();
+
+        for (int ordinal = 0; ordinal < 40; ordinal++)
+        {
+            copied.ShouldContain("\n" + Path(ordinal) + "\n");
+        }
+
+        copied.ShouldContain($"{Path(39)}\n(Not read yet: its lines aren't copied.)");
+        copied.ShouldEndWith(ChangesSentences.MoreFilesNotShown(3));
+        Of(() => Panel.Selectable!.Selection.Notice).ShouldContain(ChangesSentences.CopyLeavesOut);
+    }
+
+    [Fact]
+    public async Task A_copy_with_every_line_in_it_says_nothing_of_the_kind()
+    {
+        Lists(3);
+        await OpensAsync();
+
+        _shown.Drag(_shown.PointOf(Line(0, 3)), _shown.PointOf(Line(0, 5), 4));
+        await _shown.CopyAsync();
+
+        Of(() => Panel.Selectable!.Selection.Notice).ShouldNotContain(ChangesSentences.CopyLeavesOut);
+    }
+
+    [Fact]
+    public async Task A_press_on_the_header_at_the_top_selects_nothing_of_the_line_under_it()
+    {
+        Lists(3);
+        await OpensAsync();
+        Scrolls(200);
+        await ReadAsync();
+        Point over = _shown.MiddleOf((VisualElement)_view.FindByName("TopHeader"));
+
+        _shown.Press(over).ShouldBe(TextPress.Passed);
+        _shown.Release();
+        _shown.PressSecond(over).ShouldBeFalse();
+        _shown.Press(over with { Y = over.Y + 60 }).ShouldNotBe(TextPress.Passed);
+    }
+
+    /// <summary>Infosec, 8: to go past a file is no review of it.</summary>
+    [Fact]
+    public async Task Going_past_every_file_changes_nothing_in_commit()
+    {
+        Lists(6);
+        await OpensAsync();
+        int read = _harness.World.Commits.Reads;
+
+        Press(KeyboardStop.End).ShouldBeTrue();
+        await ReadAsync();
+        Do(() => Panel.Sections[2].ToggleCommand.Execute(null));
+        await ReadAsync();
+
+        // Nothing is told to Commit, and it asks for nothing: it learns of a review from the engine alone.
+        (_harness.World.Commits.Reads, _harness.World.Commits.Requests.Count).ShouldBe((read, 0));
+    }
+}

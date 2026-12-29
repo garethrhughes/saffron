@@ -131,6 +131,9 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     /// <summary>The most characters that are copied at once.</summary>
     internal int MostCharacters { get; set; } = PlainText.MostCharacters;
 
+    /// <summary>All of it goes on to what comes under it later too: the files of a panel are read as the user comes near them (feature 0050, AC-13f).</summary>
+    internal bool AllGoesOn { get; init; }
+
     /// <summary>It begins where the thread does: what isn't loaded yet is wanted too.</summary>
     internal bool WantsAll => _isAll;
 
@@ -230,8 +233,10 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     {
         // As it is now: what comes meanwhile isn't in it.
         bool isWholeThread = IsWholeThread;
+        bool leavesOut = _selected.Any(static row => row.LeavesOut);
         (Outcome outcome, PlainSelection? made) = await MakeAsync(markdown).ConfigureAwait(false);
-        return Copy(outcome, made, isMoreThanShown, isWholeThread);
+        ThreadCopy copy = Copy(outcome, made, isMoreThanShown, isWholeThread);
+        return leavesOut && copy.Text.Length > 0 ? copy with { Notice = SelectionSentences.Join(copy.Notice, Changes.ChangesSentences.CopyLeavesOut), IsPart = true } : copy;
     });
 
     // Ctrl+A, and neither has an end been moved since nor has a row come after it. In a panel, a file or a dialog it isn't the thread that was taken.
@@ -538,6 +543,14 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
 
     private void OnInserted(int index, int count)
     {
+        if (Exists && AllGoesOn && _isAll && _moving is { } end && end.Place == TextPlace.End && index > IndexOf(end.Row))
+        {
+            _moving = end with { Row = RowAt(NextWithText(_rows.Count - 1, -1)) };
+            _areRowsChanged = true;
+            SettleNow();
+            return;
+        }
+
         // Rows added below change nothing of it.
         if (Exists && index <= IndexOf(_selected[^1]))
         {

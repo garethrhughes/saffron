@@ -135,6 +135,7 @@ public static class ButtonStates
         new(ButtonVariant.HeaderToggle, "header-toggle", Metrics.ThreadHeader.ButtonRadius, ButtonKind.Transparent),
         new(ButtonVariant.Segment, "segment", Metrics.DiffPanel.ScopeButtonRadius, ButtonKind.Transparent),
         new(ButtonVariant.FileRow, "file-row", Metrics.DiffPanel.FileRowRadius, ButtonKind.Transparent),
+        new(ButtonVariant.DiffFileHeader, "diff-file-header", 0, ButtonKind.Transparent),
         new(ButtonVariant.TopBarPill, "top-bar-pill", Metrics.FullyRounded, ButtonKind.Bar),
         new(ButtonVariant.MenuRow, "menu-row", Metrics.PopupMenu.RowRadius, ButtonKind.Transparent),
         new(ButtonVariant.Link, "link", Metrics.Link.FocusRadius, ButtonKind.Link),

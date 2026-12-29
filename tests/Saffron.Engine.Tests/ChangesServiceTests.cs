@@ -70,7 +70,7 @@ public sealed class ChangesServiceTests : IAsyncDisposable
 
         List<FileDiffDelta> deltas = [.. batches.SelectMany(batch => batch.Deltas)];
         deltas.Select(delta => delta.GetType().Name).ShouldBe([nameof(FileDiffOpened), nameof(DiffLinesAppended), nameof(FileDiffCompleted)]);
-        ((FileDiffOpened)deltas[0]).Header.ShouldBe(new FileDiffHeader(file.Id, "a.txt", ChangeKind.Modified, FileDiffKind.Text, 9, 9, IsLink: false, "100644", "100644"));
+        ((FileDiffOpened)deltas[0]).Header.ShouldBe(new FileDiffHeader(file.Id, "a.txt", ChangeKind.Modified, FileDiffKind.Text, 9, 9, IsLink: false, "100644", "100644", Lines: 3));
         ((DiffLinesAppended)deltas[1]).Lines.ShouldBe(
         [
             new DiffLine(DiffLineKind.Hunk, "@@ -1,2 +1,2 @@"),
@@ -193,6 +193,10 @@ public sealed class ChangesServiceTests : IAsyncDisposable
         List<int> sizes = [.. batches.Select(batch => batch.Deltas.OfType<DiffLinesAppended>().Sum(lines => lines.Lines.Count)).Where(size => size > 0)];
         sizes.ShouldBe([500, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 1500]);
         batches.ShouldAllBe(batch => batch.Deltas.Count == 1);
+
+        // Feature 0050, AC-13: how much there is comes first, with what is left out counted and the hunk's header not.
+        FileDiffHeader opened = batches[0].Deltas.ShouldHaveSingleItem().ShouldBeOfType<FileDiffOpened>().Header;
+        (opened.Lines, opened.LinesAtLeast).ShouldBe((25_000, false));
 
         // The hunk's header is a line: 25,001 in all, the first 20,000 shown and the rest counted exactly.
         batches[^1].Deltas.ShouldHaveSingleItem().ShouldBe(new FileDiffCompleted(ShownLines: 20_000, OmittedLines: 5001, OmittedAtLeast: false, LineEndingsOnly: false));

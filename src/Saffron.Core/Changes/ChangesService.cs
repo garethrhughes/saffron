@@ -454,7 +454,10 @@ internal sealed partial class ChangesService(
                 return (header with { Kind = FileDiffKind.Link, LinkTarget = target }, patch);
             }
 
-            return (header, patch);
+            // How much there is, before its lines: a long file is not opened unasked (feature 0050, AC-13).
+            return kind == FileDiffKind.Text
+                ? (header with { Lines = patch.TotalLines - patch.Lines.Count(static line => line.Marker is PatchMarkers.Hunk), LinesAtLeast = patch.TotalIsAtLeast }, patch)
+                : (header, patch);
         }
         catch (GitOperationException)
         {

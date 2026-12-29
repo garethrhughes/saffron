@@ -1,0 +1,55 @@
+{
+  "frame": "ChangesWindow.dc.html, the long view (feature 0050, AC-13; DQ-545)",
+  "elements": [
+    {
+      "id": "header:src/core/session.ts",
+      "reference": "header:src/core/session.ts",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "gap:Line 214",
+      "reference": "gap:Line 214",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "header:src/providers/provider.ts",
+      "reference": "header:src/providers/provider.ts",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "header:test/providers/contract.cancel.test.ts",
+      "reference": "header:test/providers/contract.cancel.test.ts",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "header:src/providers/anthropic-models.ts",
+      "reference": "header:src/providers/anthropic-models.ts",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    }
+  ]
+}

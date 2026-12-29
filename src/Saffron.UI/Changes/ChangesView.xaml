@@ -156,15 +156,12 @@
                              SemanticProperties.Description="{x:Static g:ChangesSentences.DiffList}"
                              IsVisible="{Binding HasFiles}">
                     <!-- DQ-70: never wrapped; the diff scrolls sideways through its widest line, all its lines together. -->
+                    <!-- AC-13: every file under the one before. How a row is drawn, and how high, the view says: the panel's and the whole window's differ. -->
                     <c:VirtualList x:Name="DiffList"
                                    SemanticProperties.Description="{x:Static g:ChangesSentences.DiffList}"
                                    ScrollsSideways="True"
-                                   ContentWidth="{Binding DiffWidth}"
                                    Source="{Binding Lines}"
-                                   RowTemplate="{x:Static g:DiffLineRowTemplate.Instance}"
-                                   FixedRowHeight="{x:Static d:Metrics+DiffPanel.DiffLineHeight}"
-                                   TopInset="{x:Static d:Metrics+DiffPanel.DiffPaddingVertical}"
-                                   BottomInset="{x:Static d:Metrics+DiffPanel.DiffPaddingVertical}"
+                                   FinishesClampedScrolls="True"
                                    FollowsTail="False" />
                 </ContentView>
                 <!-- DQ-70: a 24 px fade at the right edge while anything is cut. -->
@@ -178,6 +175,8 @@
                         </LinearGradientBrush>
                     </Border.Background>
                 </Border>
+                <!-- AC-13: the header of the file that is at the top stays there, over its lines and over the fade. -->
+                <ContentView x:Name="TopHeader" d:DesignId.Id="header:file at the top" VerticalOptions="Start" IsClippedToBounds="True" IsVisible="False" />
                 <!-- DQ-67, DQ-85: why there is nothing to list, 12.5 px; a 14 px spinner while something is happening; Open
                      Providers when Saffron can't run git. -->
                 <VerticalStackLayout Padding="{x:Static d:Metrics+DiffPanel.SentencePadding}"

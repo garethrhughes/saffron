@@ -65,7 +65,11 @@ public static class ChangesKeys
     public static bool ForFiles(ChangesViewModel changes, KeyChord chord, int rowsSeen = ChangesViewModel.MostFileRowsShown)
     {
         ArgumentNullException.ThrowIfNull(changes);
-        ArgumentNullException.ThrowIfNull(chord);
+        if (IsFold(chord))
+        {
+            return changes.ActOnMarked();
+        }
+
         if (chord.Modifiers != KeyModifiers.None)
         {
             return false;
@@ -82,6 +86,13 @@ public static class ChangesKeys
             _ => null,
         };
         return move is { } to && changes.MoveSelection(to, rowsSeen);
+    }
+
+    /// <summary>Feature 0050, AC-13: Space or Enter, in the file list and in the diff, folds the marked file or opens it; on one that couldn't be read it is Try again.</summary>
+    public static bool IsFold(KeyChord chord)
+    {
+        ArgumentNullException.ThrowIfNull(chord);
+        return chord is { Modifiers: KeyModifiers.None, Key: KeyboardStop.Space or KeyNames.Enter };
     }
 
     /// <summary>The diff: how the list moves for a key, or null for a key that is not the diff's.</summary>

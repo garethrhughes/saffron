@@ -28,10 +28,16 @@ public sealed partial class ChangesView : ContentView
     private bool _isWhole;
     private bool _filesWanted;
 
-    // What the chosen file and the diff's place are to be again once the parts stand otherwise.
+    // The chosen file is to be in view again once the parts stand otherwise.
     private bool _showsChosen;
-    private (ChangedFileRow File, double Scroll)? _panelPlace;
-    private double? _diffScroll;
+
+    // AC-13: how the diff is drawn here, and the header that stays at its top. End was pressed: the end is where the last file ends, also when that is read later.
+    private DiffLook _look = new(isWhole: false);
+    private DiffLineRowTemplate.FileHeaderView _topHeader = null!;
+    private bool _seeksEnd;
+    private bool _goesUp;
+    private double _scrollY;
+    private Stand? _before;
 
     public ChangesView()
     {
@@ -41,7 +47,8 @@ public sealed partial class ChangesView : ContentView
         KeyboardStop.SetKeys(ScopeGroup, chord => Leaves(chord) || (_changes is { } changes && ChangesKeys.ForScope(changes, chord)));
         KeyboardStop.SetKeys(FileStop, chord => Leaves(chord) || (_changes is { } changes && ChangesKeys.ForFiles(changes, chord, RowsSeen)));
         KeyboardStop.SetKeys(DiffStop, chord => Leaves(chord)
-            || (ChangesKeys.ForDiff(chord) is { } move && DiffList.HandleKey(move))
+            || (ChangesKeys.IsFold(chord) && _changes is { } changes && changes.ActOnMarked())
+            || (ChangesKeys.ForDiff(chord) is { } move && MoveDiff(move))
             || (ChangesKeys.SidewaysFor(chord) is { } direction && DiffList.ScrollSideways(direction * Metrics.DiffPanel.SidewaysStep)));
         FileStop.PropertyChanged += (_, args) =>
         {
@@ -51,13 +58,17 @@ public sealed partial class ChangesView : ContentView
             }
         };
         FileList.SizeChanged += OnFileListSized;
-        DiffList.SizeChanged += OnDiffSized;
-        DiffList.UserScrolled += () => _panelPlace = null;
+        WheelOver.SetList(TopHeader, DiffList);
+        DrawDiff(_look);
+        DiffList.SizeChanged += (_, _) => OnDiffSized();
+        DiffList.UserScrolled += OnUserScrolled;
+        DiffList.Scrolled += (_, args) => OnDiffScrolled(args.ScrollY);
+        DiffList.RowsPlaced += Report;
         DiffList.CutAtRightChanged += () => Fade.IsVisible = DiffList.IsCutAtRight;
         _status = Page(Status, Status);
         _notes = Page(NoteStack);
         _empty = Page(EmptyStack, Empty);
-        _selector = new ThreadSelector(new TextSurface(this, [_status, new ListArea(FileList), _notes, new ListArea(DiffList), _empty]));
+        _selector = new ThreadSelector(new TextSurface(this, [_status, new ListArea(FileList), _notes, new ListArea(DiffList), _empty]) { IsCoveredAt = IsOnTopHeader });
     }
 
     /// <summary>
@@ -129,7 +140,7 @@ public sealed partial class ChangesView : ContentView
             return;
         }
 
-        KeepPlaces(whole);
+        KeepPlaces();
         _isWhole = whole;
         DiffColumn.Width = whole ? GridLength.Star : new GridLength(0);
         FilesRow.Height = whole ? GridLength.Star : GridLength.Auto;
@@ -154,25 +165,175 @@ public sealed partial class ChangesView : ContentView
             SizeFileList(changes);
         }
 
+        DrawDiff(new DiffLook(whole));
+        GoToPlace();
         ShowScope();
         FitHeader();
     }
 
-    // The same place (AC-6): the chosen file is in view again if it was, and the diff is where it was in the panel, unless the user has scrolled it or chosen another file since.
-    // The whole window is higher, so it can't always start at the same line.
-    private void KeepPlaces(bool whole)
+    // The same place (AC-6): the chosen file is in view again if it was, and the diff stays at its line until the user scrolls it. The whole window is higher, so that line can't
+    // always be at its top; back in the panel it is again.
+    private void KeepPlaces()
     {
         ChangedFileRow? chosen = _changes?.Selected;
         _showsChosen = chosen is not null && IsInView(chosen);
-        _diffScroll = null;
-        if (whole)
+        _changes?.HoldPlace();
+    }
+
+    private void DrawDiff(DiffLook look)
+    {
+        _look = look;
+        DiffFileRow? shown = _topHeader?.BindingContext as DiffFileRow;
+        _topHeader?.BindingContext = null;
+        _topHeader = new DiffLineRowTemplate.FileHeaderView(look, stays: true) { HeightRequest = Metrics.ChangesWindow.FileHeaderHeight, VerticalOptions = LayoutOptions.Start, BindingContext = shown };
+        TopHeader.Content = _topHeader;
+        See();
+        DiffList.Restyle(new DiffLineRowTemplate(look), look.HeightOf, look.LineHeight);
+        TakeDiffWidth();
+    }
+
+    // The header at the top stands over the list, so it never goes sideways; what is in the list does.
+    private void See() => _look.Seen = (DiffList.Width, DiffList.ScrollX);
+
+    // The view model knows the panel's letters.
+    private void TakeDiffWidth() => DiffList.ContentWidth = _changes is not { } changes ? 0 : _look.IsWhole ? Metrics.DiffPanel.WholeWidthOf(changes.DiffWidth) : changes.DiffWidth;
+
+    private bool MoveDiff(ListKey key)
+    {
+        if (!DiffList.HandleKey(key))
         {
-            _panelPlace = chosen is null ? null : (chosen, DiffList.ScrollY);
+            return false;
         }
-        else if (_panelPlace is { } place && ReferenceEquals(place.File, chosen))
+
+        _seeksEnd = key == ListKey.End;
+        return true;
+    }
+
+    private void OnUserScrolled()
+    {
+        _seeksEnd = false;
+        _changes?.UserMoved();
+    }
+
+    private void OnDiffScrolled(double y)
+    {
+        _goesUp = y < _scrollY || (y == _scrollY && _goesUp);
+        _scrollY = y;
+        See();
+        Report();
+    }
+
+    private void OnDiffSized()
+    {
+        See();
+        if (_changes is { HoldsPlace: true })
         {
-            _diffScroll = place.Scroll;
+            GoToPlace();
         }
+
+        Report();
+    }
+
+    private void GoToPlace()
+    {
+        _seeksEnd = false;
+        if (_changes?.PlacedAt() is { } place)
+        {
+            DiffList.Aim(place.Index, place.Over);
+        }
+    }
+
+    // What is in the view or near it, where it is or is going: the view model reads that, and marks the file at the top.
+    private void Report()
+    {
+        if (_changes is { Lines.Count: > 0 } changes && DiffList.Height > 0 && _before is null)
+        {
+            double at = DiffList.GoingTo;
+            double ahead = DiffList.Height * Metrics.ChangesWindow.ReadsAhead;
+            int top = DiffList.IndexAtOffset(at);
+            changes.ShowsRows(DiffList.IndexAtOffset(at - ahead), DiffList.IndexAtOffset(at + DiffList.Height + ahead), top, at - DiffList.OffsetOfRow(top));
+        }
+
+        ShowTopHeader();
+    }
+
+    /// <summary>The header at the top is that of the file whose lines are under it, by where the diff is drawn now; the next file's pushes it out. At a header itself, that is it.</summary>
+    private void ShowTopHeader()
+    {
+        if (_changes is not { Sections.Count: > 0 } changes || DiffList.Height <= 0 || DiffList.IndexAt(0) is not (>= 0 and int top) || top >= changes.Lines.Count
+            || changes.FileAt(top) is not { } file || DiffList.ShownTopOf(file.First) >= 0)
+        {
+            TopHeader.IsVisible = false;
+            return;
+        }
+
+        double room = file.First + file.Count < changes.Lines.Count ? DiffList.ShownTopOf(file.First + file.Count) : double.PositiveInfinity;
+        if (room < 1)
+        {
+            TopHeader.IsVisible = false;
+            return;
+        }
+
+        if (!ReferenceEquals(_topHeader.BindingContext, file))
+        {
+            _topHeader.BindingContext = file;
+        }
+
+        TopHeader.HeightRequest = Math.Min(Metrics.ChangesWindow.FileHeaderHeight, Math.Floor(room));
+        TopHeader.IsVisible = true;
+    }
+
+    private bool IsOnTopHeader(Point point) => TopHeader.IsVisible && _selector.Surface.BoundsOf(TopHeader).Contains(point);
+
+    /// <summary>Where the diff stood before what is under a file changed: the row at the top, as one of its file's, and how far the file and the next one were from the top.</summary>
+    private sealed record Stand(DiffFileRow File, int Row, double Over, double ToHeader, double ToNext);
+
+    private void OnBodyChanging(DiffFileRow changed)
+    {
+        double at = DiffList.GoingTo;
+        int top = Math.Max(0, DiffList.IndexAtOffset(at));
+        DiffFileRow file = _changes!.FileAt(top);
+        _before = new Stand(file, top - file.First, at - DiffList.OffsetOfRow(top), at - DiffList.OffsetOfRow(changed.First), at - DiffList.OffsetOfRow(changed.First) - HeightOf(changed));
+    }
+
+    private double HeightOf(DiffFileRow file)
+    {
+        int last = file.First + file.Count - 1;
+        return DiffList.OffsetOfRow(last) + _look.HeightOf(_changes!.Lines[last]) - DiffList.OffsetOfRow(file.First);
+    }
+
+    // What the user sees stays where it is (AC-13): a file above it was read, folded or opened, or the one they are in.
+    private void OnBodyChanged(DiffFileRow changed)
+    {
+        Stand before = _before!;
+        _before = null;
+        if (_changes is { HoldsPlace: true })
+        {
+            GoToPlace();
+        }
+        else if (_seeksEnd)
+        {
+            DiffList.SeekEnd();
+        }
+        else if (!ReferenceEquals(before.File, changed) || before.Row == 0)
+        {
+            DiffList.Aim(before.File.First + before.Row, before.Over);
+        }
+        else if (changed.IsFolded)
+        {
+            DiffList.Aim(changed.First, 0);
+        }
+        else if (_goesUp)
+        {
+            // Come to from below: what is under it stays, and its last lines are read first.
+            DiffList.Aim(changed.First, HeightOf(changed) + before.ToNext);
+        }
+        else
+        {
+            DiffList.Aim(changed.First, before.ToHeader);
+        }
+
+        Report();
     }
 
     private int IndexOf(ChangedFileRow row) => _changes?.Files.LastIndexOf(file => ReferenceEquals(file, row)) ?? -1;
@@ -195,15 +356,6 @@ public sealed partial class ChangesView : ContentView
                     FileList.BringIntoView(IndexOf(chosen));
                 }
             });
-        }
-    }
-
-    private void OnDiffSized(object? sender, EventArgs args)
-    {
-        if (_diffScroll is { } scroll && DiffList is { Height: > 0, Source: { Count: > 0 } lines })
-        {
-            _diffScroll = null;
-            Dispatcher.DispatchDelayed(TimeSpan.Zero, () => DiffList.ShowFrom(lines.RowAt(0), scroll - DiffList.TopInset));
         }
     }
 
@@ -346,6 +498,10 @@ public sealed partial class ChangesView : ContentView
             _changes.PropertyChanged -= OnChangesChanged;
             _changes.SelectionMoved -= OnSelectionMoved;
             _changes.FilePressed -= OnFilePressed;
+            _changes.DiffPressed -= OnDiffPressed;
+            _changes.PlaceWanted -= GoToPlace;
+            _changes.BodyChanging -= OnBodyChanging;
+            _changes.BodyChanged -= OnBodyChanged;
         }
 
         _changes = BindingContext as ChangesViewModel;
@@ -360,6 +516,16 @@ public sealed partial class ChangesView : ContentView
             _changes.PropertyChanged += OnChangesChanged;
             _changes.SelectionMoved += OnSelectionMoved;
             _changes.FilePressed += OnFilePressed;
+            _changes.DiffPressed += OnDiffPressed;
+            _changes.PlaceWanted += GoToPlace;
+            _changes.BodyChanging += OnBodyChanging;
+            _changes.BodyChanged += OnBodyChanged;
+
+            // Back at this thread: where the diff was.
+            _changes.HoldPlace();
+            TakeDiffWidth();
+            GoToPlace();
+            ShowTopHeader();
             SizeFileList(_changes);
             ShowScope();
             Spin(_changes.ShowsSpinner);
@@ -375,6 +541,10 @@ public sealed partial class ChangesView : ContentView
         if (args.PropertyName == nameof(ChangesViewModel.VisibleFileRows) && _changes is { } changes)
         {
             SizeFileList(changes);
+        }
+        else if (args.PropertyName == nameof(ChangesViewModel.DiffWidth))
+        {
+            TakeDiffWidth();
         }
         else if (args.PropertyName == nameof(ChangesViewModel.IsThisRound))
         {
@@ -396,6 +566,8 @@ public sealed partial class ChangesView : ContentView
     private int RowsSeen => (int)Math.Round(FileList.Height / Metrics.DiffPanel.FileRowSlot);
 
     private void OnFilePressed() => KeyboardStop.Focus(FileStop);
+
+    private void OnDiffPressed() => KeyboardStop.Focus(DiffStop);
 
     private void OnSelectionMoved(int index) => FileList.BringIntoView(index);
 

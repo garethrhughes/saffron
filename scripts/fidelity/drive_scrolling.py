@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Scrolls each list that has more in it than fits, with a real wheel and real keys (feature 0050, AC-1 to AC-3). Run by check-scrolling.sh, never directly. Scenarios:
   files    the Changes panel's files: the wheel to the last and back, Down, Page Down, Page Up, End and Home, in This round and in Whole thread; the row with the keyboard is always in view
+  long     forty files under each other, in the panel and in the whole window: read from the first line to the last with the wheel and with Page Down, in both scopes; End and Home;
+           a press on a file; folds; the header that stays at the top, and the wheel over it; the place in the whole window and back
   bar      the thin bar is drawn beside the files while the pointer is on them, and the diff's too
   side     the side panel's projects
   agents   the agents in the Agents and skills panel
@@ -126,8 +128,31 @@ def drawn_files():
     return sorted(set(found))
 
 
+HEADER = re.compile(r"(?:Modified|Deleted), src/part/file-(\d\d)\.ts, (.+)")
+
+
+def headers(seen=None):
+    """The files' headers in the diff, from its top down: the file, what its name says of it, and where it begins from the diff's top."""
+    seen = list(nodes()) if seen is None else seen
+    around = next((at for name, _, at, _ in seen if name == "Diff"), None)
+    if around is None:
+        return []
+    found = {(at[1] - around[1], int(one[1]), one[2]) for name, _, at, _ in seen if (one := HEADER.fullmatch(name)) and at[0] + at[2] > around[0] and -2 <= at[1] - around[1] < around[3]}
+    return [(number, says, y) for y, number, says in sorted(found)]
+
+
 def opened():
-    return next((int(found[1]) for name, _, _, _ in nodes() if (found := re.fullmatch(r"Changes in src/part/file-(\d\d)\.ts", name))), None)
+    """The file whose lines are at the diff's top; or the last one, when the diff is at its end and it can't come to the top."""
+    found = headers()
+    if not found:
+        return None
+    return found[0][0]
+
+
+def went_to(number, last):
+    """The diff is at that file: its header is at the top, or in view with the last file's end."""
+    found = headers()
+    return any(one == number and (y <= 1 or found[-1][0] == last) for one, _, y in found)
 
 
 def files_of(last):
@@ -150,10 +175,151 @@ def files_of(last):
             break
     else:
         check("Down twelve times keeps the chosen file in view", True)
-    check("and its diff is shown", wait_for(lambda: opened() == 13), opened())
+    check("and its diff is shown", wait_for(lambda: went_to(13, last)), headers())
     for key, expected, words in (("Next", 13 + 7, "Page Down goes a page on"), ("Prior", 13, "Page Up goes back"), ("End", last, "End goes to the last"), ("Next", last, "Page Down stays there"), ("Home", 1, "Home goes to the first"), ("Prior", 1, "Page Up stays there")):
         xinput.key(key)
-        check(words, wait_for(lambda: opened() == expected and expected in drawn_files(), 3), (opened(), drawn_files()))
+        check(words, wait_for(lambda: went_to(expected, last) and expected in drawn_files(), 3), (headers(), drawn_files()))
+
+
+def lines_of(number):
+    return 1204 if number == 25 else 6 + number * 7 % 40
+
+
+# Folded, binary, too large and not readable: what stands there in place of lines.
+FOLDED = {12: f"folded, {lines_of(12)} lines", 25: "folded, 1,204 lines"}
+SAID = {30: "Binary file.", 31: "Too large to show", 33: "These changes can no longer be read."}
+
+
+def look():
+    """What the diff shows: its lines as (file, line), its headers, and whether the header at the top is that of the line under it."""
+    seen = list(nodes())
+    around = next(at for name, _, at, _ in seen if name == "Diff")
+    top, foot = around[1], around[1] + around[3]
+    lines = [(int(one[2]), int(one[1]), at[1]) for name, _, at, _ in seen
+             if (one := re.search(r"export const line(\d+) = 'of file (\d+)'", name)) and at[1] + at[3] > top + 34 and at[1] < foot]
+    said = {number for number, words in SAID.items() for name, _, at, _ in seen if name.startswith(words) and top <= at[1] < foot}
+    found = headers(seen)
+    first = min(lines, key=lambda line: line[2], default=None)
+    named = max((number for number, _, y in found if first is not None and top + y <= first[2]), default=None)
+    return {(number, line) for number, line, _ in lines}, found, said, first is None or named == first[0], first
+
+
+def read_through(how, move, last):
+    """From the first line to the last by one kind of step: every line of every file that isn't folded was in view, in its order, and every header said its state."""
+    lines, says, said, wrong, tops, still = set(), {}, set(), [], [], 0
+    for _ in range(400):
+        # What is near is read as the view comes: a file that isn't there yet says so, and is there a moment later.
+        wait_for(lambda: not any("being read" in words or "not read yet" in words for _, words, _ in headers()), 4)
+        shown, found, words, is_named, first = look()
+        if not is_named:
+            wrong.append((first, found))
+        before = (shown, tuple(found))
+        lines |= shown
+        said |= words
+        says.update({number: state for number, state, _ in found})
+        tops.append(found[0][0] if found else None)
+        move()
+        now = look()
+        still = still + 1 if (now[0], tuple(now[1])) == before else 0
+        if still:
+            break
+    expected = {(number, line) for number in range(1, last + 1) if number not in FOLDED and number not in SAID for line in range(1, lines_of(number) + 1)}
+    check(f"{how}: every line of the {last} files is read, from the first to the last", expected <= lines, sorted(expected - lines)[:10])
+    check(f"{how}: every file has its header", sorted(says) == list(range(1, last + 1)), sorted(set(range(1, last + 1)) - set(says)))
+    check(f"{how}: what is folded says how much", all(says.get(number) == words for number, words in FOLDED.items()), {number: says.get(number) for number in FOLDED})
+    check(f"{how}: what has no lines says why", says.get(33) == "couldn't be read" and said >= {30, 31}, (says.get(33), said))
+    check(f"{how}: the header at the top is always that of the lines under it", not wrong, wrong[:2])
+    check(f"{how}: it never goes back", tops == sorted(tops), tops)
+    check(f"{how}: the last line is in view at the end", (last, lines_of(last)) in look()[0], look()[1])
+
+
+def all_through(last, where):
+    at = middle(box("Diff"))
+    read_through(f"{where}, the wheel", lambda: wheel(at, 4), last)
+    picture(f"long-end-{where.replace(' ', '-')}")
+    xinput.click(at[0], box("Diff")[1] + box("Diff")[3] - 6)
+    check(f"{where}: Tab reaches the diff", tab_to("Diff"), focused())
+    xinput.key("Home")
+    check(f"{where}: Home goes to the first line", wait_for(lambda: (1, 1) in look()[0]), look()[1])
+    read_through(f"{where}, Page Down", lambda: (xinput.key("Next"), time.sleep(0.25)), last)
+    xinput.key("Home")
+    wait_for(lambda: (1, 1) in look()[0])
+    xinput.key("End")
+    check(f"{where}: End goes to the last line", wait_for(lambda: (last, lines_of(last)) in look()[0]), look()[1])
+
+
+def scenario_long():
+    picture("long")
+    all_through(40, "This round")
+
+    # A file far away, by a press on it in the list.
+    around = box("Changed files")
+    wheel(middle(around), 60, down=False)
+    wheel(middle(around), 7)
+    row = next(at for name, _, at, _ in nodes() if name == "Modified, src/part/file-22.ts" and inside(at, around))
+    xinput.click(*middle(row))
+    check("a press on a file brings its header to the top", wait_for(lambda: headers()[:1] == [(22, "open", 0)]), headers())
+
+    # Into its lines: its header stays, the wheel goes on over it, and a press on it folds the file.
+    diff = box("Diff")
+    wheel(middle(diff), 2)
+    check("its header stays at the top over its lines", headers()[0] == (22, "open", 0) and (22, 1) not in look()[0], headers())
+    picture("long-header")
+    before = look()[4]
+    wheel((diff[0] + 60, diff[1] + 12), 1)
+    after = look()[4]
+    check("the wheel goes on over the header", after != before, (before, after))
+    xinput.click(diff[0] + 60, diff[1] + 12)
+    words = f"folded, {lines_of(22)} lines"
+    check("a press on it folds the file, with its header at the top", wait_for(lambda: headers()[:1] == [(22, words, 0)]), headers())
+    check("and the keyboard is the diff's", wait_for(lambda: focused() == "Diff"), focused())
+    picture("long-folded")
+    xinput.key("space")
+    check("Space opens it where it is", wait_for(lambda: headers()[:1] == [(22, "open", 0)] and (22, 1) in look()[0]), headers())
+
+    # The long file, opened: all of its lines are there.
+    xinput.key("space")
+    wait_for(lambda: headers()[0][1] == words)
+    wheel(middle(box("Diff")), 1)
+    row = next((at for name, _, at, _ in nodes() if name == "Modified, src/part/file-25.ts" and inside(at, box("Changed files"))), None)
+    xinput.click(*middle(row))
+    wait_for(lambda: headers()[:1] == [(25, "folded, 1,204 lines", 0)])
+    xinput.key("Return")
+    check("Enter opens the long file", wait_for(lambda: headers()[:1] == [(25, "open", 0)] and (25, 5) in look()[0]), headers())
+    wheel(middle(box("Diff")), 12)
+    first = look()[4]
+    check("and it is read on", first is not None and first[0] == 25 and first[1] > 12, first)
+
+    # The same line in the whole window and back, with what was folded.
+    line = look()[4]
+    xinput.click(*middle(box("Whole window")))
+    check("the whole window opens at the same line", wait_for(lambda: box("Back to the thread") is not None and line[:2] in look()[0], 4), (line, look()[4]))
+    time.sleep(0.5)
+    picture("long-whole")
+    xinput.click(*middle(box("Back to the thread")))
+    check("and the panel comes back at it", wait_for(lambda: box("Whole window") is not None and look()[4] == line, 4), (line, look()[4]))
+    xinput.click(*middle(box("Whole window")))
+    wait_for(lambda: box("Back to the thread") is not None)
+    row = next((at for name, _, at, _ in nodes() if name == "Modified, src/part/file-22.ts" and inside(at, box("Changed files"))), None)
+    xinput.click(*middle(row))
+    check("what was folded still is", wait_for(lambda: headers()[:1] == [(22, words, 0)]), headers())
+    xinput.key("space")
+    wait_for(lambda: headers()[:1] == [(22, "open", 0)])
+    row = next((at for name, _, at, _ in nodes() if name == "Modified, src/part/file-25.ts" and inside(at, box("Changed files"))), None)
+    xinput.click(*middle(row))
+    wait_for(lambda: headers()[:1] == [(25, "open", 0)])
+    xinput.key("space")
+    wait_for(lambda: headers()[:1] == [(25, "folded, 1,204 lines", 0)])
+
+    # The whole thread, in the whole window.
+    xinput.click(*middle(box("Whole thread")))
+    check("the other scope is at the same file", wait_for(lambda: box("Whole thread, selected") is not None and headers()[:1] == [(25, "folded, 1,204 lines", 0)]), headers())
+    xinput.click(*middle(next(at for name, _, at, _ in nodes() if name == "Modified, src/part/file-22.ts" and inside(at, box("Changed files")))))
+    wait_for(lambda: headers()[:1] == [(22, "open", 0)])
+    check("Tab reaches the diff", tab_to("Diff"), focused())
+    xinput.key("Home")
+    wait_for(lambda: (1, 1) in look()[0])
+    all_through(45, "Whole thread")
 
 
 def scenario_files():
@@ -296,15 +462,14 @@ def scenario_whole():
     x, y, w, _ = panel()
     xinput.click(x + w / 2, y + 14)
     xinput.key("End")
-    wait_for(lambda: opened() == 40)
-    check("the last file is chosen", opened() == 40, opened())
+    check("the last file is chosen", wait_for(lambda: went_to(40, 40)), headers())
     # The diff somewhere in its middle, by the wheel.
     def first_line():
         around = box("Diff")
-        return min((at[1] - around[1], name) for name, _, at, _ in nodes() if "export const line" in name and at[1] >= around[1])
+        return min((at[1] - around[1], name) for name, _, at, _ in nodes() if "export const line" in name and at[1] >= around[1] + 34)
 
-    wheel(middle(box("Diff")), 5)
-    before, line = panel(), first_line()
+    wheel(middle(box("Diff")), 5, down=False)
+    before, line, chosen = panel(), first_line(), opened()
     xinput.click(*middle(box("Whole window")))
     check("the button fills the window", wait_for(is_whole, 3), None)
     time.sleep(0.4)
@@ -312,12 +477,12 @@ def scenario_whole():
     files = 220 if WIDTH < 1180 else 300
     check(f"the files are {files} wide at the left, to the window's foot", (at[0], at[2]) == (64, files - 17) and at[1] + at[3] > HEIGHT - 60, at)
     check("the side panel makes room", box("Open folder…") is None and box("squirrel-notes") is None)
-    check("the same file is chosen, and in view", opened() == 40 and 40 in drawn_files(), (opened(), drawn_files()))
+    check("the same file is at the top, and in view in the list", opened() == chosen and chosen in drawn_files(), (chosen, headers(), drawn_files()))
     check("the keyboard stayed in the panel", focused() in ("Back to the thread", "Changed files"), focused())
     picture("whole")
     xinput.click(*middle(box("Back to the thread")))
     check("and brings it back as it was", wait_for(lambda: panel() == before, 3), (panel(), before))
-    check("with its file in view", wait_for(lambda: opened() == 40 and 40 in drawn_files(), 3), (opened(), drawn_files()))
+    check("with its file in view", wait_for(lambda: opened() == chosen and chosen in drawn_files(), 3), (headers(), drawn_files()))
     check("and the diff at its line", wait_for(lambda: first_line() == line, 3), (first_line(), line))
     if WIDTH < 1180:
         # The panel lies on the composer: closed, the key opens both.
@@ -329,11 +494,11 @@ def scenario_whole():
     xinput.key("f", ("Control", "Shift"))
     check("its key fills the window too, and the keyboard goes to the files", wait_for(is_whole, 3) and wait_for(lambda: focused() == "Changed files", 3), focused())
     xinput.key("Up")
-    check("where it moves the choice", wait_for(lambda: opened() == 39, 3), opened())
+    check("where it moves the choice", wait_for(lambda: went_to(chosen - 1, 40), 3), headers())
     xinput.key("Escape")
     check("Escape brings it back", wait_for(lambda: not is_whole() and panel() is not None, 3), panel())
     check("with the keyboard where it was", wait_for(lambda: focused() == had, 3), (focused(), had))
-    check("and the file chosen there", opened() == 39, opened())
+    check("and the file chosen there", went_to(chosen - 1, 40), headers())
     picture("back")
 
 

@@ -20,6 +20,7 @@ namespace Saffron.Platform.Linux;
 /// <param name="FinishesShortScrolls">True for the scroll views whose clamped programmatic scrolls are finished (feature 0027: the transcript); null registers none.</param>
 /// <param name="IsRead">True for a border that takes the keyboard itself, before the buttons in it (issue #86); null registers none.</param>
 /// <param name="ReadFocusChanged">Told when such a border itself gets or loses the keyboard; one with keys of its own needs it (a reply's table).</param>
+/// <param name="WheelMoves">The list that a wheel over a view moves, though the view lies over it; null registers none (feature 0050).</param>
 public sealed record Gtk4ControlAdapters(
     Func<BindableObject, string?> CssClassOf,
     string CssClassProperty,
@@ -32,7 +33,8 @@ public sealed record Gtk4ControlAdapters(
     Func<BindableObject, bool>? IsRead = null,
     Action<BindableObject, bool>? ReadFocusChanged = null,
     Func<BindableObject, Action<bool>?>? PressBegan = null,
-    string? PressBeganProperty = null);
+    string? PressBeganProperty = null,
+    Func<BindableObject, Microsoft.Maui.Controls.View?>? WheelMoves = null);
 
 /// <summary>
 /// Registers the whole GTK4 correction layer. Each line is one named gap in the experimental backend
@@ -104,6 +106,11 @@ public static class Gtk4Backend
         if (controls is { PressBegan: { } began, PressBeganProperty: { } property })
         {
             ButtonPressBeginsUnseen.Register(began, property); // feature 0041: a press that began before a dialog could be read
+        }
+
+        if (controls.WheelMoves is { } listOf)
+        {
+            WhatLiesOverAListStopsTheWheel.Register(listOf); // feature 0050: the header at the top of the diff
         }
 
         if (controls.TextFieldLeft is { } left)

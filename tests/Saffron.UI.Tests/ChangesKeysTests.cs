@@ -84,7 +84,6 @@ public sealed class ChangesKeysTests
         harness.Ui.Run(() => panel.Selected).ShouldBe(panel.Files[0]);
 
         harness.Ui.Run(() => ChangesKeys.ForFiles(panel, Key(KeyboardStop.Left))).ShouldBeFalse();
-        harness.Ui.Run(() => ChangesKeys.ForFiles(panel, Key(KeyboardStop.Space))).ShouldBeFalse();
     }
 
     /// <summary>Feature 0050, AC-1: after a press on a file the keys go on from it. The view gives the list the keyboard; <c>check-scrolling.sh</c> presses one.</summary>

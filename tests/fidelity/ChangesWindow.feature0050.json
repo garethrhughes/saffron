@@ -1,5 +1,5 @@
 {
-  "frame": "ChangesWindow.dc.html (feature 0050, AC-6 and AC-6a; DQ-541). The long view of every file at the right is AC-13's and not built: the diff of the file chosen stands there. The header's own border is a part beside it here, so its height is seen from the bar's y.",
+  "frame": "ChangesWindow.dc.html (feature 0050, AC-6 and AC-6a; DQ-541). The long view of every file at the right (AC-13) is compared as ChangesLongView. The header's own border is a part beside it here, so its height is seen from the bar's y.",
   "elements": [
     {
       "id": "aside:Changes",
