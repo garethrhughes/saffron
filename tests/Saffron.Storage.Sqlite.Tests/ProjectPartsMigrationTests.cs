@@ -104,13 +104,31 @@ public sealed class ProjectPartsMigrationTests : IAsyncDisposable
 
         await WriteAsync(store, Detected() with { Parts = [new("", "go")] });
         (await PartsAsync(store)).ShouldBe([new("", "go")]);
-        await WriteAsync(store, new SetProjectPartLeftOut("p1", "web", false));
 
         await WriteAsync(store, Detected() with { Parts = [new("", "go"), web] });
         (await PartsAsync(store)).ShouldBe([new("", "go"), web with { LeftOut = true }]);
 
         await WriteAsync(store, new SetProjectPartLeftOut("p1", "web", false));
         (await PartsAsync(store)).ShouldBe([new("", "go"), web]);
+    }
+
+    /// <summary>Infosec L-5.</summary>
+    [Fact]
+    public async Task A_choice_for_a_part_that_is_gone_can_be_taken_back_and_not_made()
+    {
+        SqliteThreadStore store = await OpenAsync();
+        ProjectPart web = new("web", "node");
+        ProjectPart api = new("api", "node");
+        await WriteAsync(store, Detected() with { Parts = [web, api] });
+        await WriteAsync(store, new SetProjectPartLeftOut("p1", "web", true));
+        await WriteAsync(store, Detected() with { Parts = [] });
+
+        await WriteAsync(store, new SetProjectPartLeftOut("p1", "web", false));
+        await WriteAsync(store, new SetProjectPartLeftOut("p1", "api", true));
+
+        (await PartsAsync(store)).ShouldBeEmpty();
+        await WriteAsync(store, Detected() with { Parts = [web, api] });
+        (await PartsAsync(store)).ShouldBe([web, api]);
     }
 
     [Fact]
