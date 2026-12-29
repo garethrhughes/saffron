@@ -86,23 +86,31 @@ public sealed class ProjectCommandSet
 {
     private readonly Dictionary<string, ProjectCommand> _byName;
 
-    public ProjectCommandSet(IReadOnlyList<ProjectCommand> commands, DefinitionFileCopy? repositoryFile = null)
+    /// <param name="parts">The project's parts (feature 0051); none for a project of one part from before, or with none looked for.</param>
+    public ProjectCommandSet(IReadOnlyList<ProjectCommand> commands, DefinitionFileCopy? repositoryFile = null, ThreadProjectParts? parts = null)
     {
         ArgumentNullException.ThrowIfNull(commands);
         All = commands;
         RepositoryFile = repositoryFile;
+        Parts = parts ?? ThreadProjectParts.None;
         _byName = new Dictionary<string, ProjectCommand>(StringComparer.Ordinal);
-        foreach (ProjectCommand command in commands)
+        foreach (ProjectCommand command in commands.Where(command => command.Folder == ProjectPart.Top))
         {
             _byName.TryAdd(command.Name, command);
         }
+
+        CheckIsLeftOut = IsCheckLeftOut();
 
         OrderedDictionary<string, string> lines = new(StringComparer.Ordinal);
         OrderedDictionary<string, string> listed = new(StringComparer.Ordinal);
         List<ProjectCommand> toAccept = [];
         foreach (ProjectCommand command in _byName.Values)
         {
-            lines.Add(command.Name, command.Line);
+            if (command.Name != StartingCheck.Command || !CheckIsLeftOut)
+            {
+                lines.Add(command.Name, command.Line);
+            }
+
             if (IsListed(command))
             {
                 listed.Add(command.Name, command.Line);
@@ -121,15 +129,43 @@ public sealed class ProjectCommandSet
     /// <summary>No commands: a Scratchpad thread's, or a project with none.</summary>
     public static ProjectCommandSet Empty { get; } = new([]);
 
-    /// <summary>Every command, in order: the repository file's names in its order, then the stored ones.</summary>
+    /// <summary>Every command of every part, in order: the top folder's (the repository file's names in its order, then the stored ones), then each other part's.</summary>
     public IReadOnlyList<ProjectCommand> All { get; }
 
-    /// <summary>Each name's line, whatever its source: what <c>project.commands.&lt;name&gt;</c> runs.</summary>
+    /// <summary>The project's parts as the thread took them (feature 0051, AC-9).</summary>
+    public ThreadProjectParts Parts { get; }
+
+    /// <summary>
+    /// The check the user wrote for the top folder, or the repository's file's: it stands for the whole repository, "this project's own check"
+    /// (feature 0051, AC-11); null when there is none.
+    /// </summary>
+    public ProjectCommand? OwnCheck => Find(StartingCheck.Command) is { Source: ProjectCommandSource.User or ProjectCommandSource.Repository } own ? own : null;
+
+    /// <summary>
+    /// Feature 0051, AC-24: the top folder's check isn't run, since the user left the top folder out. A check of the project's own still is, unless
+    /// every part is left out: then the project has no check. The command is listed all the same.
+    /// </summary>
+    public bool CheckIsLeftOut { get; }
+
+    /// <summary>Feature 0051, AC-8: whether any part has a check, one left out too; while one has, <c>command-finder</c> doesn't run.</summary>
+    public bool AnyPartHasCheck => All.Any(command => command.Name == StartingCheck.Command);
+
+    private bool IsCheckLeftOut()
+    {
+        List<ProjectPart> looked = [.. Parts.Parts.Where(part => !part.PastCap)];
+        bool every = looked.Count > 0 && looked.TrueForAll(part => part.LeftOut);
+        return every || (OwnCheck is null && looked.Exists(part => part.Folder == ProjectPart.Top && part.LeftOut));
+    }
+
+    /// <summary>
+    /// Each name's line in the top folder, whatever its source: what <c>project.commands.&lt;name&gt;</c> runs, which means the top folder
+    /// (feature 0051, AC-13).
+    /// </summary>
     public IReadOnlyDictionary<string, string> Lines { get; }
 
     /// <summary>
     /// Feature 0034, AC-5 and AC-6 (ADR 0074 point 7): each name whose command can be listed to agents and offered Allow for
-    /// this thread: a detected or the user's command, or the repository file's or an agent's once accepted.
+    /// this thread: a detected or the user's command, or the repository file's or an agent's once accepted. The top folder's only.
     /// </summary>
     public IReadOnlyDictionary<string, string> Listed { get; }
 
@@ -171,7 +207,7 @@ public sealed class ProjectCommandSet
         bool agents = asked.AgentSha256 is string agentHash && (AgentSet.Count == 0 || string.Equals(agentHash, AgentSetHash, StringComparison.Ordinal));
         return new ProjectCommandSet(
             [.. All.Select(command => (command.Source == ProjectCommandSource.Repository && file) || (command.Source == ProjectCommandSource.Agent && agents) ? command with { Accepted = true } : command)],
-            RepositoryFile)
+            RepositoryFile, Parts)
         {
             AgentSet = AgentSet,
             FileCommands = FileCommands,
@@ -181,6 +217,7 @@ public sealed class ProjectCommandSet
     /// <summary>The project's <c>.saffron/commands.yml</c> as the thread copied it (its bytes and SHA-256), or null when it had none.</summary>
     public DefinitionFileCopy? RepositoryFile { get; }
 
+    /// <summary>The top folder's command of the name (feature 0051, AC-13).</summary>
     public ProjectCommand? Find(string name) => _byName.GetValueOrDefault(name);
 
     /// <summary>
@@ -287,7 +324,7 @@ public static class ProjectCommandSets
     }
 
     /// <summary>
-    /// The effective set (AC-3), by name: the user's, then the repository's file, then an agent's, then Saffron's detected.
+    /// The effective set (AC-3), by name, and since feature 0051 by folder and name: the user's, then the repository's file, then an agent's, then Saffron's detected.
     /// Acceptance (ADR 0074 point 7): detected and the user's always; the file's when its SHA-256 is the accepted one; an
     /// agent's when the whole agent-named set's <see cref="AgentSetSha256"/> is. A stored row that breaks the line rules is
     /// dropped.
@@ -295,7 +332,7 @@ public static class ProjectCommandSets
     public static ProjectCommandSet Effective(StoredProjectCommands stored, LoadedCommands? repositoryFile)
     {
         ArgumentNullException.ThrowIfNull(stored);
-        List<StoredProjectCommand> usable = [.. stored.Commands.Where(command => IsUsable(command.Name, command.Line))];
+        List<StoredProjectCommand> usable = [.. stored.Commands.Where(command => command.Folder == ProjectPart.Top && IsUsable(command.Name, command.Line))];
         List<ProjectCommandLine> agentSet = [.. usable.Where(command => command.Source == ProjectCommandSource.Agent).Select(command => new ProjectCommandLine(command.Name, command.Line))];
         bool fileAccepted = repositoryFile is not null && string.Equals(repositoryFile.Hash, stored.State.AcceptedFileSha256, StringComparison.Ordinal);
         bool agentAccepted = agentSet.Count > 0 && string.Equals(AgentSetSha256(agentSet), stored.State.AcceptedAgentSha256, StringComparison.Ordinal);
@@ -331,8 +368,21 @@ public static class ProjectCommandSets
             }
         }
 
+        // Feature 0051, AC-10: each other part's, the user's before the detected. A folder that is no part now has none, whatever is stored for it.
+        foreach (ProjectPart part in stored.Parts.Where(part => part.Folder != ProjectPart.Top && !part.PastCap))
+        {
+            List<StoredProjectCommand> own = [.. stored.Commands.Where(command => command.Folder == part.Folder && IsUsable(command.Name, command.Line))];
+            foreach (string name in own.Select(command => command.Name).Distinct(StringComparer.Ordinal))
+            {
+                if ((Stored(own, name, ProjectCommandSource.User) ?? Stored(own, name, ProjectCommandSource.Detected)) is StoredProjectCommand used)
+                {
+                    commands.Add(new ProjectCommand(name, used.Line, used.Source, Accepted: true) { Folder = part.Folder });
+                }
+            }
+        }
+
         DefinitionFileCopy? file = repositoryFile is null ? null : new DefinitionFileCopy(CommandsFile.FileName, repositoryFile.Hash, repositoryFile.Bytes);
-        return new ProjectCommandSet(commands, file)
+        return new ProjectCommandSet(commands, file, new ThreadProjectParts(stored.Parts, stored.State.Look))
         {
             AgentSet = agentSet,
             FileCommands = [.. (repositoryFile?.Commands ?? new Dictionary<string, string>()).Select(command => new ProjectCommandLine(command.Key, command.Value))],
@@ -371,8 +421,9 @@ public static class ProjectCommandSets
         List<ProjectCommand> commands = [];
         foreach (ProjectCommand command in set.All)
         {
-            if (command.Source is ProjectCommandSource.User or ProjectCommandSource.Repository)
+            if (command.Folder != ProjectPart.Top || command.Source is ProjectCommandSource.User or ProjectCommandSource.Repository)
             {
+                // Feature 0051, AC-8: an agent names the top folder's only.
                 commands.Add(command);
             }
             else if (lines.TryGetValue(command.Name, out string? line))
@@ -387,7 +438,7 @@ public static class ProjectCommandSets
 
         foreach ((string name, string line) in lines)
         {
-            if (!commands.Exists(command => command.Name == name))
+            if (!commands.Exists(command => command.Folder == ProjectPart.Top && command.Name == name))
             {
                 commands.Add(new ProjectCommand(name, line, ProjectCommandSource.Agent, accepted));
             }
@@ -395,7 +446,7 @@ public static class ProjectCommandSets
 
         // The whole named set, overridden lines too, is what its hash covers and the card shows (AC-7); the file's commands
         // are as the thread took them.
-        return new ProjectCommandSet(commands, set.RepositoryFile) { AgentSet = named, FileCommands = set.FileCommands };
+        return new ProjectCommandSet(commands, set.RepositoryFile, set.Parts) { AgentSet = named, FileCommands = set.FileCommands };
     }
 
     /// <summary>Feature 0034, AC-9: a source as the contracts say it, for the run row, the cards and the gate.</summary>

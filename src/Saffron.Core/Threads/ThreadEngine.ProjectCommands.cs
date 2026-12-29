@@ -72,7 +72,7 @@ internal sealed partial class ThreadEngine
         DefinitionFileCopy? file = workflow?.Copy.Commands ?? await store.ReadThreadCommandsAsync(record.Id, cancellationToken).ConfigureAwait(false);
         if (await store.ReadThreadProjectCommandsAsync(record.Id, cancellationToken).ConfigureAwait(false) is IReadOnlyList<ProjectCommand> copy)
         {
-            return new ProjectCommandSet(copy, file);
+            return new ProjectCommandSet(copy, file, await store.ReadThreadProjectPartsAsync(record.Id, cancellationToken).ConfigureAwait(false));
         }
 
         if (file is null)

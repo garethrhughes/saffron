@@ -18,12 +18,17 @@ public sealed class ApprovalRoutingTests
         RunOf = null,
         NamesAskingSkill = false,
         MessageCut = false,
+        StartFolderIsAltered = false,
         StartsInWorkingFolder = true,
     };
 
     private static ApprovalAsk Run(string command = "npm test") => Ask(PermissionRules.WorkflowRun, command) with { RunOf = WorkflowOwner.UserOrSaffron };
 
     private static UserAskReason? Why(ApprovalAsk ask) => ApprovalRouting.Of(ask, static _ => true).AsksUser;
+
+    [Fact]
+    public void One_that_starts_in_a_folder_shown_with_codes_is_the_users() =>
+        (Why(Ask(PermissionRules.EveryCommand) with { StartFolderIsAltered = true }), Why(Run() with { StartFolderIsAltered = true })).ShouldBe((UserAskReason.HiddenCharacters, UserAskReason.HiddenCharacters));
 
     /// <summary>A new ask code in <see cref="PermissionRules"/> must be placed in the switch by someone who thought about it.</summary>
     [Fact]

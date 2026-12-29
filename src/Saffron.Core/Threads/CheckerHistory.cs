@@ -10,7 +10,7 @@ using Saffron.Core.Storage;
 namespace Saffron.Core.Threads;
 
 /// <summary>
-/// What a thread's stored events say for the checker's next request (feature 0046, AC-7, AC-15 and AC-16): the messages, the texts the user allowed, and the counts since the
+/// What a thread's stored events say for the checker's next request (feature 0046, AC-7, AC-15 and AC-16): the messages, the commands the user allowed, and the counts since the
 /// user last answered a command's card or sent a message. Nothing is counted in memory, so a restart changes nothing and no step has a count of its own.
 /// </summary>
 internal sealed class CheckerHistory
@@ -75,8 +75,8 @@ internal sealed class CheckerHistory
     public static string KeyOf(string command, string startFolder) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{startFolder.Length}\n{startFolder}\n{command}"))));
 
-    /// <summary>The user allowed a command of exactly this text in this thread, by its card.</summary>
-    public bool UserAllowed(string command) => _allowedByUser.Contains(command);
+    /// <summary>The user allowed this very command, by its <see cref="KeyOf"/>, in this thread, by its card. A decision stored with no key says nothing.</summary>
+    public bool UserAllowed(string key) => _allowedByUser.Contains(key);
 
     /// <summary>Why the next request is the user's, one of <see cref="CheckerOutcomes"/>; null when the checker may be asked.</summary>
     public string? UsersTurn(string key, bool asksForNetwork) =>
@@ -134,9 +134,9 @@ internal sealed class CheckerHistory
                 }
             }
 
-            if (allowed && command is not null)
+            if (allowed && decision.CommandKey is string yes)
             {
-                _allowedByUser.Add(command);
+                _allowedByUser.Add(yes);
             }
         }
         else if (decision is { By: PermissionBy.Checker, Checker: CheckedPayload answer })

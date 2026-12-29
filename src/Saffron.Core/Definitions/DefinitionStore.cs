@@ -414,8 +414,8 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, string, FileO
         Projects.StoredProjectCommands stored = project.StoredCommands ?? Projects.StoredProjectCommands.None;
         Projects.ProjectCommandSet effective = Projects.ProjectCommandSets.Effective(stored, commands);
 
-        // A root read with no store behind it (no stored commands) has no command-finder to run: refused as before.
-        bool finds = project.StoredCommands is not null && Projects.CommandFinder.Applies(workflow, effective.Lines) && Projects.CommandFinder.MayRun(stored.State);
+        // Feature 0051, AC-8: it doesn't run while any part has a check. A root read with no store behind it (no stored commands) has no command-finder to run: refused as before.
+        bool finds = project.StoredCommands is not null && !effective.AnyPartHasCheck && !effective.CheckIsLeftOut && Projects.CommandFinder.Applies(workflow, effective.Lines) && Projects.CommandFinder.MayRun(stored.State);
         if (required.FirstOrDefault(name => !effective.Lines.ContainsKey(name) && !(finds && name == StartingCheck.Command)) is string missing)
         {
             throw commands is null

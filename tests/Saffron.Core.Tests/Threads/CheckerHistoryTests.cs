@@ -291,8 +291,30 @@ public sealed class CheckerHistoryTests
 
         CheckerHistory history = CheckerHistory.Of(_events);
 
-        (history.UserAllowed("make a"), history.UserAllowed("make b"), history.UserAllowed("make c"), history.UserAllowed("make a ")).ShouldBe((true, false, false, false));
+        (Allowed(history, "make a"), Allowed(history, "make b"), Allowed(history, "make c"), Allowed(history, "make a ")).ShouldBe((true, false, false, false));
     }
+
+    [Fact]
+    public void A_text_allowed_in_one_folder_is_not_allowed_before_in_another()
+    {
+        // Feature 0051, AC-13.
+        User(allowed: true, "npm test");
+
+        CheckerHistory history = CheckerHistory.Of(_events);
+
+        (Allowed(history, "npm test"), history.UserAllowed(CheckerHistory.KeyOf("npm test", "./backend"))).ShouldBe((true, false));
+    }
+
+    [Fact]
+    public void An_allow_stored_without_its_key_makes_nothing_allowed_before()
+    {
+        long call = Add(EventKinds.ToolCall, JsonSerializer.Serialize(new ToolCallPayload("c", "run", "runs", "npm test", "allowed", 1, """{"command":"npm test"}""", false), EventJson.Default.ToolCallPayload));
+        Add(EventKinds.Decision, JsonSerializer.Serialize(new DecisionPayload("c", 1, "allow", PermissionBy.User, null, "once", 0, null) { Command = true }, EventJson.Default.DecisionPayload), call);
+
+        Allowed(CheckerHistory.Of(_events), "npm test").ShouldBeFalse();
+    }
+
+    private static bool Allowed(CheckerHistory history, string command) => history.UserAllowed(CheckerHistory.KeyOf(command, "."));
 
     [Fact]
     public void An_event_that_cannot_be_read_is_passed_over()

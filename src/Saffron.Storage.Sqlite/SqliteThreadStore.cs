@@ -1403,7 +1403,10 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 ReplaceParts(transaction, detected);
                 break;
             case SetProjectPartsLook looked:
-                Execute(transaction, "UPDATE project_commands_state SET parts_look = $b WHERE project_id = $a", looked.ProjectId, looked.Look.Write());
+                Execute(
+                    transaction,
+                    "INSERT INTO project_commands_state (project_id, parts_look) SELECT $a, $b WHERE " + ProjectIsThere + " ON CONFLICT (project_id) DO UPDATE SET parts_look = excluded.parts_look", // nosemgrep: csharp-sqli (a constant; every value is a parameter)
+                    looked.ProjectId, looked.Look.Write());
                 break;
             case SetProjectPartLeftOut part:
                 Execute(transaction, "UPDATE project_part SET left_out = $c WHERE project_id = $a AND folder = $b AND found = 1", part.ProjectId, part.Folder, part.LeftOut ? 1 : 0);

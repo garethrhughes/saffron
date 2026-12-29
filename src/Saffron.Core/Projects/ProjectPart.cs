@@ -91,6 +91,12 @@ public sealed record ProjectPartsLook(PartsLookState State, int Over = 0, int To
     /// <summary>The look at a thread's start took too long, so the thread took the parts found before (AC-5).</summary>
     public bool KeptFromBefore { get; init; }
 
+    public bool Equals(ProjectPartsLook? other) =>
+        other is not null && (State, Over, TooDeep, Skipped, NotText, MoreMembers, KeptFromBefore) == (other.State, other.Over, other.TooDeep, other.Skipped, other.NotText, other.MoreMembers, other.KeptFromBefore)
+        && Members.SequenceEqual(other.Members);
+
+    public override int GetHashCode() => HashCode.Combine(State, Over, TooDeep, Skipped, NotText, Members.Count + MoreMembers, KeptFromBefore);
+
     /// <summary>As stored; the same look always gives the same text.</summary>
     public string Write() => JsonSerializer.Serialize(this, PartsJson.Default.ProjectPartsLook);
 

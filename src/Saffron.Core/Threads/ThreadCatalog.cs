@@ -22,6 +22,9 @@ internal sealed class PendingApproval(long requestSeq, long callSeq, string call
 
     public string CallId { get; } = callId;
 
+    /// <summary>The folder of the project command it runs (feature 0051, AC-13), as the thread's rule keeps it; empty for the top folder's.</summary>
+    public string ProjectFolder { get; init; } = string.Empty;
+
     /// <summary>
     /// The card as it shows when this request is the oldest; MoreWaiting is set when it is posted. Its number is the request's, until
     /// <see cref="AskAnew"/>: an answer is to the card the user saw.

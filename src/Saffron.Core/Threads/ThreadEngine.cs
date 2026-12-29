@@ -927,7 +927,7 @@ internal sealed partial class ThreadEngine(
 
         if (projectId is not null)
         {
-            ops.Add(new InsertThreadProjectCommands(id, commandSet.All));
+            ops.Add(new InsertThreadProjectCommands(id, commandSet.All) { Parts = commandSet.Parts });
         }
 
         if (workflowCopy is not null)

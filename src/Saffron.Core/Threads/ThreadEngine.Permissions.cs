@@ -100,8 +100,8 @@ internal sealed partial class ThreadEngine
             else if (answer == ApprovalAnswer.AlwaysAllow && pending.Offer.Kind == ApprovalOfferKind.ForThread
                 && pending.Card.Source?.ProjectCommand is string name && pending.Command is string text)
             {
-                // Feature 0023, AC-11: the project's command by name and exact text, for this thread only.
-                added = CommandRule.Exact(Guid.CreateVersion7(time.GetUtcNow()).ToString("N"), CommandRules.ProjectCommandTool(name), text);
+                // Feature 0023, AC-11: the project's command by name and exact text, for this thread only; feature 0051, AC-13: and by its folder.
+                added = CommandRule.Exact(Guid.CreateVersion7(time.GetUtcNow()).ToString("N"), CommandRules.ProjectCommandTool(name), text) with { Folder = pending.ProjectFolder };
             }
 
             // Feature 0031, AC-4: "Allow for this thread" on a card that offers an allowance gives it to the thread; on any other
@@ -433,9 +433,7 @@ internal sealed partial class ThreadEngine
             return null;
         }
 
-        string relative = Path.GetRelativePath(folders.Working, folders.Start);
-        bool inside = !Path.IsPathRooted(relative) && relative != ".." && !relative.StartsWith("../", StringComparison.Ordinal);
-        return CommandRules.ForDisplay(inside ? relative : folders.Start);
+        return CommandRules.FolderForDisplay(folders.Below ?? folders.Start);
     }
 
     private static string AllowanceEvent(ConnectionToolKey key) =>
@@ -502,7 +500,7 @@ internal sealed partial class ThreadEngine
 
             PermissionEvaluation Rules() => PermissionEngine.Evaluate(
                 request, granted, entry.Rules ?? [], commandsUnavailable, AskFolders(entry), workflowRun: runStep is not null, folders, committed ? named!.Name : null,
-                allowances: [.. entry.Allowances], systemProgram: ProgramLookup.Resolves);
+                allowances: [.. entry.Allowances], systemProgram: ProgramLookup.Resolves, projectFolder: committed ? named!.Folder : Projects.ProjectPart.Top);
 
             OpenToolCall Opened(List<WriteOp> ops)
             {
@@ -571,7 +569,7 @@ internal sealed partial class ThreadEngine
                         InputMayHoldCodes = input != (request.Command ?? request.Target),
                         ReachesAbstractSockets = evaluation.Rule == PermissionRules.Network && !commands.NetworkRunsScopeAbstractSockets,
                     };
-                    pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), request.Effect, folders is null ? null : KeyOf(request, folders));
+                    pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), request.Effect, folders is null ? null : KeyOf(request, folders)) { ProjectFolder = committed ? named!.Folder : Projects.ProjectPart.Top };
                     (row, owed, moved) = AskUser(entry, pending, asked, ops);
                 }
                 else
@@ -824,13 +822,13 @@ internal sealed partial class ThreadEngine
     /// <summary>
     /// Feature 0026, AC-4 (round 2, extending ADR 0067 point 6): the thread's listed project commands whose line an agent's
     /// run tool call runs byte for byte, in the copy's order (feature 0034: more than one name can hold a line). The line is
-    /// the thread's copy, not the agent's. None when none matches; when the call is not the run tool's (no <paramref name="folders"/>) or starts anywhere but the
-    /// working folder (round 3, infosec R2-2); and when its input is not plainly the run tool's (<see cref="IsPlainRunInput"/>).
+    /// the thread's copy, not the agent's. None when none matches; when the call is not the run tool's (no <paramref name="folders"/>) or starts anywhere but in the folder of
+    /// that command's part, resolved (round 3, infosec R2-2; feature 0051, AC-13); and when its input is not plainly the run tool's (<see cref="IsPlainRunInput"/>).
     /// </summary>
     private static IReadOnlyList<Projects.ProjectCommand> ListedCommandsOf(ThreadEntry entry, PermissionRequest request, CommandFolders? folders)
     {
         if (request.Effect != ToolEffect.Runs || request.Command is not string command || folders is null || request.Flags.HasFlag(PermissionFlags.Network)
-            || !string.Equals(folders.Start, folders.Working, StringComparison.Ordinal) || !IsPlainRunInput(request.InputJson))
+            || folders.Below is not string folder || !IsPlainRunInput(request.InputJson))
         {
             return [];
         }
@@ -838,7 +836,7 @@ internal sealed partial class ThreadEngine
         // Feature 0034, AC-6: only a listed command's line (ADR 0074 point 7), whatever its source, in the copy's order.
         lock (entry.Gate)
         {
-            return [.. entry.CommandSet.All.Where(listed => Projects.ProjectCommandSet.IsListed(listed) && string.Equals(listed.Line, command, StringComparison.Ordinal))];
+            return [.. entry.CommandSet.All.Where(listed => Projects.ProjectCommandSet.IsListed(listed) && string.Equals(listed.Folder, folder, StringComparison.Ordinal) && string.Equals(listed.Line, command, StringComparison.Ordinal))];
         }
     }
 
@@ -950,6 +948,7 @@ internal sealed partial class ThreadEngine
 
         // Defence in depth (review round 2, Minor 5): every caller passes a listed command already.
         return Projects.ProjectCommandSet.IsListed(command)
+            && CommandRules.ShowsWhole(command.Folder)
             && OffersThreadRule(command.Name, command.Source == Projects.ProjectCommandSource.Repository ? lastCommit ?? LastCommit.None : LastCommit.Lists);
     }
 
