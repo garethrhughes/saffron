@@ -31,7 +31,7 @@ them in its database until the project is removed, and a thread's copy and event
 are told. Accepted by the owner (Gareth Hughes), 2026-12-30 ("Yes to all"). Not built yet.
 
 **Addition, 2026-12-30 ([ADR 0090](../decisions/0090-commands-on-a-mac-run-in-a-seatbelt-sandbox.md), M-1, M-6, M-7 and M-9):** on a Mac, a command can read the arguments of the user's other programs and the environment of most, which can hold passwords and keys, and paths that name clients or people. What it
-prints is kept with the thread and goes to the provider, as any output does. A hostile package's script could also publish what it reads through the package registries, with no approval, or use a program on `localhost`. The Claude token is to be kept out of reach by handing it over through a pipe, and commands and
+prints is kept with the thread and goes to the provider, as any output does. A hostile package's script could also publish what it reads through the package registries, after one approval for the thread, or use a program on `localhost`. The Claude token is to be kept out of reach by handing it over through a pipe, and commands and
 connections with a key kept apart. Accepted by the owner (Gareth Hughes), 2026-12-30 ("Yes,accept"). Not built; no command runs on a Mac yet.
 
 ## Data

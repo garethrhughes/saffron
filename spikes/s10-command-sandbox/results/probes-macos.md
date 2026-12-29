@@ -1,6 +1,6 @@
 # S10 part B probes: Seatbelt
 
-Run 2026-12-30 10:35 on macOS 27.2.1 arm64, not root. A row that starts with GAP passes when the weakness is as described.
+Run 2026-12-30 10:45 on macOS 27.2.1 arm64, not root. A row that starts with GAP passes when the weakness is as described.
 
 | Probe | Guarantee | What | Result |
 |---|---|---|---|

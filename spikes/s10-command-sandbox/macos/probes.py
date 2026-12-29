@@ -447,7 +447,7 @@ def c7():
         copy = RUN + "/tmp/copy"
         clone = python(f"import ctypes\nl=ctypes.CDLL(None,use_errno=True)\nr=l.clonefile({folder.encode()!r},{copy.encode()!r},0)\nraise SystemExit(0 if r==0 else 'refused %d' % ctypes.get_errno())")
         held = inside(clone); left = os.path.exists(copy); loose = free(clone); shutil.rmtree(copy, True)
-        seen.append(held.code != 0 and "refused 1" in held.text and not left and loose.code == 0)
+        seen.append(held.code != 0 and held.text.strip() == "refused 1" and not left and loose.code == 0)
     return all(seen) and works("cp f f2 && cp -R sub sub2 && rm -r f2 sub2")[0], str(seen)
 
 @probe("C2", "git settings", "git works from stand-ins in the top folder, a subfolder, a nested repository and a worktree, with packed references, tags and a stash; no password shown")

@@ -73,8 +73,9 @@ All accepted as recommended, (a) for each, on 2026-12-30. The questions as they 
   (a) Accept it, and say so on the approval card and to agents. (b) Refuse `localhost` but for an approved network run and the registry proxy; many test suites then need that approval. **Recommended: (a)**, as test
   suites that start a server are common. (b) is the safer choice if you run such programs.
 - **M-6, the Claude token.** Saffron hands the CLI its token in an environment variable. On a Mac a sandboxed command can read that [P5], and none of the rules tried stops it [P7].
-  The CLI also takes a token from a pipe, which leaves none to read in it, in what it started or in its folder (2.1.358, with a made-up token and a stand-in server,
-  `macos/cli_token.py`). That setting is **not in Anthropic's documentation**, so a new CLI version could drop it.
+  The CLI also takes a token from a pipe, which leaves none to read in it or in its folder (2.1.358, with a made-up token and a stand-in server,
+  `macos/cli_token.py`). **Not shown: what the CLI hands to a program it starts**, as none was running (corrected 2026-12-30, after the owner's answer; the code review).
+  The preflight check below is the first proof of that, and part 8 can't end without it. That setting is **not in Anthropic's documentation**, so a new CLI version could drop it.
   (a) Use the pipe on a Mac for every start of the CLI; the preflight checks it for each version, with a bridge and a child running, and no turn starts if it fails.
   (b) No commands on a Mac. **Recommended: (a).** Handing over the token as now is not offered. The bridge's own secret is readable too, so the hub's check of who is calling,
   a stub on a Mac today, must be real before commands are on; so must a proxy address with a password in it be kept out.

@@ -1,7 +1,7 @@
 # 0053 — The Mac sandbox probes
 
 **Date:** 2026-12-30
-**Status:** Built, 2026-12-30: 51 of 51 probes. Infosec APPROVED WITH EXCEPTION (the owner's answers); its three points are done. The code review's second round was BLOCK on three points, since fixed with the rules it had tried; it has not looked again. [ADR 0090](../decisions/0090-commands-on-a-mac-run-in-a-seatbelt-sandbox.md) accepted by the owner, 2026-12-30.
+**Status:** Built, 2026-12-30: 51 of 51 probes. Infosec APPROVED WITH EXCEPTION (the owner's answers); its three points are done. Code review PASS WITH COMMENTS at its third round, fixed. [ADR 0090](../decisions/0090-commands-on-a-mac-run-in-a-seatbelt-sandbox.md) accepted by the owner, 2026-12-30.
 **Source:** Manual (Gareth Hughes, 2026-12-30)
 **Related proposal:** [0005](../proposals/0005-saffron-on-the-mac.md), part 2
 
