@@ -266,7 +266,7 @@ public sealed class StubTurnHost(SecretReadResult credential, Action? onRead = n
     /// <summary>The hub runs are opened on (feature 0003, section 8.3).</summary>
     public FakeBridgeHub Hub { get; init; } = new();
 
-    /// <summary>When set, answers each request in place of <see cref="Decision"/>: a test can hold a request for as long as it likes.</summary>
+    /// <summary>When set, answers each request, a command's too, in place of <see cref="Decision"/>: a test can hold a request for as long as it likes.</summary>
     public Func<PermissionRequest, CancellationToken, Task<PermissionDecision>>? Decide { get; set; }
 
     /// <summary>What every permission request is answered with. Denied unless a test says otherwise.</summary>
@@ -310,14 +310,15 @@ public sealed class StubTurnHost(SecretReadResult credential, Action? onRead = n
         return ValueTask.CompletedTask;
     }
 
-    public ValueTask<CommandReply> RunCommandAsync(PermissionRequest request, double? timeout, CancellationToken cancellationToken)
+    public async ValueTask<CommandReply> RunCommandAsync(PermissionRequest request, double? timeout, CancellationToken cancellationToken)
     {
         lock (Commands)
         {
             Commands.Add((request, timeout));
         }
 
-        return ValueTask.FromResult(CommandAnswer ?? (Decision is PermissionDenied denied ? new CommandReply(denied.Message, IsError: true, Allowed: false) : new CommandReply("ok", IsError: false, Allowed: true)));
+        PermissionDecision decision = Decide is null ? Decision : await Decide(request, cancellationToken);
+        return CommandAnswer ?? (decision is PermissionDenied denied ? new CommandReply(denied.Message, IsError: true, Allowed: false) : new CommandReply("ok", IsError: false, Allowed: true));
     }
 
     /// <summary>Called with the stubs the adapter names (issue #2).</summary>
