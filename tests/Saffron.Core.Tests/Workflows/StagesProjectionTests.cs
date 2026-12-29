@@ -185,10 +185,10 @@ public sealed class StagesProjectionTests
         ]);
         view.Sections.SelectMany(section => section.Rows).Select(row => (row.Name, row.Number, row.Round, row.Mark, row.RightLabel)).ShouldBe(
         [
-            ("architect", (int?)1, (int?)null, StageMark.Done, (string?)null),
-            ("developer", 2, 1, StageMark.Done, null),
-            ("reviewer", 3, 1, StageMark.Done, "changes requested"),
-            ("developer", 2, 2, StageMark.Done, null),
+            ("architect", (int?)1, (int?)null, StageMark.Done, (string?)"handed off"),
+            ("developer", 2, 1, StageMark.Done, "handed off"),
+            ("reviewer", 3, 1, StageMark.Against, "changes requested"),
+            ("developer", 2, 2, StageMark.Done, "handed off"),
             ("reviewer", 3, 2, StageMark.Done, "approved"),
             ("infosec", 4, null, StageMark.Skipped, "skipped, branch not taken"),
             ("report", null, null, StageMark.Done, "written"),
@@ -343,23 +343,36 @@ public sealed class StagesProjectionTests
         StagesProjection.Build(log.Events, Parse(BuildWithReview)).ReportPath.ShouldBe("reports/a\uFFFDtxt.md");
     }
 
+    /// <summary>Feature 0050, AC-7: Stages and the strip have the mark of what the step returned, and the header's word for it.</summary>
     [Fact]
-    public void A_rows_label_carries_the_meaning_the_returned_block_gives_its_value_never_the_value()
+    public void A_review_against_the_workflow_has_the_cross_in_stages_and_in_the_strip()
     {
-        // The returned block's own classes (DQ-86): changes_requested is Danger, approved is Ok; any other label is Plain.
-        StagesView view = StagesProjection.Build(FinishedBuildWithReview().Events, Parse(BuildWithReview));
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "architect", [new(0)], begins: true);
+        log.End("e1", "architect", """{"plan":"p"}""", new Dictionary<string, string> { ["plan"] = "text" });
+        log.Handoff("e1", "architect", "developer");
+        log.Step("e2", "developer", [new(1, 1), new(0)], begins: true);
+        log.End("e2", "developer", Developer, DeveloperTypes);
+        log.Handoff("e2", "developer", "reviewer");
+        log.Step("e3", "reviewer", [new(1, 1), new(1)], begins: true);
+        log.End("e3", "reviewer", """{"verdict":"changes_requested"}""", ReviewerTypes);
 
-        view.Sections.SelectMany(section => section.Rows).Select(row => (row.Name, row.LabelMeaning)).ShouldBe(
-        [
-            ("architect", ReturnedMeaning.Plain),
-            ("developer", ReturnedMeaning.Plain),
-            ("reviewer", ReturnedMeaning.Danger),
-            ("developer", ReturnedMeaning.Plain),
-            ("reviewer", ReturnedMeaning.Ok),
-            ("infosec", ReturnedMeaning.Plain),
-            ("report", ReturnedMeaning.Plain),
-            ("Done", ReturnedMeaning.Plain),
-        ]);
+        StagesView view = StagesProjection.Build(log.Events, Parse(BuildWithReview));
+
+        StageRow row = view.Sections.SelectMany(section => section.Rows).Single(row => row.Step == "reviewer");
+        (row.Mark, row.RightLabel).ShouldBe((StageMark.Against, "changes requested"));
+        StripPill pill = view.Pills.Single(pill => pill.Step == "reviewer");
+        (pill.Mark, pill.Word, pill.Round).ShouldBe((StageMark.Against, "changes requested", (int?)1));
+
+        // DQ-542: the next round has begun, and this step hasn't run in it.
+        log.Handoff("e3", "reviewer", "developer");
+        log.Step("e4", "developer", [new(1, 2), new(0)], begins: true);
+        view = StagesProjection.Build(log.Events, Parse(BuildWithReview));
+
+        view.Pills.Select(each => (each.Step, each.Mark)).Take(3).ShouldBe([("architect", StageMark.Done), ("developer", StageMark.Working), ("reviewer", StageMark.NotYet)]);
+        (view.Pills[2].Word, view.Pills[2].LatestKey).ShouldBe(((string?)null, "e3"));
+        view.Sections.SelectMany(section => section.Rows).First(each => each.Step == "reviewer").Mark.ShouldBe(StageMark.Against);
     }
 
     [Fact]

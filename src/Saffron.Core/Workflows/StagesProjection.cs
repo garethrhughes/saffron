@@ -88,6 +88,12 @@ internal sealed class StageExecution(string key, string step, WorkflowBlock? blo
 
     public long FinishedSeq { get; set; }
 
+    /// <summary>The word its header has (<see cref="StepWords"/>), once it ended; its meaning gives the mark (feature 0050, AC-7). Null for none.</summary>
+    public StepWord? Word { get; set; }
+
+    /// <summary>It handed off to the next step, so its header says so in place of "Done".</summary>
+    public bool HandedOff { get; set; }
+
     /// <summary>
     /// What it was sent for <c>thread.diff</c>, from the first <c>step_finished</c> that recorded it: the diff's characters, or
     /// null for "(none)". Null itself when no end recorded it (a log written before this was, or a step still running).
@@ -180,6 +186,11 @@ public sealed class StagesFold
     /// <summary>A running row's right label (DQ-191).</summary>
     public const string WorkingLabel = "working";
 
+    /// <summary>A finished agent row's right label when its agent gave no word that the workflow reads: the header's two (DQ-484).</summary>
+    public const string HandedOffLabel = "handed off";
+
+    public const string DoneLabel = "done";
+
     /// <summary>A waiting row's right label (DQ-191).</summary>
     public const string NeedsYouLabel = "needs you";
 
@@ -193,7 +204,6 @@ public sealed class StagesFold
     private const string TimedOutLabel = "timed out";
     private const string DecisionField = "decision";
     private const string ExitCodeField = "exit_code";
-    private const string OneOfType = "one_of";
 
     private readonly WorkflowDefinition _definition;
     private readonly Dictionary<string, WorkflowBlock> _byId = new(StringComparer.Ordinal);
@@ -280,6 +290,9 @@ public sealed class StagesFold
                 && Read(stored.PayloadJson, EventJson.Default.StepFinishedPayload) is { } finished:
                 execution.Finished = finished;
                 execution.FinishedSeq = stored.Seq;
+                execution.Word = finished.Outcome == StepOutcomes.Completed && execution.Block is AgentBlock { Own: false }
+                    ? StepWords.Of(_definition, execution.Step, finished.Output, finished.Types)
+                    : null;
                 if (finished.Skipped is string passedOver)
                 {
                     // Feature 0035, AC-3: a publish step with nothing to publish is drawn as other skips are.
@@ -306,6 +319,11 @@ public sealed class StagesFold
                 break;
             case EventKinds.Handoff when Read(stored.PayloadJson, EventJson.Default.HandoffPayload) is { } handoff:
                 _handoff = (stored.Seq, handoff.From, handoff.To);
+                if (_lastRunByStep.GetValueOrDefault(handoff.From) is { } from)
+                {
+                    from.HandedOff = true;
+                }
+
                 break;
             case EventKinds.ReportWritten when Read(stored.PayloadJson, EventJson.Default.ReportWrittenPayload) is { } report:
                 // A path from an older event (save_to, before ADR 0063 point 10) is drawn safely (infosec over 4c, L-A).
@@ -332,11 +350,34 @@ public sealed class StagesFold
         foreach (WorkflowBlock block in _definition.AllBlocks().Where(IsPill))
         {
             StageExecution? last = _lastByStep.GetValueOrDefault(block.Id!);
-            pills.Add(new StripPill(block.Id!, KindOf(block, agent: null), NameOf(block, block.Id!, agent: null), last is null ? StageMark.NotYet : MarkOf(last),
-                block.Id == currentStep, last?.Key, last is { IsSkip: true } ? SkipReasons.PillLine(last.SkipReason, block) : null));
+
+            // DQ-542: what a step did in an earlier round says nothing of this one, so it has the ring until it runs again.
+            bool isThisRound = last is not null && !HasLaterRound(last, latest);
+            pills.Add(new StripPill(block.Id!, KindOf(block, agent: null), NameOf(block, block.Id!, agent: null), isThisRound ? MarkOf(last!) : StageMark.NotYet,
+                block.Id == currentStep, last?.Key, isThisRound && last!.IsSkip ? SkipReasons.PillLine(last.SkipReason, block) : null,
+                isThisRound ? WordOf(last!) : null, isThisRound ? RoundOf(last!.Frames) : null));
         }
 
         return new StagesView(IsWorkflow: true, pills, finished ? null : LoopNow(latest, pending), Sections(finished), currentKey, finished, _reportPath);
+    }
+
+    /// <summary>Whether a loop that <paramref name="execution"/> ran in has begun a later round, which <paramref name="latest"/> runs in.</summary>
+    private static bool HasLaterRound(StageExecution execution, StageExecution? latest)
+    {
+        foreach ((CursorFrame mine, CursorFrame now) in execution.Frames.Zip(latest?.Frames ?? []))
+        {
+            if (mine.I != now.I)
+            {
+                return false;
+            }
+
+            if (mine.Round != now.Round)
+            {
+                return mine.Round < now.Round;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>The row <paramref name="execution"/> draws.</summary>
@@ -346,7 +387,7 @@ public sealed class StagesFold
         int? number = execution.Block is WorkflowBlock block && _numbers.TryGetValue(block, out int found) ? found : null;
         StageMark mark = MarkOf(execution);
         return new StageRow(execution.Key, kind, execution.Step, NameOf(execution.Block, execution.Step, execution.Agent), number, RoundOf(execution.Frames), mark,
-            RightLabel(execution, kind, mark), LabelMeaning(execution, kind, mark), Note: execution.SkipLine ?? OwnNote(execution));
+            RightLabel(execution, kind, mark), Note: execution.SkipLine ?? OwnNote(execution));
     }
 
     /// <summary>
@@ -359,16 +400,6 @@ public sealed class StagesFold
         (AgentBlock { Own: true }, { Outcome: StepOutcomes.Completed, Output: JsonElement output }) => Projects.CommandFinder.NoteFor(output),
         _ => null,
     };
-
-    /// <summary>
-    /// The class the returned block gives the value an agent's label shows (DQ-86): the first <c>one_of</c> value, as the
-    /// label reads it. Only the class leaves Core; every other row is Plain.
-    /// </summary>
-    private static ReturnedMeaning LabelMeaning(StageExecution execution, StageKind kind, StageMark mark) =>
-        kind == StageKind.Agent && mark == StageMark.Done && execution.Finished?.Output is { ValueKind: JsonValueKind.Object } output
-            && FirstOneOfValue(output, execution.Finished.Types) is { } value
-            ? EventProjection.MeaningOf(value)
-            : ReturnedMeaning.Plain;
 
     /// <summary>
     /// The Done row (RunView): the workflow reached its end, "ready to commit". When its report has a headline, it is the row's
@@ -613,6 +644,8 @@ public sealed class StagesFold
             // Review of stream A, Major 2: it goes on, so how it ended before no longer holds; it is the row the thread is at.
             goesOn.Finished = null;
             goesOn.FinishedSeq = 0;
+            goesOn.Word = null;
+            goesOn.HandedOff = false;
             goesOn.LastSeq = seq;
         }
 
@@ -636,7 +669,12 @@ public sealed class StagesFold
             case StepOutcomes.Completed when execution.Block is RunBlock && execution.Finished.Output is JsonElement output && StartingCheck.Failed(output):
                 return StageMark.Failed;
             case StepOutcomes.Completed:
-                return StageMark.Done;
+                return execution.Word?.Meaning switch
+                {
+                    StepWordMeaning.Danger => StageMark.Against,
+                    StepWordMeaning.Blocked or StepWordMeaning.SaysFailed => StageMark.Warned,
+                    _ => StageMark.Done,
+                };
             case StepOutcomes.Failed:
                 return StageMark.Failed;
             case StepOutcomes.Interrupted:
@@ -687,6 +725,12 @@ public sealed class StagesFold
                 break;
         }
 
+        if (execution is { Block: AgentBlock { Own: false }, Finished.Outcome: StepOutcomes.Completed })
+        {
+            // DQ-484: the header's own words.
+            return WordOf(execution) ?? (execution.HandedOff ? HandedOffLabel : DoneLabel);
+        }
+
         // Feature 0023, AC-12: a run that completed with a failing exit keeps its "exit N" or "timed out" beside the cross.
         bool failedRun = mark == StageMark.Failed && kind == StageKind.Run && execution.Finished?.Outcome == StepOutcomes.Completed;
         if ((mark != StageMark.Done && !failedRun) || execution.Finished?.Output is not { ValueKind: JsonValueKind.Object } output)
@@ -700,7 +744,6 @@ public sealed class StagesFold
             StageKind.Publish => PublishLabel(output) + (IsTrue(output, PublishOutput.WithoutHooks) ? WithoutHooksLabel : string.Empty),
             StageKind.Gate => output.TryGetProperty(DecisionField, out JsonElement decision) && decision.ValueKind == JsonValueKind.String ? Spaced(decision.GetString()!) : null,
             StageKind.Run => output.TryGetProperty(ExitCodeField, out JsonElement code) && code.ValueKind == JsonValueKind.Number ? ExitLabel + code.GetRawText() : TimedOutLabel,
-            StageKind.Agent => FirstOneOf(output, execution.Finished.Types),
             _ => null,
         };
     }
@@ -740,22 +783,9 @@ public sealed class StagesFold
             ? value
             : null;
 
-    private static string? FirstOneOf(JsonElement output, IReadOnlyDictionary<string, string>? types) =>
-        FirstOneOfValue(output, types) is { } value ? Spaced(value) : null;
-
-    // The first top-level one_of field's value as returned, or null when it is missing or not a string.
-    private static string? FirstOneOfValue(JsonElement output, IReadOnlyDictionary<string, string>? types)
-    {
-        foreach ((string name, string type) in types ?? new Dictionary<string, string>())
-        {
-            if (type == OneOfType && !name.Contains(EventProjection.NestedSeparator, StringComparison.Ordinal))
-            {
-                return output.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : null;
-            }
-        }
-
-        return null;
-    }
+    /// <summary>The word of the step's header, as a label writes it: no capital first. Null for none.</summary>
+    private static string? WordOf(StageExecution execution) =>
+        execution.Word is { Text.Length: > 0 } word ? char.ToLower(word.Text[0], CultureInfo.InvariantCulture) + word.Text[1..] : null;
 
     // A value an agent returned: an older log may hold one the declaration now refuses (infosec's final review of 4c, L-1).
     private static string Spaced(string value) => HiddenCharacters.Replace(value.Replace('_', ' '));

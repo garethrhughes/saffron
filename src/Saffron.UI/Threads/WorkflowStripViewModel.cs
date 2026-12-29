@@ -21,8 +21,8 @@ public sealed class StripPillViewModel(StripPill pill, bool hasRuleBefore, Actio
 
     public string AccessibleName { get; } = StageSentences.PillName(pill);
 
-    /// <summary>Why a step was skipped (ADR 0064; DQ-209). Empty for one that was not.</summary>
-    public string Tooltip { get; } = pill.Note ?? string.Empty;
+    /// <summary>Why a step was skipped (ADR 0064; DQ-209), or its round and its agent's word (DQ-542). Empty for any other.</summary>
+    public string Tooltip { get; } = pill.Note ?? StageSentences.PillWord(pill) ?? string.Empty;
 
     /// <summary>Opens Stages at the step's latest execution (AC-5); at the current one for a step that has not run.</summary>
     public IRelayCommand OpenCommand { get; } = new RelayCommand(() => open(pill.LatestKey));
