@@ -44,6 +44,7 @@ public sealed class DrawnTextTests : IDisposable
     private static Dictionary<string, Func<TranscriptRow>> Makers { get; } = new()
     {
         ["message"] = () => new UserMessageRow(1, "Do\nit \u202Enow"),
+        ["model line"] = () => new ModelLineRow(1, "Claude", "claude-opus-4-1"),
         ["linked"] = () => new AgentBlockRow(1, 0, new TextBlock(TextBlockKind.Paragraph, [new TextSpan("see "), new TextSpan("this", SpanStyle.Strong, Link), new TextSpan(".")])),
         ["link that opens"] = () => new AgentBlockRow(1, 0, new TextBlock(TextBlockKind.Paragraph, [new TextSpan("see "), new TextSpan("this", Link: Link)])) { OpenLink = (_, _) => { } },
         ["item"] = () => Item(1, 0, "one"),

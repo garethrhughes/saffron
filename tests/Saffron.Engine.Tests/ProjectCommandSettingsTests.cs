@@ -374,6 +374,12 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
             await WriteAsync(new SetSetting(prefix + _projectId, "true", DateTimeOffset.UnixEpoch));
         }
 
+        string[] kept = [.. prefixes, PushSwitches.MyCheckoutPrefix];
+        foreach (string prefix in kept)
+        {
+            await WriteAsync(new SetSetting(prefix + "another", "true", DateTimeOffset.UnixEpoch));
+        }
+
         (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, ReviewRule: true, false, false, Choices: true));
 
         (await _fixture.Engine.Workspace.RemoveProjectAsync(_projectId, Token)).ShouldBe(RemoveProjectResult.Removed);
@@ -381,6 +387,12 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
         foreach (string prefix in prefixes)
         {
             (await _fixture.Store.ReadSettingAsync(prefix + _projectId, Token)).ShouldBeNull(prefix);
+        }
+
+        // Another project's stay as they were.
+        foreach (string prefix in kept)
+        {
+            (await _fixture.Store.ReadSettingAsync(prefix + "another", Token)).ShouldBe("true", prefix);
         }
     }
 

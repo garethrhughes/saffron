@@ -42,8 +42,7 @@ public sealed class WaitingCardRevealTests : IDisposable
     {
         VirtualList.IsScrolledByUser = null;
         KeyboardStop.Reset();
-        _thread.Dispose();
-        _harness.Dispose();
+        _harness.End(_thread);
     }
 
     public static TheoryData<string> Cards => ["approval", "network", "sign-off", "rounds"];

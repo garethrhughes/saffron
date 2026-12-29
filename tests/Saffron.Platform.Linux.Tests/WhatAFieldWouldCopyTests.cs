@@ -21,10 +21,14 @@ public sealed class WhatAFieldWouldCopyTests
         text.SetVisibility(isShown);
 
         WhatAFieldWouldCopy.HasSelection(text).ShouldBeFalse();
+        WhatAFieldWouldCopy.Of(text).ShouldBe(isShown ? FieldText.NothingSelected : FieldText.Hidden);
         text.SelectRegion(1, 3);
 
         WhatAFieldWouldCopy.HasSelection(text).ShouldBeTrue();
         WhatAFieldWouldCopy.IsHidden(text).ShouldBe(!isShown);
+
+        // Hidden before selected: a password is never said to be there to copy.
+        WhatAFieldWouldCopy.Of(text).ShouldBe(isShown ? FieldText.Selected : FieldText.Hidden);
     }
 
     [Fact]
@@ -41,5 +45,6 @@ public sealed class WhatAFieldWouldCopyTests
 
         (WhatAFieldWouldCopy.HasSelection(view), WhatAFieldWouldCopy.IsHidden(view)).ShouldBe((true, false));
         (WhatAFieldWouldCopy.HasSelection(null), WhatAFieldWouldCopy.IsHidden(Gtk.Button.New())).ShouldBe((false, false));
+        (WhatAFieldWouldCopy.Of(view), WhatAFieldWouldCopy.Of(null), WhatAFieldWouldCopy.Of(Gtk.Button.New())).ShouldBe((FieldText.Selected, FieldText.None, FieldText.None));
     }
 }

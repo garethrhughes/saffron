@@ -50,9 +50,7 @@ public sealed class WholeWindowKeyboardTests : IDisposable
         KeyboardFocus.IsInPlatform = null;
         KeyboardFocus.LeaveInPlatform = null;
         KeyboardStop.Reset();
-        // On the UI's thread, as the app does it: work that is still to come there draws rows of the lists this clears.
-        Do(_thread.Dispose);
-        _harness.Dispose();
+        _harness.End(_thread);
     }
 
     private View Slot => (View)((ChangesView)_view.FindByName("ChangesPanel")).FindByName("RequestSlot");

@@ -51,8 +51,7 @@ public sealed class CardAnswersTests : IDisposable
     {
         ContentButton.KeyboardFocused?.SetKeyboardFocus(false);
         KeyboardStop.Reset();
-        _thread.Dispose();
-        _harness.Dispose();
+        _harness.End(_thread);
     }
     public static TheoryData<string, string, bool> Allowing
     {

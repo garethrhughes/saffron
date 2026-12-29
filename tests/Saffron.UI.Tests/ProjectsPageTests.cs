@@ -390,6 +390,49 @@ public sealed class ProjectsPageTests : IDisposable
         await asked;
     }
 
+    /// <summary>The review of round I: nothing was there at the first look, then a rule and an acceptance were set, and the page couldn't be read again. The dialog never says the old answer.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Remove_never_goes_by_an_earlier_look(bool canBeRead)
+    {
+        await Ui.RunAsync(_page.RefreshAsync);
+        _harness.World.Workspace.Belongings["notes"] = new ProjectBelongings(false, ReviewRule: true, Accepted: true, false, false);
+        _harness.World.Workspace.BelongingsFail = !canBeRead;
+        _settings.FailsCall = "read";
+        await Ui.RunAsync(_page.RefreshAsync);
+        Ui.Run(() => _page.Projects[2].Problem).ShouldBe("Couldn't read this project's settings.");
+
+        Task asked = await AskedToRemoveAsync();
+
+        string[] all =
+        [
+            "Your own commands for it", "Its review rule", "What you accepted for it", "The values and sign-ins you gave its connections",
+            "Its choices for new threads, git hooks, pushes and pull requests",
+        ];
+        Ui.Run(() => _harness.Dialogs.Current!.Points).ShouldBe(canBeRead ? all[1..3] : all);
+        Ui.Post(() => _harness.Dialogs.Choose(0));
+        await asked;
+    }
+
+    [Fact]
+    public async Task Remove_pressed_before_the_page_was_read_names_what_there_is()
+    {
+        TaskCompletionSource hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.HoldNext = hold;
+        _harness.World.Workspace.Belongings["notes"] = new ProjectBelongings(false, ReviewRule: true, Accepted: true, false, false);
+        Task refreshed = Ui.Run(_page.RefreshAsync);
+        await _settings.Held.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        Task asked = await AskedToRemoveAsync();
+
+        Ui.Run(() => _harness.Dialogs.Current!.Points).ShouldBe(["Its review rule", "What you accepted for it"]);
+        Ui.Post(() => _harness.Dialogs.Choose(0));
+        await asked;
+        hold.SetResult();
+        await refreshed;
+    }
+
     /// <summary>What couldn't be read is not said to be absent.</summary>
     [Fact]
     public async Task Remove_names_all_of_it_when_what_goes_could_not_be_read()

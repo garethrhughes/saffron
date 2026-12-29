@@ -40,8 +40,7 @@ public sealed class CardIntoViewTests : IDisposable
     {
         ContentButton.KeyboardFocused?.SetKeyboardFocus(false);
         KeyboardStop.Reset();
-        _thread.Dispose();
-        _harness.Dispose();
+        _harness.End(_thread);
     }
 
     [Fact]
