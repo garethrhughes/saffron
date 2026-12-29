@@ -28,7 +28,11 @@ public enum ProjectCommandSource
 /// <see cref="ProjectCommandSource.Detected"/>, <see cref="ProjectCommandSource.Agent"/> or <see cref="ProjectCommandSource.User"/>.
 /// Internal: a line is never logged.
 /// </summary>
-public sealed record StoredProjectCommand(string Name, string Line, ProjectCommandSource Source);
+public sealed record StoredProjectCommand(string Name, string Line, ProjectCommandSource Source)
+{
+    /// <summary>The part it belongs to (feature 0051); an agent's is always the top folder's.</summary>
+    public string Folder { get; init; } = ProjectPart.Top;
+}
 
 /// <summary>A row of <c>project_commands_state</c>; every field null when the project has none yet.</summary>
 /// <param name="Fingerprint">The marker files' fingerprint the detected rows were found under; null: detect at the next thread's start.</param>
@@ -43,19 +47,35 @@ public sealed record ProjectCommandsState(string? Fingerprint, DateTimeOffset? D
     /// null when it never ran for the project. It is not run again while the fingerprint is the same.
     /// </summary>
     public string? FinderFingerprint { get; init; }
+
+    /// <summary>How the parts were last looked for (feature 0051, AC-3); null when they never were.</summary>
+    public ProjectPartsLook? Look { get; init; }
 }
 
 /// <summary>A project's stored commands and their state, as <see cref="IThreadStore.ReadProjectCommandsAsync"/> reads them.</summary>
 public sealed record StoredProjectCommands(IReadOnlyList<StoredProjectCommand> Commands, ProjectCommandsState State)
 {
     public static StoredProjectCommands None { get; } = new([], ProjectCommandsState.None);
+
+    /// <summary>The parts last found, in their order (feature 0051, AC-9); none when they never were looked for.</summary>
+    public IReadOnlyList<ProjectPart> Parts { get; init; } = [];
+}
+
+/// <summary>A thread's copy of its project's parts, as it took them at its start (feature 0051, AC-9); a thread from before has none.</summary>
+public sealed record ThreadProjectParts(IReadOnlyList<ProjectPart> Parts, ProjectPartsLook? Look)
+{
+    public static ThreadProjectParts None { get; } = new([], null);
 }
 
 /// <summary>
 /// One command of a thread's copy (feature 0034, AC-4; ADR 0074 point 8): its name, its one line, where it came from, and
 /// whether it was accepted when the thread started. Internal: a line is never logged.
 /// </summary>
-public sealed record ProjectCommand(string Name, string Line, ProjectCommandSource Source, bool Accepted);
+public sealed record ProjectCommand(string Name, string Line, ProjectCommandSource Source, bool Accepted)
+{
+    /// <summary>The part it belongs to: where it starts, never text in its line (feature 0051; ADR 0089, point 2).</summary>
+    public string Folder { get; init; } = ProjectPart.Top;
+}
 
 /// <summary>
 /// A thread's project commands as it took them at its start (feature 0034, AC-3 and AC-4): the effective set by name, each

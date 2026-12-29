@@ -15,6 +15,12 @@ public enum CommandMatchKind { Prefix, Exact }
 /// </summary>
 public sealed record CommandRule(string Id, string Tool, CommandMatchKind Kind, IReadOnlyList<string>? Words, string? ExactText)
 {
+    /// <summary>
+    /// The folder a project command of a part starts in (feature 0051, AC-13), '/' between names; empty for the top folder, as every rule from
+    /// before is, and for any rule that is not a project command's. A field of its own: never joined to the text.
+    /// </summary>
+    public string Folder { get; init; } = string.Empty;
+
     public static CommandRule Prefix(string id, string tool, IReadOnlyList<string> words) => new(id, tool, CommandMatchKind.Prefix, words, null);
 
     public static CommandRule Exact(string id, string tool, string text) => new(id, tool, CommandMatchKind.Exact, null, text);

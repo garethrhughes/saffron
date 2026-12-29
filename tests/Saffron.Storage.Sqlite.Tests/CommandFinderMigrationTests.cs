@@ -33,8 +33,11 @@ public sealed class CommandFinderMigrationTests : IAsyncDisposable
         await using (SqliteThreadStore old = _fixture.Create([.. MigrationScripts.Embedded.Take(13)]))
         {
             (await old.OpenAsync(Token)).ShouldBe(StoreOpenOutcome.Ready);
-            await WriteAsync(old, new InsertProject(Project("p1")), new ReplaceDetectedProjectCommands("p1", [], "fp-1", At), new AcceptAgentProjectCommands("p1", "h"));
+            await WriteAsync(old, new InsertProject(Project("p1")));
         }
+
+        // By hand: a detection writes today's columns, which a database of the older scripts does not have (feature 0051).
+        _fixture.Execute($"INSERT INTO project_commands_state (project_id, fingerprint, detected_at, accepted_agent_sha256) VALUES ('p1', 'fp-1', {At.ToUnixTimeMilliseconds()}, 'h')");
 
         SqliteThreadStore store = _fixture.Create();
         (await store.OpenAsync(Token)).ShouldBe(StoreOpenOutcome.Ready);
