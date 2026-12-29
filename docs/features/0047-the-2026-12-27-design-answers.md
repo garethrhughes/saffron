@@ -865,7 +865,7 @@ A fault in what is built, from the owner's screenshot of 2026-12-27: consecutive
 ## Round I: infosec's words and criteria (2026-12-29)
 
 Infosec's design review of the answers DQ-440 to DQ-552, before any of it was built: REQUIRES CHANGES in the words and criteria, nothing to redesign. The words here replace the delta's where they differ. DQ-541 and DQ-544 are in [feature 0050](0050-see-the-changes.md). The approving agent's go
-into part 5's brief, DQ-552 into part 3's and DQ-551 into part 6's (ADR 0088); the rest is round I. The owner said yes to DQ-545 (2026-12-29: "Yeah implement the long scroll"), built in feature 0050. DQ-515 and DQ-551 wait for the owner; with a yes, ADR 0084 point 4 (DQ-515) and ADR 0063 and R-071 (DQ-551) are amended.
+into part 5's brief, DQ-552 into part 3's and DQ-551 into part 6's (ADR 0088); the rest is round I. The owner said yes to DQ-545 (2026-12-29: "Yeah implement the long scroll"), built in feature 0050. So did DQ-515 and DQ-551 (2026-12-29: "Yes to both"): ADR 0084 point 4 and ADR 0063 are amended. R-071 gets its addition when DQ-551 is built.
 
 ### Round I
 
