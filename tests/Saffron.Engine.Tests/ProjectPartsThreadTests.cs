@@ -158,6 +158,74 @@ public sealed class ProjectPartsThreadTests : IAsyncDisposable
         log.ShouldContain("\"Parts\":2");
     }
 
+    // --- Settings (AC-10, AC-24, AC-25)
+
+    [Fact]
+    public async Task Settings_shows_each_part_drawn_with_codes_and_its_commands_by_its_folder()
+    {
+        Found("fp-1", ("", "check", "exit 0"), ("a\tb\u202E", "check", "exit 0"));
+        await StartAndAddAsync();
+
+        ProjectSettings shown = (await Settings.ReadAsync(_projectId, Token)).ShouldNotBeNull();
+
+        shown.Parts.ShouldBe([new ProjectPartRow("", "", "Node", IsLeftOut: false), new ProjectPartRow("a\tb\u202E", "a\\u{0009}b\\u{202E}/", "Node", IsLeftOut: false)]);
+        shown.Commands.Select(command => command.Folder).ShouldBe(["", "a\tb\u202E"]);
+    }
+
+    [Fact]
+    public async Task A_line_of_the_users_own_is_its_folders_and_one_for_a_folder_that_is_no_part_is_refused()
+    {
+        Found("fp-1", ("", "test", "exit 0"), ("web", "test", "exit 0"));
+        await StartAndAddAsync();
+
+        ProjectSettings set = (await Settings.SetCommandAsync(_projectId, "web", "test", "npm run mine", Token)).ShouldNotBeNull();
+        ProjectSettings refused = (await Settings.SetCommandAsync(_projectId, "gone", "test", "npm run mine", Token)).ShouldNotBeNull();
+        ProjectSettings cleared = (await Settings.ClearCommandAsync(_projectId, "web", "test", Token)).ShouldNotBeNull();
+
+        set.Commands.Select(command => (command.Folder, command.Line)).ShouldBe([("", "exit 0"), ("web", "npm run mine")]);
+        refused.Problem.ShouldBe(ProjectSettingsService.NoSuchPart);
+        cleared.Commands.Select(command => command.Line).ShouldBe(["exit 0", "exit 0"]);
+        (await StoredAsync()).Commands.ShouldNotContain(command => command.Source == ProjectCommandSource.User);
+    }
+
+    [Fact]
+    public async Task Leaving_a_part_out_counts_for_the_threads_that_start_after_and_outlasts_a_new_look()
+    {
+        Found("fp-1", ("", "check", "exit 0"), ("web", "check", "exit 0"));
+        await StartAndAddAsync();
+        ThreadId before = await RunAgentThreadAsync();
+
+        (await Settings.SetPartLeftOutAsync(_projectId, "web", leftOut: true, Token))!.Parts.Select(part => part.IsLeftOut).ShouldBe([false, true]);
+        Found("fp-2", ("", "check", "exit 0"), ("web", "check", "exit 1"));
+        ThreadId after = await RunAgentThreadAsync();
+
+        (await _fixture.Store.ReadThreadProjectPartsAsync(before.Value, Token)).Parts.Select(part => part.LeftOut).ShouldBe([false, false]);
+        (await _fixture.Store.ReadThreadProjectPartsAsync(after.Value, Token)).Parts.Select(part => part.LeftOut).ShouldBe([false, true]);
+        (await Settings.SetPartLeftOutAsync(_projectId, "web", leftOut: false, Token))!.Parts.Select(part => part.IsLeftOut).ShouldBe([false, false]);
+    }
+
+    [Fact]
+    public async Task What_the_look_left_is_counted_in_settings()
+    {
+        _fixture.CommandDetector.Set(Project, Detection("fp-1", [("", "check", "exit 0")]) with
+        {
+            Look = new ProjectPartsLook(PartsLookState.Cut, Over: 1, TooDeep: 2, Skipped: 3, NotText: 4)
+            {
+                Members = [new("p/a", ""), new("p/b", ""), new("p/c", ""), new("p/d", "")],
+                MoreMembers = 5,
+            },
+        });
+        await StartAndAddAsync();
+
+        ProjectPartsNotes notes = (await Settings.ReadAsync(_projectId, Token))!.Notes;
+
+        (notes.NotLookedFor, notes.PastCap, notes.TooDeep, notes.Skipped, notes.NotText).ShouldBe((PartsNotLookedFor.TooManyFiles, 1, 2, 3, 4));
+        NotKnownCovered known = notes.NotKnown.ShouldHaveSingleItem();
+        (string.Join(' ', known.Folders), known.More, known.Of).ShouldBe(("p/a/ p/b/ p/c/", 6, ""));
+    }
+
+    private IProjectSettings Settings => _fixture.Engine.ProjectSettings;
+
     private static ProjectCommandDetection Detection(string fingerprint, (string Folder, string Name, string Line)[] commands) =>
         new([.. commands.Select(command => new ProjectCommandLine(command.Name, command.Line) { Folder = command.Folder })], fingerprint, "fake")
         {

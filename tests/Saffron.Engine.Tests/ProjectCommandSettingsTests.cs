@@ -65,11 +65,11 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
         string before = Tree();
 
         await Settings.ReadAsync(_projectId, Token);
-        await Settings.SetCommandAsync(_projectId, "test", "make test", Token);
+        await Settings.SetCommandAsync(_projectId, "", "test", "make test", Token);
         Tree().ShouldBe(before);
-        await Settings.SetCommandAsync(_projectId, "test", "make tests", Token);
+        await Settings.SetCommandAsync(_projectId, "", "test", "make tests", Token);
         Tree().ShouldBe(before);
-        await Settings.ClearCommandAsync(_projectId, "test", Token);
+        await Settings.ClearCommandAsync(_projectId, "", "test", Token);
         Tree().ShouldBe(before);
         await Settings.DetectAgainAsync(_projectId, Token);
         Tree().ShouldBe(before);
@@ -116,7 +116,7 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
     {
         await StartAndAddAsync();
 
-        ProjectSettings shown = (await Settings.SetCommandAsync(_projectId, "build", line, Token)).ShouldNotBeNull();
+        ProjectSettings shown = (await Settings.SetCommandAsync(_projectId, "", "build", line, Token)).ShouldNotBeNull();
 
         shown.Problem.ShouldBe(reason);
         shown.Commands.Single(command => command.Name == "build").Origin.ShouldBe(ProjectCommandOrigin.Detected);
@@ -128,8 +128,8 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
     {
         await StartAndAddAsync();
 
-        (await Settings.SetCommandAsync(_projectId, "build", new string('x', 4097), Token))!.Problem.ShouldBe("A command can have 4,096 characters at most.");
-        (await Settings.SetCommandAsync(_projectId, "bad name", "make", Token))!.Problem.ShouldBe(ProjectSettingsService.NotAName);
+        (await Settings.SetCommandAsync(_projectId, "", "build", new string('x', 4097), Token))!.Problem.ShouldBe("A command can have 4,096 characters at most.");
+        (await Settings.SetCommandAsync(_projectId, "", "bad name", "make", Token))!.Problem.ShouldBe(ProjectSettingsService.NotAName);
         (await StoredAsync()).Commands.ShouldNotContain(command => command.Source == ProjectCommandSource.User);
     }
 
@@ -137,7 +137,7 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
     public async Task The_users_own_line_is_asked_about_as_any_other()
     {
         await StartAndAddAsync();
-        await Settings.SetCommandAsync(_projectId, "check", "exit 0", Token);
+        await Settings.SetCommandAsync(_projectId, "", "check", "exit 0", Token);
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
 
         ThreadId thread = await StartWorkflowAsync();
@@ -154,10 +154,10 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
     {
         WorkflowFiles.Write(CommandsFile, "build: \"make from the file\"\n");
         await StartAndAddAsync();
-        ProjectSettings own = (await Settings.SetCommandAsync(_projectId, "build", " make mine ", Token)).ShouldNotBeNull();
+        ProjectSettings own = (await Settings.SetCommandAsync(_projectId, "", "build", " make mine ", Token)).ShouldNotBeNull();
         own.Commands.Single(command => command.Name == "build").ShouldBe(new ProjectCommandRow("build", "make mine", ProjectCommandOrigin.User, IsAccepted: true));
 
-        ProjectSettings cleared = (await Settings.ClearCommandAsync(_projectId, "build", Token)).ShouldNotBeNull();
+        ProjectSettings cleared = (await Settings.ClearCommandAsync(_projectId, "", "build", Token)).ShouldNotBeNull();
 
         cleared.Commands.Single(command => command.Name == "build").ShouldBe(new ProjectCommandRow("build", "make from the file", ProjectCommandOrigin.Repository, IsAccepted: false));
     }
@@ -201,15 +201,15 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
     public async Task A_thread_that_has_started_keeps_its_copy_after_every_change()
     {
         await StartAndAddAsync();
-        await Settings.SetCommandAsync(_projectId, "check", "exit 0", Token);
+        await Settings.SetCommandAsync(_projectId, "", "check", "exit 0", Token);
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
         ThreadId thread = await StartWorkflowAsync();
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(shown => shown.Approval is not null);
         IReadOnlyList<ProjectCommand> copy = (await _fixture.Store.ReadThreadProjectCommandsAsync(thread.Value, Token)).ShouldNotBeNull();
 
-        await Settings.SetCommandAsync(_projectId, "check", "exit 3", Token);
-        await Settings.ClearCommandAsync(_projectId, "check", Token);
+        await Settings.SetCommandAsync(_projectId, "", "check", "exit 3", Token);
+        await Settings.ClearCommandAsync(_projectId, "", "check", Token);
         _fixture.CommandDetector.Set(Project, "fp-2", ("check", "exit 4"));
         await Settings.DetectAgainAsync(_projectId, Token);
         await Settings.WithdrawAcceptanceAsync(_projectId, Token);
@@ -260,10 +260,10 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
         await StartAndAddAsync();
         _fixture.CommandDetector.Set(Project, "fp-2", ("namecanary", "linecanary found"));
 
-        await Settings.SetCommandAsync(_projectId, "namecanary", "linecanary mine", Token);
-        await Settings.SetCommandAsync(_projectId, "namecanary", "linecanary\u200B", Token);
+        await Settings.SetCommandAsync(_projectId, "", "namecanary", "linecanary mine", Token);
+        await Settings.SetCommandAsync(_projectId, "", "namecanary", "linecanary\u200B", Token);
         await Settings.DetectAgainAsync(_projectId, Token);
-        await Settings.ClearCommandAsync(_projectId, "namecanary", Token);
+        await Settings.ClearCommandAsync(_projectId, "", "namecanary", Token);
         await _fixture.CloseAsync();
 
         EngineFixture.FilesContaining(_fixture.LogDirectory, "linecanary").ShouldBeEmpty();
@@ -276,7 +276,7 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
         await StartAndAddAsync();
         _store!.FailWrite = command => command.Ops.Any(op => op is SetUserProjectCommand);
 
-        await Should.ThrowAsync<StoreWriteException>(() => Settings.SetCommandAsync(_projectId, "build", "mine", Token));
+        await Should.ThrowAsync<StoreWriteException>(() => Settings.SetCommandAsync(_projectId, "", "build", "mine", Token));
 
         (await Settings.ReadAsync(_projectId, Token))!.Commands.Single(command => command.Name == "build").Line.ShouldBe("make");
     }
@@ -337,7 +337,7 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
         (await _fixture.Engine.Workspace.RemoveProjectAsync(_projectId, Token)).ShouldBe(RemoveProjectResult.Removed);
 
         (await Settings.ReadAsync(_projectId, Token)).ShouldBeNull();
-        (await Settings.SetCommandAsync(_projectId, "build", "mine", Token)).ShouldBeNull();
+        (await Settings.SetCommandAsync(_projectId, "", "build", "mine", Token)).ShouldBeNull();
         (await _fixture.Store.ReadSettingAsync("workspace.my_checkout." + _projectId, Token)).ShouldBeNull();
     }
 

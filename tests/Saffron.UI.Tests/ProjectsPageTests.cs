@@ -366,6 +366,121 @@ public sealed class ProjectsPageTests : IDisposable
         names.ShouldNotContain(name => name.StartsWith("Accept", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Allow", StringComparison.OrdinalIgnoreCase));
     }
 
+    // --- Feature 0051: a project's folders
+
+    [Fact]
+    public async Task With_one_folder_there_is_no_heading_and_no_switch()
+    {
+        _settings.Put(With(Part("", ".NET")));
+
+        await OpenAsync("notes");
+
+        Ui.Run(() => _page.Opened!.Folders.Select(folder => (folder.IsHeaded, folder.HasSwitch, folder.Commands.Count)).ToArray()).ShouldBe([(false, false, 5)]);
+        Ui.Run(() => _page.Opened!.HasFolderNotes).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Each_folder_has_its_heading_its_kind_and_its_own_commands()
+    {
+        _settings.Put(With(Part("", ".NET"), Part("web", "Node")) with
+        {
+            Commands = [Row("test", "dotnet test", ProjectCommandOrigin.Detected, ""), Row("test", "npm test", ProjectCommandOrigin.User, "web"), Row("e2e", "npm run e2e", ProjectCommandOrigin.Detected, "web")],
+        });
+
+        await OpenAsync("notes");
+
+        Ui.Run(() => _page.Opened!.Folders.Select(folder => (folder.HeadingName, folder.Kind, folder.IsHeaded, string.Join(',', folder.Commands.Where(row => row.HasLine).Select(row => row.Name + "=" + row.Line)))).ToArray())
+            .ShouldBe([("Top folder", ".NET", true, "test=dotnet test"), ("web/", "Node", true, "test=npm test,e2e=npm run e2e")]);
+        Ui.Run(() => _page.Opened!.Folders[1].Commands[1].EditName).ShouldBe("Change your own test command for web/");
+        Ui.Run(() => _page.Opened!.FolderNotes).ShouldBe(ProjectSentences.TopFolderOnly);
+    }
+
+    [Fact]
+    public async Task A_line_is_saved_for_its_own_folder()
+    {
+        _settings.Put(With(Part("", ".NET"), Part("web", "Node")));
+        await OpenAsync("notes");
+        ProjectCommandItem lint = Ui.Run(() => _page.Opened!.Folders[1].Commands.Single(row => row.Name == "lint"));
+
+        await Ui.RunAsync(() =>
+        {
+            lint.EditCommand.Execute(null);
+            lint.Text = "npm run lint";
+            return lint.SaveCommand.ExecuteAsync(null);
+        });
+
+        _settings.Calls.ShouldContain("set web/lint notes");
+        Ui.Run(() => (lint.Line, _page.Opened!.Commands.Single(row => row.Name == "lint").HasLine)).ShouldBe(("npm run lint", false));
+    }
+
+    /// <summary>AC-24: only the user's press turns it.</summary>
+    [Fact]
+    public async Task The_switch_leaves_a_folder_out_and_takes_it_back()
+    {
+        _settings.Put(With(Part("", ".NET"), Part("web", "Node")));
+        await OpenAsync("notes");
+        ProjectFolderItem web = Ui.Run(() => _page.Opened!.Folders[1]);
+        Ui.Run(() => (web.HasSwitch, web.IsInCheck, web.SwitchName)).ShouldBe((true, true, "Check web/: on"));
+        _settings.Calls.ShouldAllBe(call => call.StartsWith("read "));
+
+        await Ui.RunAsync(() => web.ToggleCommand.ExecuteAsync(null));
+        Ui.Run(() => (web.IsLeftOut, web.SwitchName)).ShouldBe((true, "Check web/: off"));
+
+        await Ui.RunAsync(() => web.ToggleCommand.ExecuteAsync(null));
+        Ui.Run(() => web.IsInCheck).ShouldBeTrue();
+        _settings.Calls.TakeLast(2).ShouldBe(["leave out 'web' notes", "take 'web' notes"]);
+    }
+
+    [Fact]
+    public async Task A_top_folder_with_no_project_files_has_its_heading_and_no_switch()
+    {
+        _settings.Put(With(Part("web", "Node")));
+
+        await OpenAsync("notes");
+
+        Ui.Run(() => _page.Opened!.Folders.Select(folder => (folder.HeadingName, folder.IsHeaded, folder.HasSwitch)).ToArray()).ShouldBe([("Top folder", true, false), ("web/", true, true)]);
+    }
+
+    /// <summary>AC-11.</summary>
+    [Fact]
+    public async Task A_check_of_the_top_folders_own_says_that_it_is_the_only_one_and_what_is_not_known()
+    {
+        _settings.Put(With(Part("", ".NET"), Part("web", "Node"), Part("api", "Go")) with { Commands = [Row("check", "make all", ProjectCommandOrigin.User, ""), Row("check", "npm test", ProjectCommandOrigin.User, "web")] });
+
+        await OpenAsync("notes");
+
+        ProjectCommandItem Check(int folder) => _page.Opened!.Folders[folder].Commands.Single(row => row.Name == "check");
+        Ui.Run(() => (Check(0).IsOwnCheck, Check(0).OwnCheckNote, Check(1).HasOwnCheckNote)).ShouldBe((true, ProjectSentences.OwnCheck(3), false));
+        ProjectSentences.OwnCheck(3).ShouldContain("Saffron found 3 projects here, and can't tell which of them it covers.");
+    }
+
+    [Fact]
+    public void What_was_not_looked_at_is_said_with_its_count()
+    {
+        ProjectPartsNotes notes = new(PartsNotLookedFor.None, PastCap: 2, TooDeep: 1, Skipped: 3, NotText: 1, KeptFromBefore: true)
+        {
+            NotKnown = [new NotKnownCovered(["packages/api/"], 0, ""), new NotKnownCovered(["web/a/", "web/b/", "web/c/"], 4, "web/")],
+        };
+
+        ProjectSentences.FolderNotes(With(Part("", ".NET")) with { Notes = notes }).ShouldBe(
+        [
+            "Looking for projects took too long when the last thread started, so it took the ones found before.",
+            "2 more folders have project files. Saffron takes no more than it lists here, so they have no commands.",
+            "1 folder with project files is too far down, and left out.",
+            "3 folders with project files are in folders Saffron skips, such as examples and vendor.",
+            "1 file name isn't valid text, and left out.",
+            "Not known to be covered: packages/api/, a member of the top folder's workspace.",
+            "Not known to be covered: web/a/, web/b/, web/c/ and 4 more, members of web/'s workspace.",
+        ]);
+        ProjectSentences.FolderNotes(With(Part("", ".NET") with { IsLeftOut = true }, Part("web", "Node") with { IsLeftOut = true })).ShouldBe([ProjectSentences.NoneLeft]);
+    }
+
+    private static ProjectPartRow Part(string folder, string kind) => new(folder, folder.Length == 0 ? "" : folder + "/", kind, IsLeftOut: false);
+
+    private static ProjectCommandRow Row(string name, string line, ProjectCommandOrigin origin, string folder) => new(name, line, origin, IsAccepted: true) { Folder = folder };
+
+    private static ProjectSettings With(params ProjectPartRow[] parts) => new("notes", [], WorkspaceKind.Worktree, FileProblem: null, HasAcceptance: false) { Parts = parts };
+
     private static ProjectRow Project(string id, int threads, ProjectAvailability availability = ProjectAvailability.Available) => new(
         id, id, [.. Enumerable.Range(0, threads).Select(index => new ThreadRow(new ThreadId($"{id}-{index}"), "A thread", ThreadState.Done, ThreadStateReason.None))],
         availability, "~/" + id, CanRemove: threads == 0);

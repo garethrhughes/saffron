@@ -120,60 +120,86 @@
                                                                             <Label Text="{x:Static s:ProjectSentences.Commands}" Style="{StaticResource Text.BodyMedium}" TextColor="{DynamicResource Color.TitleInk}" />
                                                                             <Label Text="{x:Static s:ProjectSentences.CommandsIntro}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
                                                                             <Label Text="{Binding FileProblem}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Danger}" IsVisible="{Binding HasFileProblem}" />
+                                                                            <Label Text="{Binding FolderNotes}" Style="{StaticResource Text.CaptionWrap}" TextType="Text" StyleClass="no-hyphens" TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding HasFolderNotes}" />
                                                                         </VerticalStackLayout>
                                                                         <Button Grid.Column="1" Text="{x:Static s:ProjectSentences.DetectAgain}" d:DesignId.Id="button:Detect again" Command="{Binding DetectAgainCommand}"
                                                                                 VerticalOptions="Center" Style="{StaticResource Control.SmallTextButton}"
                                                                                 c:ControlClasses.Class="{x:Static c:ControlClasses.TextTinyRaised}" SemanticProperties.Description="{x:Static s:ProjectSentences.DetectAgain}" />
                                                                     </Grid>
-                                                                    <VerticalStackLayout Spacing="0" BindableLayout.ItemsSource="{Binding Commands}">
+                                                                    <!-- A heading for each folder with project files, when there is more than one (RunAnswers, DQ-552). -->
+                                                                    <VerticalStackLayout Spacing="0" BindableLayout.ItemsSource="{Binding Folders}">
                                                                         <BindableLayout.ItemTemplate>
-                                                                            <DataTemplate x:DataType="s:ProjectCommandItem">
+                                                                            <DataTemplate x:DataType="s:ProjectFolderItem">
                                                                                 <VerticalStackLayout Spacing="0">
-                                                                                    <BoxView HeightRequest="{x:Static d:Metrics+ProjectsPage.Rule}" Color="{DynamicResource Color.BorderLight}" />
-                                                                                    <Grid Padding="{x:Static d:Metrics+ProjectsPage.CommandPadding}" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+ProjectsPage.RowGap}"
-                                                                                          IsVisible="{Binding ShowsLine}">
-                                                                                        <Label Text="{Binding Name}" WidthRequest="{x:Static d:Metrics+ProjectsPage.NameWidth}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap"
-                                                                                               TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
-                                                                                        <VerticalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+ProjectsPage.LineGap}" VerticalOptions="Center">
-                                                                                            <Label Text="{Binding Line}" IsVisible="{Binding HasLine}" Style="{StaticResource Text.Mono12Wrap}"
-                                                                                                   LineBreakMode="CharacterWrap" TextType="Text" StyleClass="no-hyphens" TextColor="{DynamicResource Color.TextPrimary}" />
-                                                                                            <HorizontalStackLayout>
-                                                                                                <Label Text="{Binding SourceText}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" />
-                                                                                                <Label Text="{x:Static s:ProjectSentences.NotAcceptedYet}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.Warn}" IsVisible="{Binding WaitsForAcceptance}" />
-                                                                                            </HorizontalStackLayout>
-                                                                                            <Label Text="{x:Static s:ProjectSentences.CheckIsSeparate}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding ShowsCheckNote}" />
-                                                                                        </VerticalStackLayout>
-                                                                                        <!-- A row without Clear keeps no gap for it. -->
-                                                                                            <HorizontalStackLayout Grid.Column="2" Spacing="{x:Static d:Metrics+ProjectsPage.RowGap}" VerticalOptions="Center">
-                                                                                                <Button Text="{Binding EditText}" d:DesignId.Id="{Binding EditName, StringFormat='button:{0}'}" Command="{Binding EditCommand}"
-                                                        VerticalOptions="Center" Style="{StaticResource Control.SmallTextButton}"
-                                                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextTinyGhost}" SemanticProperties.Description="{Binding EditName}" />
-                                                                                        <Button Text="{x:Static s:ProjectSentences.Clear}" d:DesignId.Id="{Binding ClearName, StringFormat='button:{0}'}" Command="{Binding ClearCommand}" IsVisible="{Binding ShowsClear}"
-                                                        VerticalOptions="Center" Style="{StaticResource Control.SmallTextButton}"
-                                                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextTinyGhost}" SemanticProperties.Description="{Binding ClearName}" />
-                                                                                            </HorizontalStackLayout>
-                                                                                        </Grid>
-                                                                                    <Grid Padding="{x:Static d:Metrics+ProjectsPage.CommandPadding}" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="{x:Static d:Metrics+ProjectsPage.RowGap}"
-                                                                                          IsVisible="{Binding IsEditing}">
-                                                                                        <Label Text="{Binding Name}" WidthRequest="{x:Static d:Metrics+ProjectsPage.NameWidth}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap"
-                                                                                               TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
-                                                                                        <VerticalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+ProjectsPage.EditorGap}" VerticalOptions="Center">
-                                                                                            <!-- The height is on a layout: the backend's entry reports its natural size whatever is asked of it. -->
-                                                                                            <Grid HeightRequest="{x:Static d:Metrics+ProjectsPage.FieldHeight}" d:DesignId.Id="{Binding FieldName, StringFormat='input:{0}'}">
-                                                                                                <Entry Text="{Binding Text, Mode=TwoWay}" ReturnCommand="{Binding SaveCommand}" Style="{StaticResource Control.Field}"
-                                                                                                       TextColor="{DynamicResource Color.TitleInk}" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
-                                                                                                       c:ControlClasses.Class="{x:Static c:ControlClasses.RuleField}" SemanticProperties.Description="{Binding FieldName}" />
-                                                                                            </Grid>
-                                                                                            <Label Text="{x:Static s:ProjectSentences.OwnLine}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
-                                                                                            <Label Text="{Binding Problem}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Danger}" IsVisible="{Binding HasProblem}" />
-                                                                                        </VerticalStackLayout>
-                                                                                        <Button Grid.Column="2" Text="{x:Static s:ProjectSentences.Cancel}" d:DesignId.Id="{Binding CancelName, StringFormat='button:{0}'}" Command="{Binding CancelCommand}"
-                                                        VerticalOptions="Center" Style="{StaticResource Control.SmallTextButton}"
-                                                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextTinyGhost}" SemanticProperties.Description="{Binding CancelName}" />
-                                                                                        <Button Grid.Column="3" Text="{x:Static s:ProjectSentences.Save}" d:DesignId.Id="{Binding SaveName, StringFormat='button:{0}'}" Command="{Binding SaveCommand}"
-                                                        VerticalOptions="Center" Style="{StaticResource Control.SmallTextButton}"
-                                                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextTinyFilled}" SemanticProperties.Description="{Binding SaveName}" />
+                                                                                    <Grid Padding="{x:Static d:Metrics+ProjectsPage.FolderPadding}" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{x:Static d:Metrics+ProjectsPage.FolderGap}" IsVisible="{Binding IsHeaded}"
+                                                                                          d:DesignId.Id="{Binding HeadingName, StringFormat='div:folder {0}'}">
+                                                                                        <FlexLayout Wrap="NoWrap" AlignItems="Center" SemanticProperties.HeadingLevel="Level3">
+                                                                                            <Label Text="{x:Static s:ProjectSentences.TopFolder}" Style="{StaticResource Text.BodyMedium}" TextColor="{DynamicResource Color.TitleInk}" IsVisible="{Binding IsTop}" FlexLayout.Shrink="0" />
+                                                                                            <Label Text="{Binding Shown}" Style="{StaticResource Text.CommandBox}" LineBreakMode="CharacterWrap" TextType="Text" StyleClass="no-hyphens"
+                                                                                                   TextColor="{DynamicResource Color.TitleInk}" IsVisible="{Binding IsBelow}" FlexLayout.Shrink="1" />
+                                                                                            <Label Text="{Binding Kind}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" Padding="{x:Static d:Metrics+ProjectsPage.KindPadding}" FlexLayout.Shrink="0" />
+                                                                                        </FlexLayout>
+                                                                                        <Label Grid.Column="1" Text="{x:Static s:ProjectSentences.LeftOut}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding IsLeftOut}" VerticalOptions="Center" />
+                                                                                        <c:ContentButton Grid.Column="2" Variant="Switch" d:DesignId.Id="{Binding HeadingName, StringFormat='button:check {0}'}" VerticalOptions="Center" IsVisible="{Binding HasSwitch}"
+                                                                                                         Command="{Binding ToggleCommand}" SemanticProperties.Description="{Binding SwitchName}">
+                                                                                            <m:SwitchFace IsOn="{Binding IsInCheck}" />
+                                                                                        </c:ContentButton>
                                                                                     </Grid>
+                                                                                    <VerticalStackLayout Spacing="0" BindableLayout.ItemsSource="{Binding Commands}">
+                                                                                        <BindableLayout.ItemTemplate>
+                                                                                            <DataTemplate x:DataType="s:ProjectCommandItem">
+                                                                                                <VerticalStackLayout Spacing="0">
+                                                                                                    <BoxView HeightRequest="{x:Static d:Metrics+ProjectsPage.Rule}" Color="{DynamicResource Color.BorderLight}" />
+                                                                                                    <Grid Padding="{x:Static d:Metrics+ProjectsPage.CommandPadding}" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+ProjectsPage.RowGap}"
+                                                                                                          IsVisible="{Binding ShowsLine}">
+                                                                                                        <Label Text="{Binding Name}" WidthRequest="{x:Static d:Metrics+ProjectsPage.NameWidth}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap"
+                                                                                                               TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                                                                                                        <VerticalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+ProjectsPage.LineGap}" VerticalOptions="Center">
+                                                                                                            <Label Text="{Binding Line}" IsVisible="{Binding HasLine}" Style="{StaticResource Text.Mono12Wrap}"
+                                                                                                                   LineBreakMode="CharacterWrap" TextType="Text" StyleClass="no-hyphens" TextColor="{DynamicResource Color.TextPrimary}" />
+                                                                                                            <HorizontalStackLayout>
+                                                                                                                <Label Text="{Binding SourceText}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" />
+                                                                                                                <Label Text="{x:Static s:ProjectSentences.NotAcceptedYet}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.Warn}" IsVisible="{Binding WaitsForAcceptance}" />
+                                                                                                            </HorizontalStackLayout>
+                                                                                                            <Label Text="{x:Static s:ProjectSentences.CheckIsSeparate}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding ShowsCheckNote}" />
+                                                                                                            <Label Text="{Binding OwnCheckNote}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding IsOwnCheck}" />
+                                                                                                        </VerticalStackLayout>
+                                                                                                        <!-- A row without Clear keeps no gap for it. -->
+                                                                                                            <HorizontalStackLayout Grid.Column="2" Spacing="{x:Static d:Metrics+ProjectsPage.RowGap}" VerticalOptions="Center">
+                                                                                                                <Button Text="{Binding EditText}" d:DesignId.Id="{Binding EditName, StringFormat='button:{0}'}" Command="{Binding EditCommand}"
+                                                                        VerticalOptions="Center" Style="{StaticResource Control.SmallTextButton}"
+                                                                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextTinyGhost}" SemanticProperties.Description="{Binding EditName}" />
+                                                                                                        <Button Text="{x:Static s:ProjectSentences.Clear}" d:DesignId.Id="{Binding ClearName, StringFormat='button:{0}'}" Command="{Binding ClearCommand}" IsVisible="{Binding ShowsClear}"
+                                                                        VerticalOptions="Center" Style="{StaticResource Control.SmallTextButton}"
+                                                                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextTinyGhost}" SemanticProperties.Description="{Binding ClearName}" />
+                                                                                                            </HorizontalStackLayout>
+                                                                                                        </Grid>
+                                                                                                    <Grid Padding="{x:Static d:Metrics+ProjectsPage.CommandPadding}" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="{x:Static d:Metrics+ProjectsPage.RowGap}"
+                                                                                                          IsVisible="{Binding IsEditing}">
+                                                                                                        <Label Text="{Binding Name}" WidthRequest="{x:Static d:Metrics+ProjectsPage.NameWidth}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap"
+                                                                                                               TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                                                                                                        <VerticalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+ProjectsPage.EditorGap}" VerticalOptions="Center">
+                                                                                                            <!-- The height is on a layout: the backend's entry reports its natural size whatever is asked of it. -->
+                                                                                                            <Grid HeightRequest="{x:Static d:Metrics+ProjectsPage.FieldHeight}" d:DesignId.Id="{Binding FieldName, StringFormat='input:{0}'}">
+                                                                                                                <Entry Text="{Binding Text, Mode=TwoWay}" ReturnCommand="{Binding SaveCommand}" Style="{StaticResource Control.Field}"
+                                                                                                                       TextColor="{DynamicResource Color.TitleInk}" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
+                                                                                                                       c:ControlClasses.Class="{x:Static c:ControlClasses.RuleField}" SemanticProperties.Description="{Binding FieldName}" />
+                                                                                                            </Grid>
+                                                                                                            <Label Text="{x:Static s:ProjectSentences.OwnLine}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
+                                                                                                            <Label Text="{Binding OwnCheckNote}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding HasOwnCheckNote}" />
+                                                                                                            <Label Text="{Binding Problem}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Danger}" IsVisible="{Binding HasProblem}" />
+                                                                                                        </VerticalStackLayout>
+                                                                                                        <Button Grid.Column="2" Text="{x:Static s:ProjectSentences.Cancel}" d:DesignId.Id="{Binding CancelName, StringFormat='button:{0}'}" Command="{Binding CancelCommand}"
+                                                                        VerticalOptions="Center" Style="{StaticResource Control.SmallTextButton}"
+                                                                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextTinyGhost}" SemanticProperties.Description="{Binding CancelName}" />
+                                                                                                        <Button Grid.Column="3" Text="{x:Static s:ProjectSentences.Save}" d:DesignId.Id="{Binding SaveName, StringFormat='button:{0}'}" Command="{Binding SaveCommand}"
+                                                                        VerticalOptions="Center" Style="{StaticResource Control.SmallTextButton}"
+                                                                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextTinyFilled}" SemanticProperties.Description="{Binding SaveName}" />
+                                                                                                    </Grid>
+                                                                                                </VerticalStackLayout>
+                                                                                            </DataTemplate>
+                                                                                        </BindableLayout.ItemTemplate>
+                                                                                    </VerticalStackLayout>
                                                                                 </VerticalStackLayout>
                                                                             </DataTemplate>
                                                                         </BindableLayout.ItemTemplate>

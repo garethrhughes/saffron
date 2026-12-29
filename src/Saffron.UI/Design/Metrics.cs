@@ -267,6 +267,11 @@ public static class Metrics
         public static readonly Thickness OpenedPadding = new(46, 12, 16, 6);
         public static readonly Thickness CommandPadding = new(0, 8);
         public static readonly Thickness CommandsHeadPadding = new(0, OpenedGap, 0, CommandsHeadGap);
+
+        /// <summary>A folder's heading over its commands (RunAnswers, DQ-552): 16 under what is over it, whose own padding is 8, and 10 over its first command's line.</summary>
+        public static readonly Thickness FolderPadding = new(0, 8, 0, 10);
+        public const double FolderGap = 8;
+        public static readonly Thickness KindPadding = new(FolderGap, 0, 0, 0);
         public static readonly Thickness SmallButtonPadding = new(9, 0);
         public static readonly Thickness OpenFolderPadding = new(12, 0);
     }

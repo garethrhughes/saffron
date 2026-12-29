@@ -1,4 +1,5 @@
 using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
 using Saffron.UI.Controls;
 using Saffron.UI.Threads;
 
@@ -34,6 +35,20 @@ public static class ProjectSentences
     public const string OwnLine = "One line, used in place of any other of this name from the next thread on. Agents are told it, and you can allow it for a thread.";
     public const string CheckIsSeparate = "Joined from the stages Saffron detected. Your own commands above aren't in it.";
 
+    /// <summary>The repository's own folder, over its commands (DQ-552).</summary>
+    public const string TopFolder = "Top folder";
+
+    /// <summary>Beside a folder whose switch is off (feature 0051, AC-24; not drawn by the designer yet).</summary>
+    public const string LeftOut = "Left out of the check";
+
+    /// <summary>
+    /// Under a project's commands while it has more than one folder with project files. Until the check runs each of them (feature 0051, piece 2, which takes this away), it is
+    /// what is true.
+    /// </summary>
+    public const string TopFolderOnly = "For now, a workflow's check runs the top folder's only. Agents are told the commands of every folder.";
+
+    public const string NoneLeft = "Every folder is left out, so this project has no check.";
+
     /// <summary>Not drawn by the designer yet: the acceptance of a file's or an agent's commands taken back (ADR 0074; R-085).</summary>
     public const string Accepted = "You accepted commands from this project's file or an agent. Withdraw takes back both, and the next thread asks again. Threads that have begun keep theirs.";
     public const string Withdraw = "Withdraw acceptance";
@@ -45,6 +60,68 @@ public static class ProjectSentences
     public const string CouldNotRead = "Couldn't read this project's settings.";
 
     public static string Threads(int count) => count == 1 ? " · 1 thread" : $" · {count} threads";
+
+    /// <summary>A screen reader's name for a folder's switch: what it does, and how it stands.</summary>
+    public static string LeaveOutName(string folder, bool isLeftOut) => $"Check {folder}: {(isLeftOut ? "off" : "on")}";
+
+    /// <summary>Feature 0051, AC-11.</summary>
+    public static string OwnCheck(int folders) =>
+        $"A check of your own here, or one in this project's file, is this project's own check: the only one that runs. Saffron found {Counted(folders, "project", "projects")} here, and can't tell which of them it covers.";
+
+    /// <summary>What Saffron didn't take when it looked for the project's folders (feature 0051, AC-2 to AC-5), a sentence each. The words are not the designer's yet.</summary>
+    public static IEnumerable<string> FolderNotes(ProjectSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ProjectPartsNotes notes = settings.Notes;
+        if (settings.Parts.Any(part => part.Folder.Length > 0))
+        {
+            yield return settings.Parts.All(part => part.IsLeftOut) ? NoneLeft : TopFolderOnly;
+        }
+
+        if (notes.NotLookedFor != PartsNotLookedFor.None)
+        {
+            yield return notes.NotLookedFor switch
+            {
+                PartsNotLookedFor.TooManyFiles => "This repository has more files than Saffron lists, so it looked for projects in the top folder only.",
+                PartsNotLookedFor.TookTooLong => "Listing this repository's files took too long, so Saffron looked for projects in the top folder only.",
+                _ => "Saffron couldn't list this repository's files, so it looked for projects in the top folder only.",
+            };
+        }
+
+        if (notes.KeptFromBefore)
+        {
+            yield return "Looking for projects took too long when the last thread started, so it took the ones found before.";
+        }
+
+        if (notes.PastCap > 0)
+        {
+            yield return $"{Counted(notes.PastCap, "more folder has", "more folders have")} project files. Saffron takes no more than it lists here, so {(notes.PastCap == 1 ? "it has" : "they have")} no commands.";
+        }
+
+        if (notes.TooDeep > 0)
+        {
+            yield return $"{Counted(notes.TooDeep, "folder", "folders")} with project files {(notes.TooDeep == 1 ? "is" : "are")} too far down, and left out.";
+        }
+
+        if (notes.Skipped > 0)
+        {
+            yield return $"{Counted(notes.Skipped, "folder", "folders")} with project files {(notes.Skipped == 1 ? "is" : "are")} in folders Saffron skips, such as examples and vendor.";
+        }
+
+        if (notes.NotText > 0)
+        {
+            yield return $"{Counted(notes.NotText, "file name isn't", "file names aren't")} valid text, and left out.";
+        }
+
+        foreach (NotKnownCovered part in notes.NotKnown)
+        {
+            string names = string.Join(", ", part.Folders) + (part.More > 0 ? $" and {part.More} more" : string.Empty);
+            string members = part.Folders.Count + part.More == 1 ? "a member" : "members";
+            yield return $"Not known to be covered: {names}, {members} of {(part.Of.Length == 0 ? "the top folder" : part.Of)}'s workspace.";
+        }
+    }
+
+    private static string Counted(int count, string one, string many) => $"{count} {(count == 1 ? one : many)}";
 
     public static string Source(ProjectCommandOrigin origin) => RunSentences.CommandSource(origin);
 

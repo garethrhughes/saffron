@@ -51,11 +51,16 @@ public sealed class FakeProjectSettings : IProjectSettings
 
     public Task<ProjectSettings?> ReadAsync(string projectId, CancellationToken cancellationToken) => AnswerAsync("read", projectId, settings => settings);
 
-    public Task<ProjectSettings?> SetCommandAsync(string projectId, string name, string line, CancellationToken cancellationToken) =>
-        AnswerAsync($"set {name}", projectId, settings => With(settings, name, new ProjectCommandRow(name, line.Trim(), ProjectCommandOrigin.User, IsAccepted: true)));
+    public Task<ProjectSettings?> SetCommandAsync(string projectId, string folder, string name, string line, CancellationToken cancellationToken) =>
+        AnswerAsync($"set {In(folder)}{name}", projectId, settings => With(settings, folder, name, new ProjectCommandRow(name, line.Trim(), ProjectCommandOrigin.User, IsAccepted: true) { Folder = folder }));
 
-    public Task<ProjectSettings?> ClearCommandAsync(string projectId, string name, CancellationToken cancellationToken) =>
-        AnswerAsync($"clear {name}", projectId, settings => With(settings, name, row: null));
+    public Task<ProjectSettings?> ClearCommandAsync(string projectId, string folder, string name, CancellationToken cancellationToken) =>
+        AnswerAsync($"clear {In(folder)}{name}", projectId, settings => With(settings, folder, name, row: null));
+
+    public Task<ProjectSettings?> SetPartLeftOutAsync(string projectId, string folder, bool leftOut, CancellationToken cancellationToken) =>
+        AnswerAsync($"{(leftOut ? "leave out" : "take")} '{folder}'", projectId, settings => settings with { Parts = [.. settings.Parts.Select(part => part.Folder == folder ? part with { IsLeftOut = leftOut } : part)] });
+
+    private static string In(string folder) => folder.Length == 0 ? string.Empty : folder + "/";
 
     public Task<ProjectSettings?> DetectAgainAsync(string projectId, CancellationToken cancellationToken) => AnswerAsync("detect", projectId, settings => settings);
 
@@ -68,9 +73,9 @@ public sealed class FakeProjectSettings : IProjectSettings
     public Task<ProjectSettings?> SetNewThreadsInAsync(string projectId, WorkspaceKind kind, CancellationToken cancellationToken) =>
         AnswerAsync($"place {kind}", projectId, settings => settings with { NewThreadsIn = kind });
 
-    private static ProjectSettings With(ProjectSettings settings, string name, ProjectCommandRow? row)
+    private static ProjectSettings With(ProjectSettings settings, string folder, string name, ProjectCommandRow? row)
     {
-        List<ProjectCommandRow> rows = [.. settings.Commands.Where(command => command.Name != name)];
+        List<ProjectCommandRow> rows = [.. settings.Commands.Where(command => command.Name != name || command.Folder != folder)];
         if (row is not null)
         {
             rows.Add(row);
