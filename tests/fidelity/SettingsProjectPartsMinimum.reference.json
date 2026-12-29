@@ -1,0 +1,499 @@
+{
+  "frame": "Settings, Projects with a project of three folders at 960 by 640 (no frame)",
+  "title": "Settings, Projects with a project of three folders at 960 by 640, written from the build of feature 0051.",
+  "viewport": {
+    "w": 960,
+    "h": 640
+  },
+  "units": "CSS px at 1x, origin top left",
+  "elements": [
+    {
+      "tag": "header",
+      "label": "top-bar",
+      "x": 0,
+      "y": 0,
+      "w": 960,
+      "h": 44
+    },
+    {
+      "tag": "button",
+      "label": "Toggle side panel",
+      "x": 12,
+      "y": 8,
+      "w": 28,
+      "h": 28
+    },
+    {
+      "tag": "svg",
+      "label": "Saffron mark",
+      "x": 52,
+      "y": 12.5,
+      "w": 19,
+      "h": 19
+    },
+    {
+      "tag": "text",
+      "label": "Saffron",
+      "x": 79,
+      "y": 12.575,
+      "w": 47,
+      "h": 18
+    },
+    {
+      "tag": "button",
+      "label": "Search threads, agents and commands",
+      "x": 215.5,
+      "y": 8,
+      "w": 440,
+      "h": 28
+    },
+    {
+      "tag": "span",
+      "label": "fixture-banner",
+      "x": 396,
+      "y": 10.025,
+      "w": 337,
+      "h": 23
+    },
+    {
+      "tag": "span",
+      "label": "status-pill",
+      "x": 745,
+      "y": 9.3,
+      "w": 97,
+      "h": 25
+    },
+    {
+      "tag": "div",
+      "label": "Window controls",
+      "x": 860,
+      "y": 10,
+      "w": 88,
+      "h": 24
+    },
+    {
+      "tag": "button",
+      "label": "Minimise",
+      "x": 860,
+      "y": 10,
+      "w": 24,
+      "h": 24
+    },
+    {
+      "tag": "button",
+      "label": "Maximise",
+      "x": 892,
+      "y": 10,
+      "w": 24,
+      "h": 24
+    },
+    {
+      "tag": "button",
+      "label": "Close",
+      "x": 924,
+      "y": 10,
+      "w": 24,
+      "h": 24
+    },
+    {
+      "tag": "nav",
+      "label": "Destinations",
+      "x": 0,
+      "y": 44,
+      "w": 56,
+      "h": 596
+    },
+    {
+      "tag": "button",
+      "label": "New thread",
+      "x": 9,
+      "y": 56,
+      "w": 38,
+      "h": 38
+    },
+    {
+      "tag": "button",
+      "label": "Workspace",
+      "x": 9,
+      "y": 106,
+      "w": 38,
+      "h": 38
+    },
+    {
+      "tag": "button",
+      "label": "Workflows",
+      "x": 9,
+      "y": 148,
+      "w": 38,
+      "h": 38
+    },
+    {
+      "tag": "button",
+      "label": "Agents and skills",
+      "x": 9,
+      "y": 190,
+      "w": 38,
+      "h": 38
+    },
+    {
+      "tag": "button",
+      "label": "Run history",
+      "x": 9,
+      "y": 232,
+      "w": 38,
+      "h": 38
+    },
+    {
+      "tag": "button",
+      "label": "Settings",
+      "x": 9,
+      "y": 590,
+      "w": 38,
+      "h": 38
+    },
+    {
+      "tag": "aside",
+      "label": "Settings sections",
+      "x": 56,
+      "y": 44,
+      "w": 248,
+      "h": 596
+    },
+    {
+      "tag": "header",
+      "label": "projects",
+      "x": 304,
+      "y": 44,
+      "w": 656,
+      "h": 82
+    },
+    {
+      "tag": "h1",
+      "label": "Projects",
+      "x": 328,
+      "y": 62,
+      "w": 608,
+      "h": 27
+    },
+    {
+      "tag": "section",
+      "label": "Projects",
+      "x": 328,
+      "y": 151,
+      "w": 608,
+      "h": 1508
+    },
+    {
+      "tag": "h2",
+      "label": "Projects",
+      "x": 328,
+      "y": 151,
+      "w": 608,
+      "h": 15
+    },
+    {
+      "tag": "button",
+      "label": "Open old-site",
+      "x": 345,
+      "y": 201.125,
+      "w": 12,
+      "h": 12
+    },
+    {
+      "tag": "button",
+      "label": "New threads in old-site: New worktree",
+      "x": 719,
+      "y": 193.375,
+      "w": 115,
+      "h": 27
+    },
+    {
+      "tag": "button",
+      "label": "Remove old-site from Saffron",
+      "x": 846,
+      "y": 194.375,
+      "w": 73,
+      "h": 25
+    },
+    {
+      "tag": "button",
+      "label": "Close saffron",
+      "x": 345,
+      "y": 264.125,
+      "w": 12,
+      "h": 12
+    },
+    {
+      "tag": "button",
+      "label": "New threads in saffron: New worktree",
+      "x": 719,
+      "y": 256.375,
+      "w": 115,
+      "h": 27
+    },
+    {
+      "tag": "button",
+      "label": "Remove saffron from Saffron",
+      "x": 846,
+      "y": 257.375,
+      "w": 73,
+      "h": 25
+    },
+    {
+      "tag": "button",
+      "label": "Change the review rule of saffron",
+      "x": 855,
+      "y": 318.925,
+      "w": 64,
+      "h": 28
+    },
+    {
+      "tag": "button",
+      "label": "Detect again",
+      "x": 827,
+      "y": 421.925,
+      "w": 92,
+      "h": 28
+    },
+    {
+      "tag": "div",
+      "label": "folder Top folder",
+      "x": 375,
+      "y": 507,
+      "w": 544,
+      "h": 38
+    },
+    {
+      "tag": "button",
+      "label": "check Top folder",
+      "x": 883,
+      "y": 515,
+      "w": 36,
+      "h": 20
+    },
+    {
+      "tag": "button",
+      "label": "Set your own build command",
+      "x": 879,
+      "y": 554,
+      "w": 40,
+      "h": 28
+    },
+    {
+      "tag": "button",
+      "label": "Use my own test command",
+      "x": 831,
+      "y": 603.2,
+      "w": 88,
+      "h": 28
+    },
+    {
+      "tag": "input",
+      "label": "Your own lint command",
+      "x": 439,
+      "y": 652,
+      "w": 348,
+      "h": 30
+    },
+    {
+      "tag": "button",
+      "label": "Cancel your own lint command",
+      "x": 799,
+      "y": 672.5,
+      "w": 60,
+      "h": 28
+    },
+    {
+      "tag": "button",
+      "label": "Save your own lint command",
+      "x": 871,
+      "y": 672.5,
+      "w": 48,
+      "h": 28
+    },
+    {
+      "tag": "button",
+      "label": "Set your own install command",
+      "x": 879,
+      "y": 738.4,
+      "w": 40,
+      "h": 28
+    },
+    {
+      "tag": "button",
+      "label": "Change your own check command",
+      "x": 792,
+      "y": 814.6,
+      "w": 64,
+      "h": 28
+    },
+    {
+      "tag": "button",
+      "label": "Clear your own check command",
+      "x": 868,
+      "y": 814.6,
+      "w": 51,
+      "h": 28
+    },
+    {
+      "tag": "div",
+      "label": "folder web/",
+      "x": 375,
+      "y": 881.8,
+      "w": 544,
+      "h": 38
+    },
+    {
+      "tag": "button",
+      "label": "check web/",
+      "x": 883,
+      "y": 889.8,
+      "w": 36,
+      "h": 20
+    },
+    {
+      "tag": "button",
+      "label": "Set your own build command for web/",
+      "x": 879,
+      "y": 928.8,
+      "w": 40,
+      "h": 28
+    },
+    {
+      "tag": "button",
+      "label": "Change your own test command for web/",
+      "x": 792,
+      "y": 978,
+      "w": 64,
+      "h": 28
+    },
+    {
+      "tag": "button",
+      "label": "Clear your own test command for web/",
+      "x": 868,
+      "y": 978,
+      "w": 51,
+      "h": 28
+    },
+    {
+      "tag": "button",
+      "label": "Set your own lint command for web/",
+      "x": 879,
+      "y": 1027.2,
+      "w": 40,
+      "h": 28
+    },
+    {
+      "tag": "button",
+      "label": "Set your own install command for web/",
+      "x": 879,
+      "y": 1072.2,
+      "w": 40,
+      "h": 28
+    },
+    {
+      "tag": "button",
+      "label": "Use my own check command for web/",
+      "x": 831,
+      "y": 1139.4,
+      "w": 88,
+      "h": 28
+    },
+    {
+      "tag": "div",
+      "label": "folder services/a-folder-whose-name-is-long\\u{202E}/",
+      "x": 375,
+      "y": 1197.6,
+      "w": 544,
+      "h": 62
+    },
+    {
+      "tag": "button",
+      "label": "check services/a-folder-whose-name-is-long\\u{202E}/",
+      "x": 883,
+      "y": 1217.8,
+      "w": 36,
+      "h": 20
+    },
+    {
+      "tag": "button",
+      "label": "Set your own build command for services/a-folder-whose-name-is-long\\u{202E}/",
+      "x": 879,
+      "y": 1269,
+      "w": 40,
+      "h": 28
+    },
+    {
+      "tag": "button",
+      "label": "Set your own test command for services/a-folder-whose-name-is-long\\u{202E}/",
+      "x": 879,
+      "y": 1314,
+      "w": 40,
+      "h": 28
+    },
+    {
+      "tag": "button",
+      "label": "Set your own lint command for services/a-folder-whose-name-is-long\\u{202E}/",
+      "x": 879,
+      "y": 1359,
+      "w": 40,
+      "h": 28
+    },
+    {
+      "tag": "button",
+      "label": "Set your own install command for services/a-folder-whose-name-is-long\\u{202E}/",
+      "x": 879,
+      "y": 1404,
+      "w": 40,
+      "h": 28
+    },
+    {
+      "tag": "button",
+      "label": "Use my own check command for services/a-folder-whose-name-is-long\\u{202E}/",
+      "x": 831,
+      "y": 1453.2,
+      "w": 88,
+      "h": 28
+    },
+    {
+      "tag": "button",
+      "label": "Withdraw acceptance",
+      "x": 776,
+      "y": 1514.75,
+      "w": 143,
+      "h": 28
+    },
+    {
+      "tag": "button",
+      "label": "Open squirrel-notes",
+      "x": 345,
+      "y": 1595.725,
+      "w": 12,
+      "h": 12
+    },
+    {
+      "tag": "button",
+      "label": "New threads in squirrel-notes: New worktree",
+      "x": 719,
+      "y": 1587.975,
+      "w": 115,
+      "h": 27
+    },
+    {
+      "tag": "button",
+      "label": "Remove squirrel-notes from Saffron",
+      "x": 846,
+      "y": 1588.975,
+      "w": 73,
+      "h": 25
+    },
+    {
+      "tag": "button",
+      "label": "Open folder…",
+      "x": 328,
+      "y": 1681.8,
+      "w": 125,
+      "h": 31
+    }
+  ]
+}
