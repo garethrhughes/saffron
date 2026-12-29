@@ -687,6 +687,8 @@ public sealed class SettingsAndSessionTests
     public async Task A_thread_drafts_its_commit_message_only_while_the_workspace_is_on_screen()
     {
         using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        // Kept from answering, or it could be drafted before the look at it.
+        harness.World.CommitDrafts.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
         await session.StartAsync(TestContext.Current.CancellationToken);
         await harness.Ui.Until(() => shell.Workspace?.Current is ThreadViewModel { Commit.HasArrived: true });
