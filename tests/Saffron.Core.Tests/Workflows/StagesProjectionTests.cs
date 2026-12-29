@@ -704,6 +704,79 @@ public sealed class StagesProjectionTests
         StageDetails.Build(branch.Events, Parse(BuildWithReview), "e1")!.Next!.Sentence.ShouldBe("Took this branch: infosec.");
     }
 
+    /// <summary>Feature 0050, AC-7: neither is the tick, and neither is the cross of a review against the work.</summary>
+    [Theory]
+    [InlineData("blocked", "blocked")]
+    [InlineData("failed", "says it failed")]
+    public void A_step_that_says_it_is_blocked_or_failed_is_warned_of_in_stages_and_in_the_strip(string verdict, string word)
+    {
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "reviewer", [new(1, Round: 1), new(1)], begins: true, round: 1);
+        log.End("e1", "reviewer", $$"""{"verdict":"{{verdict}}"}""", ReviewerTypes);
+
+        StagesView view = StagesProjection.Build(log.Events, Parse(BuildWithReview));
+
+        StageRow row = view.Sections.Single().Rows.Single();
+        StripPill pill = view.Pills.Single(each => each.Step == "reviewer");
+        (row.Mark, row.RightLabel, pill.Mark, pill.Word).ShouldBe((StageMark.Warned, word, StageMark.Warned, word));
+    }
+
+    /// <summary>DQ-542 is of one loop: another loop's rounds are counted from 1 again, and say nothing of what ran before it.</summary>
+    [Fact]
+    public void A_later_round_of_another_loop_leaves_a_steps_mark_as_it_is()
+    {
+        const string TwoLoops = """
+            name: Two loops
+            steps:
+              - loop:
+                  until: reviewer.verdict == "approved"
+                  steps:
+                    - agent: reviewer
+              - loop:
+                  until: tester.verdict == "approved"
+                  steps:
+                    - agent: tester
+            """;
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "reviewer", [new(0, Round: 1), new(0)], begins: true, round: 1);
+        log.End("e1", "reviewer", Approved, ReviewerTypes);
+        log.Handoff("e1", "reviewer", "tester");
+        log.Step("e2", "tester", [new(1, Round: 1), new(0)], begins: true, round: 1);
+        log.End("e2", "tester", Changes, ReviewerTypes);
+        log.Handoff("e2", "tester", "tester");
+        log.Step("e3", "tester", [new(1, Round: 2), new(0)], begins: true, round: 2);
+
+        StripPill pill = StagesProjection.Build(log.Events, Parse(TwoLoops)).Pills.Single(each => each.Step == "reviewer");
+
+        (pill.Mark, pill.Word).ShouldBe((StageMark.Done, "approved"));
+    }
+
+    /// <summary>A reply starts a step again: neither its old word nor "handed off" is what it has done now.</summary>
+    [Fact]
+    public void A_step_that_goes_on_has_lost_its_word_and_that_it_handed_off()
+    {
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "architect", [new(0)], begins: true);
+        log.End("e1", "architect", """{"plan":"p"}""", new Dictionary<string, string> { ["plan"] = "text" });
+        log.Handoff("e1", "architect", "developer");
+        StagesProjection.Build(log.Events, Parse(BuildWithReview)).Sections.Single().Rows.Single().RightLabel.ShouldBe("handed off");
+
+        log.Step("e2", "architect", [new(0)], begins: null);
+        log.End("e2", "architect", """{"plan":"q"}""", new Dictionary<string, string> { ["plan"] = "text" });
+        StagesProjection.Build(log.Events, Parse(BuildWithReview)).Sections.Single().Rows.Single().RightLabel.ShouldBe("done");
+
+        Log review = new();
+        review.State("working");
+        review.Step("r1", "reviewer", [new(1, Round: 1), new(1)], begins: true, round: 1);
+        review.End("r1", "reviewer", Changes, ReviewerTypes);
+        review.Step("r2", "reviewer", [new(1, Round: 1), new(1)], begins: null, round: 1);
+        StripPill pill = StagesProjection.Build(review.Events, Parse(BuildWithReview)).Pills.Single(each => each.Step == "reviewer");
+        (pill.Mark, pill.Word).ShouldBe((StageMark.Working, null));
+    }
+
     [Fact]
     public void A_failed_step_retried_is_working_again()
     {

@@ -416,4 +416,84 @@ public sealed class WholeWindowTests
 
         harness.Ui.Run(() => (thread.IsWholeWindow, thread.Terminal.IsOpen, moves.Count)).ShouldBe((true, false, 0));
     }
+
+    /// <summary>A Done thread that offers its commit, with the Commit panel open or closed, then in the whole window.</summary>
+    private static async Task<(Harness Harness, ThreadViewModel Thread)> CommitShownAsync(bool panelOpen)
+    {
+        Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        ThreadViewModel thread = new(harness.Services, Fixtures.MainThread);
+        harness.Ui.Post(() => thread.Activate());
+        await harness.Ui.Until(() => thread.Commit.HasArrived && thread.Commit.IsOffered);
+        if (panelOpen)
+        {
+            harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
+            harness.Ui.Run(() => thread.ShowsCommit).ShouldBeTrue();
+        }
+
+        harness.Ui.Post(() => thread.ToggleWholeWindowCommand.Execute(null));
+        harness.Ui.Run(() => (thread.IsWholeWindow, thread.ShowsChangesList, thread.OffersCommitInWhole)).ShouldBe((true, true, true));
+        return (harness, thread);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Commit_in_the_whole_window_lands_on_the_commit_panel(bool panelOpen)
+    {
+        (Harness harness, ThreadViewModel thread) = await CommitShownAsync(panelOpen);
+        using Harness open = harness;
+        using ThreadViewModel shown = thread;
+
+        harness.Ui.Post(() => thread.CommitFromWholeCommand.Execute(null));
+
+        harness.Ui.Run(() => (thread.IsWholeWindow, thread.IsPanelOpen, thread.ShowsCommit)).ShouldBe((false, true, true));
+    }
+
+    /// <summary>What it lay over is there again: the Commit panel, or the diff when that was shown.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Going_back_brings_the_commit_panel_that_it_covered(bool overCommit)
+    {
+        (Harness harness, ThreadViewModel thread) = await CommitShownAsync(panelOpen: overCommit);
+        using Harness open = harness;
+        using ThreadViewModel shown = thread;
+
+        harness.Ui.Post(() => thread.ToggleWholeWindowCommand.Execute(null));
+
+        harness.Ui.Run(() => (thread.IsWholeWindow, thread.ShowsCommit, thread.ShowsChangesList)).ShouldBe((false, overCommit, !overCommit));
+    }
+
+    /// <summary>The round ends while the user reads the whole window: the diff stays, and its header has Commit.</summary>
+    [Fact]
+    public async Task A_commit_that_is_offered_meanwhile_leaves_the_diff_there()
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.WsDone)!;
+        ThreadHeader done = world.Threads.HeaderOf(Fixtures.MainThread)!;
+        world.Threads.AddThread(done with { State = ThreadState.Working }, [], new ComposerState(SendBlock.None, []));
+        using Harness harness = new(world);
+        using ThreadViewModel thread = new(harness.Services, Fixtures.MainThread);
+        harness.Ui.Post(() => thread.Activate());
+        await harness.Ui.Until(() => thread.State == ThreadState.Working);
+        harness.Ui.Post(() => thread.ToggleWholeWindowCommand.Execute(null));
+        harness.Ui.Run(() => thread.OffersCommitInWhole).ShouldBeFalse();
+
+        world.Threads.Publish(Fixtures.MainThread, new HeaderChanged(done));
+        await harness.Ui.Until(() => thread.OffersCommitInWhole);
+
+        harness.Ui.Run(() => (thread.IsWholeWindow, thread.ShowsChangesList, thread.ShowsCommit)).ShouldBe((true, true, false));
+    }
+
+    /// <summary>AC-11: the strip's report is opened to be read, so it starts as it reads best.</summary>
+    [Fact]
+    public void The_strips_report_is_opened_to_read()
+    {
+        List<(string Path, FileViewReason Reason)> opened = [];
+        WorkflowStripViewModel strip = new(_ => { }, () => { }, (path, reason) => opened.Add((path, reason)));
+        strip.Apply(StagesView.None with { IsWorkflow = true, ReportPath = "/reports/r.md" });
+
+        strip.OpenReportCommand.Execute(null);
+
+        opened.ShouldBe([("/reports/r.md", FileViewReason.ToRead)]);
+    }
 }

@@ -1,5 +1,6 @@
 using Saffron.UI.Changes;
 using Saffron.UI.Tests.Support;
+using Saffron.UI.Workspace;
 using Shouldly;
 using Xunit;
 
@@ -35,5 +36,16 @@ public sealed class PanelSizeTests : IDisposable
 
         _harness.World.WindowSizes.WidthsWritten.ShouldBe([600]);
         _harness.World.WindowSizes.Written.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task The_width_that_was_kept_is_there_as_the_app_starts()
+    {
+        _harness.World.WindowSizes.PanelWidth = 512;
+        using WorkspaceViewModel workspace = new(_harness.World.Workspace, _harness.Services, _harness.Folders);
+
+        _harness.Ui.Post(() => workspace.Activate());
+
+        await _harness.Ui.Until(() => workspace.PanelSize.Chosen == 512);
     }
 }
