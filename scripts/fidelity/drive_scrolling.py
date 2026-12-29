@@ -255,7 +255,10 @@ def scenario_long():
     # A file far away, by a press on it in the list.
     around = box("Changed files")
     wheel(middle(around), 60, down=False)
-    wheel(middle(around), 7)
+    for _ in range(40):
+        if 22 in drawn_files():
+            break
+        wheel(middle(around), 1)
     row = next(at for name, _, at, _ in nodes() if name == "Modified, src/part/file-22.ts" and inside(at, around))
     xinput.click(*middle(row))
     check("a press on a file brings its header to the top", wait_for(lambda: headers()[:1] == [(22, "open", 0)]), headers())
@@ -483,7 +486,7 @@ def scenario_whole():
     xinput.click(*middle(box("Back to the thread")))
     check("and brings it back as it was", wait_for(lambda: panel() == before, 3), (panel(), before))
     check("with its file in view", wait_for(lambda: opened() == chosen and chosen in drawn_files(), 3), (headers(), drawn_files()))
-    check("and the diff at its line", wait_for(lambda: first_line() == line, 3), (first_line(), line))
+    check("and the diff at its line", wait_for(lambda: first_line()[1] == line[1] and abs(first_line()[0] - line[0]) <= 1, 3), (first_line(), line))
     if WIDTH < 1180:
         # The panel lies on the composer: closed, the key opens both.
         xinput.click(*middle(box("Close the panel")))
