@@ -1,10 +1,12 @@
 using Saffron.Core.Git;
+using Saffron.Testing;
 using Shouldly;
 using Xunit;
 
 namespace Saffron.Git.Tests;
 
 /// <summary>Feature 0051, AC-2, AC-3 and AC-33 test 5: the last commit's file names, whole or not at all, and never from the index.</summary>
+[HostOnly(HostNeed.RealGit)]
 public sealed class CommittedPathsTests : IDisposable
 {
     private const int Plenty = 1024 * 1024;

@@ -2,12 +2,14 @@ using System.Diagnostics;
 using Saffron.Core.Git;
 using Saffron.Core.Projects;
 using Saffron.Platform.Linux.Files;
+using Saffron.Testing;
 using Shouldly;
 using Xunit;
 
 namespace Saffron.Git.Tests;
 
 /// <summary>Feature 0051, AC-1 to AC-8: a project's parts and their commands, in real repositories and folders.</summary>
+[HostOnly(HostNeed.RealGit)]
 public sealed class ProjectPartFinderTests : IDisposable
 {
     private const string Node = """{ "scripts": { "test": "x" } }""";
