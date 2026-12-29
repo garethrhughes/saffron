@@ -33,7 +33,7 @@ for SERVICE in freedesktop gtk; do
   mkdir -p "$SAFFRON_SCRIPTED_TURNS"
   if PRIVATE_HOME=1 SAFFRON_DATA_HOME="$ROOT/$SERVICE-data" \
       BEFORE_APP="mkfifo \"\$OUT/verdict\" && exec python3 '$HERE/record_notifications.py' $SERVICE \"\$OUT\"" \
-      AFTER_READY='read -r -t 90 VERDICT < "$OUT/verdict"; [ "$VERDICT" = passed ]' \
+      AFTER_READY='read -r -t 90 VERDICT <> "$OUT/verdict"; [ "$VERDICT" = passed ]' \
       "$HERE/run-headless.sh" "$ROOT/$SERVICE" --fidelity-fixture terminal-engine --theme dark > "$OUT/$SERVICE.log" 2>&1; then
     echo "ok   $SERVICE"
   else
@@ -43,6 +43,7 @@ for SERVICE in freedesktop gtk; do
   cp "$ROOT/$SERVICE/recorded.log" "$OUT/$SERVICE.recorded.log" 2> /dev/null && cat "$OUT/$SERVICE.recorded.log"
   cp "$ROOT/$SERVICE/app.log" "$OUT/$SERVICE.app.log" 2> /dev/null
   cat "$ROOT/$SERVICE-data"/saffron-fixtures/*/logs/* > "$OUT/$SERVICE.saffron.log" 2> /dev/null
+  [ -s "$OUT/$SERVICE.saffron.log" ] || { echo "FAIL $SERVICE: no log to check"; STATUS=1; }
   grep -h -o '"@mt":"[^"]*otification[^}]*' "$OUT/$SERVICE.saffron.log"
   if grep -q "made-up task" "$OUT/$SERVICE.saffron.log"; then echo "FAIL $SERVICE: a log holds the task"; STATUS=1; fi
 done

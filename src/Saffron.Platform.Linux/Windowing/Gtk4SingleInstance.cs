@@ -9,7 +9,7 @@ namespace Saffron.Platform.Linux.Windowing;
 /// </summary>
 public static class Gtk4SingleInstance
 {
-    /// <summary>The action the running instance answers by bringing its window forward.</summary>
+    /// <summary>The action the running instance answers by presenting its window; the desktop decides whether that brings it to the front.</summary>
     public const string PresentAction = "present";
 
     /// <summary>
