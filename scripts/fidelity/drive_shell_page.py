@@ -118,6 +118,61 @@ def ends():
     sys.exit(1 if failed else 0)
 
 
+def typed_reaches_no_shell(what, text="rm"):
+    """Letters and Return, then a key of the drive's own that Saffron answers: all typed before it has been handled."""
+    since = len(acts())
+    type_text(text)
+    time.sleep(0.6)
+    return check(what, not keys_since(since), acts()[since:])
+
+
+if sys.argv[2:] == ["whole"]:
+    BACK, WHOLE = "Back to the thread", ("f", ("Control", "Shift"))
+    message_before = message()
+
+    # Out of the shell, and the changes over the window.
+    xinput.key("grave", ("Control",))
+    wait_for(lambda: not (focused() or "").startswith("Shell"))
+    xinput.key(*WHOLE)
+    comes(BACK, "Ctrl+Shift+F fills the window")
+    check("the shell isn't shown", shell_view(1) is None)
+    typed_reaches_no_shell("what is typed there reaches no shell")
+
+    # The shell's key: the thread first, and then the shell that is seen has the keys.
+    since = len(acts())
+    xinput.key("grave", ("Control",))
+    arrives("1 focus", since, "Ctrl+` gives the shell the keys")
+    check("with the thread and the shell shown", not has(BACK) and shell_view(1) is not None and (focused() or "").startswith("Shell 1"), focused())
+    since = len(acts())
+    type_text("ls")
+    check("what is typed is that shell's", wait_for(lambda: typed_in(since, 1) == "ls"), acts()[since:])
+
+    # The key pressed in the shell itself.
+    since = len(acts())
+    xinput.key(*WHOLE)
+    if comes(BACK, "Ctrl+Shift+F in the shell fills the window"):
+        check("the shell let go of the keys", wait_for(lambda: "1 blur" in acts()[since:]), acts()[since:])
+        typed_reaches_no_shell("and gets none of what is typed on")
+
+    # The drawer's key.
+    since = len(acts())
+    xinput.key("t", ("Control", "Shift"))
+    goes(BACK, "Ctrl+Shift+T goes back to the thread")
+    check("with the drawer open", wait_for(lambda: shell_view(1) is not None))
+
+    # Settings over the thread: its keys are the thread's no longer.
+    click("Settings", "Settings is opened")
+    check("the thread isn't shown", wait_for(lambda: shell_view(1) is None))
+    since = len(acts())
+    xinput.key("grave", ("Control",))
+    typed_reaches_no_shell("Ctrl+` there gives no shell the keys")
+    xinput.key(*WHOLE)
+    time.sleep(0.6)
+    click("Workspace", "back to the thread")
+    check("which is as it was", wait_for(lambda: shell_view(1) is not None) and not has(BACK), names()[-20:])
+    check("nothing was written or sent in the message", message() == message_before, message())
+    ends()
+
 if sys.argv[2:] == ["away"]:
     # The window is at the back as a dialog opens that nobody asked for (infosec L-6, feature 0048). The user comes back, and types on where they typed.
     since = len(acts())

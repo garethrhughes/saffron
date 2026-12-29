@@ -544,6 +544,40 @@ public sealed class ThreadSelectionTests
         bench.Selection.Exists.ShouldBeFalse();
     }
 
+    /// <summary>A line of output comes and goes, but one that says another thing now isn't what the user selected (AC-5): only a diff's header may change its words.</summary>
+    [Fact]
+    public void A_line_of_live_output_that_grows_among_what_is_selected_lets_go_of_it()
+    {
+        ToolCallRow call = Call(1, "build", ToolCallStatus.Running);
+        call.ToggleCommand.Execute(null);
+        call.ShowLive("one\ntw", null, 6);
+        AgentBlockRow after = Paragraph(2, "after");
+        using SelectionBench bench = new(call, after);
+        bench.Selection.Select(StartOf(call), EndOf(after));
+
+        call.ShowLive("one\ntwo and more", null, 16);
+
+        bench.Selection.Exists.ShouldBeFalse();
+    }
+
+    /// <summary>The notice is of the copy, not of what is selected: it stays for its time as the rows change, and goes with the next selection.</summary>
+    [Fact]
+    public async Task The_notice_stays_as_other_rows_change_and_goes_with_the_next_selection()
+    {
+        (AgentBlockRow one, AgentBlockRow two) = (Paragraph(1, "abcdef"), Paragraph(3, "ghijkl"));
+        using SelectionBench bench = new(one, two, Paragraph(4, "last"));
+        bench.Selection.Select(At(one, 0), At(two, 3));
+        await bench.CopyAsync(isMoreThanShown: true);
+        string notice = bench.Selection.Notice;
+        notice.ShouldNotBeEmpty();
+
+        bench.Rows.RemoveRange(2, 1);
+        (bench.Selection.Exists, bench.Selection.Notice).ShouldBe((true, notice));
+
+        bench.Selection.Select(At(one, 0), At(one, 3));
+        bench.Selection.Notice.ShouldBeEmpty();
+    }
+
     [Fact]
     public void An_output_that_closes_over_the_end_lets_go_of_it()
     {

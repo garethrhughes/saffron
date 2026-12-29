@@ -855,24 +855,17 @@ public sealed class StagesViewModelTests
         }
     }
 
+    /// <summary>Feature 0050, AC-7 and AC-9: the mark of a step that ended against its workflow, and what a screen reader hears.</summary>
     [Theory]
-    [InlineData(ReturnedMeaning.Danger, StatusMarkKind.Stopped)]
-    [InlineData(ReturnedMeaning.Plain, StatusMarkKind.Done)]
-    [InlineData(ReturnedMeaning.Ok, StatusMarkKind.Done)]
-    public void A_completed_agent_row_whose_label_means_danger_draws_the_danger_cross(ReturnedMeaning meaning, StatusMarkKind drawn)
+    [InlineData(StageMark.Against, "changes requested", StatusMarkKind.Stopped, "Reviewer, round 1: changes requested")]
+    [InlineData(StageMark.Warned, "says it failed", StatusMarkKind.Caution, "Reviewer, round 1: says it failed")]
+    [InlineData(StageMark.Against, null, StatusMarkKind.Stopped, "Reviewer, round 1: done, its loop's condition isn't met")]
+    [InlineData(StageMark.Done, "approved", StatusMarkKind.Done, "Reviewer, round 1: approved")]
+    public void A_pill_says_the_round_and_the_word_its_step_ended_with(StageMark mark, string? word, StatusMarkKind drawn, string name)
     {
-        // RunView and StagesDetails: the reviewer's "changes requested" row is the danger cross; any other completed row the tick.
-        StageRow row = new("s12", StageKind.Agent, "review", "Reviewer", 3, 1, StageMark.Done, "changes requested", meaning);
+        StripPillViewModel pill = new(new StripPill("review", StageKind.Agent, "Reviewer", mark, IsCurrent: false, "s12", Word: word, Round: 1), hasRuleBefore: true, _ => { });
 
-        StageSentences.RowMarkKind(row).ShouldBe(drawn);
-    }
-
-    [Fact]
-    public void A_gate_whose_label_means_danger_keeps_its_tick()
-    {
-        StageRow row = new("g1", StageKind.Gate, "sign_off", "Sign-off", 2, null, StageMark.Done, "changes requested", ReturnedMeaning.Danger);
-
-        StageSentences.RowMarkKind(row).ShouldBe(StatusMarkKind.Done);
+        (pill.Mark, pill.Label, pill.AccessibleName, pill.Tooltip).ShouldBe((drawn, "Reviewer", name, name));
     }
 
     [Fact]

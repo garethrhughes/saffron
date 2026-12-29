@@ -1,0 +1,27 @@
+{
+ "frame": "REGRESSION GUARD FileViewFormattedMinimum (feature 0050, DQ-543 and DQ-544; not a designer frame)",
+ "title": "The same at 960 by 640: 768 by 512",
+ "viewport": {
+  "w": 960,
+  "h": 640
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "div",
+   "label": "dialog",
+   "x": 96,
+   "y": 64,
+   "w": 768,
+   "h": 512
+  },
+  {
+   "tag": "div",
+   "label": "file formatted",
+   "x": 97,
+   "y": 118,
+   "w": 766,
+   "h": 457
+  }
+ ]
+}

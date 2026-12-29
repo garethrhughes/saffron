@@ -1,0 +1,24 @@
+{
+  "frame": "Main, the Changes panel's header beside the thread",
+  "note": "Feature 0050, AC-6 (DQ-541), on the thread-with-changes fixture at 1440 by 900. Main draws no Whole window button, so tests/fidelity/Main.slice2d.json can't judge where the scope group stands; this does, on every edge. Compared with tests/fidelity/MainDocked.reference.json, reckoned from Main's own sizes and the button's place. A regression guard, NOT a designer frame.",
+  "elements": [
+    {
+      "id": "aside:Changes"
+    },
+    {
+      "id": "div:Panel view"
+    },
+    {
+      "id": "div:Diff scope"
+    },
+    {
+      "id": "button:This round"
+    },
+    {
+      "id": "button:Whole thread"
+    },
+    {
+      "id": "button:Whole window"
+    }
+  ]
+}

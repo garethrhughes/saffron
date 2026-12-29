@@ -184,13 +184,16 @@ public static class TextStyles
     /// <summary>A diff line (Main.dc.html line 202): Geist Mono 12 at line height 1.7, never wrapped.</summary>
     public const string DiffLine = "Text.DiffLine";
 
+    /// <summary>A diff line in the whole window (ChangesWindow.dc.html): Geist Mono 12.5 at line height 1.7.</summary>
+    public const string DiffLineWhole = "Text.DiffLineWhole";
+
     /// <summary>A file row's A, M or D (Main.dc.html lines 198 to 200): Geist Mono 12, weight 600.</summary>
     public const string DiffMark = "Text.DiffMark";
 
     /// <summary>A sentence in the diff (ChangesPanel, DQ-68): Geist 12, in the diff's 20.4 px row.</summary>
     public const string DiffNote = "Text.DiffNote";
 
-    /// <summary>A later hunk's "Line 214" (DQ-69): Geist Mono 11, in the diff's 20.4 px row.</summary>
+    /// <summary>A later hunk's "Line 214" (DQ-69; ChangesWindow): Geist 11 at line height 1.7.</summary>
     public const string DiffDivider = "Text.DiffDivider";
 
     /// <summary>A hidden character's code point (DQ-74): Geist Mono 10 on a 15 px line.</summary>
@@ -247,7 +250,7 @@ public static class TextStyles
     /// <summary>The number in General's stepper (SettingsGeneral): Geist Mono 13.</summary>
     public const string StepperValue = "Text.StepperValue";
 
-    /// <summary>Every file in the file view, Markdown or not: the Agents screen's Markdown view, Geist Mono 12.5 at 1.7, wrapped (DQ-198).</summary>
+    /// <summary>A file in the file view, and a Markdown one as its source: the Agents screen's Markdown view, Geist Mono 12.5 at 1.7, wrapped (DQ-198).</summary>
     public const string FileViewText = "Text.FileViewText";
 
     /// <summary>Style keys for stock controls that carry text: a text-only button, the token field, the composer's input.</summary>
@@ -363,9 +366,10 @@ public static class TextStyles
         new(CommandBox, Fonts.GeistMono400, 12.5, InheritedLineHeight, SingleLine: false),
         new(OutsideText, Fonts.GeistMono400, 12.5, 1.6, SingleLine: false),
         new(DiffLine, Fonts.GeistMono400, 12, DiffLineHeight),
+        new(DiffLineWhole, Fonts.GeistMono400, 12.5, DiffLineHeight),
         new(DiffMark, Fonts.GeistMono600, 12, InheritedLineHeight),
         new(DiffNote, Fonts.Geist400, 12, DiffLineHeight),
-        new(DiffDivider, Fonts.GeistMono400, 11, DiffLineHeight * 12 / 11),
+        new(DiffDivider, Fonts.Geist400, 11, DiffLineHeight),
         new(DiffTag, Fonts.GeistMono400, 10, 1.5),
         new(DiffSentence, Fonts.Geist400, 12.5, LooseLineHeight, SingleLine: false),
         new(DialogTitle, Fonts.Geist600, 15, InheritedLineHeight),

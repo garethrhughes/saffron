@@ -38,15 +38,57 @@ public sealed class StepWordsTests
     [InlineData("changes_requested", "Changes requested", StepWordMeaning.Danger)]
     [InlineData("requires_changes", "Requires changes", StepWordMeaning.Danger)]
     [InlineData("blocked", "Blocked", StepWordMeaning.Blocked)]
-    [InlineData("needs_info", "Needs info", StepWordMeaning.Plain)]
-    [InlineData("done", "Done", StepWordMeaning.Plain)]
-    [InlineData("not_sure", "Not sure", StepWordMeaning.Plain)]
-    public void What_the_loop_reads_is_the_word_and_only_what_met_it_is_ok(string verdict, string text, StepWordMeaning meaning)
+    [InlineData("needs_info", "Needs info", StepWordMeaning.Danger)]
+    [InlineData("done", "Done", StepWordMeaning.Danger)]
+    [InlineData("not_sure", "Not sure", StepWordMeaning.Danger)]
+    [InlineData("failed", "Says it failed", StepWordMeaning.SaysFailed)]
+    [InlineData("_FAILED", "Says it failed", StepWordMeaning.SaysFailed)]
+    public void What_the_loop_reads_is_the_word_and_what_does_not_meet_it_is_against_the_workflow(string verdict, string text, StepWordMeaning meaning)
     {
         StepWord word = WordOf("reviewer", $$"""{"privacy_pia":"not_needed","verdict":"{{verdict}}","summary":"s"}""").ShouldNotBeNull();
 
         (word.Text, word.Meaning).ShouldBe((text, meaning));
         word.ToString().ShouldNotContain(text);
+    }
+
+    /// <summary>Feature 0050, AC-7: the first real run. The reviewer's word is one that Saffron doesn't know, and its loop goes round for it.</summary>
+    [Theory]
+    [InlineData("pass", StepWordMeaning.Met)]
+    [InlineData("pass_with_comments", StepWordMeaning.Met)]
+    [InlineData("block", StepWordMeaning.Danger)]
+    public void A_review_that_blocks_is_against_the_workflow_whatever_its_word_is(string verdict, StepWordMeaning meaning)
+    {
+        const string OwnReview = """
+            name: Review
+            steps:
+              - loop:
+                  until: reviewer.verdict in ["pass", "pass_with_comments"]
+                  steps:
+                    - agent: developer
+                    - agent: reviewer
+            """;
+
+        WordOf("reviewer", $$"""{"verdict":"{{verdict}}"}""", workflow: OwnReview)!.Meaning.ShouldBe(meaning);
+    }
+
+    /// <summary>AC-7: a loop can read a count or a yes or no, which is no word: the step keeps "Done", and is still against the workflow.</summary>
+    [Theory]
+    [InlineData("""{"open":2}""", true)]
+    [InlineData("""{"open":0}""", false)]
+    [InlineData("""{"open":null}""", false)]
+    [InlineData("""{"other":2}""", false)]
+    public void A_value_that_is_no_word_goes_against_the_workflow_without_one(string returned, bool against)
+    {
+        const string Counted = """
+            name: Review
+            steps:
+              - loop:
+                  until: reviewer.open == 0
+                  steps:
+                    - agent: reviewer
+            """;
+
+        WordOf("reviewer", returned, workflow: Counted).ShouldBe(against ? new StepWord(string.Empty, StepWordMeaning.Danger) : null);
     }
 
     /// <summary>A value that is against the change is never in the approving colour, though its loop waits for it.</summary>
@@ -56,8 +98,8 @@ public sealed class StepWordsTests
 
     [Theory]
     [InlineData("any: ['reviewer.verdict == \"approved\"', 'reviewer.verdict == \"fine\"']", StepWordMeaning.Met)]
-    [InlineData("all: ['reviewer.verdict == \"approved\"', 'reviewer.summary == \"none\"']", StepWordMeaning.Plain)]
-    [InlineData("any: ['check.exit_code == 0', 'reviewer.verdict in [\"fine\"]']", StepWordMeaning.Plain)]
+    [InlineData("all: ['reviewer.verdict == \"approved\"', 'reviewer.summary == \"none\"']", StepWordMeaning.Danger)]
+    [InlineData("any: ['check.exit_code == 0', 'reviewer.verdict in [\"fine\"]']", StepWordMeaning.Danger)]
     public void The_steps_own_share_of_the_condition_decides(string until, StepWordMeaning meaning) =>
         WordOf("reviewer", """{"verdict":"approved","summary":"s"}""", workflow: Loop.Replace("all: ['reviewer.verdict == \"approved\"', 'check.exit_code == 0']", until, StringComparison.Ordinal))!.Meaning.ShouldBe(meaning);
 
@@ -89,16 +131,13 @@ public sealed class StepWordsTests
             .ShouldBe(new StepWord("Approved", StepWordMeaning.Met));
     }
 
-    /// <summary>"Handed off" and "Done" stay: nothing reads the field, it isn't declared so, there is none, or it says "failed", which is Saffron's to say.</summary>
+    /// <summary>"Handed off" and "Done" stay: nothing reads the field, it isn't declared so, or there is none.</summary>
     [Theory]
     [InlineData("developer", """{"privacy_pia":"not_needed","verdict":"approved"}""")]
     [InlineData("developer", """{"privacy_pia":"not_needed","risk":"high"}""")]
     [InlineData("reviewer", """{"privacy_pia":"not_needed"}""")]
     [InlineData("reviewer", """{"verdict":null}""")]
     [InlineData("reviewer", """{"verdict":" "}""")]
-    [InlineData("reviewer", """{"verdict":true}""")]
-    [InlineData("reviewer", """{"verdict":"failed"}""")]
-    [InlineData("reviewer", """{"verdict":"_FAILED"}""")]
     [InlineData("reviewer", "[]")]
     public void Without_a_word_that_the_workflow_reads_there_is_none(string step, string returned) => WordOf(step, returned).ShouldBeNull();
 

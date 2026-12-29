@@ -2,6 +2,8 @@
 <!-- The Changes panel (docs/design/Main.dc.html lines 189 to 218; feature 0005, section 10): the header row with the
      scope switch, the file list, the diff of the open file. Three parts later slices reuse (section 10.7): the frame
      and header row, the file list, the diff list. The Commit bar (lines 219 to 223) is slice 5's and is left out.
+     In the whole window (feature 0050, AC-6; ChangesWindow.dc.html) the same parts stand otherwise: a header across it, the files in a
+     column at the left, the diff beside them. The code-behind says which (Arrange).
      The states, sentences, divider, tags and sideways scroll are the designer's of 2026-12-07 (ChangesPanel.dc.html). -->
 <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
@@ -16,22 +18,40 @@
              SemanticProperties.Description="{x:Static g:ChangesSentences.Title}"
              BackgroundColor="{DynamicResource Color.Surface}">
     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="0">
-        <BoxView Grid.Column="0" WidthRequest="{x:Static d:Metrics+DiffPanel.BorderWidth}"
+        <BoxView Grid.Column="0" x:Name="LeftEdge" WidthRequest="{x:Static d:Metrics+DiffPanel.BorderWidth}"
                  Color="{DynamicResource Color.BorderColor}" />
 
-        <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" RowSpacing="0">
+        <Grid Grid.Column="1" RowSpacing="0" ColumnSpacing="0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition x:Name="FilesRow" Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition x:Name="DiffRow" Height="*" />
+            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="FilesColumn" Width="*" />
+                <ColumnDefinition x:Name="DiffColumn" Width="0" />
+            </Grid.ColumnDefinitions>
 
             <!-- Line 190: the scope group at the right. Where the frame draws the title "Changes", the right-hand panel's
                  view switch goes (DQ-16, ThreadSingle), set by the thread view: it is drawn from the thread, not from
                  this panel's content. -->
-            <Grid Grid.Row="0" Padding="{x:Static d:Metrics+DiffPanel.HeaderPadding}"
-                  ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+DiffPanel.HeaderGap}">
-                <ContentView Grid.Column="0" x:Name="ViewSwitchSlot" VerticalOptions="Center" HorizontalOptions="Start" />
-                <!-- DQ-91: over the thread, the panel's close button follows the group (set by the thread view). -->
-                <HorizontalStackLayout Grid.Column="1" x:Name="HeaderEnd" Spacing="{x:Static d:Metrics+DiffPanel.HeaderGap}"
-                                       VerticalOptions="Center">
+            <Grid Grid.Row="0" Grid.ColumnSpan="2" RowDefinitions="Auto,Auto" RowSpacing="0">
+                <Grid Grid.Row="0" x:Name="HeaderRow" d:DesignId.Id="header:changes" Padding="{x:Static d:Metrics+DiffPanel.ChangesHeaderPadding}"
+                      ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto" RowSpacing="0" ColumnSpacing="{x:Static d:Metrics+DiffPanel.HeaderGap}">
+                    <ContentView Grid.Column="0" x:Name="ViewSwitchSlot" VerticalOptions="Center" HorizontalOptions="Start" />
+                    <Grid Grid.Column="0" x:Name="WholeTitle" ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+ChangesWindow.HeaderGap}"
+                          VerticalOptions="Center" IsVisible="False">
+                        <Label Grid.Column="0" d:DesignId.Id="h1:Changes" Text="{x:Static g:ChangesSentences.Title}" Style="{StaticResource Text.ThreadTitle}"
+                               TextColor="{DynamicResource Color.TitleInk}" SemanticProperties.HeadingLevel="Level1" VerticalOptions="Center" />
+                        <Label Grid.Column="1" x:Name="ThreadLabel" d:DesignId.Id="span:Changes of the thread" Style="{StaticResource Text.Body}"
+                               TextColor="{DynamicResource Color.TextSecondary}" LineBreakMode="TailTruncation" MaxLines="1" VerticalOptions="Center" />
+                    </Grid>
                     <!-- DQ-83: the ring 2 px outside, as a button's. DQ-7: disabled at 50% while there is nothing to list. -->
-                    <Border x:Name="ScopeGroup" d:DesignId.Id="div:Diff scope" StrokeThickness="0"
+                    <Border Grid.Column="1" x:Name="ScopeGroup" d:DesignId.Id="div:Diff scope" StrokeThickness="0"
                             VerticalOptions="Center" c:KeyboardStop.RingOutside="True"
                             IsEnabled="{Binding CanChooseScope}"
                             Padding="{x:Static d:Metrics+DiffPanel.ScopePadding}"
@@ -60,14 +80,7 @@
                                             <Setter Property="BackgroundColor" Value="{DynamicResource Color.Surface}" />
                                         </DataTrigger>
                                     </Border.Triggers>
-                                    <Label Text="{x:Static g:ChangesSentences.ThisRound}" Style="{StaticResource Text.Caption}"
-                                           TextColor="{DynamicResource Color.TitleInk}">
-                                        <Label.Triggers>
-                                            <DataTrigger TargetType="Label" Binding="{Binding IsThisRound}" Value="True">
-                                                <Setter Property="Style" Value="{StaticResource Text.CaptionMedium}" />
-                                            </DataTrigger>
-                                        </Label.Triggers>
-                                    </Label>
+                                    <Label x:Name="ThisRoundLabel" Text="{x:Static g:ChangesSentences.ThisRound}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TitleInk}" />
                                 </Border>
                             </c:ContentButton>
                             <c:ContentButton Variant="Segment" d:DesignId.Id="button:Whole thread"
@@ -83,23 +96,23 @@
                                             <Setter Property="BackgroundColor" Value="{DynamicResource Color.Surface}" />
                                         </DataTrigger>
                                     </Border.Triggers>
-                                    <Label Text="{x:Static g:ChangesSentences.WholeThread}" Style="{StaticResource Text.Caption}"
-                                           TextColor="{DynamicResource Color.TitleInk}">
-                                        <Label.Triggers>
-                                            <DataTrigger TargetType="Label" Binding="{Binding IsWholeThread}" Value="True">
-                                                <Setter Property="Style" Value="{StaticResource Text.CaptionMedium}" />
-                                            </DataTrigger>
-                                        </Label.Triggers>
-                                    </Label>
+                                    <Label x:Name="WholeThreadLabel" Text="{x:Static g:ChangesSentences.WholeThread}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TitleInk}" />
                                 </Border>
                             </c:ContentButton>
                         </HorizontalStackLayout>
                     </Border>
-                </HorizontalStackLayout>
+                    <!-- The whole window's Commit; DQ-91: over the thread, the panel's close button; and last, Whole window (AC-6). Set by the thread view. -->
+                    <HorizontalStackLayout Grid.Column="2" x:Name="HeaderEnd" Spacing="{x:Static d:Metrics+DiffPanel.HeaderButtonGap}" VerticalOptions="Center" />
+                </Grid>
+                <BoxView Grid.Row="1" x:Name="HeaderLine" HeightRequest="{x:Static d:Metrics+DiffPanel.BorderWidth}"
+                         Color="{DynamicResource Color.BorderColor}" IsVisible="False" />
             </Grid>
 
+            <!-- AC-6a: the request that waits, in the whole window alone. Set by the thread view, as the switch is. -->
+            <ContentView Grid.Row="1" Grid.ColumnSpan="2" x:Name="RequestSlot" IsVisible="False" />
+
             <!-- DQ-73: a snapshot being taken, or one that failed (in danger). -->
-            <c:SelectableLabel Grid.Row="1" x:Name="Status" Style="{StaticResource Text.CaptionWrap}"
+            <c:SelectableLabel Grid.Row="2" x:Name="Status" Style="{StaticResource Text.CaptionWrap}"
                    TextColor="{DynamicResource Color.TextSecondary}"
                    Padding="{x:Static d:Metrics+DiffPanel.StatusPadding}">
                 <c:SelectableLabel.Triggers>
@@ -111,7 +124,7 @@
 
             <!-- Lines 197 to 200. The frame gives the list no height limit: at most eight rows, then it scrolls (DQ-66). -->
             <!-- The list is one stop in the Tab order: the group takes focus and the keys, the rows take clicks. -->
-            <ContentView Grid.Row="2" x:Name="FileStop"
+            <ContentView Grid.Row="3" x:Name="FileStop"
                          AutomationProperties.IsInAccessibleTree="True"
                          SemanticProperties.Description="{x:Static g:ChangesSentences.FileList}"
                          Margin="{x:Static d:Metrics+DiffPanel.FileListMargin}"
@@ -121,45 +134,49 @@
                                Source="{Binding Files}"
                                RowTemplate="{x:Static g:ChangedFileRowTemplate.Instance}"
                                FixedRowHeight="{x:Static d:Metrics+DiffPanel.FileRowSlot}"
-                               FollowsTail="False"
-                               VerticalScrollBarVisibility="Never" />
+                               FollowsTail="False" />
             </ContentView>
 
             <!-- DQ-73, DQ-82, DQ-84: one line per note, 12 px text-secondary after a 12 px info icon, in the frame's order. -->
-            <VerticalStackLayout Grid.Row="3" x:Name="NoteStack" Spacing="{x:Static d:Metrics+DiffPanel.NoteGap}"
+            <VerticalStackLayout Grid.Row="4" x:Name="NoteStack" Spacing="{x:Static d:Metrics+DiffPanel.NoteGap}"
                                  Padding="{x:Static d:Metrics+DiffPanel.NotesPadding}" IsVisible="{Binding HasNotes}" />
 
-            <BoxView Grid.Row="4" HeightRequest="{x:Static d:Metrics+DiffPanel.BorderWidth}"
+            <!-- The whole window's line at the files' right. -->
+            <Grid Grid.Row="2" Grid.RowSpan="5" x:Name="FilesEdge" d:DesignId.Id="nav:Files" InputTransparent="True" IsVisible="False">
+                <BoxView WidthRequest="{x:Static d:Metrics+DiffPanel.BorderWidth}" HorizontalOptions="End" Color="{DynamicResource Color.BorderColor}" />
+            </Grid>
+
+            <BoxView Grid.Row="5" x:Name="DiffLine" HeightRequest="{x:Static d:Metrics+DiffPanel.BorderWidth}"
                      Color="{DynamicResource Color.BorderColor}" />
 
             <!-- Line 202: the diff area, on term-bg, to the panel's foot. -->
-            <Grid Grid.Row="5" BackgroundColor="{DynamicResource Color.TermBg}">
+            <Grid Grid.Row="6" x:Name="DiffArea" d:DesignId.Id="div:Diff area" BackgroundColor="{DynamicResource Color.TermBg}">
                 <ContentView x:Name="DiffStop"
                              AutomationProperties.IsInAccessibleTree="True"
                              SemanticProperties.Description="{x:Static g:ChangesSentences.DiffList}"
                              IsVisible="{Binding HasFiles}">
                     <!-- DQ-70: never wrapped; the diff scrolls sideways through its widest line, all its lines together. -->
+                    <!-- AC-13: every file under the one before. How a row is drawn, and how high, the view says: the panel's and the whole window's differ. -->
                     <c:VirtualList x:Name="DiffList"
                                    SemanticProperties.Description="{x:Static g:ChangesSentences.DiffList}"
                                    ScrollsSideways="True"
-                                   ContentWidth="{Binding DiffWidth}"
                                    Source="{Binding Lines}"
-                                   RowTemplate="{x:Static g:DiffLineRowTemplate.Instance}"
-                                   FixedRowHeight="{x:Static d:Metrics+DiffPanel.DiffLineHeight}"
-                                   TopInset="{x:Static d:Metrics+DiffPanel.DiffPaddingVertical}"
-                                   BottomInset="{x:Static d:Metrics+DiffPanel.DiffPaddingVertical}"
+                                   FinishesClampedScrolls="True"
                                    FollowsTail="False" />
                 </ContentView>
                 <!-- DQ-70: a 24 px fade at the right edge while anything is cut. -->
-                <BoxView x:Name="Fade" WidthRequest="{x:Static d:Metrics+DiffPanel.FadeWidth}" HorizontalOptions="End"
+                <!-- A Border, as the strip's: GTK paints a BoxView's own grey for a gradient (feature 0050, AC-4; issue #21). -->
+                <Border x:Name="Fade" d:DesignId.Id="fade:diff right" StrokeThickness="0" WidthRequest="{x:Static d:Metrics+DiffPanel.FadeWidth}" HorizontalOptions="End"
                          InputTransparent="True" IsVisible="False">
-                    <BoxView.Background>
+                    <Border.Background>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
                             <GradientStop Color="{DynamicResource Color.TermBgClear}" Offset="0" />
                             <GradientStop Color="{DynamicResource Color.TermBg}" Offset="1" />
                         </LinearGradientBrush>
-                    </BoxView.Background>
-                </BoxView>
+                    </Border.Background>
+                </Border>
+                <!-- AC-13: the header of the file that is at the top stays there, over its lines and over the fade. -->
+                <ContentView x:Name="TopHeader" d:DesignId.Id="header:file at the top" VerticalOptions="Start" IsClippedToBounds="True" IsVisible="False" />
                 <!-- DQ-67, DQ-85: why there is nothing to list, 12.5 px; a 14 px spinner while something is happening; Open
                      Providers when Saffron can't run git. -->
                 <VerticalStackLayout Padding="{x:Static d:Metrics+DiffPanel.SentencePadding}"

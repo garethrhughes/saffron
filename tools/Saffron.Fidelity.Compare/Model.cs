@@ -55,7 +55,10 @@ public sealed record Expectation(string Id, string? Reference = null, IReadOnlyL
 /// the colour its role has in the theme on screen.
 /// </summary>
 /// <param name="Expected">"#rrggbb".</param>
-public sealed record ColourSample(string Id, string Role, string Expected, double X, double Y);
+/// <param name="Within">
+/// How many steps each channel may be off: 0, exact, for a flat fill; for the end of a gradient, whose last pixel is a 48th of it short of its colour (feature 0050).
+/// </param>
+public sealed record ColourSample(string Id, string Role, string Expected, double X, double Y, int Within = 0);
 
 /// <summary>An input the tool cannot judge: the run is a usage error, never a pass or a defect.</summary>
 public sealed class FidelityInputException(string message) : Exception(message);

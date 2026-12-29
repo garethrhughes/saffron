@@ -79,7 +79,7 @@ public static class StageSentences
     /// <summary>A mark's word, for a pill's or a row's accessible name: "done", "working", "not yet" (DQ-191).</summary>
     public static string MarkWord(StageMark mark) => mark switch
     {
-        StageMark.Done => "done",
+        StageMark.Done or StageMark.Against or StageMark.Warned => "done",
         StageMark.Working => "working",
         StageMark.NeedsYou => "needs you",
         StageMark.Failed => "failed",
@@ -88,29 +88,17 @@ public static class StageSentences
         _ => StageLabels.NotYet,
     };
 
-    /// <summary>The shape a mark is drawn with (WsStates; RunView): not yet is the ring, a skip the bar, failed and stopped the cross.</summary>
+    /// <summary>The shape a mark is drawn with (WsStates; RunView): not yet is the ring, a skip the bar, failed, stopped and against the workflow the cross, a warning the triangle.</summary>
     public static StatusMarkKind MarkKind(StageMark mark) => mark switch
     {
         StageMark.Done => StatusMarkKind.Done,
         StageMark.Working => StatusMarkKind.Working,
         StageMark.NeedsYou => StatusMarkKind.NeedsYou,
-        StageMark.Failed or StageMark.Stopped => StatusMarkKind.Stopped,
+        StageMark.Failed or StageMark.Stopped or StageMark.Against => StatusMarkKind.Stopped,
+        StageMark.Warned => StatusMarkKind.Caution,
         StageMark.Skipped => StatusMarkKind.Queued,
         _ => StatusMarkKind.Waiting,
     };
-
-    /// <summary>
-    /// A row's mark: its outcome's, but a completed agent row whose label the returned block calls Danger (changes
-    /// requested, failed) is the danger cross, as RunView and StagesDetails draw the reviewer that asked for changes.
-    /// Pills keep the outcome's mark: no frame draws a pill with the cross.
-    /// </summary>
-    public static StatusMarkKind RowMarkKind(StageRow row)
-    {
-        ArgumentNullException.ThrowIfNull(row);
-        return row is { Kind: StageKind.Agent, Mark: StageMark.Done, LabelMeaning: ReturnedMeaning.Danger }
-            ? StatusMarkKind.Stopped
-            : MarkKind(row.Mark);
-    }
 
     /// <summary>"round 2 of 3", or "round 2" for a loop with no most (Main).</summary>
     public static string Round(StripLoop loop)
@@ -121,13 +109,23 @@ public static class StageSentences
             : string.Create(CultureInfo.InvariantCulture, $"round {loop.Round}");
     }
 
+    /// <summary>"Reviewer, round 1: changes requested" for a step whose agent ended it with a word, or against its loop without one (DQ-542); null for any other.</summary>
+    public static string? PillWord(StripPill pill)
+    {
+        ArgumentNullException.ThrowIfNull(pill);
+        string? word = pill.Word ?? (pill.Mark == StageMark.Against ? $"{MarkWord(pill.Mark)}, {WorkflowSentences.LoopNotMet}" : null);
+        return word is null ? null
+            : pill.Round is int round ? string.Create(CultureInfo.InvariantCulture, $"{pill.Label}, round {round}: {word}")
+            : $"{pill.Label}: {word}";
+    }
+
     /// <summary>"Developer, working, current step": a pill's accessible name.</summary>
     public static string PillName(StripPill pill)
     {
         ArgumentNullException.ThrowIfNull(pill);
 
         // DQ-209: a skip's own sentence begins with the word.
-        string name = pill.Note?.StartsWith("Skipped", StringComparison.Ordinal) == true ? pill.Label : $"{pill.Label}, {MarkWord(pill.Mark)}";
+        string name = pill.Note?.StartsWith("Skipped", StringComparison.Ordinal) == true ? pill.Label : PillWord(pill) ?? $"{pill.Label}, {MarkWord(pill.Mark)}";
         name = pill.IsCurrent ? $"{name}, {CurrentStep}" : name;
 
         // ADR 0064 (review of 697f054, Major 4): a skip says why.
@@ -150,9 +148,15 @@ public static class StageSentences
         }
 
         parts.Add(MarkWord(row.Mark));
-        if (row.RightLabel is { Length: > 0 } label)
+        if (row.RightLabel is { Length: > 0 } label && label != WorkflowSentences.DoneLabel)
         {
             parts.Add(label);
+        }
+
+        if (row.Mark == StageMark.Against && row.RightLabel is WorkflowSentences.HandedOffLabel or WorkflowSentences.DoneLabel)
+        {
+            // Its agent gave no word for it, and the cross doesn't reach who can't see it.
+            parts.Add(WorkflowSentences.LoopNotMet);
         }
 
         if (row.Note is { Length: > 0 } note)
@@ -185,7 +189,7 @@ public static class StageSentences
     {
         ArgumentNullException.ThrowIfNull(row);
         return row is { Kind: StageKind.Skipped, Note: { Length: > 0 } line } ? line
-            : row.RightLabel is { Length: > 0 } label ? string.Concat(label[..1].ToUpperInvariant(), label.AsSpan(1), ".")
+            : row.RightLabel is { Length: > 0 } label and not (WorkflowSentences.HandedOffLabel or WorkflowSentences.DoneLabel) ? string.Concat(label[..1].ToUpperInvariant(), label.AsSpan(1), ".")
             : row.Mark == StageMark.Working ? NothingReturnedYet
             : NothingReturned;
     }

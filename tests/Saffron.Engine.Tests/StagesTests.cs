@@ -65,8 +65,8 @@ public sealed class StagesTests : IAsyncDisposable
 
         rows.ShouldBe(
         [
-            "Loop · round 1|developer|1|Done|", "Loop · round 1|reviewer|2|Done|changes requested",
-            "Loop · round 2|developer|1|Done|", "Loop · round 2|reviewer|2|Done|approved",
+            "Loop · round 1|developer|1|Done|handed off", "Loop · round 1|reviewer|2|Against|changes requested",
+            "Loop · round 2|developer|1|Done|handed off", "Loop · round 2|reviewer|2|Done|approved",
             "Finish|report||Done|written", "Finish|Done||Done|ready to commit",
         ]);
         view.Finished.ShouldBeTrue();
@@ -168,7 +168,7 @@ public sealed class StagesTests : IAsyncDisposable
 
         StagesView done = await NextAsync(views, view => view.Finished);
         done.Sections.SelectMany(section => section.Rows).Select(row => (row.Name, row.RightLabel)).ShouldBe(
-            [("architect", (string?)null), ("plan_ok", "accept"), ("Done", "ready to commit")]);
+            [("architect", (string?)"handed off"), ("plan_ok", "accept"), ("Done", "ready to commit")]);
     }
 
     [Fact]

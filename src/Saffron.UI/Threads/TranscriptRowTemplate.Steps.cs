@@ -16,6 +16,9 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>The design id of a step header's cross (Failed).</summary>
     public const string StepCrossId = "path:step-cross";
 
+    /// <summary>The design id of a step header's triangle (Blocked, Says it failed).</summary>
+    public const string StepWarnId = "path:step-warn";
+
     /// <summary>The design id of a running step's dot.</summary>
     public const string StepWorkingDotId = "box:step-working";
 
@@ -38,7 +41,7 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>
     /// A workflow step's header (Main.dc.html lines 133 to 151; feature 0013, section 6): "STEP 1" 10px 700 tracked 0.08em in
     /// <c>text-secondary</c>, the agent 13px 600 in <c>title-ink</c>, the model in Geist Mono 11 <c>text-secondary</c>, a 1px
-    /// <c>border-color</c> rule, then in 12px: Handed off and Done in <c>ok</c> after the check, or the agent's own word in its colour (DQ-484), Failed in <c>danger</c> after
+    /// <c>border-color</c> rule, then in 12px: Handed off and Done in <c>ok</c> after the check, or the agent's own word in its colour (DQ-484) after the mark that goes with it (DQ-536), Failed in <c>danger</c> after
     /// the cross, Working in <c>warn</c> after a 7px dot while the step runs, and nothing for a step with no outcome in a
     /// thread that is not working. Parts 10 apart. The step, agent and model are one stack, so a missing model leaves no gap.
     /// The row is a heading: a screen reader can move from step to step.
@@ -51,6 +54,8 @@ public sealed partial class TranscriptRowTemplate
             TranscriptIcon(IconPaths.Check, Metrics.StepHeader.CheckSize, Metrics.StepHeader.CheckStroke, "Color.Ok");
         private readonly Microsoft.Maui.Controls.Shapes.Path _cross =
             TranscriptIcon(IconPaths.Cross, Metrics.StepHeader.CrossSize, Metrics.StepHeader.CrossStroke, "Color.Danger");
+        private readonly Microsoft.Maui.Controls.Shapes.Path _warn =
+            TranscriptIcon(IconPaths.Warn, Metrics.Marks.Caution, Metrics.Marks.CautionStroke, "Color.Warn");
         private readonly HorizontalStackLayout _said;
         private readonly HorizontalStackLayout _running;
         private readonly BoxView _rule;
@@ -62,10 +67,11 @@ public sealed partial class TranscriptRowTemplate
         {
             DesignId.SetId(_check, StepCheckId);
             DesignId.SetId(_cross, StepCrossId);
+            DesignId.SetId(_warn, StepWarnId);
             _rule = new() { HeightRequest = Metrics.StepHeader.Rule, VerticalOptions = LayoutOptions.Center, InputTransparent = true };
             _rule.SetDynamicResource(BoxView.ColorProperty, "Color.BorderColor");
             DesignId.SetId(_rule, StepRuleId);
-            _said = new HorizontalStackLayout { VerticalOptions = LayoutOptions.Center, Children = { _check, _cross, Drawn(DividerTexts.Outcome, _outcome), Part(DividerTexts.LoopEnd, _loopEnd) } };
+            _said = new HorizontalStackLayout { VerticalOptions = LayoutOptions.Center, Children = { _check, _cross, _warn, Drawn(DividerTexts.Outcome, _outcome), Part(DividerTexts.LoopEnd, _loopEnd) } };
 
             // A round Border, as the thread header's working dot: the GTK4 backend draws a BoxView's corner radius square.
             Border dot = new()
@@ -166,7 +172,7 @@ public sealed partial class TranscriptRowTemplate
 
         private void OnRowChanged(object? sender, PropertyChangedEventArgs args)
         {
-            if (args.PropertyName is nameof(StepHeaderRow.Outcome) or nameof(StepHeaderRow.Note) or nameof(StepHeaderRow.LoopEnd) or nameof(StepHeaderRow.IsRunning) or nameof(StepHeaderRow.OutcomeColourRole))
+            if (args.PropertyName is nameof(StepHeaderRow.Outcome) or nameof(StepHeaderRow.Note) or nameof(StepHeaderRow.LoopEnd) or nameof(StepHeaderRow.IsRunning) or nameof(StepHeaderRow.OutcomeColourRole) or nameof(StepHeaderRow.Mark))
             {
                 ShowOutcome();
             }
@@ -180,8 +186,9 @@ public sealed partial class TranscriptRowTemplate
             _said.IsVisible = _row?.HasOutcome == true;
             _running.IsVisible = working;
             Grid.SetColumnSpan(_rule, _said.IsVisible || working ? 1 : 2);
-            _check.IsVisible = !failed && _row?.HasMark == true;
-            _cross.IsVisible = failed && _row?.HasMark == true;
+            _check.IsVisible = _row?.Mark == StatusMarkKind.Done;
+            _cross.IsVisible = _row?.Mark == StatusMarkKind.Stopped;
+            _warn.IsVisible = _row?.Mark == StatusMarkKind.Caution;
             _said.Spacing = failed ? Metrics.StepHeader.CrossGap : Metrics.StepHeader.CheckGap;
             _loopEnd.Margin = new Thickness(Metrics.StepHeader.Gap - _said.Spacing, 0, 0, 0);
             _outcome.SetDynamicResource(Label.TextColorProperty, _row?.OutcomeColourRole ?? "Color.Ok");

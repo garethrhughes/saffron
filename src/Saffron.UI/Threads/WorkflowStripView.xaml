@@ -69,7 +69,7 @@
                     </HorizontalStackLayout>
                 </ScrollView>
                 <!-- DQ-189: a 24 px fade at an edge that has more pills past it, as the diff's (DQ-70). -->
-                <Border StrokeThickness="0" x:Name="LeftFade" WidthRequest="{x:Static d:Metrics+WorkflowStrip.FadeWidth}" HorizontalOptions="Start"
+                <Border StrokeThickness="0" x:Name="LeftFade" d:DesignId.Id="fade:strip left" WidthRequest="{x:Static d:Metrics+WorkflowStrip.FadeWidth}" HorizontalOptions="Start"
                          InputTransparent="True" IsVisible="False">
                     <Border.Background>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
@@ -78,7 +78,7 @@
                         </LinearGradientBrush>
                     </Border.Background>
                 </Border>
-                <Border StrokeThickness="0" x:Name="RightFade" WidthRequest="{x:Static d:Metrics+WorkflowStrip.FadeWidth}" HorizontalOptions="End"
+                <Border StrokeThickness="0" x:Name="RightFade" d:DesignId.Id="fade:strip right" WidthRequest="{x:Static d:Metrics+WorkflowStrip.FadeWidth}" HorizontalOptions="End"
                          InputTransparent="True" IsVisible="False">
                     <Border.Background>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">

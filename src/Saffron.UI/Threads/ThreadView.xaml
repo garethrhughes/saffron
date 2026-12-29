@@ -35,7 +35,7 @@
              the right. No folder path and no key caps: the path is in the chip's tooltip, the key in Changes'. As it
              narrows the title is cut to 120, then the chip becomes its icon and Working its dot, then Changes becomes
              the panel icon; the code-behind measures and the view model says which (ThreadHeaderFit). -->
-        <Grid Grid.Row="0" Grid.ColumnSpan="2" x:Name="Header" d:DesignId.Id="header:thread" RowDefinitions="Auto,Auto" RowSpacing="0">
+        <Grid Grid.Row="0" Grid.ColumnSpan="2" x:Name="Header" d:DesignId.Id="header:thread" RowDefinitions="Auto,Auto" RowSpacing="0" IsVisible="{Binding ShowsHeader}">
             <Grid Grid.Row="0" x:Name="HeaderRow" Padding="{x:Static d:Metrics+ThreadHeader.Padding}"
                   ColumnSpacing="{x:Static d:Metrics+ThreadHeader.Gap}">
                 <Grid.ColumnDefinitions>
@@ -233,7 +233,7 @@
                      Color="{DynamicResource Color.BorderColor}" />
         </Grid>
 
-        <ContentView Grid.Row="1" Grid.ColumnSpan="2" x:Name="StripRow" IsVisible="{Binding Strip.IsShown}">
+        <ContentView Grid.Row="1" Grid.ColumnSpan="2" x:Name="StripRow" IsVisible="{Binding ShowsStrip}">
             <t:WorkflowStripView x:Name="Strip" BindingContext="{Binding Strip}" />
         </ContentView>
 
@@ -267,6 +267,14 @@
         <t:EventsView Grid.Row="2" Grid.RowSpan="3" Grid.Column="1" x:Name="EventsPanel" IsVisible="False" />
         <!-- Feature 0020 (WsDone): the Commit panel in the Changes view's place while the thread offers a commit. -->
         <m:CommitView Grid.Row="2" Grid.RowSpan="3" Grid.Column="1" x:Name="CommitPanel" BindingContext="{Binding Commit}" IsVisible="False" />
+
+        <!-- Feature 0050, AC-5: the panel's edge, taken hold of as the drawer's is: 6 px over its left border, 2 px of accent while held. Not on a panel over the thread. -->
+        <ContentView Grid.Row="2" Grid.RowSpan="3" Grid.Column="1" x:Name="PanelEdge" d:DesignId.Id="separator:Panel width" HorizontalOptions="Start" IsVisible="False"
+                     WidthRequest="{x:Static d:Metrics+DiffPanel.SplitterWidth}"
+                     AutomationProperties.IsInAccessibleTree="True" SemanticProperties.Description="{x:Static g:ChangesSentences.PanelEdge}">
+            <BoxView x:Name="PanelEdgeHeld" WidthRequest="{x:Static d:Metrics+DiffPanel.SplitterHeld}" HorizontalOptions="Start"
+                     Color="{DynamicResource Color.Accent}" InputTransparent="True" Opacity="0" />
+        </ContentView>
 
         <!-- Stages (DQ-188), in place of the transcript, the composer and the panel while it is open. -->
         <t:StagesPane Grid.Row="2" Grid.RowSpan="3" Grid.ColumnSpan="2" x:Name="StagesPane" BindingContext="{Binding Stages}"

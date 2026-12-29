@@ -89,7 +89,10 @@ public sealed class FakeChangesService : IChangesService
         ArgumentNullException.ThrowIfNull(lines);
         lock (_gate)
         {
-            _files[header.FileId] = new FileDiff(header, lines, completed ?? new FileDiffCompleted(lines.Count, OmittedLines: 0, OmittedAtLeast: false, LineEndingsOnly: false));
+            // As the engine counts them.
+            FileDiffHeader counted = header.Kind == FileDiffKind.Text
+                ? header with { Lines = lines.Count(static line => line.Kind != DiffLineKind.Hunk) + (completed?.OmittedLines ?? 0), LinesAtLeast = completed?.OmittedAtLeast == true } : header;
+            _files[header.FileId] = new FileDiff(counted, lines, completed ?? new FileDiffCompleted(lines.Count, OmittedLines: 0, OmittedAtLeast: false, LineEndingsOnly: false));
         }
     }
 

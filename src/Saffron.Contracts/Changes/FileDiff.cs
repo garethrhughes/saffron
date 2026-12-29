@@ -34,9 +34,11 @@ public sealed record HiddenCharacter(int Index, int CodePoint);
 /// <param name="IsLink">Either side is a symbolic link: its lines are the link's text.</param>
 /// <param name="OldMode">The file's mode before as git writes it, such as <c>100644</c>; null when it did not exist.</param>
 /// <param name="LinkTarget">For <see cref="FileDiffKind.Link"/>: where the link points, safe to draw.</param>
+/// <param name="Lines">For <see cref="FileDiffKind.Text"/>: how many lines the change has, those beyond the bound too, before any of them is sent; no hunk's header is counted.</param>
+/// <param name="LinesAtLeast">That count is a lower bound.</param>
 public sealed record FileDiffHeader(
     string FileId, string Path, ChangeKind Change, FileDiffKind Kind, long? OldBytes, long? NewBytes, bool IsLink,
-    string? OldMode, string? NewMode, string? LinkTarget = null);
+    string? OldMode, string? NewMode, string? LinkTarget = null, int Lines = 0, bool LinesAtLeast = false);
 
 /// <summary>A change to one open file's view state. A closed set; the view model ignores a kind it does not know.</summary>
 public abstract record FileDiffDelta;

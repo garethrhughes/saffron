@@ -84,7 +84,43 @@ public sealed class ChangesKeysTests
         harness.Ui.Run(() => panel.Selected).ShouldBe(panel.Files[0]);
 
         harness.Ui.Run(() => ChangesKeys.ForFiles(panel, Key(KeyboardStop.Left))).ShouldBeFalse();
-        harness.Ui.Run(() => ChangesKeys.ForFiles(panel, Key(KeyboardStop.Space))).ShouldBeFalse();
+    }
+
+    /// <summary>Feature 0050, AC-1: after a press on a file the keys go on from it. The view gives the list the keyboard; <c>check-scrolling.sh</c> presses one.</summary>
+    [Fact]
+    public async Task A_press_on_a_file_asks_for_the_keyboard_and_a_key_does_not()
+    {
+        (Harness harness, ChangesViewModel panel) = await OpenedAsync();
+        using Harness _ = harness;
+        int asked = 0;
+        panel.FilePressed += () => asked++;
+
+        harness.Ui.Run(() => ChangesKeys.ForFiles(panel, Key(KeyboardStop.Down))).ShouldBeTrue();
+        asked.ShouldBe(0);
+        harness.Ui.Run(() =>
+        {
+            panel.Files[0].SelectCommand.Execute(null);
+            return asked;
+        }).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task In_the_file_list_page_up_and_page_down_move_by_what_is_seen()
+    {
+        (Harness harness, ChangesViewModel panel) = await OpenedAsync(Fixtures.MoreThanFits);
+        using Harness _ = harness;
+        const int seen = 8;
+
+        harness.Ui.Run(() => ChangesKeys.ForFiles(panel, Key(KeyboardStop.PageDown), seen)).ShouldBeTrue();
+        harness.Ui.Run(() => panel.Selected).ShouldBe(panel.Files[7], "the last row that was seen is the first of the next page");
+        harness.Ui.Run(() => ChangesKeys.ForFiles(panel, Key(KeyboardStop.PageDown), seen)).ShouldBeTrue();
+        harness.Ui.Run(() => panel.Selected).ShouldBe(panel.Files[14]);
+        harness.Ui.Run(() => ChangesKeys.ForFiles(panel, Key(KeyboardStop.PageUp), seen)).ShouldBeTrue();
+        harness.Ui.Run(() => panel.Selected).ShouldBe(panel.Files[7]);
+        harness.Ui.Run(() => ChangesKeys.ForFiles(panel, Key(KeyboardStop.PageDown), 100)).ShouldBeTrue();
+        harness.Ui.Run(() => panel.Selected).ShouldBe(panel.Files[Fixtures.FilesOfTheRound - 1]);
+        harness.Ui.Run(() => ChangesKeys.ForFiles(panel, Key(KeyboardStop.PageUp), 100)).ShouldBeTrue();
+        harness.Ui.Run(() => panel.Selected).ShouldBe(panel.Files[0]);
     }
 
     [Theory]

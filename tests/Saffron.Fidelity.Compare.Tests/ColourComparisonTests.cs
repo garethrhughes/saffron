@@ -41,6 +41,16 @@ public sealed class ColourComparisonTests
         Sample(CaptureWith(2, 1, (red, green, blue)), 2, 1).Equal.ShouldBeFalse();
     }
 
+    /// <summary>Feature 0050, AC-4: the last pixel of a fade is a little short of its colour.</summary>
+    [Theory]
+    [InlineData(0xf7, 0xa1, 0x18, true)]
+    [InlineData(0xf8, 0xa1, 0x1b, false)]
+    [InlineData(0xf4, 0x9d, 0x1b, false)]
+    [InlineData(0xf4, 0xa1, 0x1f, false)]
+    public void A_sample_may_say_how_many_steps_each_channel_may_be_off(byte red, byte green, byte blue, bool equal) =>
+        ColourComparison.Compare(CaptureWith(2, 1, (red, green, blue)), [new ColourSample("fade:diff right", "term-bg", "#f4a11b", 2, 1, Within: 3)])
+            .Samples.ShouldHaveSingleItem().Equal.ShouldBe(equal);
+
     [Fact]
     public void The_sampled_colour_is_reported_as_lower_case_hex()
     {

@@ -32,6 +32,9 @@ public sealed class FakeThreadFiles : IThreadFiles
         }
     }
 
+    /// <summary>Runs as a file is read: what happens in the window meanwhile.</summary>
+    public Action? OnRead { get; set; }
+
     /// <summary>The token the last read was given.</summary>
     public CancellationToken LastToken
     {
@@ -62,6 +65,7 @@ public sealed class FakeThreadFiles : IThreadFiles
         {
             _reads.Add((thread, path));
             _lastToken = cancellationToken;
+            OnRead?.Invoke();
             if (_failing.Contains((thread, path)))
             {
                 return Task.FromException<FileViewResult>(new IOException("The fake was told to fail this read."));

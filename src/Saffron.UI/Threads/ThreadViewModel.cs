@@ -109,6 +109,12 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     public static readonly KeyChord StagesChord = new(KeyModifiers.Primary | KeyModifiers.Shift, "G");
 
     /// <summary>
+    /// Lets the Changes view fill the window beside the rail, and brings it back (feature 0050, AC-6; DQ-541): Ctrl+Shift+F on Linux and Windows, ⌘⇧F on macOS. M is a shell's
+    /// menu (<see cref="ShellKeys"/>).
+    /// </summary>
+    public static readonly KeyChord WholeWindowChord = new(KeyModifiers.Primary | KeyModifiers.Shift, "F");
+
+    /// <summary>
     /// The way into the user's shell from anywhere in the window (feature 0045, AC-10), and, in the shell, back to the composer. Ctrl on every system, as in other editors.
     /// </summary>
     public static readonly KeyChord ShellChord = new(KeyModifiers.Primary, "`");
@@ -141,6 +147,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     private bool _saysShellChanges;
     private readonly RelayCommand _terminalFromMenu;
     private IDisposable? _stagesEscape;
+    private IDisposable? _wholeKey;
+    private IDisposable? _wholeEscape;
     private Subscription? _stagesSubscription;
     private bool _isShown;
     private long _oldestLoadedSeq;
@@ -163,7 +171,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// <param name="changesPanel">The window's open flag for the Changes panel; a thread built with none has its own, closed.</param>
     /// <param name="memory">What the window keeps of this thread (feature 0044); one of its own when null.</param>
     /// <param name="terminalSize">The window's height for the drawer; one of its own when null.</param>
-    public ThreadViewModel(ThreadServices services, ThreadId id, ChangesPanelState? changesPanel = null, ThreadMemory? memory = null, TerminalSize? terminalSize = null)
+    /// <param name="panelSize">The window's width for the panel at the right; one of its own when null.</param>
+    public ThreadViewModel(ThreadServices services, ThreadId id, ChangesPanelState? changesPanel = null, ThreadMemory? memory = null, TerminalSize? terminalSize = null, PanelSize? panelSize = null)
     {
         _services = services;
         Id = id;
@@ -186,8 +195,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             IsMain = true,
         };
         ChangesPanel = changesPanel ?? new ChangesPanelState();
+        PanelSize = panelSize ?? new PanelSize(services.WindowSizes, services.Ui, services.Time);
         Changes = new ChangesViewModel(services.Changes, services.Ui, services.Time, id);
-        Changes.Selectable = PlaceFor(Changes.Reading);
+        Changes.Selectable = PlaceFor(Changes.Reading, allGoesOn: true);
         Changes.Announced += OnChangesAnnounced;
         Changes.ProvidersRequested += services.OpenProviders;
         Commit = new CommitViewModel(services.Commits, services.CommitDrafts, services.Ui, services.Dialogs, id, new CardPointerGuard(services.Time, services.Keyboard)) { Rules = services.ReviewRules, ThreadFiles = services.Files, PullRequests = services.PullRequests, Agents = (project, stop) => services.Threads.ListAgentsAsync(new ProjectSource(project), stop), DraftNotStarted = why => services.DraftNotStarted?.Invoke(id, why.Code()) };
@@ -195,12 +205,13 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Commit.OfferChanged += OnCommitOfferChanged;
         Commit.Announced += OnChangesAnnounced;
         ChangesKeys = services.Keyboard.Describe(ChangesChord);
+        WholeWindowKeys = services.Keyboard.Describe(WholeWindowChord);
         _eventsKeyCap = services.Keyboard.Describe(EventsChord);
         _deleteKeyCap = services.Keyboard.Describe(DeleteChord);
         _eventsFromMenu = new RelayCommand(EventsFromMenu);
         _stagesKeyCap = services.Keyboard.Describe(StagesChord);
         _stagesFromMenu = new RelayCommand(StagesFromMenu);
-        _files = new FileViewer(services, id, _filesStopped.Token);
+        _files = new FileViewer(services, id, IsOnWaitingCard, CopyText, _filesStopped.Token);
         ReplyLinkDialog links = new(services, CopyText);
         _openLink = links.CanOpen ? (link, text) => _ = links.OpenAsync(link, text) : null;
         Strip = new WorkflowStripViewModel(OpenStages, ShowConversation, _files.Open);
@@ -209,6 +220,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _memory = memory ??= new ThreadMemory();
         Terminal = new TerminalViewModel(services, id, memory, terminalSize ?? new TerminalSize(services.WindowSizes, services.Ui, services.Time), Attach, _filesStopped.Token);
         Terminal.PropertyChanged += OnTerminalChanged;
+        Terminal.Shells.IsShown = () => ShowsTerminal && _inView;
         Terminal.Shells.PropertyChanged += OnShellsChanged;
         Terminal.WaitingAsked += RevealCard;
         _terminalFromMenu = new RelayCommand(TerminalFromMenu);
@@ -271,9 +283,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// what is of the selection. The caller disposes the selection with the place.
     /// </summary>
     /// <param name="rows">What is read there, from top to bottom.</param>
-    internal SelectablePlace PlaceFor(IVirtualListSource rows)
+    internal SelectablePlace PlaceFor(IVirtualListSource rows) => PlaceFor(rows, allGoesOn: false);
+
+    private SelectablePlace PlaceFor(IVirtualListSource rows, bool allGoesOn)
     {
-        ThreadSelection selection = new(rows, _services.Ui, _services.Time, _services.Clipboard, _services.PrimarySelection) { Failed = _services.Failed, Places = _services.Dialogs.Places };
+        ThreadSelection selection = new(rows, _services.Ui, _services.Time, _services.Clipboard, _services.PrimarySelection) { Failed = _services.Failed, Places = _services.Dialogs.Places, AllGoesOn = allGoesOn };
         selection.Announced += OnChangesAnnounced;
         return new SelectablePlace(selection, TextMenu, _services.Keyboard, _services.Dialogs.Places)
         {
@@ -296,11 +310,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// <summary>The terminal drawer (feature 0044).</summary>
     public TerminalViewModel Terminal { get; }
 
-    /// <summary>The transcript and the composer show: neither Stages nor a maximised drawer has their place (feature 0044, AC-3).</summary>
-    public bool ShowsThread => IsConversationShown && !(Terminal.IsOpen && Terminal.IsMaximised);
+    /// <summary>The transcript and the composer show: neither Stages, the whole window's Changes nor a maximised drawer has their place (feature 0044, AC-3; feature 0050, AC-6).</summary>
+    public bool ShowsThread => IsConversationShown && !IsWholeWindow && !(Terminal.IsOpen && Terminal.IsMaximised);
 
     /// <summary>The drawer shows: it is open, and Stages hasn't the thread's place.</summary>
-    public bool ShowsTerminal => IsConversationShown && Terminal.IsOpen;
+    public bool ShowsTerminal => IsConversationShown && !IsWholeWindow && Terminal.IsOpen;
 
     /// <summary>The workflow strip under the header (feature 0018, section 2); not drawn on a thread that runs no workflow.</summary>
     public WorkflowStripViewModel Strip { get; }
@@ -320,6 +334,34 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     public ChangesViewModel Changes { get; }
 
     public ChangesPanelState ChangesPanel { get; }
+
+    /// <summary>How wide the user made the panel (feature 0050, AC-5).</summary>
+    public PanelSize PanelSize { get; }
+
+    /// <summary>The diff fills the window beside the rail (feature 0050, AC-6; DQ-541): the thread's header, its strip, the conversation and the drawer make room.</summary>
+    public bool IsWholeWindow => ChangesPanel.IsWhole && ShowsChangesList && !IsStagesOpen;
+
+    public bool ShowsHeader => !IsWholeWindow;
+
+    /// <summary>The close button of the panel over the thread (DQ-91); the whole window has its own way back.</summary>
+    public bool ShowsPanelClose => PanelOverlays && !IsWholeWindow;
+
+    public bool ShowsStrip => Strip.IsShown && !IsWholeWindow;
+
+    /// <summary>The whole window's Commit: there while the thread offers one, as the header's.</summary>
+    public bool OffersCommitInWhole => IsWholeWindow && Commit.IsOffered;
+
+    /// <summary>The key, on the button's tooltip.</summary>
+    public string WholeWindowKeys { get; }
+
+    public string WholeWindowName => IsWholeWindow ? ChangesSentences.BackToThread : ChangesSentences.WholeWindow;
+
+    /// <summary>What the bar under the whole window's header says of the card that waits; null while none does. It is never answered from there (AC-6a).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasWaitingRequest))]
+    public partial WaitingRequest? WaitingRequest { get; private set; }
+
+    public bool HasWaitingRequest => WaitingRequest is not null;
 
     /// <summary>
     /// The Commit panel (feature 0020; WsDone): while it offers something, the panel's Changes view shows it in place of the diff,
@@ -537,20 +579,29 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         });
         _terminalKey = _services.Keyboard.Register(TerminalChord, () =>
         {
-            ToggleTerminal();
-            return true;
-        });
-        _shellKey = _services.Keyboard.Register(ShellChord, () =>
-        {
-            if (!Terminal.Shells.IsSupported)
+            if (!_inView)
             {
                 return false;
             }
 
-            // Held since it brought the user out of the shell: it doesn't take them back.
-            if (!_services.Keyboard.IsRepeat)
+            if (_services.Dialogs.Current is null)
             {
-                LeaveStagesForTerminal();
+                ToggleTerminal();
+            }
+
+            return true;
+        });
+        _shellKey = _services.Keyboard.Register(ShellChord, () =>
+        {
+            if (!Terminal.Shells.IsSupported || !_inView)
+            {
+                return false;
+            }
+
+            // Held since it brought the user out of the shell: it doesn't take them back. While a dialog is open, what is typed is the dialog's.
+            if (!_services.Keyboard.IsRepeat && _services.Dialogs.Current is null)
+            {
+                ShowThreadForTerminal();
                 Terminal.EnterShell();
             }
 
@@ -574,6 +625,24 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
             return true;
         });
+        _wholeKey = _services.Keyboard.Register(WholeWindowChord, () =>
+        {
+            if (!_inView)
+            {
+                return false;
+            }
+
+            // Held, it is one press: the view would go back and forth. A dialog is answered first; a menu goes, as what it lies on does.
+            if (!_services.Keyboard.IsRepeat && _services.Dialogs.Current is null)
+            {
+                SetMoreMenu(false);
+                Composer.CloseAllowanceListCommand.Execute(null);
+                TextMenu.Close(givesKeysBack: false);
+                ToggleWholeWindow();
+            }
+
+            return true;
+        });
         ChangesPanel.PropertyChanged += OnChangesPanelChanged;
         FollowChangesPanel();
     }
@@ -585,6 +654,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         bool changed = !Strip.HasArrived || Strip.IsShown != view.IsWorkflow;
         Stages.Apply(view);
         Strip.Apply(view);
+        OnPropertyChanged(nameof(ShowsStrip));
         // The view carries the report's path in Saffron's store, for the file view; saving names only the file (infosec, M-1).
         Commit.ReportName = view.ReportPath is { } report ? System.IO.Path.GetFileName(report) : null;
         if (changed)
@@ -618,6 +688,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         }
 
         SetMoreMenu(false);
+        ChangesPanel.IsWhole = false;
         IsStagesOpen = true;
         Strip.IsStagesOpen = true;
         FollowCommitShown();
@@ -1081,6 +1152,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(ChangesButtonText));
         OnPropertyChanged(nameof(ChangesButtonName));
+        OnPropertyChanged(nameof(OffersCommitInWhole));
         FollowChangesPanel();
         HeaderTextChanged?.Invoke();
     }
@@ -1097,8 +1169,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             return;
         }
 
-        _wholeDiff = false;
-        if (_isShown && !(HasRequestToSee && PanelOverlays))
+        // The user is reading the whole diff: its header offers Commit, and it stays (AC-6).
+        _wholeDiff = IsWholeWindow;
+        if (_isShown && !IsWholeWindow && !(HasRequestToSee && PanelOverlays))
         {
             Open(ThreadPanelView.Changes, PanelFocusReturn.ChangesButton);
         }
@@ -1131,6 +1204,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// Escape inside it closes it. The view sets it from the window's width.
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsPanelClose))]
     public partial bool PanelOverlays { get; set; }
 
     partial void OnPanelOverlaysChanged(bool value) => _ = CloseOverlayOverRequest();
@@ -1142,7 +1216,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// </summary>
     private bool CloseOverlayOverRequest()
     {
-        if (!_isShown || !HasRequestToSee || !PanelOverlays || !ChangesPanel.IsOpen)
+        // AC-6b: the whole window has a bar for the request instead.
+        if (!_isShown || !HasRequestToSee || !PanelOverlays || !ChangesPanel.IsOpen || IsWholeWindow)
         {
             return false;
         }
@@ -1165,11 +1240,17 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Escape with focus in the panel: the panel over the thread closes (DQ-91) and focus goes back as DQ-114 says. The
+    /// Escape with focus in the panel: the whole window goes back first (feature 0050, AC-6); the panel over the thread closes (DQ-91) and focus goes back as DQ-114 says. The
     /// docked panel stays open, and focus goes back to the composer (feature 0005, section 10.4). True when it closed.
     /// </summary>
     public bool LeavePanel()
     {
+        if (IsWholeWindow)
+        {
+            LeaveWhole();
+            return true;
+        }
+
         if (!PanelOverlays)
         {
             return false;
@@ -1178,6 +1259,174 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         PanelFocusReturns?.Invoke(PanelFocusTarget);
         ChangesPanel.IsOpen = false;
         return true;
+    }
+
+    // The Commit panel stood where the whole diff now is: it is there again when that goes back.
+    private bool _wholeOverCommit;
+
+    // Between the parts of one change of the panel's state.
+    private bool _settingPanel;
+    private bool _wasWhole;
+
+    // The request the bar last said; each is said once.
+    private WaitingRequest? _said;
+
+    /// <summary>The whole window opened (true) or went back (false): the view moves focus in, or back where it was.</summary>
+    public event Action<bool>? WholeWindowChanged;
+
+    /// <summary>The button at the end of the panel's header and its key: the diff fills the window beside the rail, or goes back beside the thread, with its file and its place (AC-6).</summary>
+    [RelayCommand]
+    private void ToggleWholeWindow()
+    {
+        if (IsWholeWindow)
+        {
+            LeaveWhole();
+            return;
+        }
+
+        if (IsStagesOpen)
+        {
+            ShowConversation();
+        }
+
+        _wholeOverCommit = ShowsCommit;
+        if (!ChangesPanel.IsOpen)
+        {
+            PanelFocusTarget = PanelFocusReturn.WhereItWas;
+        }
+
+        SetPanel(() =>
+        {
+            _wholeDiff = true;
+            ChangesPanel.View = ThreadPanelView.Changes;
+            ChangesPanel.IsWhole = true;
+            ChangesPanel.IsOpen = true;
+        });
+    }
+
+    private void LeaveWhole() => SetPanel(() =>
+    {
+        _wholeDiff = !_wholeOverCommit;
+        ChangesPanel.IsWhole = false;
+    });
+
+    /// <summary>The whole window's Commit: back beside the thread, on the Commit panel.</summary>
+    [RelayCommand]
+    private void CommitFromWhole()
+    {
+        SetPanel(() =>
+        {
+            _wholeDiff = false;
+            ChangesPanel.IsWhole = false;
+        });
+        Commit.AllowDrafts();
+    }
+
+    /// <summary>
+    /// "Show it" on the bar: back to the thread, with the waiting card in view. It answers nothing, and what was pressed here is never a press on the card: its guard starts
+    /// again now, and again once it is painted there (AC-6a).
+    /// </summary>
+    /// <param name="byKey">The keyboard goes to the card, which answers nothing by itself.</param>
+    public void ShowRequest(bool byKey = false)
+    {
+        if (!IsWholeWindow || !HasWaitingRequest)
+        {
+            return;
+        }
+
+        SetPanel(() =>
+        {
+            _wholeDiff = !_wholeOverCommit;
+            ChangesPanel.IsWhole = false;
+
+            // Over the thread it would lie on the card.
+            ChangesPanel.IsOpen &= !PanelOverlays;
+        });
+        Terminal.ShowWaiting(byKey);
+    }
+
+    private void SetPanel(Action change)
+    {
+        _settingPanel = true;
+        change();
+        _settingPanel = false;
+        FollowChangesPanel();
+    }
+
+    private void FollowWhole()
+    {
+        if (ChangesPanel.IsWhole && !IsWholeWindow)
+        {
+            // Another view, Stages or a closed panel: what filled the window is no longer shown.
+            ChangesPanel.IsWhole = false;
+        }
+
+        OnPropertyChanged(nameof(OffersCommitInWhole));
+        if (_wasWhole == IsWholeWindow)
+        {
+            return;
+        }
+
+        _wasWhole = IsWholeWindow;
+        if (_wasWhole)
+        {
+            _wholeEscape ??= _services.Keyboard.Register(EscapeChord, LeavePanelByKey);
+        }
+        else
+        {
+            _wholeEscape?.Dispose();
+            _wholeEscape = null;
+
+            // The key or press that went back was made here, over whatever of the thread comes in its place.
+            CardCameIntoView();
+        }
+
+        // First: what has the keyboard is still shown.
+        WholeWindowChanged?.Invoke(_wasWhole);
+        OnPropertyChanged(nameof(IsWholeWindow));
+        OnPropertyChanged(nameof(WholeWindowName));
+        OnPropertyChanged(nameof(ShowsHeader));
+        OnPropertyChanged(nameof(ShowsPanelClose));
+        OnPropertyChanged(nameof(ShowsStrip));
+        OnPropertyChanged(nameof(ShowsThread));
+        OnPropertyChanged(nameof(ShowsTerminal));
+        SayRequest();
+    }
+
+    /// <summary>
+    /// Whether a card that waits for an answer shows <paramref name="path"/> (feature 0050, AC-11a, 3). By the file's name alone: the card can say the path another way, and one file
+    /// too many opened on its source is a press away from the other.
+    /// </summary>
+    internal bool IsOnWaitingCard(string path)
+    {
+        string name = path.TrimEnd('/').Split('/')[^1];
+        IEnumerable<string> shown = [.. _approval is { } approval ? [ApprovalCardRow.ContentOf(approval.Card)] : Array.Empty<string>(), .. _question?.TextAt(double.PositiveInfinity).Parts.Select(static part => part.Text) ?? []];
+        return name.Length > 0 && shown.Any(text => text.Contains(name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    // Escape is first what lies over the changes', whichever came first.
+    private bool LeavePanelByKey() => IsWholeWindow && _inView && !IsUnderAnother && LeavePanel();
+
+    private bool IsUnderAnother => IsMoreMenuOpen || TextMenu.IsOpen || Composer?.IsAllowanceListOpen == true || _services.Dialogs.Current is not null;
+
+    private void FollowRequest()
+    {
+        WaitingRequest = WaitingRequest.Of(_approval, _question);
+        SayRequest();
+    }
+
+    private void SayRequest()
+    {
+        if (!IsWholeWindow || WaitingRequest is not { } request)
+        {
+            return;
+        }
+
+        if ((_said?.RequestSeq, _said?.IsApproval) != (request.RequestSeq, request.IsApproval))
+        {
+            _said = request;
+            Announced?.Invoke(request.Said);
+        }
     }
 
     /// <summary>The segmented control at the panel's top: switches the view, never closes the panel.</summary>
@@ -1216,7 +1465,13 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         ChangesPanel.IsOpen = true;
     }
 
-    private void OnChangesPanelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args) => FollowChangesPanel();
+    private void OnChangesPanelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (!_settingPanel)
+        {
+            FollowChangesPanel();
+        }
+    }
 
     private void FollowChangesPanel()
     {
@@ -1234,6 +1489,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(EventsViewName));
         OnPropertyChanged(nameof(ShowsCommit));
         OnPropertyChanged(nameof(ShowsChangesList));
+        FollowWhole();
         FollowCommitShown();
         if (ShowsChangesList)
         {
@@ -1334,13 +1590,13 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Open(ThreadPanelView.Events, PanelFocusReturn.MoreButton);
     }
 
-    /// <summary>The header's Terminal, or its key. Asked for from Stages, it goes back to the conversation with the drawer open.</summary>
+    /// <summary>The header's Terminal, or its key. Asked for from Stages or the whole window, it goes back to the conversation with the drawer open.</summary>
     [RelayCommand]
     public void ToggleTerminal()
     {
-        if (IsStagesOpen)
+        if (IsStagesOpen || IsWholeWindow)
         {
-            ShowConversation();
+            ShowThreadForTerminal();
             Terminal.Open();
             return;
         }
@@ -1357,22 +1613,28 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     // "open in terminal" on a command's row, or on one of a step's in Stages.
     private void OpenInTerminal(long seq, CommandRun run, bool canRunAgain)
     {
-        LeaveStagesForTerminal();
+        ShowThreadForTerminal();
         Terminal.Open(seq, run, canRunAgain);
     }
 
-    private void LeaveStagesForTerminal()
+    // The drawer is under the conversation: it never opens, and no shell gets the keyboard, where neither is shown.
+    private void ShowThreadForTerminal()
     {
         if (IsStagesOpen)
         {
             ShowConversation();
+        }
+
+        if (IsWholeWindow)
+        {
+            LeaveWhole();
         }
     }
 
     // "Take over in the terminal" on the rounds card (feature 0045, AC-17): the drawer opens with a shell, and the card waits as it is.
     private void TakeOver()
     {
-        LeaveStagesForTerminal();
+        ShowThreadForTerminal();
         _memory.TakenOverAt = _question?.RequestSeq;
         Terminal.TakeOver();
         SayTakenOver();
@@ -1566,6 +1828,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _eventsKey = null;
         _stagesKey?.Dispose();
         _stagesKey = null;
+        _wholeKey?.Dispose();
+        _wholeKey = null;
+        _wholeEscape?.Dispose();
+        _wholeEscape = null;
         _terminalKey?.Dispose();
         _terminalKey = null;
         _shellKey?.Dispose();
@@ -1584,6 +1850,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         {
             _isShown = false;
             ChangesPanel.PropertyChanged -= OnChangesPanelChanged;
+
+            // The window's: what comes in this thread's place starts beside its panel.
+            ChangesPanel.IsWhole = false;
         }
 
         Commit.WholeDiffRequested -= ShowWholeDiff;
@@ -2183,6 +2452,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Composer.IsAnswerFirst = row is GateCardRow { TakesRevise: false };
         if (row is null)
         {
+            FollowRequest();
             return;
         }
 
@@ -2196,7 +2466,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             row.Restart();
         }
 
-        if (appears)
+        FollowRequest();
+        if (appears && !IsWholeWindow)
         {
             Announced?.Invoke(RunSentences.WorkflowWaiting);
         }
@@ -2259,6 +2530,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
         if (card is null)
         {
+            FollowRequest();
             return;
         }
 
@@ -2280,7 +2552,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             _approval.Restart();
         }
 
-        if (appears)
+        FollowRequest();
+        if (appears && !IsWholeWindow)
         {
             Announced?.Invoke(RunSentences.AgentWaiting);
         }
@@ -2343,7 +2616,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// keeps the ordinary gap from it. What an open block sits in isn't known yet: until it closes, any that is no item ends the list.
     /// </summary>
     /// <param name="block">What <paramref name="row"/> shows, or is about to; null while it is open.</param>
-    private static void Follow(AgentBlockRow? previous, AgentBlockRow row, TextBlock? block)
+    internal static void Follow(AgentBlockRow? previous, AgentBlockRow row, TextBlock? block)
     {
         if (previous?.Block is not { } before)
         {

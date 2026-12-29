@@ -1,6 +1,7 @@
 using Saffron.Contracts.Changes;
 using Saffron.Contracts.Input;
 using Saffron.UI.Controls;
+using Saffron.UI.Design;
 
 namespace Saffron.UI.Changes;
 
@@ -10,6 +11,18 @@ namespace Saffron.UI.Changes;
 /// </summary>
 public static class ChangesKeys
 {
+    /// <summary>Feature 0050, AC-5: on the panel's edge, Left makes the panel wider and Right narrower, a step at a time; null for another key.</summary>
+    public static double? EdgeStepOf(KeyChord chord)
+    {
+        ArgumentNullException.ThrowIfNull(chord);
+        return chord switch
+        {
+            { Modifiers: KeyModifiers.None, Key: KeyboardStop.Left } => Metrics.DiffPanel.SplitterStep,
+            { Modifiers: KeyModifiers.None, Key: KeyboardStop.Right } => -Metrics.DiffPanel.SplitterStep,
+            _ => null,
+        };
+    }
+
     /// <summary>Escape, in any stop: focus goes back to the composer; the panel stays open unless it lies over the thread (DQ-91).</summary>
     public static bool IsLeave(KeyChord chord)
     {
@@ -47,11 +60,16 @@ public static class ChangesKeys
         return true;
     }
 
-    /// <summary>The file list: Up and Down move the selection, Home and End jump; the diff follows after a rest.</summary>
-    public static bool ForFiles(ChangesViewModel changes, KeyChord chord)
+    /// <summary>The file list: Up and Down move the selection, Page Up and Page Down by a page, Home and End jump; the diff follows after a rest.</summary>
+    /// <param name="rowsSeen">How many rows the list shows at once.</param>
+    public static bool ForFiles(ChangesViewModel changes, KeyChord chord, int rowsSeen = ChangesViewModel.MostFileRowsShown)
     {
         ArgumentNullException.ThrowIfNull(changes);
-        ArgumentNullException.ThrowIfNull(chord);
+        if (IsFold(chord))
+        {
+            return changes.ActOnMarked();
+        }
+
         if (chord.Modifiers != KeyModifiers.None)
         {
             return false;
@@ -61,11 +79,20 @@ public static class ChangesKeys
         {
             KeyboardStop.Up => FileMove.Up,
             KeyboardStop.Down => FileMove.Down,
+            KeyboardStop.PageUp => FileMove.PageUp,
+            KeyboardStop.PageDown => FileMove.PageDown,
             KeyboardStop.Home => FileMove.Home,
             KeyboardStop.End => FileMove.End,
             _ => null,
         };
-        return move is { } to && changes.MoveSelection(to);
+        return move is { } to && changes.MoveSelection(to, rowsSeen);
+    }
+
+    /// <summary>Feature 0050, AC-13: Space or Enter, in the file list and in the diff, folds the marked file or opens it; on one that couldn't be read it is Try again.</summary>
+    public static bool IsFold(KeyChord chord)
+    {
+        ArgumentNullException.ThrowIfNull(chord);
+        return chord is { Modifiers: KeyModifiers.None, Key: KeyboardStop.Space or KeyNames.Enter };
     }
 
     /// <summary>The diff: how the list moves for a key, or null for a key that is not the diff's.</summary>

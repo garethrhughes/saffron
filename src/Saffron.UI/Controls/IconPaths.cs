@@ -52,6 +52,9 @@ public static class IconPaths
     public const string More = "M3.8 12a1.2 1.2 0 1 0 2.4 0 1.2 1.2 0 1 0-2.4 0|M10.8 12a1.2 1.2 0 1 0 2.4 0 1.2 1.2 0 1 0-2.4 0|M17.8 12a1.2 1.2 0 1 0 2.4 0 1.2 1.2 0 1 0-2.4 0";
 
     /// <summary>docs/design/ThreadHeader.dc.html: Changes as the panel icon, once the header has no room for its word (DQ-80).</summary>
+    /// <summary>Feature 0050, AC-6: the panel's view fills the window; and goes back (frame ChangesWindow), its reverse.</summary>
+    public const string WholeWindow = "M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7";
+    public const string BackFromWhole = "M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7";
     public const string ChangesPanel = "M3 4h18v16H3z|M15 4v16";
 
     /// <summary>docs/design/Details.dc.html: Events in the ⋯ menu, a list, so the header never draws the page icon twice (DQ-89, DQ-90).</summary>

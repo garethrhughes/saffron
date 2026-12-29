@@ -16,13 +16,17 @@ internal static class StepWords
     /// <summary>The verdict of a review that did not approve, as the shipped format's examples write it: always against the change (DQ-207).</summary>
     public const string RequiresChanges = "requires_changes";
 
+    /// <summary>DQ-537: how a step failed is Saffron's to say, so an agent's own word for it is said to be one.</summary>
+    public const string SaysItFailed = "Says it failed";
+
     private const string OneOfType = "one_of";
 
     /// <summary>
     /// The word of a completed step, or null for "Handed off" and "Done": "Blocked" when the agent said that it is; else the value of the first declared <c>one_of</c> field
     /// that the workflow itself reads, in a loop's <c>until</c> around the step, then in any other condition, then in a report's headline. Another field is never drawn:
-    /// an agent has some that say nothing of how the step went.
+    /// an agent has some that say nothing of how the step went. When what the step returned goes against its loop and no such field says so, the word is empty (feature 0050, AC-7).
     /// </summary>
+    /// <remarks>The one rule for the header, Stages and the strip (feature 0050).</remarks>
     public static StepWord? Of(WorkflowDefinition definition, string step, JsonElement? returned, IReadOnlyDictionary<string, string>? types)
     {
         ArgumentNullException.ThrowIfNull(definition);
@@ -38,6 +42,9 @@ internal static class StepWords
         }
 
         List<Condition> around = LoopsAround(definition.Steps, step) ?? [];
+
+        // The innermost loop that reads something the step returned decides.
+        (Condition? until, bool? met) = around.Select(condition => (condition, IsMetBy(condition, step, output))).FirstOrDefault(judged => judged.Item2 is not null);
         IEnumerable<Condition> others = definition.AllBlocks().Select(block => block switch
         {
             LoopBlock loop => loop.Until,
@@ -51,17 +58,17 @@ internal static class StepWords
             string field = string.Join(EventProjection.NestedSeparator, reference.Fields);
             if (declared.Contains(field, StringComparer.Ordinal) && ValueOf(output, field) is { } value)
             {
-                // How a step failed is Saffron's to say.
-                return string.Equals(Shown(value), nameof(StepOutcome.Failed), StringComparison.OrdinalIgnoreCase) ? null : Word(value, MeaningOf(value, around, reference, output));
+                return string.Equals(Shown(value), nameof(StepOutcome.Failed), StringComparison.OrdinalIgnoreCase) ? new StepWord(SaysItFailed, StepWordMeaning.SaysFailed)
+                    : Word(value, MeaningOf(value, met, isItsLoops: until is not null && ReadBy(until).Contains(reference)));
             }
         }
 
-        return null;
+        return met == false ? new StepWord(string.Empty, StepWordMeaning.Danger) : null;
     }
 
-    private static StepWordMeaning MeaningOf(string value, List<Condition> around, Reference reference, JsonElement output) =>
-        value == RequiresChanges || EventProjection.MeaningOf(value) == ReturnedMeaning.Danger ? StepWordMeaning.Danger
-        : around.Find(until => ReadBy(until).Contains(reference)) is { } condition && IsMetBy(condition, reference.Name, output) == true ? StepWordMeaning.Met
+    private static StepWordMeaning MeaningOf(string value, bool? met, bool isItsLoops) =>
+        met == false || value == RequiresChanges || EventProjection.MeaningOf(value) == ReturnedMeaning.Danger ? StepWordMeaning.Danger
+        : met == true && isItsLoops ? StepWordMeaning.Met
         : StepWordMeaning.Plain;
 
     private static StepWord Word(string value, StepWordMeaning meaning)
@@ -100,6 +107,13 @@ internal static class StepWords
         return null;
     }
 
+    private static bool HasValue(JsonElement output, Reference reference) => StepMessage.Field(output, reference.Fields) switch
+    {
+        null or { ValueKind: JsonValueKind.Null } => false,
+        { ValueKind: JsonValueKind.String } text => !string.IsNullOrWhiteSpace(text.GetString()),
+        _ => true,
+    };
+
     private static IEnumerable<Reference> ReadBy(Condition condition) => condition switch
     {
         CompareCondition compare => [compare.Reference],
@@ -111,7 +125,7 @@ internal static class StepWords
 
     /// <summary>
     /// Whether what this step returned met its share of the condition: what another step's value decides is left out, so a step's word doesn't wait for the rest of the round, nor
-    /// change with it. Null when no part of the condition reads the step.
+    /// change with it. Null when no part of the condition reads something that the step returned.
     /// </summary>
     private static bool? IsMetBy(Condition condition, string step, JsonElement output)
     {
@@ -124,7 +138,7 @@ internal static class StepWords
                 bool[] some = [.. any.Conditions.Select(part => IsMetBy(part, step, output)).OfType<bool>()];
                 return some.Length == 0 ? null : some.Any(static met => met);
             default:
-                return ReadBy(condition).Any(reference => reference.Kind == ReferenceKind.Step && reference.Name == step)
+                return ReadBy(condition).Any(reference => reference.Kind == ReferenceKind.Step && reference.Name == step && HasValue(output, reference))
                     ? ConditionEvaluator.Evaluate(condition, new OneStepValues(step, output))
                     : null;
         }

@@ -36,7 +36,11 @@ public sealed partial class VendorWordsTests
     [Fact]
     public void No_cli_flag_or_cli_variable_or_the_clis_name_is_written_outside_the_adapter()
     {
-        Found(VendorWord(), exceptUnder: null).ShouldBeEmpty();
+        // One line may have the word: the folders whose files instruct agents, whichever agent it is (feature 0050, AC-11a, 4). It names a folder in a user's project, nothing of the CLI's.
+        string[] found = [.. Found(VendorWord(), exceptUnder: null)];
+
+        found.Where(line => line.StartsWith("src/Saffron.Core/Threads/ThreadFileView.cs:", StringComparison.Ordinal) && line.Contains("HashSet<string> AgentFolders", StringComparison.Ordinal)).Count().ShouldBe(1);
+        found.Length.ShouldBe(1, string.Join('\n', found));
     }
 
     [Fact]

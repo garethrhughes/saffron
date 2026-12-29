@@ -132,7 +132,7 @@ public static partial class Fixtures
     public static readonly DefinitionRef OpenSkill = new(DefinitionKind.Skill, "caveman", AgentOrigin.Project);
 
     /// <summary>The definition the fixture called <paramref name="name"/> opens on the Agents and skills screen.</summary>
-    public static DefinitionRef OpenedDefinition(string? name) => name == Skills ? OpenSkill : OpenDefinition;
+    public static DefinitionRef OpenedDefinition(string? name) => name is Skills or SkillsMoreThanFit ? OpenSkill : OpenDefinition;
 
     /// <summary>12:30 on the day the frames were exported: the usage-limit fixture's reset time.</summary>
     public static readonly DateTimeOffset UsageLimitResetsAt = new(2026, 11, 30, 12, 30, 0, TimeSpan.Zero);
@@ -144,11 +144,11 @@ public static partial class Fixtures
         Tools, ToolRows, TextSelection, TextSelectionLong, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
         WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork, WaitingConnection, WaitingConnectionLong, WaitingConnectionNumbered, ConnectionRows, RegistryRow, RunRowSource, CardAfterScroll, MessageBox, MessageBoxNewThread,
         NewThreadProject, NewThreadNotARepo, ThreadInWorktree, ProjectMissing, DeleteWorktreeThread,
-        ThreadWithChanges, ThreadMoreMenu, ChangesScratchpad, ChangesNothingYet, ChangesNoChanges, ChangesNotRecorded, ChangesBinary, ChangesCut, ChangesNotes, Changes20000Lines,
+        ThreadWithChanges, ThreadMoreMenu, ChangesScratchpad, ChangesNothingYet, ChangesNoChanges, ChangesNotRecorded, ChangesBinary, ChangesCut, ChangesNotes, Changes20000Lines, MoreThanFits, ManyFiles, Fades, SkillsMoreThanFit,
         ThreadReturned, SecondMiss,
-        ChangesGitMissing, ChangesPanelFrame,
+        ChangesGitMissing, ChangesPanelFrame, ChangesWindow, ChangesRequestGoes,
         WorkflowSteps, WorkflowMenu, AgentMenu, WorkflowNeverStarts, RoundsBlockedLong, WorkflowRefused, WorkflowRows, RoundsExhausted, RoundsUnchanged, RoundsBlocked, GateWaiting, CommandsCard,
-        WorkflowStrip, StagesOpen, StagesHeadline, StagesGiven, StagesGivenLong, FileView, FileViewRefused, FileViewLarge,
+        WorkflowStrip, StagesOpen, StagesHeadline, StagesGiven, StagesGivenLong, FileView, FileViewRefused, FileViewLarge, FileViewFormatted, FileViewNotFormatted,
         WsDone,
         HeldDraft,
         WsDoneWarnings,
@@ -270,10 +270,15 @@ public static partial class Fixtures
             ChangesCut => Cut(time),
             ChangesNotes => WithEveryNote(time),
             Changes20000Lines => LongDiff(time),
+            MoreThanFits => WithMoreThanFits(time),
+            ManyFiles => WithManyFiles(time),
+            Fades => WithMoreThanFits(time, currentStep: ManySteps / 2),
+            SkillsMoreThanFit => WithManySkillFiles(time),
             ThreadReturned => WithReturned(time),
             SecondMiss => MissedTwice(time),
             ChangesGitMissing => GitMissing(time),
             ChangesPanelFrame => PanelFrame(time),
+            ChangesWindow or ChangesRequestGoes => WholeWindow(time),
             WorkflowSteps => WithWorkflowSteps(time),
             WorkflowMenu => WithWorkflowMenu(time),
             AgentMenu => WithWorkflowMenu(time, AgentMenuChoices),
@@ -291,7 +296,9 @@ public static partial class Fixtures
             StagesHeadline => WithStagesOpen(time, HeadlinedStages),
             StagesGiven => WithStagesOpen(time, detail: ReviewerRoundOne with { Given = WrappedGiven }),
             StagesGivenLong => WithStagesOpen(time, detail: ReviewerRoundOne with { Given = LongGiven }),
-            FileView => WithFileView(time, new FileViewText(FileViewPlan.ReplaceLineEndings("\n"), IsMarkdown: true)),
+            FileView => WithFileView(time, FileViewShown),
+            FileViewFormatted => WithReport(time, FormattedFile),
+            FileViewNotFormatted => WithReport(time, FormattedFile with { Text = FormattedFile.Text + new string('a', FileViewText.MostLineCharacters + 1), Blocks = [], NotFormatted = FileNotFormatted.LongLine }),
             FileViewRefused => WithFileView(time, new FileViewRefused(FileViewRefusal.OutsideThread)),
             WsAll => WithAllThreads(time),
             AllThreadsEmpty => WithNoneDone(time),

@@ -11,6 +11,12 @@ internal static class ReplyLinkSentences
     /// <summary>Always there: an address can carry what the agent read (R-096).</summary>
     public const string WhatTheSiteGets = "The agent wrote this link. The site gets everything in this address, which can include text from this thread.";
 
+    /// <summary>The same of a link in a file (feature 0050, AC-11b): who wrote it isn't known.</summary>
+    public const string WhatTheSiteGetsOfFile = "This link is in the file. The site gets everything in this address, which can include text from your files or this thread.";
+
+    /// <summary>Of a file's link whose title isn't all there (AC-11b): Formatted leaves nothing out without saying so.</summary>
+    public const string TitleIsCut = "The title is cut. Source shows all of it.";
+
     public const string NotEncrypted = "This connection isn't encrypted.";
     public const string Local = "This address is on this computer or the local network.";
     public const string OtherHost = "The link's text names another site: ";
@@ -30,7 +36,8 @@ internal static class ReplyLinkSentences
     public const int OpenButton = 2;
 
     /// <param name="failed">The browser couldn't be opened just now.</param>
-    public static DialogRequest DialogFor(TextLink link, string text, bool failed = false)
+    /// <param name="isOfFile">The link is in a file, not in a reply.</param>
+    public static DialogRequest DialogFor(TextLink link, string text, bool failed = false, bool isOfFile = false)
     {
         List<IReadOnlyList<DialogRun>> warnings = [];
         if (link.OtherHost is { } other)
@@ -44,19 +51,24 @@ internal static class ReplyLinkSentences
             warnings.Add([new DialogRun(NotEncrypted)]);
         }
 
+        string? title = link.Title is null || link.Title == link.Address ? null : Cut(link.Title);
         DialogLink shown = new(
             link.Address,
             link.Site,
             link.ReadableHost,
             text == link.Address ? null : Cut(text),
-            link.Title is null || link.Title == link.Address ? null : Cut(link.Title),
-            link.IsLocal ? Local : null);
+            title,
+            link.IsLocal ? Local : null)
+        {
+            WhenTitleIsCut = isOfFile && title is not null ? TitleIsCut : null,
+            IsTitleCut = link.Title?.Length > LongestWords,
+        };
         // The button with the focus tells a screen reader what there is to know. After a failure that is Copy address, what is left to do (DQ-371); no other key of the
         // press that failed reaches it, as the dialog is another one (DialogPresenter).
         string said = Said(shown, failed ? NotOpened : null, warnings);
         return new DialogRequest(
             Title,
-            [new DialogRun(WhatTheSiteGets)],
+            [new DialogRun(isOfFile ? WhatTheSiteGetsOfFile : WhatTheSiteGets)],
             warnings,
             [new DialogButton(Cancel, DialogButtonKind.Ghost, failed ? null : said), new DialogButton(Copy, DialogButtonKind.Raised, failed ? said : null), new DialogButton(Open, DialogButtonKind.Raised)],
             FocusedButton: failed ? CopyButton : CancelButton,
@@ -103,6 +115,9 @@ internal static class ReplyLinkSentences
 /// <param name="copy">Puts a text on the clipboard, in the thread's one way (feature 0048, AC-4e); null without a clipboard.</param>
 internal sealed class ReplyLinkDialog(ThreadServices services, Action<string>? copy)
 {
+    /// <summary>Its links are a file's.</summary>
+    public bool IsOfFile { get; init; }
+
     /// <summary>Without a browser to open or a clipboard to copy to, a link is its text and its address, and nothing presses.</summary>
     public bool CanOpen => services.LinkOpener is not null && copy is not null;
 
@@ -119,8 +134,8 @@ internal sealed class ReplyLinkDialog(ThreadServices services, Action<string>? c
         while (true)
         {
             Task<int> answer = failed
-                ? services.Dialogs.ShowFromAnyThreadAsync(services.Ui, ReplyLinkSentences.DialogFor(link, text, failed))
-                : services.Dialogs.ShowAsync(ReplyLinkSentences.DialogFor(link, text));
+                ? services.Dialogs.ShowFromAnyThreadAsync(services.Ui, ReplyLinkSentences.DialogFor(link, text, failed, IsOfFile))
+                : services.Dialogs.ShowAsync(ReplyLinkSentences.DialogFor(link, text, isOfFile: IsOfFile));
             switch (await answer.ConfigureAwait(false))
             {
                 case ReplyLinkSentences.CopyButton:

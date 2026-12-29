@@ -107,6 +107,10 @@ public sealed class VirtualList : ScrollView
     private bool _scrollPosted;
     private RowAnchor? _restore;
 
+    // While End goes on: the rows there are measured only once the view is near them, and as they grow the end moves away. Over after so many landings that found no more of it.
+    private const int LandingsToEnd = 2;
+    private int _landingsToEnd;
+
     public VirtualList()
     {
         _layout = new VirtualListLayout(RowEstimate, Overscan);
@@ -120,7 +124,11 @@ public sealed class VirtualList : ScrollView
             TellTheView(scrolled: false);
             Refresh();
         };
-        _canvas.SizeChanged += (_, _) => ApplyScroll();
+        _canvas.SizeChanged += (_, _) =>
+        {
+            ApplyScroll();
+            SeekEndAfterLayout();
+        };
     }
 
     /// <summary>
@@ -178,6 +186,11 @@ public sealed class VirtualList : ScrollView
     /// <summary>Raised on the UI thread when <see cref="IsCutAtRight"/> changed.</summary>
     public event Action? CutAtRightChanged;
 
+    /// <summary>The widest a row gets: a wider list has them in its middle, and still scrolls over all of itself. 0: as wide as the list.</summary>
+    public double MostRowWidth { get; set; }
+
+    private double RowWidth => MostRowWidth > 0 ? Math.Min(CanvasWidth, MostRowWidth) : CanvasWidth;
+
     /// <summary>How wide the canvas is: the rows' width or the list's, whichever is wider.</summary>
     private double CanvasWidth => ScrollsSideways ? Math.Max(Width, ContentWidth) : Width;
 
@@ -187,6 +200,9 @@ public sealed class VirtualList : ScrollView
     public double RowEstimate { get; set; } = Design.Metrics.Transcript.RowEstimate;
 
     public double Overscan { get; set; } = Design.Metrics.Transcript.Overscan;
+
+    /// <summary>How much of a page stays in view as a page key moves: what lies over the rows at the top would hide as much of the next one.</summary>
+    public double PageKeeps { get; set; }
 
     /// <summary>Set for rows of one height: none is ever measured.</summary>
     public double FixedRowHeight { get; set; } = -1;
@@ -211,12 +227,12 @@ public sealed class VirtualList : ScrollView
 
     /// <summary>
     /// Opts this list in to the Linux head's correction that finishes a programmatic scroll GTK clamped short (feature 0027,
-    /// infosec L-2): set on the transcript and on the terminal's lines (feature 0044) only.
+    /// infosec L-2): set on the transcript, on the terminal's lines (feature 0044) and on the diff (feature 0050, AC-13), which is moved to a file as its rows come.
     /// </summary>
     public bool FinishesClampedScrolls { get; set; }
 
-    /// <summary>True for a scroll view whose clamped scrolls the Linux head finishes: a marked list that follows its end, and a page of fields.</summary>
-    public static bool FinishesShortScrolls(BindableObject view) => view is VirtualList { FinishesClampedScrolls: true, FollowsTail: true } or FormScroll;
+    /// <summary>True for a scroll view whose clamped scrolls the Linux head finishes: a marked list, and a page of fields.</summary>
+    public static bool FinishesShortScrolls(BindableObject view) => view is VirtualList { FinishesClampedScrolls: true } or FormScroll;
 
     /// <summary>True for the list that Page Up, Page Down, Home and End move while it is shown.</summary>
     public bool TakesPagingKeys { get; set; }
@@ -235,6 +251,7 @@ public sealed class VirtualList : ScrollView
         {
             RowAnchor here = AnchorAtScroll(ScrollY);
             _layout.StickToBottom = false;
+            _landingsToEnd = 0;
             _restore = here;
             TellFollowing();
         }
@@ -319,13 +336,26 @@ public sealed class VirtualList : ScrollView
 
         // The scroll offset and the extent's end are both in the scroll view's space, insets included; a page is the height
         // the rows are seen through (feature 0033).
-        double target = _layout.OffsetAfter(key, ScrollY, Viewport, FixedRowHeight > 0 ? FixedRowHeight : RowEstimate);
+        double page = Math.Max(1, Viewport - PageKeeps);
+        double target = key switch
+        {
+            ListKey.PageUp => _layout.OffsetAfter(ListKey.LineUp, ScrollY, Viewport, page),
+            ListKey.PageDown => _layout.OffsetAfter(ListKey.LineDown, ScrollY, Viewport, page),
+            _ => _layout.OffsetAfter(key, ScrollY, Viewport, FixedRowHeight > 0 ? FixedRowHeight : RowEstimate),
+        };
         _layout.UserScrolledTo(target, Viewport);
-        _restore = _layout.StickToBottom ? null : AnchorAtScroll(target);
+        _landingsToEnd = key == ListKey.End && !_layout.StickToBottom && !IsAtEnd ? LandingsToEnd : 0;
+        _restore = _layout.StickToBottom ? null : _landingsToEnd > 0 ? EndAnchor() : AnchorAtScroll(target);
         TellFollowing();
         PostScroll();
         return true;
     }
+
+    // There no scroll is asked for, so none lands: what waits for one would take the view along with the next rows (review of feature 0050, Major 1).
+    private bool IsAtEnd => Extent - Height - ScrollY <= ScrollTolerance;
+
+    // The place whose view ends with the last row and the space under it.
+    private RowAnchor? EndAnchor() => _layout.Count == 0 ? null : new RowAnchor(_layout.Count - 1, _layout.HeightOf(_layout.Count - 1) + BottomInset - Height);
 
     /// <summary>
     /// The row at scroll offset <paramref name="scrollY"/>; above the first row, inside the top inset, the first row less how far
@@ -333,6 +363,66 @@ public sealed class VirtualList : ScrollView
     /// </summary>
     private RowAnchor AnchorAtScroll(double scrollY) =>
         scrollY < TopInset ? new RowAnchor(0, scrollY - TopInset) : _layout.AnchorAt(scrollY - TopInset);
+
+    /// <summary>Where the view is, or is on its way to: the scroll offset, before the platform shows it.</summary>
+    internal double GoingTo => ScrollTarget() ?? ScrollY;
+
+    /// <summary>The row at a scroll offset, the nearest one when there is none; -1 without rows.</summary>
+    internal int IndexAtOffset(double offset) => _layout.Count == 0 ? -1 : Math.Clamp(_layout.AnchorAt(Math.Max(0, offset - TopInset)).Index, 0, _layout.Count - 1);
+
+    /// <summary>The scroll offset a row begins at.</summary>
+    internal double OffsetOfRow(int index) => TopInset + _layout.TopOf(index);
+
+    /// <summary>
+    /// Goes to a place that the list's owner chose, not the user: <paramref name="over"/> px of the row above the view's edge, or under it when that is less than nothing, or as
+    /// near as there is to go. False while the list has no size: its owner asks again once it has.
+    /// </summary>
+    internal bool Aim(int index, double over)
+    {
+        if (Height <= 0 || index < 0 || index >= _layout.Count)
+        {
+            return false;
+        }
+
+        _layout.StickToBottom = false;
+        _landingsToEnd = 0;
+        _restore = AnchorAtScroll(Math.Clamp(OffsetOfRow(index) + over, 0, Math.Max(0, Extent - Height)));
+        TellFollowing();
+        Refresh();
+        return true;
+    }
+
+    /// <summary>Goes to the end again: rows came there after End was pressed.</summary>
+    internal void SeekEnd()
+    {
+        if (Height > 0 && _layout.Count > 0 && !IsAtEnd)
+        {
+            _landingsToEnd = LandingsToEnd;
+            _restore = EndAnchor();
+            Refresh();
+        }
+    }
+
+    /// <summary>The same rows are drawn in another way, with other heights that are known. The view stays at its row.</summary>
+    /// <param name="line">What an arrow key moves by.</param>
+    internal void Restyle(IVirtualRowTemplate template, Func<object, double> heights, double line)
+    {
+        RowAnchor? here = _layout.Count > 0 ? Place() : null;
+        if (RowTemplate is not null)
+        {
+            ReleaseAll();
+            ForgetPool();
+        }
+
+        (RowTemplate, RowHeight, RowEstimate) = (template, heights, line);
+        TakeKnownHeights(0, _layout.Count);
+        if (here is { } place)
+        {
+            Hold(place);
+        }
+
+        Refresh();
+    }
 
     /// <summary>Moves the rows sideways by <paramref name="step"/>, within their width. Returns false when it cannot move that way.</summary>
     public bool ScrollSideways(double step)
@@ -368,6 +458,7 @@ public sealed class VirtualList : ScrollView
         }
 
         _layout.UserScrolledTo(target + TopInset, Viewport);
+        _landingsToEnd = 0;
         _restore = _layout.StickToBottom ? null : _layout.AnchorAt(target);
         TellFollowing();
         PostScroll();
@@ -444,6 +535,7 @@ public sealed class VirtualList : ScrollView
         TakeKnownHeights(0, _layout.Count);
         TakeGuesses(0, _layout.Count);
         ReleaseAll();
+        _landingsToEnd = 0;
         _restore = null;
         TellFollowing();
         if (!FollowsTail && (ScrollY > 0 || ScrollX > 0))
@@ -584,9 +676,29 @@ public sealed class VirtualList : ScrollView
     internal void ShowLastRowsTop()
     {
         _layout.StickToBottom = false;
+        _landingsToEnd = 0;
         _restore = new RowAnchor(_layout.Count - 1, 0);
         TellFollowing();
         Refresh();
+    }
+
+    /// <summary>
+    /// The row is scrolled to <paramref name="top"/> from its own top, or as near as there is to go: asked for by the user, as a key is.
+    /// </summary>
+    internal void ShowFrom(object row, double top)
+    {
+        if (Source is not { } source || Height <= 0 || IndexOf(source, row) is not { } index)
+        {
+            return;
+        }
+
+        UserScrolled?.Invoke();
+        double target = Math.Clamp(TopInset + _layout.TopOf(index) + top, 0, Math.Max(0, Extent - Height));
+        _layout.UserScrolledTo(target, Viewport);
+        _landingsToEnd = 0;
+        _restore = _layout.StickToBottom ? null : AnchorAtScroll(target);
+        TellFollowing();
+        PostScroll();
     }
 
     /// <summary>The list a view is a row of, or in one; null when it is in none.</summary>
@@ -689,6 +801,7 @@ public sealed class VirtualList : ScrollView
         _followsAfter = false;
         _layout.UserScrolledTo(target, Viewport);
         _layout.StickToBottom = false;
+        _landingsToEnd = 0;
         _restore = AnchorAtScroll(target);
         TellFollowing();
         PostScroll();
@@ -828,10 +941,23 @@ public sealed class VirtualList : ScrollView
             UserScrolled?.Invoke();
         }
 
-        // Whether this was the restore landing or the user moving on, the anchor has done its work.
-        _restore = null;
+        // Whether this was the restore landing or the user moving on, the anchor has done its work, unless it is the end that is sought.
+        bool seeksEnd = _landingsToEnd > 0 && !_layout.StickToBottom && (_scrollsItself || IsScrolledByUser?.Invoke() != true);
+        double extent = Extent;
+        _restore = seeksEnd ? EndAnchor() : null;
         UpdateCut();
         Refresh();
+        if (seeksEnd)
+        {
+            bool isThere = IsAtEnd;
+            _landingsToEnd = isThere ? 0 : Math.Abs(Extent - extent) > ScrollTolerance ? LandingsToEnd : _landingsToEnd - 1;
+            _restore = _landingsToEnd > 0 ? EndAnchor() : null;
+        }
+        else
+        {
+            _landingsToEnd = 0;
+        }
+
         if (!_layout.StickToBottom && VirtualListLayout.IsNearTop(args.ScrollY, Height) && NearTopCommand?.CanExecute(null) == true)
         {
             NearTopCommand.Execute(null);
@@ -865,7 +991,7 @@ public sealed class VirtualList : ScrollView
                 {
                     foreach ((object row, View view) in _realised)
                     {
-                        ((IView)view).Measure(CanvasWidth, FixedRowHeight > 0 ? FixedRowHeight : RowHeight!(row));
+                        ((IView)view).Measure(RowWidth, FixedRowHeight > 0 ? FixedRowHeight : RowHeight!(row));
                     }
                 }
                 else
@@ -986,9 +1112,9 @@ public sealed class VirtualList : ScrollView
             return false;
         }
 
-        (view as IFitsTheView)?.Fit(CanvasWidth, Math.Max(0, Height));
+        (view as IFitsTheView)?.Fit(RowWidth, Math.Max(0, Height));
         double before = _layout.HeightOf(index);
-        double height = Math.Ceiling(((IView)view!).Measure(CanvasWidth, double.PositiveInfinity).Height);
+        double height = Math.Ceiling(((IView)view!).Measure(RowWidth, double.PositiveInfinity).Height);
         MeasureCount++;
 
         // The height goes in first: a listener sizing the list from its extent reads this row's height, not its estimate.
@@ -1179,6 +1305,18 @@ public sealed class VirtualList : ScrollView
         free.Push(view);
     }
 
+    /// <summary>The views at rest were made by a template that is no longer used: they draw a row as that one did.</summary>
+    private void ForgetPool()
+    {
+        foreach (View view in _pool.Values.SelectMany(static free => free))
+        {
+            _unmeasured.Remove(view);
+            _canvas.Remove(view);
+        }
+
+        _pool.Clear();
+    }
+
     private void ReleaseAll()
     {
         _pinned = null;
@@ -1227,6 +1365,33 @@ public sealed class VirtualList : ScrollView
 
     /// <summary>True while the platform has not yet shown the view where it is to be scrolled to.</summary>
     private bool IsScrollOutstanding() => ScrollTarget() is { } y && Math.Abs(ScrollY - y) > ScrollTolerance;
+
+    // GTK's scroll view still has its old height while the canvas is told its new one, and goes no further than that: once more when this layout is over.
+    private void SeekEndAfterLayout()
+    {
+        if (_landingsToEnd == 0)
+        {
+            return;
+        }
+
+        if (Post is { } post)
+        {
+            post(Seek);
+        }
+        else
+        {
+            Dispatcher.DispatchDelayed(TimeSpan.Zero, Seek);
+        }
+
+        void Seek()
+        {
+            if (_landingsToEnd > 0)
+            {
+                _restore = EndAnchor();
+                ApplyScroll();
+            }
+        }
+    }
 
     private void ApplyScroll()
     {
@@ -1352,12 +1517,20 @@ public sealed class VirtualList : ScrollView
                     bottom = Math.Round(bottom, MidpointRounding.AwayFromZero);
                 }
 
+                double left = 0;
+                if (list.MostRowWidth > 0 && rowWidth > list.MostRowWidth)
+                {
+                    // On a whole pixel, as the backend cuts one down (gap 3).
+                    left = Math.Floor((rowWidth - list.MostRowWidth) / 2);
+                    rowWidth = list.MostRowWidth;
+                }
+
                 if (list._unmeasured.Remove(view))
                 {
                     ((IView)view).Measure(rowWidth, list._layout.HeightOf(index));
                 }
 
-                ((IView)view).Arrange(new Rect(0, top, rowWidth, bottom - top));
+                ((IView)view).Arrange(new Rect(left, top, rowWidth, bottom - top));
             }
         }
     }

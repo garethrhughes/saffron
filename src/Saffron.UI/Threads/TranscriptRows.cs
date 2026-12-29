@@ -108,6 +108,18 @@ public sealed partial class AgentBlockRow : TranscriptRow
 
     internal override bool Follows(TextRow before) => before is AgentBlockRow block && block.Seq == Seq && block.BlockIndex == BlockIndex;
 
+    /// <summary>The rows of a text that is all there, a file's: each block after the other, as a reply's stand.</summary>
+    internal static IReadOnlyList<AgentBlockRow> Of(IReadOnlyList<TextBlock> blocks, Action<TextLink, string>? openLink)
+    {
+        AgentBlockRow[] rows = [.. blocks.Select((block, index) => new AgentBlockRow(0, index, block) { OpenLink = openLink })];
+        for (int index = 1; index < rows.Length; index++)
+        {
+            ThreadViewModel.Follow(rows[index - 1], rows[index], blocks[index]);
+        }
+
+        return rows;
+    }
+
     /// <summary>Appends streamed text. A closed block ignores it.</summary>
     public void Append(string text)
     {

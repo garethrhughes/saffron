@@ -33,6 +33,10 @@ internal static class ThreadFileView
 
     private static readonly string[] MarkdownExtensions = [".md", ".markdown"];
 
+    private static readonly HashSet<string> AgentFiles = new(StringComparer.OrdinalIgnoreCase) { "SKILL.md", "AGENTS.md", "CLAUDE.md" };
+
+    private static readonly HashSet<string> AgentFolders = new(StringComparer.OrdinalIgnoreCase) { ".saffron", ".claude", ".opencode", ".agents" };
+
     /// <param name="path">Relative to the first of <paramref name="roots"/>, or absolute.</param>
     /// <param name="roots">The folders the file may be in: the thread's working folder first.</param>
     /// <param name="openRegular">
@@ -149,9 +153,9 @@ internal static class ThreadFileView
                 // Line ends made line feeds first, so a carriage return is not drawn as a hidden character; then every
                 // character that draws as nothing or moves its neighbours is drawn as U+FFFD (M-1).
                 string shown = HiddenCharacters.Replace((text.Length > 0 && text[0] == ByteOrderMark ? text[1..] : text).ReplaceLineEndings("\n"), keepLineBreaksAndTabs: true);
-                return new FileViewText(
-                    shown,
-                    MarkdownExtensions.Any(extension => real.EndsWith(extension, StringComparison.OrdinalIgnoreCase)));
+                bool isMarkdown = MarkdownExtensions.Any(extension => real.EndsWith(extension, StringComparison.OrdinalIgnoreCase));
+                (IReadOnlyList<TextBlock> blocks, FileNotFormatted? notFormatted) = isMarkdown ? FormattedFile.Read(shown) : ([], null);
+                return new FileViewText(shown, isMarkdown) { Blocks = blocks, NotFormatted = notFormatted, InstructsAgents = InstructsAgents(opened), OpenedName = Path.GetFileName(opened) };
             }
         }
         catch (DecoderFallbackException)
@@ -170,6 +174,13 @@ internal static class ThreadFileView
         {
             return Refused(FileViewRefusal.NotAFile);
         }
+    }
+
+    /// <summary>Feature 0050, AC-11a, 4: told from where the file that was opened really is, never from the path that was asked for.</summary>
+    internal static bool InstructsAgents(string opened)
+    {
+        string[] parts = opened.Split('/', '\\');
+        return AgentFiles.Contains(parts[^1]) || parts.Take(parts.Length - 1).Any(AgentFolders.Contains);
     }
 
     /// <summary>

@@ -377,7 +377,8 @@ public sealed class ConnectionImportTests : IAsyncLifetime
     {
         ConnectionImport import = await ListAsync("{\"mcpServers\":" + servers + "}");
 
-        JsonSerializer.Serialize(import).ShouldNotContain("91bd");
+        // Without its own id, which is made at random of the digits a to f and 0 to 9: it can hold these four.
+        JsonSerializer.Serialize(import with { Id = string.Empty }).ShouldNotContain("91bd");
         import.Rows[0].Id.ShouldBe(servers.Contains("\"web\"", StringComparison.Ordinal) ? "web" : "server");
     }
 

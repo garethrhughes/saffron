@@ -46,6 +46,23 @@ public sealed partial class Gtk4Shell
                     thread.Terminal.ToggleMaximiseCommand.Execute(null);
                 });
                 break;
+            case Fixtures.Fades:
+                WhenOpenThread(workspace, thread =>
+                {
+                    // The tabs come once the thread's rows are read.
+                    void OpenMiddle(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs args)
+                    {
+                        if (thread.Terminal.Tabs.Count == Fixtures.ManyCommands)
+                        {
+                            thread.Terminal.Tabs.CollectionChanged -= OpenMiddle;
+                            NextTurn(() => thread.Terminal.Tabs[Fixtures.ManyCommands / 2].SelectCommand.Execute(null));
+                        }
+                    }
+
+                    thread.Terminal.Tabs.CollectionChanged += OpenMiddle;
+                    thread.Terminal.Open();
+                });
+                break;
             case Fixtures.TerminalEmpty:
                 WhenOpenThread(workspace, thread => thread.Terminal.Open());
                 break;

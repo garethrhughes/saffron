@@ -21,4 +21,10 @@ public sealed partial class ChangesPanelState : ObservableObject
 
     [ObservableProperty]
     public partial ThreadPanelView View { get; set; }
+
+    /// <summary>
+    /// The Changes view fills the window beside the rail (feature 0050, AC-6; DQ-541). The shown thread sets it, and ends it when the view is no longer the one shown.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool IsWhole { get; set; }
 }

@@ -6,6 +6,9 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Read all the changes in one scroll.** The changed files stand under each other, each under a header that stays at the top while you read it and folds it. The list marks the file you are in; press one to go to it. A deleted or very long file starts folded, and a file that can't be read says so.
+- **Room for the changes.** Drag the Changes panel's edge, or move it with the arrow keys, from 360 to 640. Whole window (Ctrl+Shift+F) gives the changes all of the window; Escape brings the panel back. A request that waits is shown there, and Show it takes you to its card.
+- **Markdown files drawn as Markdown.** A plan or report opens as replies are drawn, with a switch to its source. A file you are asked to judge, or that instructs agents, opens on its source. Nothing in it is fetched and a link asks first. The file window is wider in a wide window.
 - **A reminder when a thread still waits for you.** If you press nothing in Saffron for two minutes while a thread waits, it sends one more notification, also when its window is in front. The switch for notifications in Settings, General turns it off too.
 - **Agents know which sites a command can reach.** They are told the names on your list in Settings, Sandbox, so they ask for the network less often. The names go to the provider of the agent's model.
 - **A long command says how long it is.** Directly over the buttons of an approval, when it may not all be on screen: a command, a connection's input, or a list of commands. The buttons no longer wait until you have scrolled through all of it, only a moment after they appear or move.
@@ -110,6 +113,8 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **Long lists scroll to their end.** The changed files, the side panel, the agents, a skill's files, the terminal's tabs and the workflow steps stopped at what first fitted. The wheel and the keys now reach all of them, and the grey bars over the ends of lines are fades.
+- **A review that says no has a cross.** A step whose answer went against its workflow, such as Changes requested, had a tick. It now has a cross, and the same words in the thread, in Stages and in the workflow strip. What a workflow does hasn't changed.
 - **A thread left waiting for hours goes on after your answer.** An approval answered late could end the turn at once with a timeout, though nothing had run for that long.
 - **Notifications reach the desktop.** On Linux none came: Saffron asked for them in the name of a part of itself that had already ended.
 - **The commit message is drafted when a thread finishes.** In a thread you left open and sent on, the message could stay empty until you opened another thread and came back. After a workflow with a report, the Commit panel now opens by itself too.

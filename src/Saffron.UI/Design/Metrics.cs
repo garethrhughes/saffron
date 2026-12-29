@@ -1640,6 +1640,64 @@ public static class Metrics
         public static readonly Thickness FilterFieldPadding = new(FilterFieldPaddingHorizontal, FilterFieldPaddingVertical);
     }
 
+    /// <summary>The changes in the whole window beside the rail (feature 0050, AC-6; DQ-541; frame ChangesWindow).</summary>
+    public static class ChangesWindow
+    {
+        public const double HeaderGap = 12;
+        public static readonly Thickness HeaderPadding = new(20, 10);
+
+        /// <summary>The header's row: the Commit button's 33, there or not.</summary>
+        public const double HeaderRowHeight = 33;
+
+        public const double FilesWidth = 300;
+
+        /// <summary>The files in a window of the smallest width; between that and where the panel stands beside the thread they are this wide too.</summary>
+        public const double FilesWidthNarrow = 220;
+        public const double NarrowBelowWindowWidth = DiffPanel.OverlayBelowWindowWidth;
+
+        /// <summary>The list's 12 by 8 inside its 1 px border. Its foot is under the last row's gap.</summary>
+        public static readonly Thickness FilesMargin = new(8, 12, 8 + DiffPanel.BorderWidth, 12 - DiffPanel.FileGap);
+
+        /// <summary>What stands over the list, or under it: the list's padding is between them.</summary>
+        public static readonly Thickness StatusPadding = new(16, 12, 16, 0);
+        public static readonly Thickness CommitPadding = new(12, 6);
+
+        /// <summary>A diff line: 12.5 px at line height 1.7, 20 px each side.</summary>
+        public const double DiffLineSize = 12.5;
+        public const double DiffLineHeight = DiffLineSize * 1.7;
+        public const double DiffLinePaddingHorizontal = 20;
+
+        /// <summary>A file's header over its lines: 34 high with a 1 px line over it and under it, 10 between its parts, an 11 px chevron at stroke 2.6, the letter in 10.</summary>
+        public const double FileHeaderHeight = 34;
+        public const double FileHeaderGap = 10;
+        public const double FileHeaderChevron = 11;
+        public const double FileHeaderChevronStroke = 2.6;
+        public const double FileHeaderMark = 10;
+        public const double FileHeaderPathSize = 12;
+
+        /// <summary>The space over a file's lines and under them.</summary>
+        public const double FileSpace = 8;
+
+        /// <summary>The gap between two hunks: 11 px at line height 1.7 between 4 and 4, a dashed line each side of its words, 10 from them.</summary>
+        public const double GapHeight = (11 * 1.7) + 8;
+        public const double GapSpace = 10;
+
+        /// <summary>No frame: in place of a file that couldn't be read, its sentence and Try again.</summary>
+        public const double FailedHeight = 40;
+
+        /// <summary>How far from the view a file is read, in heights of the view: before it comes, and behind it.</summary>
+        public const double ReadsAhead = 1;
+
+        /// <summary>The bar of a request that waits (AC-6a).</summary>
+        public const double BarGap = 10;
+        public static readonly Thickness BarPadding = new(20, 8);
+        public const double Diamond = 7;
+        public const double DiamondRadius = 1;
+        public const double DiamondRotation = 45;
+        public static readonly Thickness DiamondMargin = new(1, 0);
+        public static readonly Thickness ShowItPadding = new(10, 5);
+    }
+
     /// <summary>
     /// The Changes panel beside a thread (docs/design/Main.dc.html lines 189 to 218; feature 0005, section 10.1).
     /// </summary>
@@ -1698,7 +1756,6 @@ public static class Metrics
         /// <summary>What a row takes in the list: itself and the gap under it.</summary>
         public const double FileRowSlot = FileRowHeight + FileGap;
 
-        public const double DiffPaddingVertical = 10;
         public const double DiffLinePaddingHorizontal = 16;
 
         /// <summary>A diff line: 12px at line height 1.7 (line 202). 20.4, not rounded.</summary>
@@ -1717,22 +1774,44 @@ public static class Metrics
         public static readonly Thickness FileListMargin = new(FileListPaddingHorizontal, 0, FileListPaddingHorizontal, FileListPaddingBottom - FileGap);
         public static readonly Thickness FileRowPadding = new(FileRowPaddingHorizontal, FileRowPaddingVertical);
         public static readonly Thickness FileRowMargin = new(0, 0, 0, FileGap);
-        /// <summary>
-        /// A line's 16px padding (line 203). Only the left is space: the frame's overflow cuts a long line at the row's
-        /// edge, through the right padding, so the text is given the row's width from the left padding on.
-        /// </summary>
-        public static readonly Thickness DiffLineInset = new(DiffLinePaddingHorizontal, 0, 0, 0);
         public static readonly Thickness SentencePadding = new(SentencePaddingHorizontal, SentencePaddingVertical);
         public static readonly Thickness StatusPadding = new(HeaderPaddingHorizontal, 0, HeaderPaddingHorizontal, FileListPaddingBottom);
         public static readonly Thickness NotesPadding = new(HeaderPaddingHorizontal, 0, HeaderPaddingHorizontal, FileListPaddingBottom);
 
         /// <summary>
         /// Where the right panel goes in a window <paramref name="windowWidth"/> wide when <paramref name="asked"/> is the
-        /// width it was given (DQ-71, DQ-81): 360 to 640, beside the thread, or over it under 1180 so the composer keeps
-        /// the thread's width. It never narrows to fit.
+        /// width it was given (DQ-71, DQ-81; feature 0050, AC-5): beside the thread, 360 to 640 and no more than leaves the thread
+        /// its own least width of <paramref name="area"/>, which the two share; or, under 1180, at its default width over the
+        /// thread, so the composer keeps the thread's width. It never narrows to fit under 360.
         /// </summary>
-        public static RightPanelPlacement Place(double windowWidth, double asked) =>
-            new(Math.Clamp(asked, MinimumWidth, MaximumWidth), windowWidth < OverlayBelowWindowWidth);
+        public static RightPanelPlacement Place(double windowWidth, double asked, double area = double.PositiveInfinity) =>
+            windowWidth < OverlayBelowWindowWidth ? new(Width, true) : new(Math.Clamp(asked, MinimumWidth, MostWidthIn(area)), false);
+
+        /// <summary>What the thread keeps beside the panel: what it has in the narrowest window that has them side by side, with the side panel open.</summary>
+        public const double ThreadMinimumWidth = OverlayBelowWindowWidth - Rail.Width - SidePanel.Width - Width;
+
+        /// <summary>The widest the panel gets where the thread and it share <paramref name="area"/>.</summary>
+        public static double MostWidthIn(double area) => Math.Clamp(area - ThreadMinimumWidth, MinimumWidth, MaximumWidth);
+
+        /// <summary>Feature 0050, AC-5: what is taken hold of at the panel's left edge, as the drawer's splitter is; and what an arrow key moves it.</summary>
+        public const double SplitterWidth = Terminal.SplitterHeight;
+        public const double SplitterHeld = Terminal.SplitterHeld;
+        public const double SplitterStep = Terminal.SplitterStep;
+
+        /// <summary>Feature 0050, AC-6 (DQ-541): the last button of the panel's header, 30 by 30, a 15 px icon at stroke 2, no edge. It doesn't make the header higher.</summary>
+        public const double WholeButtonSize = 30;
+        public const double WholeIconSize = 15;
+        public const double WholeIconStroke = 2;
+
+        /// <summary>The header's padding with that button in it: the row is 30 high for the scope's 27.5, and what is in it stands where the frame has it.</summary>
+        public static readonly Thickness ChangesHeaderPadding = new(HeaderPaddingHorizontal, HeaderPaddingVertical - ((WholeButtonSize - ScopeHeight) / 2));
+        private const double ScopeHeight = 27.5;
+
+        /// <summary>Between the close button and that one, so that a panel over the thread has room for both beside the scope.</summary>
+        public const double HeaderButtonGap = 4;
+
+        /// <summary>Where the header has no room for all of it, the scope is under the rest.</summary>
+        public static readonly Thickness ScopeUnderMargin = new(0, HeaderGap, 0, 0);
 
         /// <summary>The file list's height for <paramref name="rows"/> rows in view.</summary>
         public static double FileListHeight(int rows) => rows * FileRowSlot;
@@ -1761,12 +1840,7 @@ public static class Metrics
         /// <summary>DQ-70: the fade at the diff's right edge while anything is cut.</summary>
         public const double FadeWidth = 24;
 
-        /// <summary>
-        /// DQ-69: a later hunk's divider: a 10 px dashed stub, 8, "Line 214" in 11 px, 8, the dashed rest (ChangesPanel,
-        /// padding 6 16 2). Drawn in the diff's fixed 20.4 px row, its text on the row's centre.
-        /// </summary>
-        public const double DividerStub = 10;
-        public const double DividerGap = 8;
+        /// <summary>The dashes of a later hunk's divider, a line each side of "Line 214" (DQ-69, as ChangesWindow draws it).</summary>
         public const double DividerDash = 3;
         public const double DividerStroke = 1;
 
@@ -1789,6 +1863,10 @@ public static class Metrics
 
         /// <summary>The width of a line of <paramref name="columns"/> monospace columns with <paramref name="tags"/> tags, its 16 px each side included.</summary>
         public static double DiffWidthOf(int columns, int tags) => (2 * DiffLinePaddingHorizontal) + (columns * MonoAdvance) + (tags * TagExtraWidth);
+
+        /// <summary>How wide that line is in the whole window, whose letters and sides are larger. The tags are as they are here; they only make it a little wider.</summary>
+        public static double WholeWidthOf(double width) =>
+            width <= 0 ? 0 : (2 * ChangesWindow.DiffLinePaddingHorizontal) + ((width - (2 * DiffLinePaddingHorizontal)) * ChangesWindow.DiffLineSize / 12);
     }
 
     /// <summary>Settings: providers (docs/design/Providers.dc.html).</summary>
@@ -2198,7 +2276,7 @@ public static class Metrics
     }
 
     /// <summary>
-    /// The file view (WorkflowCards, "Opening a path a step returned"; DQ-193): 720 wide, at most 80% of the window high.
+    /// The file view (WorkflowCards, "Opening a path a step returned"; DQ-193, DQ-543): 80% of the window wide, 720 to 1200, and at most 80% of it high.
     /// Its header is the path in Geist Mono 13 at 500, "Read-only" 12 secondary and a 28 by 28 Close (a 13 px cross at
     /// stroke 2.2; its radius 6 is the Segment variant's), 10 apart, padded 12 by 16, over a 1 px border-color rule; the
     /// text below is padded 12 16 16 on term-bg, one row per line, and scrolls (DQ-198). A refusal is the 440 dialog with the path as its title
@@ -2206,8 +2284,22 @@ public static class Metrics
     /// </summary>
     public static class FileView
     {
-        public const double Width = 720;
+        /// <summary>The narrowest and the widest the dialog is, and its share of the window between them (feature 0050, AC-10; DQ-543).</summary>
+        public const double LeastWidth = 720;
+        public const double MostWidth = 1200;
+        public const double WidthShare = 0.8;
         public const double HeightShare = 0.8;
+
+        /// <summary>The widest a drawn file's text is, in the middle; its source takes the whole width (AC-11). A row has the transcript's space at its sides.</summary>
+        public const double FormattedWidth = 720;
+        public const double FormattedRowWidth = FormattedWidth + (2 * Transcript.PaddingHorizontal);
+        public const double FormattedBottom = Transcript.PaddingTop;
+
+        /// <summary>Round why a Markdown file is only its source, under the title.</summary>
+        public static readonly Thickness WhyMargin = new(HeaderPaddingHorizontal, 0, HeaderPaddingHorizontal, HeaderPaddingVertical);
+
+        /// <summary>The dialog's width: a window can be too narrow for the least of it.</summary>
+        public static double WidthIn(double windowWidth) => Math.Min(Math.Clamp(windowWidth * WidthShare, LeastWidth, MostWidth), Math.Max(0, windowWidth - (2 * Dialog.WindowMargin)));
         public const double HeaderGap = 10;
         public const double HeaderPaddingVertical = 12;
         public const double HeaderPaddingHorizontal = 16;
@@ -2233,7 +2325,8 @@ public static class Metrics
         public static double TextMaxHeight(double windowHeight) => Math.Max(0, (windowHeight * HeightShare) - HeaderHeight - Rule - (2 * Dialog.Border));
 
         /// <summary>The text's height: its lines' (with the insets), at most <see cref="TextMaxHeight"/>.</summary>
-        public static double TextHeight(double linesHeight, double windowHeight) => Math.Min(linesHeight, TextMaxHeight(windowHeight));
+        /// <param name="under">What stands between the title and the text.</param>
+        public static double TextHeight(double linesHeight, double windowHeight, double under = 0) => Math.Min(linesHeight, Math.Max(0, TextMaxHeight(windowHeight) - under));
     }
 
     /// <summary>A question with a text to read (feature 0045; TerminalMessages): the wide dialog, the text on term-bg as a link's address, at most fourteen lines high.</summary>
