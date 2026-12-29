@@ -22,7 +22,7 @@ the services and MCP servers the user connects.
 
 **Addition, 2026-12-29 ([feature 0049](../features/0049-leave-it-and-come-back.md), section 3):** agents are told the names of the sites on the user's own list of allowed sites, with
 every turn, so that they don't ask for the network without need. A name can tell of an employer or a private registry. Only host names go, at most 40: never a path, a user name, a key or another setting. The provider keeps
-them as it keeps the rest of a turn. Telling agents the list was accepted by the owner (Gareth Hughes), 2026-12-29 ("Yes to all"). Not built yet.
+them as it keeps the rest of a turn. Telling agents the list was accepted by the owner (Gareth Hughes), 2026-12-29 ("Yes to all"). Built 2026-12-29.
 
 ## Data
 

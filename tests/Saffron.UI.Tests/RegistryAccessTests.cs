@@ -67,7 +67,8 @@ public sealed class RegistryAccessTests
 
         registries.SwitchDetail.ShouldBe("When this is off, new commands reach none of them, and a restore needs the network. One that is already running keeps them until it ends.");
         registries.Sentence.ShouldBe(
-            "Agent commands and workflow checks can download packages from these hosts over HTTPS, through Saffron's own proxy, without asking for the network, and can send data to them too. Unless you allow a command the network, it can't reach anything else. An entry is a host name, or *. and a name for its subdomains.");
+            "Agent commands and workflow checks can download packages from these hosts over HTTPS, through Saffron's own proxy, without asking for the network, and can send data to them too. Unless you allow a command the network, it can't reach anything else. An entry is a host name, or *. and a name for its subdomains. "
+            + "Agents are told the names on this list, so they also go to the provider of the agent's model.");
     }
 
     [Fact]
