@@ -259,8 +259,10 @@ internal sealed partial class ChangesService(
             recordedFrom,
 
             // Section 5: a marker is written when the folder moved between this thread's turns. One that follows a failed attempt
-            // may hold the thread's own unrecorded changes, so it is not said to be anyone else's.
-            OutsideChanges: scope == ChangesScope.WholeThread && rows.Any(row => row.Kind == SnapshotKinds.BeforeTurn && !row.Gap && row.N > pair.From.N && row.N <= pair.To.N),
+            // may hold the thread's own unrecorded changes, so it is not said to be anyone else's. One with the tree of the row before
+            // it is written only because the folder is no longer whole for its snapshots (feature 0051): nothing changed.
+            OutsideChanges: scope == ChangesScope.WholeThread
+                && rows.Zip(rows.Skip(1)).Any(both => both.Second.Kind == SnapshotKinds.BeforeTurn && !both.Second.Gap && both.Second.TreeId != both.First.TreeId && both.Second.N <= pair.To.N),
             Gap: scope == ChangesScope.ThisRound && pair.To.Gap,
             pair.To.Skips.TooLarge, pair.To.Skips.Nested, pair.To.Skips.Other);
         if (pair.From.TreeId == pair.To.TreeId)

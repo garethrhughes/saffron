@@ -450,7 +450,7 @@ public sealed partial class GitTool
         GitRun listed = await IndexRunAsync(
             git, "snapshot_entries", GitCommands.Entries(place.StoreDirectory, place.WorkTree, place.Scope), store, _options.SnapshotListTimeout, cancellationToken,
             readOnly: true, mostOutputBytes: _options.MostListOutputBytes).ConfigureAwait(false);
-        return !listed.Succeeded || listed.OutputTooLarge || UnseenEntries.AnyIn(place.WorkTree, listed.Output, _files);
+        return !listed.Succeeded || UnseenEntries.AnyIn(place.WorkTree, listed.Output, _files);
     }
 
     /// <summary>How many paths command 8 said it ignored: one line each on standard error, read only to be counted.</summary>

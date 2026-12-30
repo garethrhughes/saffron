@@ -123,6 +123,25 @@ public sealed class ChangesServiceTests : IAsyncDisposable
         whole.Notes.OutsideChanges.ShouldBeTrue();
     }
 
+    /// <summary>Feature 0051: the folder stopped being whole for its snapshots between two turns, which writes a marker, and nobody edited anything.</summary>
+    [Fact]
+    public async Task A_marker_with_the_files_of_the_snapshot_before_it_is_no_outside_change()
+    {
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Editing(folder => SnapshotWorld.Write(folder, "a.txt", "one\n")));
+        ThreadId thread = await _world.RunAsync(SnapshotWorld.Checkout);
+        await _world.AttemptsAsync(thread, 2);
+
+        _world.Git.HoldsUnseen = () => true;
+        Fixture.Provider.Enqueue(_world.Editing(folder => SnapshotWorld.Write(folder, "b.txt", "two\n")));
+        await _world.SendAsync(thread, turn: 2);
+        await _world.AttemptsAsync(thread, 4);
+
+        (await Fixture.Store.ReadSnapshotsAsync(thread.Value, Token)).Select(row => row.Kind)
+            .ShouldBe([SnapshotKinds.Baseline, SnapshotKinds.AfterTurn, SnapshotKinds.BeforeTurn, SnapshotKinds.AfterTurn]);
+        (await _world.ListAsync(thread, ChangesScope.WholeThread)).Notes.OutsideChanges.ShouldBeFalse();
+    }
+
     [Fact]
     public async Task While_a_turn_runs_the_whole_thread_is_at_the_round_before_it()
     {

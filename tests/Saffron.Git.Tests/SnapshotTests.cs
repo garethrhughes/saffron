@@ -404,6 +404,46 @@ public sealed class SnapshotTests : IDisposable
     }
 
     [Fact]
+    public async Task What_no_snapshot_looks_into_may_be_there_when_git_can_not_list_the_entries()
+    {
+        SnapshotPlace place = _sandbox.Place(Checkout());
+        bool spoiled = false;
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with
+        {
+            Starting = (arguments, _) =>
+            {
+                if (arguments.Contains("--stage"))
+                {
+                    File.WriteAllText(place.IndexFile, "not an index");
+                    spoiled = true;
+                }
+            },
+        });
+
+        TreeCapture capture = await tool.CaptureTreeAsync(place, Token);
+
+        (spoiled, capture.HoldsUnseen, capture.IsWhole, capture.Skips).ShouldBe((true, true, false, SnapshotSkips.None));
+        _sandbox.PathsOf(place, capture.Tree).ShouldContain("untracked.txt", "the snapshot isn't lost over it");
+    }
+
+    [Fact]
+    public async Task What_no_snapshot_looks_into_may_be_there_when_there_are_too_many_entries_to_list()
+    {
+        // Nothing is changed, so the other lists are empty; this one is cut just after its first entry, where what is left reads as a whole list.
+        string repository = Checkout();
+        _sandbox.Commit(repository, "all of it");
+        SnapshotPlace place = _sandbox.Place(repository);
+        string first = "H 100644 " + _sandbox.BlobIdOf(Path.Combine(repository, ".gitignore")) + " 0\t.gitignore\0";
+        GitTool within = await _sandbox.ToolAsync();
+        (await within.CaptureTreeAsync(place, Token)).HoldsUnseen.ShouldBeFalse();
+        GitTool over = await _sandbox.ToolAsync(change: options => options with { MostListOutputBytes = first.Length });
+
+        TreeCapture capture = await over.CaptureTreeAsync(place, Token);
+
+        (capture.HoldsUnseen, capture.IsWhole).ShouldBe((true, false));
+    }
+
+    [Fact]
     public async Task Only_what_is_in_the_threads_folder_is_looked_for()
     {
         string repository = Checkout();
