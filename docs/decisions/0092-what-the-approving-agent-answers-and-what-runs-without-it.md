@@ -23,7 +23,7 @@ The owner, 2026-12-30: "I don't want it to always come to me, defeats the point 
 9. **What was answered is kept with who answered, which model, why, and the sites,** and is shown in a view of its own beside Changes.
 10. **A model that hasn't passed the test answers for any program too, after a warning that says what that can cost.** A security exception, against infosec's advice; the owner's reason: "models move faster than we'll be able to test them".
 11. **After the approving agent refused a command, builds, tests and listed commands go to it again,** until it allows one or the user sends a message.
-12. **In a run it allowed with named sites, ignored secret files are shown empty and what can be sent to each site is limited.**
+12. **In a run it allowed with named sites, secret files that aren't in the last commit are shown empty and what can be sent to each site is limited.**
 
 ## Not chosen
 
