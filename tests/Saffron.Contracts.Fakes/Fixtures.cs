@@ -88,6 +88,10 @@ public static partial class Fixtures
     /// <summary>A check that seems not to have started for want of a tool's version: its row, and the question before the change (feature 0051, AC-26 to AC-28).</summary>
     public const string MissingVersion = "missing-version";
 
+    /// <summary>The card for a check of six projects, with a line that was allowed before, and the row of one that ran, with what it covered and what it didn't (feature 0051, AC-13 and AC-20).</summary>
+    public const string CheckLines = "check-lines";
+    public const string CheckCovered = "check-covered";
+
     /// <summary>Issues #83 and #84: the Main and WsNew frames' message boxes, whose text the head sets from code once <see cref="SetTextTwice"/> is typed.</summary>
     public const string MessageBox = "message-box";
     public const string MessageBoxNewThread = "message-box-new-thread";
@@ -148,7 +152,7 @@ public static partial class Fixtures
         WsNew, Main, Providers, Agents, AgentsMarkdown, Skills, AgentsLongFile, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
         Streaming, ReplyForms, ReplyTables, ReplyNested, ReplyLinks, ReplySheet, ReplySite, ReplyCopied, ReplyLinkWarning, ReplyLinkFailed, ReplyLinkFull, ReplyLong, ReplySlow, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
         Tools, ToolRows, TextSelection, TextSelectionLong, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
-        WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork, WaitingConnection, WaitingConnectionLong, WaitingConnectionNumbered, ConnectionRows, RegistryRow, RunRowSource, MissingVersion, CardAfterScroll, MessageBox, MessageBoxNewThread,
+        WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork, WaitingConnection, WaitingConnectionLong, WaitingConnectionNumbered, ConnectionRows, RegistryRow, RunRowSource, MissingVersion, CheckLines, CheckCovered, CardAfterScroll, MessageBox, MessageBoxNewThread,
         NewThreadProject, NewThreadNotARepo, ThreadInWorktree, ProjectMissing, DeleteWorktreeThread,
         ThreadWithChanges, ThreadMoreMenu, ChangesScratchpad, ChangesNothingYet, ChangesNoChanges, ChangesNotRecorded, ChangesBinary, ChangesCut, ChangesNotes, Changes20000Lines, MoreThanFits, ManyFiles, Fades, SkillsMoreThanFit,
         ThreadReturned, SecondMiss,
@@ -239,6 +243,8 @@ public static partial class Fixtures
             RegistryRow => WithRegistryUse(time),
             RunRowSource => WithRunRowSource(time),
             MissingVersion => WithMissingVersion(time),
+            CheckLines => WithCheckLines(time),
+            CheckCovered => WithCheckCovered(time),
             CardAfterScroll => WithCardToCome(time),
             MessageBox => ActiveThread(time),
             Terminal => WithTerminal(time),
@@ -722,6 +728,67 @@ public static partial class Fixtures
             gate: check);
         world.Workspace.Publish(
             new ThreadRowChanged(new ThreadRow(ScriptedThread, title, ThreadState.NeedsYou, ThreadStateReason.Gate), null, 0),
+            new SelectionChanged(new ThreadSelected(ScriptedThread)));
+        return world;
+    }
+
+    // No frame (feature 0051, AC-31): a card with six folders and their lines, one of them with a character nobody sees.
+    private static FakeWorld WithCheckLines(TimeProvider? time)
+    {
+        FakeWorld world = Connected(time, FixtureScreen.Workspace);
+        const string title = "Add a search page";
+        CheckLine Line(string folder, string kind, string line) => new(folder, kind, line, ProjectCommandOrigin.Detected);
+        world.Threads.AddThread(
+            new ThreadHeader(ScriptedThread, title, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.NeedsYou, ThreadStateReason.Approval, CanPause: false),
+            [new UserMessageItem(1, "Add a page that searches the notes."), ToolCall(2, "run", ToolKind.Command, "check in 7 projects", ToolCallStatus.WaitingForYou)],
+            new ComposerState(SendBlock.AwaitingApproval, ReplyChips),
+            ExampleEvents,
+            waiting:
+            [
+            new ApprovalCard(3, 2, "run", ToolKind.Command, "check in 7 projects", Reason: null, WorkflowCommandAsks, ApprovalOfferKind.ForThread, OfferLabel: null, 0)
+            {
+                Workflow = "Build with review",
+                Source = new RunCommandSource("check", AgentOrigin.Saffron) { Origin = ProjectCommandOrigin.Detected },
+                Lines =
+                [
+                    Line("", ".NET", "dotnet build && dotnet test"),
+                    Line("frontend/", "Node", "npm run lint && npm run build && npm test"),
+                    Line("infra/", "Node", "npm test"),
+                    Line("mcp/", "Node", "npm run typecheck && npm test"),
+                    Line("services/a-folder-whose-name-is-long\\u{202E}/", "Go, Make", "go vet ./... && go test ./...") with { MayHoldCodes = true },
+                    Line("tools/release/", "Python", "ruff check . && pytest"),
+                ],
+                LinesAllowedBefore = [Line("backend/", "Node", "npm run lint && npm test")],
+            },
+            ]);
+        world.Workspace.Publish(
+            new ThreadRowChanged(new ThreadRow(ScriptedThread, title, ThreadState.NeedsYou, ThreadStateReason.Approval), null, 0),
+            new SelectionChanged(new ThreadSelected(ScriptedThread)));
+        return world;
+    }
+
+    // RunAnswers.dc.html, a sheet (DQ-552): the row of a check that covered some projects and not others.
+    private static FakeWorld WithCheckCovered(TimeProvider? time)
+    {
+        FakeWorld world = Connected(time, FixtureScreen.Workspace);
+        const string title = "Add a search page";
+        world.Threads.AddThread(
+            new ThreadHeader(ScriptedThread, title, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.Done, ThreadStateReason.None, CanPause: false),
+            [
+                new UserMessageItem(1, "Add a page that searches the notes."),
+                new ToolCallItem(2, "run", ToolKind.Command, "check in 3 projects", ToolCallStatus.Succeeded, "Test Files  4 passed (4)\nTests  31 passed (31)", ToolCallDecision.AllowedForThread)
+                {
+                    CommandOrigin = ProjectCommandOrigin.Detected,
+                    CommandName = "check",
+                    Covered = new CheckCovered(
+                        ["Covered: backend/, frontend/, mcp/."],
+                        ["Not covered: the top folder (.NET), infra/ (Make), which have no check.", "Not covered: tools/release/ (Python), left out in Settings."]),
+                },
+            ],
+            new ComposerState(SendBlock.None, ReplyChips),
+            ExampleEvents);
+        world.Workspace.Publish(
+            new ThreadRowChanged(new ThreadRow(ScriptedThread, title, ThreadState.Done, ThreadStateReason.None), null, 0),
             new SelectionChanged(new ThreadSelected(ScriptedThread)));
         return world;
     }

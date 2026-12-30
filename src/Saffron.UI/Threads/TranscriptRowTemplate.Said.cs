@@ -43,6 +43,12 @@ public sealed partial class TranscriptRowTemplate
 
         protected void DrawnReaches(IReadOnlyList<SelectableLabel> labels) => _said.DrawnFrom(CardTexts.Reaches, CardTexts.ReachesEnd, labels);
 
+        protected void DrawnLines(IReadOnlyList<SelectableLabel> asked, IReadOnlyList<SelectableLabel> allowed)
+        {
+            _said.DrawnFrom(CardTexts.Lines, CardTexts.AllowedBefore, asked);
+            _said.DrawnFrom(CardTexts.LinesAllowedBefore, CardTexts.AfterLines, allowed);
+        }
+
         protected void DrawnRefusals(IReadOnlyList<SelectableLabel> labels) => _said.DrawnFrom(CardTexts.Refusals, CardTexts.RefusalsEnd, labels);
 
         protected void Say(TranscriptRow? row) => _said.Say(row);

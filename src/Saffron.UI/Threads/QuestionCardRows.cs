@@ -316,7 +316,7 @@ public sealed class GateCardRow : QuestionCardRow
 
     public override string Title => Card.Kind switch
     {
-        GateCardKind.CheckFailsBefore => RunSentences.CheckFailsBefore,
+        GateCardKind.CheckFailsBefore => RunSentences.CheckFailsBeforeIn(Card.CheckFailsIn),
         GateCardKind.ProjectCommands => RunSentences.AcceptCommandsTitle,
         _ => RunSentences.GateTitle(Card.Step),
     };

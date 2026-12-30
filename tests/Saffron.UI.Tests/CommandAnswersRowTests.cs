@@ -87,6 +87,30 @@ public sealed class CommandAnswersRowTests
         Find<Label>(view, TranscriptRowTemplate.ToolNoteId).IsVisible.ShouldBeFalse();
     }
 
+    /// <summary>Feature 0051, AC-20: what a check covered and what it didn't stand under the row, which stays done; the second in warn. A recycled view drops them.</summary>
+    [Fact]
+    public void A_check_of_several_projects_says_what_it_covered_and_what_it_did_not()
+    {
+        ToolCallItem item = new(1, "run", ToolKind.Command, "check in 2 projects", ToolCallStatus.Succeeded, "2 passed") { Run = Ran(CommandState.Exited) };
+        ToolCallRow plain = new(item, GroupPosition.Only, null);
+        ToolCallRow row = new(item, GroupPosition.Only, null);
+
+        row.Update(item with { Covered = new CheckCovered(["Covered: api/.", "Ran for: web/."], ["Not covered: infra/ (Make), which has no check."]) }).ShouldBeTrue("the row is higher by them");
+
+        (row.StatusText, row.StatusColourRole).ShouldBe((plain.StatusText, plain.StatusColourRole));
+        (row.IsMeasured, plain.IsMeasured).ShouldBe((true, false));
+        row.AccessibleName.ShouldEndWith(", Covered: api/. Ran for: web/. Not covered: infra/ (Make), which has no check.");
+        row.TextAt(700)!.Find(CallTexts.Covered)!.Text.ShouldBe("Covered: api/.\nRan for: web/.");
+        row.TextAt(700)!.Find(CallTexts.NotCovered)!.Text.ShouldBe("Not covered: infra/ (Make), which has no check.");
+        View view = Bound(row);
+        SelectableText(view, TranscriptRowTemplate.ToolCoveredId).ShouldBe(("Covered: api/.\nRan for: web/.", true));
+        SelectableText(view, TranscriptRowTemplate.ToolNotCoveredId).ShouldBe(("Not covered: infra/ (Make), which has no check.", true));
+        Find<Label>(view, TranscriptRowTemplate.ToolNoteId).IsVisible.ShouldBeFalse();
+        view.BindingContext = plain;
+        Find<Label>(view, TranscriptRowTemplate.ToolCoveredId).IsVisible.ShouldBeFalse();
+        Find<Label>(view, TranscriptRowTemplate.ToolNotCoveredId).IsVisible.ShouldBeFalse();
+    }
+
     /// <summary>D-S27: the whole text opens under the row, whatever its length, and is never the kept output, which is the agent's words alone.</summary>
     [Fact]
     public void Opened_it_shows_the_whole_text_the_agent_read()

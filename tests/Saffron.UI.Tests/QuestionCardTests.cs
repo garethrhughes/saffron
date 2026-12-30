@@ -399,6 +399,15 @@ public sealed class QuestionCardTests : IDisposable
     }
 
     [Fact]
+    public void The_check_failing_in_some_of_several_projects_says_in_which()
+    {
+        // Feature 0051, AC-22.
+        GateCardRow card = new(Gate with { Kind = GateCardKind.CheckFailsBefore, Answers = ["accept"], CheckOrigin = null, CheckFailsIn = "2 of 6 projects: infra/, mcp/." }, (_, _) => Task.CompletedTask, new TestKeyboard());
+
+        (card.Title, card.CheckSource, card.CheckLine).ShouldBe(("The check fails before any change in 2 of 6 projects: infra/, mcp/.", "", ""));
+    }
+
+    [Fact]
     public void A_sign_off_card_has_no_source_sentence()
     {
         new GateCardRow(Gate, (_, _) => Task.CompletedTask, new TestKeyboard()).HasBody.ShouldBeFalse();
