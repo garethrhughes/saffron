@@ -25,7 +25,7 @@ internal static class RemovingProjects
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
-            goes = new ProjectBelongings(OwnCommands: true, ReviewRule: true, Accepted: true, ConnectionValues: true, Choices: true, Draft: true);
+            goes = new ProjectBelongings(OwnCommands: true, LeftOut: true, ReviewRule: true, Accepted: true, ConnectionValues: true, Choices: true, Draft: true);
         }
 
         DialogRequest question = ProjectSentences.RemoveDialog(project.Name, Points(goes with { Draft = goes.Draft || hasMessage }));
@@ -36,7 +36,7 @@ internal static class RemovingProjects
     [
         .. new[]
         {
-            (goes.OwnCommands, ProjectSentences.OwnCommands), (goes.ReviewRule, ProjectSentences.ItsRule), (goes.Accepted, ProjectSentences.WhatYouAccepted),
+            (goes.OwnCommands, ProjectSentences.OwnCommands), (goes.LeftOut, ProjectSentences.LeftOutFolders), (goes.ReviewRule, ProjectSentences.ItsRule), (goes.Accepted, ProjectSentences.WhatYouAccepted),
             (goes.ConnectionValues, ProjectSentences.ConnectionValues), (goes.Choices, ProjectSentences.Choices),
             (goes.Draft, ProjectSentences.Draft),
         }.Where(each => each.Item1).Select(each => each.Item2),

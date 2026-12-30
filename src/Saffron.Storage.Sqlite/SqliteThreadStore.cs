@@ -588,6 +588,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
             return new StoredProjectCommands(commands, found)
             {
                 Parts = ReadParts(connection, "SELECT folder, kind, left_out, past_cap FROM project_part WHERE project_id = $owner AND found = 1 ORDER BY position, folder", projectId),
+                HasLeftOut = Scalar(connection, "SELECT folder FROM project_part WHERE project_id = $key AND left_out = 1 LIMIT 1", projectId) is not null,
             };
         },
         cancellationToken);

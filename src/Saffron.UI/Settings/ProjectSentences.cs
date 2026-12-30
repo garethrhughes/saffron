@@ -74,6 +74,7 @@ public static class ProjectSentences
     public const string CouldNotRead = "Couldn't read this project's settings.";
 
     public const string OwnCommands = "Your own commands for it";
+    public const string LeftOutFolders = "Which folders you left out of its check";
     public const string ItsRule = "Its review rule";
     public const string WhatYouAccepted = "What you accepted for it";
     public const string ConnectionValues = "The values and sign-ins you gave its connections";

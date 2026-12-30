@@ -507,7 +507,7 @@ public sealed class PlacementChipTests : IDisposable
     public async Task Removing_from_the_form_asks_first_and_names_what_goes(bool fromComposer)
     {
         using Harness harness = new(Fixtures.Create(Fixtures.ProjectMissing)!);
-        harness.World.Workspace.Belongings["fragile"] = new ProjectBelongings(true, false, false, true, true, Draft: false);
+        harness.World.Workspace.Belongings["fragile"] = new ProjectBelongings(true, LeftOut: false, false, false, true, true, Draft: false);
         using NewThreadViewModel form = new(harness.Services, harness.World.Workspace, new ProjectSource("fragile"));
         harness.Ui.Post(() => form.SetProjects(harness.World.Workspace.Snapshot.Projects));
 

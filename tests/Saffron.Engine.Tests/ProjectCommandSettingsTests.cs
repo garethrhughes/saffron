@@ -365,7 +365,7 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
     public async Task What_goes_with_a_project_is_shown_and_is_gone_once_it_is_removed()
     {
         await StartAndAddAsync();
-        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, false, false, false, Draft: false));
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, LeftOut: false, false, false, false, false, Draft: false));
 
         await _fixture.Engine.ReviewRules.SetAsync(_projectId, [new ReviewRequirement("reviewer", "ok == true")], Token);
         string[] prefixes = [ReviewRuleService.SettingPrefix, HooksAnswers.SettingPrefix, PushSwitches.SettingPrefix, PushSwitches.PullRequestPrefix, PushSwitches.DraftPrefix];
@@ -380,7 +380,7 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
             await WriteAsync(new SetSetting(prefix + "another", "true", DateTimeOffset.UnixEpoch));
         }
 
-        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, ReviewRule: true, false, false, Choices: true, Draft: false));
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, LeftOut: false, ReviewRule: true, false, false, Choices: true, Draft: false));
 
         (await _fixture.Engine.Workspace.RemoveProjectAsync(_projectId, Token)).ShouldBe(RemoveProjectResult.Removed);
 
@@ -432,7 +432,7 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
 
         await WriteAsync(new SetSetting(prefix + _projectId, json, DateTimeOffset.UnixEpoch));
 
-        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, false, false, Choices: true, Draft: false));
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, LeftOut: false, false, false, false, Choices: true, Draft: false));
     }
 
     [Fact]
@@ -440,12 +440,39 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
     {
         await StartAndAddAsync();
         await Settings.SetCommandAsync(_projectId, "", "build", "mine", Token);
-        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(OwnCommands: true, false, false, false, false, Draft: false));
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(OwnCommands: true, LeftOut: false, false, false, false, false, Draft: false));
 
         await Settings.ClearCommandAsync(_projectId, "", "build", Token);
         await WriteAsync(new AcceptAgentProjectCommands(_projectId, "agent-hash"));
 
-        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, Accepted: true, false, false, Draft: false));
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, LeftOut: false, false, Accepted: true, false, false, Draft: false));
+    }
+
+    /// <summary>Feature 0051: also one that isn't among the project's folders any more, which Settings has no row for, and a line of the user's for it. All of it goes with the project.</summary>
+    [Fact]
+    public async Task A_folder_left_out_of_the_check_is_said_to_go_and_goes_also_once_the_folder_is_gone()
+    {
+        await StartAndAddAsync();
+        ReplaceDetectedProjectCommands found = new(_projectId, [new ProjectCommandLine("check", "npm test") { Folder = "web" }], "fp-1", DateTimeOffset.UnixEpoch) { Parts = [new ProjectPart("web", PartKinds.Node)], Look = ProjectPartsLook.Whole };
+        await WriteAsync(found);
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, LeftOut: false, false, false, false, false, Draft: false), "what Saffron found is no choice");
+
+        await WriteAsync(new SetProjectPartLeftOut(_projectId, "web", LeftOut: true));
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, LeftOut: true, false, false, false, false, Draft: false));
+
+        await WriteAsync(new SetUserProjectCommand(_projectId, "lint", "mine") { Folder = "web" });
+        await WriteAsync(found with { Commands = [], Parts = [], Fingerprint = "fp-2" });
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(OwnCommands: true, LeftOut: true, false, false, false, false, Draft: false));
+
+        await WriteAsync(new SetProjectPartLeftOut(_projectId, "web", LeftOut: false));
+        (await BelongingsAsync()).LeftOut.ShouldBeFalse();
+
+        await WriteAsync(found with { Fingerprint = "fp-3" });
+        await WriteAsync(new SetProjectPartLeftOut(_projectId, "web", LeftOut: true));
+        (await _fixture.Engine.Workspace.RemoveProjectAsync(_projectId, Token)).ShouldBe(RemoveProjectResult.Removed);
+        _fixture.Column("SELECT count(*) FROM project_part").ShouldBe(["0"]);
+        _fixture.Column("SELECT count(*) FROM project_command").ShouldBe(["0"]);
+        _fixture.Column("SELECT count(*) FROM project_commands_state").ShouldBe(["0"]);
     }
 
     /// <summary>Infosec's L-3: only whether there is one. It is read as last typed, also just after it was.</summary>
@@ -458,7 +485,7 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
         (await BelongingsAsync()).Draft.ShouldBeFalse();
 
         await _fixture.Engine.Workspace.SaveDraftAsync(source, "half a thought", Token);
-        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, false, false, false, Draft: true));
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, LeftOut: false, false, false, false, false, Draft: true));
 
         await _fixture.Engine.Workspace.SaveDraftAsync(source, string.Empty, Token);
         (await BelongingsAsync()).Draft.ShouldBeFalse();
@@ -484,7 +511,7 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
         await WriteAsync(new SetSetting(prefix + SignIns.KeyOf(new ConnectionRef(_projectId, "notes")).Id + name, "{", DateTimeOffset.UnixEpoch));
         await _fixture.RestartAsync();
 
-        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, false, ConnectionValues: true, false, Draft: false));
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, LeftOut: false, false, false, ConnectionValues: true, false, Draft: false));
     }
 
     /// <summary>The id the user typed for a service goes too; that a server once asked for a sign-in is nothing the user gave.</summary>

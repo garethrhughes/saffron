@@ -59,6 +59,9 @@ public sealed record StoredProjectCommands(IReadOnlyList<StoredProjectCommand> C
 
     /// <summary>The parts last found, in their order (feature 0051, AC-9); none when they never were looked for.</summary>
     public IReadOnlyList<ProjectPart> Parts { get; init; } = [];
+
+    /// <summary>The user left a folder out of the check; also one that isn't among <see cref="Parts"/> any more, whose choice is kept until it comes back.</summary>
+    public bool HasLeftOut { get; init; }
 }
 
 /// <summary>A thread's copy of its project's parts, as it took them at its start (feature 0051, AC-9); a thread from before has none.</summary>

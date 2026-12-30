@@ -495,12 +495,12 @@ public sealed class ProjectConnectionTurnTests : IAsyncDisposable
     {
         await StartAsync();
         string digest = await AcceptAsync(Theirs, ConnectionSwitch.Allow);
-        (await _fixture.Engine.Workspace.ReadBelongingsAsync(_projectId, Token)).ShouldBe(new ProjectBelongings(false, false, Accepted: true, ConnectionValues: false, false, Draft: false));
+        (await _fixture.Engine.Workspace.ReadBelongingsAsync(_projectId, Token)).ShouldBe(new ProjectBelongings(false, LeftOut: false, false, Accepted: true, ConnectionValues: false, false, Draft: false));
         (await Page.SaveValueAsync(digest, Notes, "TOKEN", new SecretText(Mark), Token)).ShouldBe(ConnectionChange.Done);
 
         (await Files.StopUsingAsync(_projectId, deleteValues: false, Token)).ShouldBe(ConnectionChange.Done);
 
-        (await _fixture.Engine.Workspace.ReadBelongingsAsync(_projectId, Token)).ShouldBe(new ProjectBelongings(false, false, Accepted: false, ConnectionValues: true, false, Draft: false));
+        (await _fixture.Engine.Workspace.ReadBelongingsAsync(_projectId, Token)).ShouldBe(new ProjectBelongings(false, LeftOut: false, false, Accepted: false, ConnectionValues: true, false, Draft: false));
         (await _fixture.Engine.Workspace.RemoveProjectAsync(_projectId, Token)).ShouldBe(RemoveProjectResult.Removed);
         _fixture.Secrets.Peek(ConnectionValues.KeyOf(Notes, "TOKEN")).ShouldBeNull();
     }
