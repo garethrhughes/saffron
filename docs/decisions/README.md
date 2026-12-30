@@ -91,5 +91,6 @@
 | [0087](0087-slice-8-in-four-parts.md) | Slice 8, authoring, in four parts: the agent form, the Workflows page, the diagram edits, runs | Proposed | 2026-12-29 |
 | [0088](0088-the-fixes-from-the-first-real-run-come-before-slice-8.md) | The fixes from the first real run come before slice 8, in seven parts | Accepted by the owner | 2026-12-29 |
 | [0089](0089-a-check-covers-the-projects-of-a-repository.md) | A check covers the projects of a repository | Accepted by the owner | 2026-12-30 |
+| [0090](0090-commands-on-a-mac-run-in-a-seatbelt-sandbox.md) | Commands on a Mac run in a Seatbelt sandbox, weaker than Linux's in named places | Accepted by the owner | 2026-12-30 |
 
 The owner's review of slice 2's pending records: [owner-review-2026-12-03.md](owner-review-2026-12-03.md).

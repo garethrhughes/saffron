@@ -264,7 +264,7 @@ choice taken.
 ## Checks before building
 
 - **C-1:** the filter and probes on an arm64 Linux machine. libseccomp builds the aarch64 filter.
-- **C-2:** S10 part B on a Mac, when macOS is resumed.
+- **C-2:** S10 part B on a Mac, when macOS is resumed. **Done 2026-12-30** ([ADR 0090](../decisions/0090-commands-on-a-mac-run-in-a-seatbelt-sandbox.md)).
 - **C-3:** with Bash off, does the CLI still make Z-1's mount-point entries, and can My checkout run
   commands (Z-3)?
 - **C-4:** the self-test across Ubuntu 22.04, 24.04 and 26.04, Debian 12 and 13, Fedora and Arch, and

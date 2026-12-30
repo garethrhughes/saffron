@@ -1,7 +1,8 @@
 # 0005 — Saffron on the Mac, and its command sandbox
 
 **Date:** 2026-12-29
-**Status:** Accepted (Gareth Hughes, 2026-12-29), with M-1 to M-5 answered as recommended. The ADR is written with part 2. Not built.
+**Status:** Accepted (Gareth Hughes, 2026-12-29), with M-1 to M-5 answered as recommended. Part 1 is built and merged. Part 2 is built, 2026-12-30:
+[ADR 0090](../decisions/0090-commands-on-a-mac-run-in-a-seatbelt-sandbox.md) corrects sections B and D below, puts M-1 again and adds M-6 to M-10, all accepted by the owner, 2026-12-30.
 **Author:** Claude (Opus 5.6)
 **Scope source:** Gareth Hughes, 2026-12-29: "what it would take to get this working on a mac, specifically the sandbox", with
 "parity between platforms where possible". Resumes what P-2 of [proposal 0002](0002-saffron-owned-command-sandbox.md) paused.
@@ -35,6 +36,8 @@ with `(deny default)`. Paths are resolved first and passed as parameters, never 
 policy for every platform.
 
 ### B. What each guarantee becomes
+
+**Replaced by ADR 0090's table**, which found the stand-in git folder as described here wrong for nested repositories, and other programs' environments readable.
 
 "Tried" means run by hand on 2026-12-29 on macOS 27.2.1, arm64, with throwaway profiles. None of it is a test in the
 repository yet; part 2 makes it one.
@@ -71,6 +74,8 @@ The spike must not be used as a starting profile until it is corrected.
 
 ### D. Ending what a command leaves
 
+**Corrected by ADR 0090, point 4:** one name also matches other programs, so there are two.
+
 There is no pid namespace. Each run's profile allows one made-up service name that no other run has. Saffron asks the system
 which processes are sandboxed and allowed that name (`sandbox_check`), and kills those. Children inherit the profile and can't
 drop it, so leaving the session or clearing the environment doesn't hide them. The look is repeated until it finds none,
@@ -91,7 +96,7 @@ Each goes through `create-feature`, with its own brief. Parts 3 to 8 need infose
 | Part | What it adds | It ends when |
 |---|---|---|
 | **1, the head on main** ([feature 0052](../features/0052-the-mac-head-on-main.md)) | The first Mac build brought onto main; the data folder (#8) | Main builds and opens on a Mac, with its data in `~/Library/Application Support` |
-| **2, the probes and the ADR** | S10 part B corrected and finished; the owner's answers recorded | Each row of B is same, another mechanism or weaker, with a probe for each |
+| **2, the probes and the ADR** ([feature 0053](../features/0053-the-mac-sandbox-probes.md)) | S10 part B corrected and finished; the owner's answers recorded | Each row of B is same, another mechanism or weaker, with a probe for each |
 | **3, a neutral command path** | Linux's search path, `/tmp`, `/run`, GNU `env` options and self-test move out of Core | Linux's sandbox arguments are byte for byte as before; the command wrapper's tests pass on the Mac's bash 3.2 too |
 | **4, the Mac sandbox** | The profile, hidden folders, no internet, the self-test, ending processes | The shared probes pass; a detached process is gone after Stop; a failed self-test refuses commands |
 | **5, git in it** | Git folders, filtered `config` and reflogs, nested repositories, the thread's own repositories | ADR 0081's cases pass on a Mac |
@@ -107,7 +112,10 @@ project can be opened without it.
 
 - **5:** a rule refusing every `.git` by pattern also stops `git init`, which ADR 0081 point 10 allows. List the folders for each run.
 - **6:** never make the shared `xcrun` cache writable. The user's own tools read it. Use the toolchain's real folder.
+- **7:** a network run's rules name IP only, or Unix sockets such as Docker's, the ssh agent's and Saffron's own open too. Probe it.
+- **9:** the port of a connection's browser sign-in can be reached by commands while it lasts.
 - **7:** the forwarder's fixed port is on the Mac's own loopback, so two runs would collide.
+- **8:** the CLI's token must go through a pipe (ADR 0090, M-6), and the bridge's check of its caller must be real.
 - **8:** a file's access time moved when `cat` read it, which may serve as the watch; an open with no read is untested. A small
   ad-hoc-signed Catalyst program could start a process and look up a missing keychain item; saving one is untested (R-009).
 - **All:** tests run as macOS and the app runs as Mac Catalyst, so a check for one may miss the other. Each part has one check in the real app.
@@ -120,7 +128,7 @@ project can be opened without it.
 
 ## Impact Assessment
 
-- **Security:** a second sandbox that Saffron owns (R-054), weaker in three rows of B. Security exceptions are the owner's.
+- **Security:** a second sandbox that Saffron owns (R-054), weaker in the rows ADR 0090 names. Security exceptions are the owner's.
 - **Dependencies:** none to install. `sandbox-exec` is deprecated by Apple, and `sandbox_check` is not a public interface.
 - **Linux:** part 3 touches its command path; byte-identical arguments hold it.
 - **CI:** the Mac job is off (owner, 2026-12-03).
