@@ -12,7 +12,7 @@ In the first real run, 14 commands were refused and 18 more failed. The refusals
 ## Decision
 
 1. **An agent's `/tmp` is kept from one of its commands to the next.** It is a folder of Saffron's own, in its data folder, mounted at `/tmp`. The whole thread shares it: its turns, and the steps of its workflow. No other thread sees it, and it is not the computer's own `/tmp`. It goes when the thread is deleted and when Saffron starts.
-2. **A check, a workflow's `run` step and a self-test always get an empty `/tmp`,** as every command does today, so nothing an agent left there can sway a check.
+2. **A check, a workflow's `run` step, a self-test, `command-finder` and a run with the network always get an empty `/tmp`,** as every command does today, so nothing an agent left there can sway a check.
 3. **The tool home and the runtime folder leave `/tmp`** for `/run`, which stays empty for every command. Otherwise a file kept in `/tmp` could steer a later command's tools.
 4. **What an agent leaves in `/tmp` never stops a later command.** Past its limit, or when it can't be read, it is replaced with an empty one, and the agent is told.
 5. **A literal `cd`, and text that only mentions git, may stand beside plain read-only git.** Assignments, `export`, functions, substitution and `git -C` stay refused beside it. A here-document that mentions git stays refused.
@@ -22,7 +22,7 @@ In the first real run, 14 commands were refused and 18 more failed. The refusals
 
 ## Not chosen
 
-- **An empty `/tmp` for each step, and commands that name `/tmp` always asked of the user** (infosec's M-3, M-4, M-8 and M-9). The owner chose against it: it would bring back the questions the approving agent is there to answer. What stays open: a step can leave the next one a file that no change shows, and a script kept there can change after it was allowed.
+- **An empty `/tmp` for each step, and commands that name `/tmp` always asked of the user** (infosec's M-3, M-4 and M-8). The owner chose against it: it would bring back the questions the approving agent is there to answer. What stays open: a step can leave the next one a file that no change shows, and a script kept there can change after it was allowed.
 - **The runtime folder or a tmpfs kept alive.** The first can fill the user's session; the second needs a process that outlives commands.
 - **`git status` in ADR 0072's Reading.** A repository can still choose a filter that git runs. Exact forms under Builds and tests are possible later, with the owner's yes.
 - **`cd /tmp/…`.** It stays refused (ADR 0066); the refusal says that full paths under `/tmp` work.
@@ -32,5 +32,5 @@ In the first real run, 14 commands were refused and 18 more failed. The refusals
 
 - **Positive:** fewer refusals, fewer repeated runs, fewer long scripts to read.
 - **Trade-offs:** what commands write to `/tmp` is on disk until the thread or Saffron's run ends, where it was in memory for one command.
-- **Risks:** a script kept in `/tmp` isn't in the changes, and an exact rule could run it after it changed (R-030). Rows are written with infosec.
+- **Risks:** a script kept in `/tmp` isn't in the changes, and an exact rule could run it after it changed (R-030). All of it is R-108.
 - **The Mac:** points 1 to 3 change the Linux command path. They land wholly before proposal 0005's part 3, or wholly after it. Point 5's reasoning is checked again for a Mac.
