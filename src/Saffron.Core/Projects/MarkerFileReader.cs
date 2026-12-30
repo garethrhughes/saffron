@@ -35,6 +35,7 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
     /// <summary>A folder with more entries than this is not looked into; its listing stops at the next entry.</summary>
     public const int MaxEntriesListed = 4096;
 
+    private const string TestsFolder = "tests";
     private const string WorkflowsFolder = ".github/workflows";
 
     /// <summary>Markers whose content detection reads.</summary>
@@ -75,6 +76,72 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
         List<MarkerFile> found = [];
         return AddIfRegular(found, (root, string.Empty), name, readContent: true, budget) ? MarkerFiles.TextOf(found[0]) : null;
     }
+
+    /// <summary>
+    /// Whether the marker files a folder has are there and were read (feature 0051): what gives no command must not be taken for a folder whose files are gone or
+    /// couldn't be read. <paramref name="read"/> is what <see cref="Read"/> gave for it; null when only the way to it was looked at.
+    /// </summary>
+    /// <param name="markers">The names of the marker files it should have.</param>
+    internal FolderFiles FilesOf(string root, string folder, IEnumerable<string> markers, bool hasPythonTests, MarkerFiles? read)
+    {
+        string at = root;
+        foreach (string name in folder.Split('/'))
+        {
+            at = Path.Combine(at, name);
+            if (StateOf(at, isFolder: true) is not FolderFiles.There and FolderFiles state)
+            {
+                return state;
+            }
+        }
+
+        if (read is null)
+        {
+            return FolderFiles.There;
+        }
+
+        if (read.Overflowed.Contains(MarkerKind.Root))
+        {
+            return FolderFiles.Unread;
+        }
+
+        List<FolderFiles> states = [.. markers.Select(marker => StateOf(Path.Combine(at, marker), isFolder: false) is not FolderFiles.There and FolderFiles state ? state
+            : read.Files.FirstOrDefault(file => file.Path == marker) is not { } file || (file.Content is null && ReadByContent.Contains(marker)) ? FolderFiles.Unread
+            : FolderFiles.There)];
+        if (hasPythonTests && !read.HasPythonTests)
+        {
+            states.Add(read.Overflowed.Contains(MarkerKind.PythonTests) ? FolderFiles.Unread : TestsOf(Path.Combine(at, TestsFolder)));
+        }
+
+        return states.Contains(FolderFiles.Unread) ? FolderFiles.Unread : states.Contains(FolderFiles.Gone) ? FolderFiles.Gone : FolderFiles.There;
+    }
+
+    /// <summary>Why no Python test was found in a <c>tests/</c> folder: it or its tests are gone or links, or they couldn't be read.</summary>
+    private FolderFiles TestsOf(string tests)
+    {
+        if (StateOf(tests, isFolder: true) is not FolderFiles.There and FolderFiles state)
+        {
+            return state;
+        }
+
+        try
+        {
+            return Directory.EnumerateFileSystemEntries(tests).Take(MaxEntriesListed).Where(path => IsPythonTest(Path.GetFileName(path)))
+                .Any(path => StateOf(path, isFolder: false) == FolderFiles.Unread) ? FolderFiles.Unread : FolderFiles.Gone;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return FolderFiles.Unread;
+        }
+    }
+
+    private FolderFiles StateOf(string path, bool isFolder) => files.Lookup(path) switch
+    {
+        { Identity: { IsLink: false } identity } when (isFolder ? identity.IsDirectory : identity.IsRegularFile) => FolderFiles.There,
+        { Identity: null, IsAbsent: false } => FolderFiles.Unread,
+        _ => FolderFiles.Gone,
+    };
+
+    internal static bool IsPythonTest(string name) => name.StartsWith("test_", StringComparison.Ordinal) && name.EndsWith(".py", StringComparison.Ordinal);
 
     internal bool IsRealFolder(string path) => files.Read(path) is { IsDirectory: true, IsLink: false };
 
@@ -225,7 +292,7 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
     /// </summary>
     private bool HasPythonTests(string root, HashSet<MarkerKind> overflowed, CancellationToken cancellationToken)
     {
-        string tests = Path.Combine(root, "tests");
+        string tests = Path.Combine(root, TestsFolder);
         if (!IsRealFolder(tests))
         {
             return false;
@@ -237,7 +304,7 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
             return false;
         }
 
-        foreach (string name in names.Where(name => name.StartsWith("test_", StringComparison.Ordinal) && name.EndsWith(".py", StringComparison.Ordinal)))
+        foreach (string name in names.Where(IsPythonTest))
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (files.Read(Path.Combine(tests, name)) is { IsRegularFile: true, IsLink: false })
@@ -280,6 +347,18 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
         names.Sort(StringComparer.Ordinal);
         return names;
     }
+}
+
+/// <summary>How the files that make a folder a project were found on the disk.</summary>
+internal enum FolderFiles
+{
+    There,
+
+    /// <summary>Not there now, or a link stands in for one, or for a folder on the way.</summary>
+    Gone,
+
+    /// <summary>There, and not read: no permission, too many entries, or too large.</summary>
+    Unread,
 }
 
 /// <summary>How many marker files the look for a project's parts may still read, all parts together (feature 0051, AC-3). One thread uses it.</summary>

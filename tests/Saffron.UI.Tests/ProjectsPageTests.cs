@@ -392,7 +392,7 @@ public sealed class ProjectsPageTests : IDisposable
         Ui.Run(() => _page.Opened!.Folders.Select(folder => (folder.HeadingName, folder.Kind, folder.IsHeaded, string.Join(',', folder.Commands.Where(row => row.HasLine).Select(row => row.Name + "=" + row.Line)))).ToArray())
             .ShouldBe([("Top folder", ".NET", true, "test=dotnet test"), ("web/", "Node", true, "test=npm test,e2e=npm run e2e")]);
         Ui.Run(() => _page.Opened!.Folders[1].Commands[1].EditName).ShouldBe("Change your own test command for web/");
-        Ui.Run(() => _page.Opened!.FolderNotes).ShouldBe("For now, a workflow's check runs the top folder's only. It has none, so no check runs. " + AtMostTwenty);
+        Ui.Run(() => _page.Opened!.FolderNotes).ShouldBe("No folder has a check. When a workflow needs one, Saffron may ask an agent to look for one first. " + AtMostTwenty);
     }
 
     [Fact]
@@ -432,6 +432,12 @@ public sealed class ProjectsPageTests : IDisposable
 
         ProjectSentences.FolderNotes(settings).ShouldBe(["For now, a workflow's check runs " + runs, AtMostTwenty]);
     }
+
+    /// <summary>With no check in any folder, command-finder may look for one, so "no check runs" isn't so.</summary>
+    [Fact]
+    public void Where_no_folder_has_a_check_it_says_that_an_agent_may_look_for_one() =>
+        ProjectSentences.FolderNotes(With(Part("", ".NET"), Part("web", "Node")) with { Commands = [Row("test", "npm test", ProjectCommandOrigin.Detected, "web")] })
+            .ShouldBe(["No folder has a check. When a workflow needs one, Saffron may ask an agent to look for one first.", AtMostTwenty]);
 
     /// <summary>AC-24: only the user's press turns it.</summary>
     [Fact]
@@ -496,6 +502,7 @@ public sealed class ProjectsPageTests : IDisposable
         ProjectPartsNotes notes = new(PartsNotLookedFor.None, PastCap: 2, TooDeep: 1, Skipped: 3, NotText: 1, KeptFromBefore: true)
         {
             NotThere = 2,
+            Unread = 2,
             NotKnown = [new NotKnownCovered(["packages/api/"], 0, ""), new NotKnownCovered(["web/a/", "web/b/", "web/c/"], 4, "web/")],
         };
 
@@ -506,9 +513,15 @@ public sealed class ProjectsPageTests : IDisposable
             "1 folder with project files is too far down, and left out.",
             "3 folders with project files are in folders Saffron skips, such as examples and vendor.",
             "1 file name isn't valid text, and left out.",
-            "2 folders with project files in the last commit aren't there now, or are behind a link, and left out.",
+            "2 folders had project files in the last commit that aren't there now, or that a link stands in for, and are left out.",
+            "2 folders with project files couldn't be read, and are left out.",
             "Not known to be covered: packages/api/, a member of the top folder's workspace.",
             "Not known to be covered: web/a/, web/b/, web/c/ and 4 more, members of web/'s workspace.",
+        ]);
+        ProjectSentences.FolderNotes(With(Part("", ".NET")) with { Notes = ProjectPartsNotes.None with { NotThere = 1, Unread = 1 } }).ShouldBe(
+        [
+            "1 folder had project files in the last commit that aren't there now, or that a link stands in for, and is left out.",
+            "1 folder with project files couldn't be read, and is left out.",
         ]);
         ProjectSentences.FolderNotes(With(Part("", ".NET") with { IsLeftOut = true }, Part("web", "Node") with { IsLeftOut = true })).ShouldBe(["Every folder is left out, so this project has no check.", AtMostTwenty]);
     }

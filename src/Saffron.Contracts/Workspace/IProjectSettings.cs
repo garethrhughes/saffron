@@ -80,6 +80,9 @@ public sealed record ProjectPartsNotes(PartsNotLookedFor NotLookedFor, int PastC
     /// <summary>Folders with project files in the last commit that aren't on the disk now, or are behind a link.</summary>
     public int NotThere { get; init; }
 
+    /// <summary>Folders with project files that are there and couldn't be read.</summary>
+    public int Unread { get; init; }
+
     public static ProjectPartsNotes None { get; } = new(PartsNotLookedFor.None, 0, 0, 0, 0, KeptFromBefore: false);
 
     /// <summary>The folders a part's workspace names, whose tests Saffron can't tell its check runs, for each such part.</summary>

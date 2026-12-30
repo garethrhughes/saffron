@@ -152,6 +152,6 @@ internal sealed class ProjectSettingsService(
             notKnown[^1] = notKnown[^1] with { More = notKnown[^1].More + look.MoreMembers };
         }
 
-        return new ProjectPartsNotes(not, look.Over, look.TooDeep, look.Skipped, look.NotText, look.KeptFromBefore) { NotKnown = notKnown, NotThere = look.NotThere };
+        return new ProjectPartsNotes(not, look.Over, look.TooDeep, look.Skipped, look.NotText, look.KeptFromBefore) { NotKnown = notKnown, NotThere = look.NotThere, Unread = look.Unread };
     }
 }

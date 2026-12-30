@@ -42,7 +42,7 @@ internal sealed record PartCandidates(IReadOnlyList<PartCandidate> Folders, IRea
 
             string folder = path[..slash];
             string name = path[(slash + 1)..];
-            bool pythonTest = IsPythonTest(name) && (folder == TestsFolder || folder.EndsWith("/" + TestsFolder, StringComparison.Ordinal));
+            bool pythonTest = MarkerFileReader.IsPythonTest(name) && (folder == TestsFolder || folder.EndsWith("/" + TestsFolder, StringComparison.Ordinal));
             if (!pythonTest && !MarkerFileReader.IsMarkerName(name))
             {
                 continue;
@@ -88,8 +88,6 @@ internal sealed record PartCandidates(IReadOnlyList<PartCandidate> Folders, IRea
 
         static PartCandidate[] Candidates(SortedDictionary<string, Found> found) => [.. found.Select(folder => new PartCandidate(folder.Key, folder.Value.Markers, folder.Value.HasPythonTests))];
     }
-
-    private static bool IsPythonTest(string name) => name.StartsWith("test_", StringComparison.Ordinal) && name.EndsWith(".py", StringComparison.Ordinal);
 
     private static Place PlaceOf(string folder)
     {

@@ -84,6 +84,7 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
         int looked = 0;
         int more = 0;
         int notThere = 0;
+        int unread = 0;
         foreach (PartCandidate candidate in candidates.Folders)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -93,16 +94,18 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
                 continue;
             }
 
-            (Naming naming, string of) = NamedAbove(candidate, workspaces, PythonAbove(candidate.Folder, parts));
+            string? pytestAbove = PytestAbove(candidate.Folder, parts);
+            (Naming naming, string of) = NamedAbove(candidate, workspaces, pytestAbove is not null);
             if (naming != Naming.None)
             {
                 AddMember(candidate, naming, of);
                 continue;
             }
 
-            if (candidate.Markers.Count == 0 && PythonAbove(candidate.Folder, parts))
+            if (candidate.Markers.Count == 0 && pytestAbove is not null)
             {
-                // Only a tests folder, and a Python project above it whose pytest looks below its own folder.
+                // Only a tests folder, and a part above whose pytest looks below its own folder, unless its settings keep it out: they aren't worked out.
+                AddMember(candidate, Naming.NotKnown, pytestAbove);
                 continue;
             }
 
@@ -112,9 +115,8 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
                 continue;
             }
 
-            if (!IsBelowRealFolders(root, candidate.Folder))
+            if (!AreThere(candidate, read: null))
             {
-                notThere++;
                 continue;
             }
 
@@ -126,7 +128,7 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
                 continue;
             }
 
-            (naming, of) = NamedAbove(candidate, workspaces, PythonAbove(candidate.Folder, parts), CommandDetection.GivingNoCommand(markers));
+            (naming, of) = NamedAbove(candidate, workspaces, pytestAbove is not null, CommandDetection.GivingNoCommand(markers));
             if (naming != Naming.None)
             {
                 // Named by a marker, and the markers nobody names give no command.
@@ -137,8 +139,8 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
             string kind = CommandDetection.KindOf(markers);
             if (kind.Length == 0)
             {
-                // A Makefile with no check, say, is no project. One whose files aren't there as files is one that was dropped.
-                notThere += AreItsFilesThere(root, candidate) ? 0 : 1;
+                // A Makefile with no check, say, is no project. One whose files are gone or weren't read is one that was dropped.
+                AreThere(candidate, markers);
                 continue;
             }
 
@@ -152,12 +154,19 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
         {
             // One that a part above builds and tests isn't left out. Past the cap they are only counted.
             cancellationToken.ThrowIfCancellationRequested();
-            bool pythonAbove = PythonAbove(candidate.Folder, parts);
-            bool isTested = ++looked <= MostCandidates && (candidate.Markers.Count == 0 ? pythonAbove : NamedAbove(candidate, workspaces, pythonAbove).Naming == Naming.Known);
+            bool isTested = ++looked <= MostCandidates && NamedAbove(candidate, workspaces, PytestAbove(candidate.Folder, parts) is not null).Naming == Naming.Known;
             tooDeep += isTested ? 0 : 1;
         }
 
-        return new FoundParts(top, parts, new ProjectPartsLook(PartsLookState.Whole, over, tooDeep, candidates.Skipped, listed.NotText) { Members = members, MoreMembers = more, NotThere = notThere });
+        return new FoundParts(top, parts, new ProjectPartsLook(PartsLookState.Whole, over, tooDeep, candidates.Skipped, listed.NotText) { Members = members, MoreMembers = more, NotThere = notThere, Unread = unread });
+
+        bool AreThere(PartCandidate candidate, MarkerFiles? read)
+        {
+            FolderFiles found = _reader.FilesOf(root, candidate.Folder, candidate.Markers, candidate.HasPythonTests, read);
+            notThere += found == FolderFiles.Gone ? 1 : 0;
+            unread += found == FolderFiles.Unread ? 1 : 0;
+            return found == FolderFiles.There;
+        }
 
         void AddMember(PartCandidate candidate, Naming naming, string of)
         {
@@ -198,9 +207,9 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
 
     private static string? Above(string folder) => folder.Length == 0 ? null : folder.LastIndexOf('/') is int slash && slash > 0 ? folder[..slash] : string.Empty;
 
-    /// <summary>Whether a part above runs its tests with pytest, which looks below its own folder: a Python project whose check tests with something else doesn't.</summary>
-    private static bool PythonAbove(string folder, List<FoundPart> parts) =>
-        parts.Exists(part => CommandDetection.TestsWithPytest(part.Detected) && (part.Folder.Length == 0 || folder.StartsWith(part.Folder + "/", StringComparison.Ordinal)));
+    /// <summary>The nearest part above that runs its tests with pytest, which looks below its own folder; null for none. A Python project whose check tests with something else is none.</summary>
+    private static string? PytestAbove(string folder, List<FoundPart> parts) =>
+        parts.FindLast(part => CommandDetection.TestsWithPytest(part.Detected) && (part.Folder.Length == 0 || folder.StartsWith(part.Folder + "/", StringComparison.Ordinal)))?.Folder;
 
     /// <summary>What a folder that is not looked into is likely to be, by its files' names.</summary>
     private static string KindByName(PartCandidate candidate)
@@ -230,28 +239,6 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
 
     private WorkspaceFiles WorkspaceFilesOf(string root, string prefix, ReadBudget budget) =>
         new(_reader.ReadText(root, prefix + "pnpm-workspace.yaml", budget), _reader.ReadText(root, prefix + "Cargo.toml", budget), _reader.ReadText(root, prefix + "go.work", budget));
-
-    /// <summary>Whether the marker files the last commit has in the folder are on the disk as files, and its <c>tests/</c> as a folder; no link is one.</summary>
-    private bool AreItsFilesThere(string root, PartCandidate candidate) =>
-        IsBelowRealFolders(root, candidate.Folder)
-        && candidate.Markers.All(marker => files.Read(Path.Combine(root, candidate.Folder, marker)) is { IsRegularFile: true, IsLink: false })
-        && (!candidate.HasPythonTests || _reader.IsRealFolder(Path.Combine(root, candidate.Folder, "tests")));
-
-    /// <summary>AC-3: each step on the way is a folder, and no link.</summary>
-    private bool IsBelowRealFolders(string root, string folder)
-    {
-        string at = root;
-        foreach (string name in folder.Split('/'))
-        {
-            at = Path.Combine(at, name);
-            if (!_reader.IsRealFolder(at))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
 
     /// <summary>
     /// The files on the disk when there is no commit to list: no link is followed, no folder that is skipped is entered, and nothing is

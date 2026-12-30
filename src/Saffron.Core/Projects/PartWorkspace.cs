@@ -78,7 +78,7 @@ internal sealed class PartWorkspace
     /// What this part's files say of <paramref name="candidate"/>, a folder below it: the least any of its kinds is named, since a
     /// folder with a project nobody names is a part. A Makefile or a Python project is never named by the folder above.
     /// </summary>
-    /// <param name="pythonAbove">A Python part above runs the folder's <c>tests/</c>: its pytest looks below its own folder. Without one nothing does, so they make the folder a part.</param>
+    /// <param name="pythonAbove">A part above runs pytest, which looks below its own folder, so the folder's <c>tests/</c> may be run by it: its settings can keep it out, so that isn't known. Without one nothing runs them, so they make the folder a part.</param>
     /// <param name="noCommand">The folder's markers that give no command, once its files were read. One makes no part of a folder another marker of which is named, but the folder isn't known to be covered.</param>
     public Naming Names(PartCandidate candidate, bool pythonAbove = false, IReadOnlySet<string>? noCommand = null)
     {
@@ -88,7 +88,7 @@ internal sealed class PartWorkspace
         }
 
         string below = _folder.Length == 0 ? candidate.Folder : candidate.Folder[(_folder.Length + 1)..];
-        Naming least = Naming.Known;
+        Naming least = candidate.HasPythonTests ? Naming.NotKnown : Naming.Known;
         bool any = false;
         foreach (string marker in candidate.Markers)
         {

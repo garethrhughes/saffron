@@ -109,12 +109,30 @@ public sealed class ProjectPartFinderTests : IDisposable
     }
 
     [Fact]
-    public async Task A_solutions_project_whose_python_tests_a_project_above_runs_is_no_part()
+    public async Task A_solutions_project_with_python_tests_below_a_part_that_runs_pytest_is_not_known_to_be_covered()
     {
         string repository = Repository(
             ("App.slnx", "<Solution><Project Path=\"py/svc/svc.Tests.csproj\" /></Solution>"), ("py/pytest.ini", "[pytest]\n"), ("py/svc/svc.Tests.csproj", "<Project />"), ("py/svc/tests/test_a.py", "x"));
 
-        (await (await DetectorAsync()).DetectAsync(repository, Token)).Parts.Select(part => part.Folder).ShouldBe(["", "py"]);
+        ProjectCommandDetection found = await (await DetectorAsync()).DetectAsync(repository, Token);
+
+        found.Parts.Select(part => part.Folder).ShouldBe(["", "py"]);
+        found.Look.Members.ShouldBe([new PartMember("py/svc", "")], "the solution's check tests its project, and nothing says for sure that pytest looks there");
+    }
+
+    /// <summary>pytest's own settings can keep it out of a folder below, so a part above that runs pytest says nothing for sure of another folder's tests.</summary>
+    [Fact]
+    public async Task Python_tests_below_a_part_that_runs_pytest_are_not_known_to_be_covered()
+    {
+        string repository = Repository(
+            ("pyproject.toml", "[tool.pytest.ini_options]\ntestpaths = [\"tests\"]\n"), ("tests/test_top.py", "x"), ("svc/tests/test_a.py", "x"),
+            ("web/pytest.ini", "[pytest]\n"), ("web/app/tests/test_b.py", "x"), ("a/b/c/d/e/tests/test_c.py", "x"));
+
+        ProjectCommandDetection found = await (await DetectorAsync()).DetectAsync(repository, Token);
+
+        found.Parts.Select(part => part.Folder).ShouldBe(["", "web"]);
+        found.Look.Members.ShouldBe([new PartMember("svc", ""), new PartMember("web/app", "web")]);
+        found.Look.TooDeep.ShouldBe(1, "it isn't known to be tested");
     }
 
     /// <summary>AC-4: what a check runs tests with is its test stage's tool, not every tool in it.</summary>
@@ -209,6 +227,87 @@ public sealed class ProjectPartFinderTests : IDisposable
         found.Parts.Select(part => part.Folder).ShouldBe(["api"]);
         found.Look.NotThere.ShouldBe(2, "a Makefile with no check, and a pyproject.toml with no tests, are simply no projects");
         ProjectPartsLook.Read(found.Look.Write()).ShouldBe(found.Look);
+    }
+
+    /// <summary>What of a folder's project files couldn't be read is said too, and never as gone.</summary>
+    [Theory]
+    [InlineData("many entries")]
+    [InlineData("many tests")]
+    [InlineData("a file with no permission")]
+    [InlineData("a folder with no permission")]
+    [InlineData("tests with no permission")]
+    [InlineData("a large file")]
+    public async Task A_project_that_is_there_and_cannot_be_read_is_counted(string what)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has no permission bits.");
+        Assert.SkipWhen(Environment.IsPrivilegedProcess, "Nothing is kept from root.");
+        bool python = what.Contains("tests", StringComparison.Ordinal);
+        string repository = Repository(("api/package.json", Node), what == "a large file" ? ("web/Makefile", "test:\n\tx\n") : python ? ("web/tests/test_a.py", "x") : ("web/package.json", Node));
+        string web = Path.Combine(repository, "web");
+        string? shut = what switch
+        {
+            "a file with no permission" => Path.Combine(web, "package.json"),
+            "a folder with no permission" => web,
+            "tests with no permission" => Path.Combine(web, "tests"),
+            _ => null,
+        };
+        if (shut is not null)
+        {
+            Permit(shut, UnixFileMode.None);
+        }
+        else if (what == "a large file")
+        {
+            File.WriteAllText(Path.Combine(web, "Makefile"), "test:\n\tx\n" + new string('#', MarkerFileReader.MaxFileBytes));
+        }
+        else
+        {
+            for (int number = 0; number <= MarkerFileReader.MaxEntriesListed; number++)
+            {
+                File.WriteAllText(Path.Combine(web, python ? "tests" : ".", $"n{number}"), string.Empty);
+            }
+        }
+
+        try
+        {
+            ProjectCommandDetection found = await (await DetectorAsync()).DetectAsync(repository, Token);
+
+            found.Parts.Select(part => part.Folder).ShouldBe(["api"]);
+            (found.Look.Unread, found.Look.NotThere).ShouldBe((1, 0));
+            ProjectPartsLook.Read(found.Look.Write()).ShouldBe(found.Look);
+        }
+        finally
+        {
+            if (shut is not null)
+            {
+                Permit(shut, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_folder_whose_python_tests_are_gone_or_links_is_counted_as_not_there(bool link)
+    {
+        string repository = Repository(("api/package.json", Node), ("svc/tests/test_a.py", "x"), ("svc/tests/other.py", "x"));
+        string test = Path.Combine(repository, "svc", "tests", "test_a.py");
+        File.Delete(test);
+        if (link)
+        {
+            File.CreateSymbolicLink(test, "other.py");
+        }
+
+        ProjectCommandDetection found = await (await DetectorAsync()).DetectAsync(repository, Token);
+
+        (found.Parts.Single().Folder, found.Look.NotThere, found.Look.Unread).ShouldBe(("api", 1, 0));
+    }
+
+    private static void Permit(string path, UnixFileMode mode)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(path, mode);
+        }
     }
 
     /// <summary>Infosec L-6: between the look at a folder and the read of its files, the folder is changed for a link.</summary>

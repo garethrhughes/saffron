@@ -258,6 +258,7 @@ public sealed class ProjectPartsThreadTests : IAsyncDisposable
             Look = new ProjectPartsLook(PartsLookState.Cut, Over: 1, TooDeep: 2, Skipped: 3, NotText: 4)
             {
                 NotThere = 7,
+                Unread = 8,
                 Members = [new("p/a", ""), new("p/b", ""), new("p/c", ""), new("p/d", "")],
                 MoreMembers = 5,
             },
@@ -266,7 +267,7 @@ public sealed class ProjectPartsThreadTests : IAsyncDisposable
 
         ProjectPartsNotes notes = (await Settings.ReadAsync(_projectId, Token))!.Notes;
 
-        (notes.NotLookedFor, notes.PastCap, notes.TooDeep, notes.Skipped, notes.NotText, notes.NotThere).ShouldBe((PartsNotLookedFor.TooManyFiles, 1, 2, 3, 4, 7));
+        (notes.NotLookedFor, notes.PastCap, notes.TooDeep, notes.Skipped, notes.NotText, notes.NotThere, notes.Unread).ShouldBe((PartsNotLookedFor.TooManyFiles, 1, 2, 3, 4, 7, 8));
         NotKnownCovered known = notes.NotKnown.ShouldHaveSingleItem();
         (string.Join(' ', known.Folders), known.More, known.Of).ShouldBe(("p/a/ p/b/ p/c/", 6, ""));
     }

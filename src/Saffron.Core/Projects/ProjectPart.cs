@@ -91,14 +91,17 @@ public sealed record ProjectPartsLook(PartsLookState State, int Over = 0, int To
     /// <summary>Folders with project files in the last commit that aren't on the disk now, or that a link stands in for, on the way or as the file (infosec L-3).</summary>
     public int NotThere { get; init; }
 
+    /// <summary>Folders with project files that are there, and that couldn't be read: too many entries, no permission, or a file too large (infosec, second look).</summary>
+    public int Unread { get; init; }
+
     /// <summary>The look at a thread's start failed or took too long, so the thread took the parts found before (AC-5).</summary>
     public bool KeptFromBefore { get; init; }
 
     public bool Equals(ProjectPartsLook? other) =>
-        other is not null && (State, Over, TooDeep, Skipped, NotText, NotThere, MoreMembers, KeptFromBefore) == (other.State, other.Over, other.TooDeep, other.Skipped, other.NotText, other.NotThere, other.MoreMembers, other.KeptFromBefore)
+        other is not null && (State, Over, TooDeep, Skipped, NotText, NotThere, Unread, MoreMembers, KeptFromBefore) == (other.State, other.Over, other.TooDeep, other.Skipped, other.NotText, other.NotThere, other.Unread, other.MoreMembers, other.KeptFromBefore)
         && Members.SequenceEqual(other.Members);
 
-    public override int GetHashCode() => HashCode.Combine(State, Over, TooDeep, Skipped, NotText + NotThere, Members.Count + MoreMembers, KeptFromBefore);
+    public override int GetHashCode() => HashCode.Combine(State, Over, TooDeep, Skipped, NotText + NotThere + Unread, Members.Count + MoreMembers, KeptFromBefore);
 
     /// <summary>As stored; the same look always gives the same text.</summary>
     public string Write() => JsonSerializer.Serialize(this, PartsJson.Default.ProjectPartsLook);
@@ -122,7 +125,7 @@ public sealed record ProjectPartsLook(PartsLookState State, int Over = 0, int To
     }
 
     /// <summary>Its counts only: a member's folder is never written out by accident.</summary>
-    public override string ToString() => $"{nameof(ProjectPartsLook)} {{ {State}, {Over}, {TooDeep}, {Skipped}, {NotText}, {NotThere}, {Members.Count + MoreMembers} }}";
+    public override string ToString() => $"{nameof(ProjectPartsLook)} {{ {State}, {Over}, {TooDeep}, {Skipped}, {NotText}, {NotThere}, {Unread}, {Members.Count + MoreMembers} }}";
 }
 
 /// <param name="Of">The folder of the part whose workspace names it.</param>

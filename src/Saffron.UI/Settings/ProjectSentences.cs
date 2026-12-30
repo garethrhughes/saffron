@@ -56,6 +56,9 @@ public static class ProjectSentences
     public const string TopFolderLeftOut = TopFolderOnly + " That is left out, so no check runs.";
     public const string TopFolderHasNone = TopFolderOnly + " It has none, so no check runs.";
 
+    /// <summary>In place of the sentences above when no folder has a check: Saffron's own step may look for one then (AC-8).</summary>
+    public const string NoFolderHasCheck = "No folder has a check. When a workflow needs one, Saffron may ask an agent to look for one first.";
+
     /// <summary>What agents are told of the commands (<c>SaffronPreamble</c> has the number).</summary>
     public const string MostAgentsAreTold = "Agents are told at most 20 of these commands, the top folder's first.";
 
@@ -130,7 +133,12 @@ public static class ProjectSentences
 
         if (notes.NotThere > 0)
         {
-            yield return $"{Counted(notes.NotThere, "folder", "folders")} with project files in the last commit {(notes.NotThere == 1 ? "isn't there now, or is" : "aren't there now, or are")} behind a link, and left out.";
+            yield return $"{Counted(notes.NotThere, "folder", "folders")} had project files in the last commit that aren't there now, or that a link stands in for, and {(notes.NotThere == 1 ? "is" : "are")} left out.";
+        }
+
+        if (notes.Unread > 0)
+        {
+            yield return $"{Counted(notes.Unread, "folder", "folders")} with project files couldn't be read, and {(notes.Unread == 1 ? "is" : "are")} left out.";
         }
 
         foreach (NotKnownCovered part in notes.NotKnown)
@@ -146,6 +154,7 @@ public static class ProjectSentences
         settings.Parts.All(part => part.IsLeftOut) ? NoneLeft
             : OwnCheckRuns(settings) ? OwnCheckOnly
             : settings.Parts.Any(part => part.Folder.Length == 0 && part.IsLeftOut) ? TopFolderLeftOut
+            : !settings.Commands.Any(command => command.Name == CheckName) ? NoFolderHasCheck
             : TopCheck(settings) is null ? TopFolderHasNone
             : TopFolderOnly;
 
