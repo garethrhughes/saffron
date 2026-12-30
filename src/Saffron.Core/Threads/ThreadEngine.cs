@@ -413,6 +413,19 @@ internal sealed partial class ThreadEngine(
         return new ThreadPage(items, hasOlder);
     }
 
+    public async Task<IReadOnlyList<AnsweredRequest>> ReadAnswersAsync(ThreadId thread, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        if (catalog.Find(thread) is not ThreadEntry entry)
+        {
+            return [];
+        }
+
+        // An answer is shown as it is given, which is a moment before it is committed.
+        await store.FlushAsync(cancellationToken).ConfigureAwait(false);
+        return AnsweredRequests.Of(await store.ReadEventsAsync(entry.Id, long.MaxValue, int.MaxValue, AnsweredRequests.Kinds, cancellationToken).ConfigureAwait(false));
+    }
+
     public IAsyncEnumerable<EventLogBatch> ObserveEventLogAsync(ThreadId thread, int newestRows, CancellationToken cancellationToken)
     {
         lifecycle.EnsureReady();

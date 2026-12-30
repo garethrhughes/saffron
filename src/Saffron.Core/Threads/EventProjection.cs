@@ -602,15 +602,21 @@ public static class EventProjection
     }
 
     /// <summary>
-    /// What the row says of the checker's answer (feature 0046, AC-13). The hosts of an allowed network command are read from its text again, as they are stored nowhere else;
-    /// a text that isn't there whole names none.
+    /// What the row says of the checker's answer (feature 0046, AC-13), with the sites of an allowed network command (feature 0056, AC-3).
     /// </summary>
     internal static CheckerNote? NoteOf(CheckedPayload? answer, CommandRun? run) =>
         answer is null ? null
         : !answer.Allowed ? new CheckerNote(CheckerDecision.Refused, answer.Reason)
-        : answer.Network == true && run is { IsWhole: true, HoldsCodes: false } && Permissions.NetworkCommand.Hosts(run.Text, static _ => true) is { } hosts
-            ? new CheckerNote(CheckerDecision.Allowed, answer.Reason, string.Join(", ", hosts)) { Registries = answer.Registries == true }
+        : answer.Network == true && SitesOf(answer.Sites, run) is { Count: > 0 } sites
+            ? new CheckerNote(CheckerDecision.Allowed, answer.Reason, string.Join(", ", sites)) { Registries = answer.Registries == true }
         : new CheckerNote(CheckerDecision.Allowed, answer.Reason);
+
+    /// <summary>
+    /// The sites a network request asked for (feature 0056, AC-3): the stored ones, and only for an event from before they were stored, those in the command's text, of which one
+    /// that isn't there whole names none.
+    /// </summary>
+    internal static IReadOnlyList<string> SitesOf(IReadOnlyList<string>? stored, CommandRun? run) =>
+        stored ?? (run is { IsWhole: true, HoldsCodes: false } ? Permissions.NetworkCommand.Hosts(run.Text, static _ => true) : null) ?? [];
 
     private const string LoadsName = "loads";
     private const string DoesNotLoadName = "does_not_load";

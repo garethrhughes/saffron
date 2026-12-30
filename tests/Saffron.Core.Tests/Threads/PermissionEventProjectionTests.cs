@@ -60,6 +60,24 @@ public sealed class PermissionEventProjectionTests
     }
 
     [Fact]
+    public void What_is_kept_of_an_answer_is_not_in_the_events_panel()
+    {
+        // Feature 0056, AC-5: the panel's detail stays as it was.
+        CheckedPayload answer = new(Allowed: true, Canary, Network: true) { Model = Canary, Sites = [Canary] };
+
+        Fields(EventKinds.Request, JsonSerializer.Serialize(
+            new RequestPayload("c1", "run", "approval", "ask:network", "network", null) { Checker = "left_to_user", CheckerReason = Canary, CheckerModel = Canary, Sites = [Canary] }, EventJson.Default.RequestPayload))
+            .ShouldBe(["tool=run", "rule=ask:network", "offer=network"]);
+        Fields(EventKinds.Decision, JsonSerializer.Serialize(new DecisionPayload("c1", null, "allow", "checker", null, null, 0, null) { Checker = answer }, EventJson.Default.DecisionPayload))
+            .ShouldBe(["outcome=allow", "by=checker", "note_chars=0"]);
+        Fields(EventKinds.ToolResult, JsonSerializer.Serialize(new ToolResultPayload("c1", "succeeded", 2, "ok", false, 0) { Checker = answer }, EventJson.Default.ToolResultPayload))
+            .ShouldBe(["call_seq=6", "outcome=succeeded", "output_chars=2", "in_blob=false"]);
+
+        static IEnumerable<string> Fields(string kind, string payload) =>
+            EventProjection.ToRow(new StoredEvent("t1", 8, "step", kind, At, payload, RefSeq: 6)).Fields.Select(field => field.Name + "=" + field.Value);
+    }
+
+    [Fact]
     public void A_turn_of_the_checkers_switch_shows_the_model_and_whether_it_was_tested()
     {
         Fields(new CheckerSwitchedPayload(On: true, "large", Untested: true)).ShouldBe(["on=true", "model=large", "untested=true"]);

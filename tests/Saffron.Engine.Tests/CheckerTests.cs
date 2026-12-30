@@ -891,7 +891,7 @@ public sealed class CheckerTests : IAsyncDisposable
         Row(Download).Checker.ShouldBe(new CheckerNote(CheckerDecision.Allowed, "The user asked for this page.", "docs.example.com") { Registries = true });
         Row(Download).Network.ShouldBeFalse();
         _world.Log().ShouldNotContain("docs.example.com");
-        Fixture.Column("SELECT json_extract(payload_json, '$.checker') FROM event WHERE kind = 'decision'").ShouldBe(["""{"allowed":true,"reason":"The user asked for this page.","network":true,"registries":true}"""]);
+        Fixture.Column("SELECT json_extract(payload_json, '$.checker') FROM event WHERE kind = 'decision'").ShouldBe(["""{"allowed":true,"reason":"The user asked for this page.","network":true,"registries":true,"model":"fake-1-default","sites":["docs.example.com"]}"""]);
         Fixture.CommandSandbox.OnStart = null;
     }
 
