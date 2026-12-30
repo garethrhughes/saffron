@@ -1,6 +1,6 @@
 # 0009 — Privacy impact assessment: A small agent answers approvals
 
-**Feature:** [0046](../features/0046-a-small-agent-answers-approvals.md) · **Proposal:** none
+**Feature:** [0046](../features/0046-a-small-agent-answers-approvals.md), [0056](../features/0056-the-approving-agent.md) (the addition of 2026-12-31) · **Proposal:** none
 **Date:** 2026-12-27
 **Author:** Claude, for Gareth Hughes
 **Screening answers that triggered it:** 1, 2, 4
@@ -81,6 +81,19 @@ legal review needed
 - **Decision:** proceed with conditions
 - **Conditions:** the live run passed on 2026-12-28 (AC-20). The two tests above pass (2026-12-28); steps 2 and 3 have passed their own reviews (infosec APPROVED WITH COMMENTS, 2026-12-28 and 2026-12-29; R-100)
 - **Decided by:** Gareth Hughes, 2026-12-28 ("Yes to all 3"), with R-100. The rows above for the outcome code and the digest were added after that yes. So was the more exact sentence on the user's package registries (2026-12-29), of which they were told
+
+## Addition of 2026-12-31 (feature 0056)
+
+**Status:** planned; waits for the owner's decision with R-109 and R-110. Where it differs from the text above, this holds once its piece is built.
+
+| Field / record | Class | Source | Purpose | Who can read it | Where stored (service, region) | Retention and how it is deleted | Protection |
+|---|---|---|---|---|---|---|---|
+| The sites a command asked for and those opened; the exact model that answered; its reason when it leaves a request to the user | confidential (derived) | the agent's call; the model's reply | to show what was answered, by whom and why | the user | `saffron.db`, in the thread's events | until the thread is deleted, with the thread | never logged; the reason at most 200 characters |
+| Up to three earlier commands of the thread that name the same `/tmp` path, 2,000 characters each | confidential (may hold personal data) | the thread | to judge a command that uses what an earlier one left | the provider set for approvals (processor), under the user's own credential | the provider; region in its section | Saffron keeps no copy of the call | encrypted in transit; fenced as an agent's words |
+
+- **Sent on by a command:** a command with named sites, an install script included, can send what it can read to those sites. Saffron can't see it. Before, only a command Saffron could read whole went there without the user (R-110).
+- **Not judged by anyone:** while the switch is on, plain reading runs unasked, so what it prints, a `.env` file included, goes to the thread's provider as with the thread's own allowance (R-083, R-109).
+- **Transparency:** the switch's explanation says both before it is turned on, and the Answers view lists what was answered.
 
 ## Review
 
