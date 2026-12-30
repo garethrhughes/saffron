@@ -525,7 +525,7 @@ internal sealed partial class PlainCommand
             case "test":
                 return IsPlainTest(arguments);
             case "printf":
-                return arguments.Count > 0 && arguments[0].IsLiteral && PlainFormat().IsMatch(arguments[0].Text);
+                return arguments.Take(2).TakeWhile(argument => argument.IsLiteral).Count() is int written && HasPlainFormat([.. arguments.Take(written).Select(argument => argument.Text)]);
             case "set":
                 return PlainSet().IsMatch(string.Join(' ', arguments.Select(argument => argument.Written)));
             case "exit" or "return" or "break" or "continue":
@@ -601,7 +601,11 @@ internal sealed partial class PlainCommand
 
     /// <summary>A format of text and the usual conversions; never one that starts as an option, nor <c>%n</c>, which names a variable.</summary>
     [GeneratedRegex(@"^(?!-)([^%]|%%|%[-+ 0#]*([1-9][0-9]*)?(\.[0-9]+)?[sbqdiuxXofeEgGc])*\z", RegexOptions.CultureInvariant)]
-    internal static partial Regex PlainFormat();
+    private static partial Regex PlainFormat();
+
+    /// <summary>Whether what <c>printf</c> is given starts with such a format, or with <c>--</c> and then one, which may start with a dash.</summary>
+    internal static bool HasPlainFormat(IReadOnlyList<string> arguments) =>
+        arguments is ["--", var format, ..] ? PlainFormat().IsMatch(format.TrimStart('-')) : arguments.Count > 0 && PlainFormat().IsMatch(arguments[0]);
 
     /// <summary><c>set -e</c>, <c>-u</c> and <c>-o pipefail</c>: never <c>-x</c>, which expands PS4.</summary>
     [GeneratedRegex(@"^(-[eu]+|-[eu]*o pipefail)( (-[eu]+|-[eu]*o pipefail))*\z", RegexOptions.CultureInvariant)]

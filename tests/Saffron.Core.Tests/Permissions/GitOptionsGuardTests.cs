@@ -13,6 +13,12 @@ public sealed class GitOptionsGuardTests
     /// <summary>Forms whose option takes no value where it stands, so the word after it is an option of its own, and others the tables keep out.</summary>
     public static TheoryData<string> Refused { get; } =
     [
+        // git blame reads options after its --.
+        "git blame -- b --output=out2",
+        "git blame -- --output=out2 b",
+        "git annotate -- b --output=out2",
+        "git blame HEAD -- b \"$f\"",
+
         // For these three a word after -- is a branch to make, or a command of their own.
         "git branch -- new",
         "git branch --",
@@ -261,4 +267,31 @@ public sealed class GitOptionsGuardTests
     [InlineData("git describe --tags --abbrev=0")]
     [InlineData("git log -- -O./x.sh")]
     public void A_form_in_its_table_goes_on_to_the_user(string command) => GitGuard.Check(command).ShouldBe(GitGuardVerdict.Plain);
+
+    /// <summary>What stands after <c>--</c> isn't read by the guard, so git must take it for a path, or refuse it, in every subcommand the guard may ask about.</summary>
+    [Fact]
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    public void Real_git_takes_no_option_after_two_dashes_in_a_plain_command()
+    {
+        using StandInFolder folder = new();
+        List<string> acted = [];
+        foreach (string subcommand in GitGuard.AskedSubcommands.Order(StringComparer.Ordinal))
+        {
+            foreach (string before in (string[])["", "HEAD ", "-n ", "-q ", "pat ", "blob "])
+            {
+                foreach (string after in (string[])["--output=made", "a.txt --output=made", "--output=made a.txt", "a.txt --made-up"])
+                {
+                    string arguments = $"{subcommand} {before}-- {after}";
+                    if (GitGuard.Check("git " + arguments) == GitGuardVerdict.Plain
+                        && (folder.Run("git", arguments.Split(' ')).Said.Contains("unknown option `", StringComparison.Ordinal) || File.Exists(Path.Combine(folder.Repository, "made"))))
+                    {
+                        acted.Add(arguments);
+                        File.Delete(Path.Combine(folder.Repository, "made"));
+                    }
+                }
+            }
+        }
+
+        acted.ShouldBeEmpty();
+    }
 }

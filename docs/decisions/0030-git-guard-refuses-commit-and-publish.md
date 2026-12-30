@@ -209,7 +209,7 @@ Feature [0054](../features/0054-fewer-wasted-commands.md), AC-6a to AC-10; [0091
    Text whose end bash and the reader might see at different places is unreadable: a backslash in `$'…'`; a comment, a nested quote, `${` or `$[` in `$(…)`; `$$` right before what a dollar
    opens; `>&-` with a word right after it; a here-document whose word isn't letters, digits, `_`, `.` and `-`, or whose line goes on in a quote; a comment that ends in a backslash. The folder check
    refuses the same, but reads the plain forms of `${ }`, of `$'…'` and of a joined line in a here-document. `ReadersBesideBashTests` compares both with real bash, in the sandbox.
-   `branch`, `reflog` and `remote` take no `--`: what follows it there is a branch to make or a command, not a path.
+   `branch`, `reflog` and `remote` take no `--`: what follows it there is a branch to make or a command, not a path. `blame` and `annotate` read options after a `--`, so no word there may start with a dash or expand.
    A positive rule replaced a list of what changes the shell, which leaked at each review.
    The second: a command it refuses only for a `cd`, a mention of git or the name of a file that steers it is read whole
    by `ShellWords`. It is plain when every part is a `cd` to one written-out folder that stays in the working folder with links followed, a listed git

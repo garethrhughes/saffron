@@ -18,7 +18,7 @@ public static partial class GitGuard
         {
             _ when NamesGitSteeringPath(withoutBodies) => GitCause.SteeringFile,
             _ when WritesAboutGit(parsed) => GitCause.WrittenText,
-            _ when SetsGitVariable(command) || NamesGitVariable(parsed)
+            _ when SetsGitVariable(command, parsed) || NamesGitVariable(parsed)
                 || parsed.Commands.Any(simple => AfterReservedWords(simple) is [var first, ..] && Shell.IsAssignment(first.Value) && first.Value != "IFS=") => GitCause.Variable,
             _ when ChangesShellState(parsed) || DefinesFunction().IsMatch(command) => GitCause.ShellState,
             _ when gits.Any(PointsElsewhere) => GitCause.Elsewhere,

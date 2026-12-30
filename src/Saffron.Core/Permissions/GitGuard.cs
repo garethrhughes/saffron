@@ -116,7 +116,7 @@ public static partial class GitGuard
 
         // Never freed by the second reading, but for the one group of AC-7.
         bool unsure = parsed.Malformed && mentions > 0;
-        unsure |= mentions > 0 && (SetsGitVariable(command) || ChangesShellState(parsed) || HasUnreadableAfterReservedWords(parsed) || DefinesFunction().IsMatch(command));
+        unsure |= mentions > 0 && (SetsGitVariable(command, parsed) || ChangesShellState(parsed) || HasUnreadableAfterReservedWords(parsed) || DefinesFunction().IsMatch(command));
         unsure |= HasUnreadableCommandWord(parsed, depth: 0) && (mentions > 0 || !PlainCommand.HasTestOrGroupAndIsRead(command));
 
         bool publish = false;
@@ -265,6 +265,12 @@ public static partial class GitGuard
             return false;
         }
 
+        if (subcommand is "blame" or "annotate" && arguments.Skip(values.Length).Skip(1).Any(word => !word.IsLiteral || word.Value.StartsWith('-')))
+        {
+            // Unlike the others, it reads options after a -- too (GitOptionsGuardTests asks git).
+            return false;
+        }
+
         if (values.Contains("\0"))
         {
             // An argument that expands could be any option; only paths after -- may.
@@ -378,7 +384,7 @@ public static partial class GitGuard
     {
         "wait" => arguments is [{ Value: "$!" }] || arguments.All(word => word.IsLiteral && !word.Value.StartsWith('-')),
         "jobs" => arguments.All(word => word.IsLiteral && !word.Value.StartsWith('-')),
-        "printf" => arguments.Count > 0 && arguments.All(word => word.IsLiteral) && PlainCommand.PlainFormat().IsMatch(arguments[0].Value),
+        "printf" => arguments.All(word => word.IsLiteral) && PlainCommand.HasPlainFormat([.. arguments.Select(word => word.Value)]),
         _ => arguments.All(word => word.IsLiteral),
     };
 
@@ -420,9 +426,16 @@ public static partial class GitGuard
     /// Review B1: with a mention, a <c>GIT_*</c> or <c>GH_*</c> name assigned, exported or declared anywhere (any case).
     /// Read from the text with quotes and backslashes removed, as the mentions are.
     /// </summary>
-    private static bool SetsGitVariable(string command)
+    private static bool SetsGitVariable(string command, Parsed parsed)
     {
         string text = Unquoted(command);
+        if (!parsed.Malformed && !parsed.Evaluates && parsed.Substitutions.Count == 0 && parsed.Bodies.Count == 0)
+        {
+            // Read whole, with nothing inside anything else: to a plain git command such a name in its arguments is only text.
+            text = string.Join('\n', parsed.Commands.Where(simple => AfterReservedWords(simple) is not [{ IsLiteral: true, Value: "git" }, ..] words || ClassifyGit(words) != GitGuardVerdict.Plain)
+                .Select(simple => string.Join(' ', simple.Select(word => Unquoted(word.Value)))));
+        }
+
         return AssignsGitVariable().IsMatch(text) || DeclaresGitVariable(text, out _);
     }
 
@@ -1046,10 +1059,10 @@ public static partial class GitGuard
         }
 
         /// <summary>
-        /// The text of a substitution whose end this reader and bash see at the same place: no backslash, backquote, comment, here-document, <c>case</c>,
+        /// The text of a substitution whose end this reader and bash see at the same place: no backslash, backquote, comment, here-document, <c>case</c> outside quotes,
         /// <c>${</c> or <c>$[</c>, and in double quotes no substitution of its own.
         /// </summary>
-        [System.Text.RegularExpressions.GeneratedRegex(@"^(?!.*\bcase\b)('[^'\\]*'|""([^""\\`$]|\$(?![({[]))*""|<(?!<)|\$(?![{[])|[^'""\\`#<$])*\z", System.Text.RegularExpressions.RegexOptions.Singleline)]
+        [System.Text.RegularExpressions.GeneratedRegex(@"^('[^'\\]*'|""([^""\\`$]|\$(?![({[]))*""|<(?!<)|\$(?![{[])|(?!\bcase\b)[^'""\\`#<$])*\z", System.Text.RegularExpressions.RegexOptions.Singleline)]
         private static partial System.Text.RegularExpressions.Regex CertainEnd();
 
         private void Backtick()

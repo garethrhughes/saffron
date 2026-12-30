@@ -220,8 +220,8 @@ public static class PermissionMessages
     public const string GitElsewhere = "Run git without an option that points it at another folder, repository or setting, such as -C, --git-dir or -c.";
     public const string GitForm = "Saffron can't tell that this use of git only reads, so it did not run. Use a plain form, such as git status, git diff or git log.";
     public const string GitGroup = "Run git in a command of its own: this one has a ( ) or { } group, or a [ ] test.";
-    public const string GitUnreadable = "Saffron can't read what this command runs, so it did not run. Write each program's name out, with no variable, pattern or eval in its place, and close every quote.";
-    public const string GitFlow = "Run git in a command of its own: this one has an if, a loop, arithmetic or a ${ } that Saffron can't be sure of.";
+    public const string GitUnreadable = "Saffron can't read what this command runs, so it did not run. Write each program's name out, with no variable, pattern or eval in its place, and close every quote, or run git in a command of its own.";
+    public const string GitFlow = "Run git in a command of its own: this one has an if, a loop, a case, a test, a read, arithmetic or a ${ } that Saffron can't be sure of.";
     public const string GitTooOld = "Saffron can't keep this computer's git from reading other settings, so it runs only beside reading commands. Run git in a command of its own.";
     public const string GitFolder = "Saffron can't tell which folder git would run in, so this did not run. Use cd with one folder of the project, written out, or run git in a command of its own.";
     public const string GitSubcommand = "Beside a cd, git may only read, as git status, git diff and git log do. Run this use of git in a command of its own, with no cd.";

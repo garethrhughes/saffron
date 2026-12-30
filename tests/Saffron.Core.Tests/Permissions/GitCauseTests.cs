@@ -108,6 +108,25 @@ public sealed class GitCauseTests
     [InlineData("for f in a b; do ./x \"$f\"; done; git status", PermissionMessages.GitFlow)]
     [InlineData("FOO=1 git status", PermissionMessages.GitVariable)]
     [InlineData("export FOO=1; git status", PermissionMessages.GitShellState)]
+    [InlineData("test -z \"$(git status --porcelain)\"", Flow)]
+    [InlineData("test -x ./x && ./x; git status", Flow)]
+    [InlineData("read x < a.txt; git status", Flow)]
+    [InlineData("case x in x) ls;; esac; git status", Flow)]
+    [InlineData("echo $'a\\nb'; git status", Unreadable)]
+    [InlineData("echo \"$(grep -c '\\.cs' a.txt)\"; git status", Unreadable)]
+    [InlineData("cat <<E\na \\\"b\\\"\nE\ngit status", Unreadable)]
+    [InlineData("git grep 'export GIT_DIR'", null)]
+    [InlineData("git log -S 'GIT_DIR=x'", null)]
+    [InlineData("git log -S 'GIT_DIR=x' | head -5", null)]
+    [InlineData("git grep 'export GIT_DIR'; export GIT_DIR=x", PermissionMessages.GitVariable)]
+    [InlineData("git log -S 'GIT_DIR=x' \"$(GIT_DIR=x git status)\"", PermissionMessages.GitVariable)]
+    [InlineData("sh -c 'GIT_DIR=x git status'", PermissionMessages.GitVariable)]
+    [InlineData("echo $(ls | grep 'case'); git diff", null)]
+    [InlineData("echo $(ls | grep \"in case\"); git diff", null)]
+    [InlineData("echo $(echo case); git diff", Unreadable)]
+    [InlineData("printf -- '---\\n'; git diff", null)]
+    [InlineData("printf -- '%n' HOME; git diff", PermissionMessages.GitBeside)]
+    [InlineData("printf -- $A; git diff", PermissionMessages.GitBeside)]
     public void What_the_agent_reads_is_true_of_the_command_and_says_what_to_do(string command, string? message)
     {
         GitFinding finding = GitGuard.Read(command, GitSurroundings.Widest);
@@ -117,6 +136,10 @@ public sealed class GitCauseTests
     }
 
     private const string Named = "This names git, or something called git, other than as the program it runs, so Saffron can't tell what it would do. Run git as a command of its own, or leave the word out.";
+
+    private const string Flow = "Run git in a command of its own: this one has an if, a loop, a case, a test, a read, arithmetic or a ${ } that Saffron can't be sure of.";
+
+    private const string Unreadable = "Saffron can't read what this command runs, so it did not run. Write each program's name out, with no variable, pattern or eval in its place, and close every quote, or run git in a command of its own.";
 
     private const string Subcommand = "Beside a cd, git may only read, as git status, git diff and git log do. Run this use of git in a command of its own, with no cd.";
 
