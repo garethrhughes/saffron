@@ -170,11 +170,18 @@ public sealed class CheckAgainWalkerTests
                       steps:
                         - id: tests
                           run: project.commands.check
+                    - agent: reviewer
               - agent: closer
             """;
         _values.Ran("developer", 2, """{"ok":true}""");
         _values.Ran("tests", skipped ? 2 : 1, """{"exit_code":0}""");
-        Walk walk = Walker(Inside).Advance([new(0, 2), new(0)], _values);
+        if (skipped)
+        {
+            // By an earlier walk. Its last result can be of a round of this number, of the loop as an outer one began it before.
+            _values.Skipped.Add("tests");
+        }
+
+        Walk walk = Walker(Inside).Advance([new(0, 2), new(2)], _values);
 
         (walk.Stop, walk.CheckAgain, Until(walk).CheckPassedOver).ShouldBe((WalkStop.Step, false, "tests"));
         walk.Frames.ShouldBe([new(1)]);

@@ -52,7 +52,7 @@ public sealed class CheckChangesTests
     [Fact]
     public void Paths_are_read_from_the_projects_folder_and_one_that_is_not_text_belongs_to_none()
     {
-        CheckChanges.Of([Entry("sub/web/a.js"), Entry("web/a.js")], "sub", All).ShouldSatisfyAllConditions(changes => changes.Parts.ShouldBe(["web"]), changes => changes.OfNoProject.ShouldBe(1));
+        CheckChanges.Of([Entry("sub/web/a.js"), Entry("web/a.js"), Entry("subxapi/a.js")], "sub", All).ShouldSatisfyAllConditions(changes => changes.Parts.ShouldBe(["web"]), changes => changes.OfNoProject.ShouldBe(2));
         ChangedEntry unreadable = new(RawChange.Added, "", "", "", "", new byte[] { (byte)'w', (byte)'e', (byte)'b', (byte)'/', 0xff });
         CheckChanges.Of([unreadable], string.Empty, All).ShouldSatisfyAllConditions(changes => changes.Parts.ShouldBeEmpty(), changes => changes.OfNoProject.ShouldBe(1));
     }

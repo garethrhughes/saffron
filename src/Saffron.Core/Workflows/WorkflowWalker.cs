@@ -419,8 +419,8 @@ public sealed class WorkflowWalker
         /// <summary>The depth of the loop an agent's <c>blocked</c> ended (feature 0028, AC-5); null for none.</summary>
         private int? _blocked;
 
-        /// <summary>The depth of the loop whose check has just run again (feature 0051, AC-15): it does so once for each time its condition is met. Null for none.</summary>
-        private int? _checked;
+        /// <summary>The check of the loop whose condition comes next has just run again (feature 0051, AC-15): it does so once for each time that condition is met.</summary>
+        private bool _checked;
 
         /// <summary>A step this walk passed over reads as null, as one passed over in an earlier walk does (feature 0026, round 2).</summary>
         public JsonElement? Resolve(Reference reference) =>
@@ -451,7 +451,7 @@ public sealed class WorkflowWalker
         public void EndRoundChecked(int depth)
         {
             ToEndOf(depth);
-            _checked = depth;
+            _checked = true;
         }
 
         private void ToEndOf(int depth)
@@ -549,8 +549,8 @@ public sealed class WorkflowWalker
 
                 if (until)
                 {
-                    bool isOwed = _checked != depth - 1 && IsCheckOwed;
-                    _checked = null;
+                    bool isOwed = !_checked && IsCheckOwed;
+                    _checked = false;
                     List<(string Step, List<Frame> At)> checks = isOwed ? ChecksIn(walker.ListAt(frames, depth), [.. frames.Take(depth)]) : [];
                     List<(string Step, List<Frame> At)> ran = [.. checks.Where(check => RoundOf(check.Step) == round && !IsSkipped(check.Step))];
                     if (ran.Count > 0)
@@ -567,7 +567,7 @@ public sealed class WorkflowWalker
                     continue;
                 }
 
-                _checked = null;
+                _checked = false;
 
                 // Feature 0028: a round the same as the round before it, or (as built) one in which no step ran, which is at its
                 // cap since the next would be the same round again, ends the loop as its cap does.

@@ -343,6 +343,9 @@ public sealed class ChangedProjectsCheckTests : IAsyncDisposable
 
         await RunAsync(() => Write("web/page.js"));
 
+        // Nor is it said in a round, where the run before the end is still to come.
+        Summaries()[0].ShouldNotContain("Files changed");
+
         // api/'s own files changed with its first run, before the change, so it is among the changed ones.
         Order().ShouldBe(["api", "web", "api", "web", "api"]);
         Summaries()[^1].ShouldBe("1 of 2 projects ran: api passed. Passed before, on the same files: web. Covered: api/, web/. Files changed while the check ran.");
@@ -369,6 +372,19 @@ public sealed class ChangedProjectsCheckTests : IAsyncDisposable
         await RunAsync(() => Write("web/page.js"), () => Fixture.Git.FailNextCapture(SnapshotCodes.GitFailed, times: 3));
 
         Order().ShouldBe(["api", "web", "web", "api", "web"]);
+    }
+
+    /// <summary>The round's end couldn't be read and now the files can: all of them had passed on these. A check that runs nothing is no pass, so they run.</summary>
+    [Fact]
+    public async Task When_all_of_them_turn_out_to_have_passed_on_these_files_they_run_all_the_same()
+    {
+        Parts("api", "web");
+        Flow(Reviewed);
+
+        await RunAsync(() => { }, () => Fixture.Git.FailNextCapture(SnapshotCodes.GitFailed, times: 2));
+
+        Order().ShouldBe(["api", "web", "api", "web", "api", "web"]);
+        Summaries()[^1].ShouldBe("2 of 2 projects ran: api passed, web passed. Covered: api/, web/.");
     }
 
     [Fact]
