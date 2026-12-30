@@ -1,0 +1,20 @@
+{
+  "frame": "No way to commit without hooks (RunAnswers, a sheet)",
+  "note": "Feature 0047, round I, at 1440 by 900. DQ-440, on the changes-ws-done-no-way-out fixture: a commit refused where git's settings have a hook too. The fact at 600 after the sentence, the two points under it, no button to go without hooks, all of it over the footer. A REGRESSION GUARD measured from the app, after RunAnswers.dc.html, an answer sheet.",
+  "elements": [
+    {
+      "id": "div:commit body"
+    },
+    {
+      "id": "div:commit refusal",
+      "below": "div:commit body"
+    },
+    {
+      "id": "div:refusal points"
+    },
+    {
+      "id": "div:commit footer",
+      "below": "div:commit refusal"
+    }
+  ]
+}

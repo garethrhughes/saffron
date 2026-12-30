@@ -32,6 +32,12 @@ public static class CommitSentences
     /// <inheritdoc cref="DraftWaits"/>
     public const string DraftNow = "Draft a message";
 
+    /// <summary>Beside <see cref="DraftWaits"/> under the pull request's fields, where there is no message to draft (DQ-533).</summary>
+    public const string DraftIt = "Draft it";
+
+    /// <summary>What a screen reader is told of <see cref="DraftIt"/>, which says nothing by itself.</summary>
+    public const string DraftItName = "Draft it, the pull request's title and description";
+
     /// <summary>Provisional (DQ-212): while the draft is being made.</summary>
     public const string Drafting = "Drafting a message from the diff…";
 

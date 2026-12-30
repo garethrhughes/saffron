@@ -136,7 +136,7 @@ public sealed partial class MarkdownWriterTests
     [InlineData("See [the plan](https://example.test/p \"T\") and https://example.test/q.", "See [the plan](https://example.test/p \"T\") and <https://example.test/q>.")]
     [InlineData("a\n\n***\n\nb", "a\n\n---\n\nb")]
     [InlineData("some_name is 5 < 6 & ok", "some_name is 5 < 6 & ok")]
-    [InlineData("![a cat](https://example.test/cat.png)", "Image: [a cat (https\\://example.test/cat.png)](https://example.test/cat.png)")]
+    [InlineData("![a cat](https://example.test/cat.png)", "Image: [a cat](https://example.test/cat.png) (https\\://example.test/cat.png)")]
     [InlineData("*![a cat](cat.png)*", "*Image: a cat (cat.png)*")]
     [InlineData("[t](cat.png) & more", "t (cat.png) & more")]
     [InlineData("1 <**b** &amp;*c;* 2 < 3 & 4", "1 \\<**b** \\&*c;* 2 < 3 & 4")]

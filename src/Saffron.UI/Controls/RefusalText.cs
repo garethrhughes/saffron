@@ -15,10 +15,16 @@ public sealed record RefusalText(string What, IReadOnlyList<DialogRun> Do, strin
     /// <summary>The git setting at fault, by its name and never by what it says; empty: the sentence names it, or there is none.</summary>
     public string Setting { get; init; } = string.Empty;
 
+    /// <summary>The fact that matters most, at 600 right after what happened (DQ-440); empty: there is none.</summary>
+    public string Strong { get; init; } = string.Empty;
+
+    /// <summary>The rest as points under it, all in view (DQ-440).</summary>
+    public IReadOnlyList<string> Points { get; init; } = [];
+
     public string DoText => string.Concat(Do.Select(run => run.Text));
 
     /// <summary>What a screen reader is told: all but what is folded, which it can open.</summary>
-    public string Line => string.Join(' ', new[] { What, Setting, DoText }.Where(part => part.Length > 0));
+    public string Line => string.Join(' ', new[] { What, Strong }.Concat(Points).Append(Setting).Append(DoText).Where(part => part.Length > 0));
 
     /// <summary>Its name alone: a sentence can hold git's own words, which a log must never hold.</summary>
     public override string ToString() => nameof(RefusalText);

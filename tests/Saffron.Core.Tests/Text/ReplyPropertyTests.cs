@@ -196,7 +196,7 @@ public sealed class ReplyPropertyTests
                 if (spans[index].Link is { } link && (index + 1 == spans.Length || !ReferenceEquals(spans[index + 1].Link, link)))
                 {
                     string address = Uri.UnescapeDataString(link.Address);
-                    shown.Append(Uri.UnescapeDataString(linkText).Contains(address, StringComparison.Ordinal) ? string.Empty : address).Append(link.Title);
+                    shown.Append(Uri.UnescapeDataString(linkText).Contains(address, StringComparison.Ordinal) || IsAfter(spans, index, link) ? string.Empty : address).Append(link.Title);
                     linkText = string.Empty;
                 }
             }
@@ -205,6 +205,10 @@ public sealed class ReplyPropertyTests
         // A canonical address is percent-encoded, and the made up replies hold no percent sign of their own.
         return Uri.UnescapeDataString(shown.ToString());
     }
+
+    /// <summary>An image's address is after its link already (DQ-515).</summary>
+    private static bool IsAfter(TextSpan[] spans, int index, TextLink link) =>
+        index + 1 < spans.Length && spans[index + 1].Style.HasFlag(SpanStyle.Quiet) && spans[index + 1].Text.StartsWith($" ({link.Address})", StringComparison.Ordinal);
 
     /// <summary>An entity is the sign it stands for, and "&amp;copy;" and "&amp;#65;" in the forms are known.</summary>
     private static string Letters(string text) => string.Concat(text.Replace("&amp;", "&", StringComparison.Ordinal).Replace("&copy;", "©", StringComparison.Ordinal)

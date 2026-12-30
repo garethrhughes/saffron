@@ -117,6 +117,9 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
     /// <summary>All that the panel has to read, from top to bottom.</summary>
     internal JoinedRows Reading => field ??= new JoinedRows(WordsRow.Only(StatusWords), Files, WordsRow.Only(NoteWords), Lines, WordsRow.Only(EmptyWords));
 
+    /// <summary>Those of <see cref="Reading"/> that are the diff: what Select all takes (DQ-488).</summary>
+    internal (int First, int Count) DiffRows => Reading.RangeOf(Lines);
+
     /// <summary>The panel as a place whose text can be selected; set by the thread it is of.</summary>
     internal SelectablePlace? Selectable { get; set; }
 

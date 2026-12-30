@@ -542,7 +542,7 @@ internal sealed partial class ThreadSelector
             return true;
         }
 
-        if (_place is not { } place || Selection is not { Exists: true } selection || !_surface.IsShown || IsStopElsewhere() || place.IsUnderAnother() || (place.IsDialog && IsInField()))
+        if (_place is not { } place || Selection is not { Exists: true } selection || !_surface.IsShown || IsStopElsewhere() || place.IsUnderAnother() || (place.IsDialog && IsTheFields()))
         {
             return false;
         }
@@ -700,10 +700,10 @@ internal sealed partial class ThreadSelector
     }
 
     // A press on text takes the keyboard from what is outside, and gives it to nothing: Tab goes to the next stop after what was pressed, and Shift+Tab to the one before
-    // (DQ-468). Once something else has the keyboard, it goes on from that as ever. A dialog keeps its own all along.
+    // (DQ-468). Once something else has the keyboard, it goes on from that as ever. A dialog keeps its own until then, and knows its stops itself (DQ-539).
     private bool OnTab(bool isBack)
     {
-        if (_pressedText is not { } pressed || _place is not { IsDialog: false } place || !ReferenceEquals(place.Places.Pressed, place) || !_surface.IsShown || place.IsUnderAnother() || place.Menu.IsOpen)
+        if (_pressedText is not { } pressed || _place is not { } place || !ReferenceEquals(place.Places.Pressed, place) || !_surface.IsShown || place.IsUnderAnother() || place.Menu.IsOpen)
         {
             return false;
         }
@@ -711,7 +711,7 @@ internal sealed partial class ThreadSelector
         _pressedText = null;
         return Equals(KeyboardFocus.HolderInPlatform?.Invoke(), pressed.Holder)
             && DrawnOf(pressed.Row)?.Texts.Where(text => text.Part == pressed.Part).Select(static text => text.Label).FirstOrDefault() is { } label
-            && KeyboardFocus.MoveFromInPlatform?.Invoke(label, isBack) == true;
+            && (place.IsDialog ? place.TabFrom?.Invoke(label, isBack) : KeyboardFocus.MoveFromInPlatform?.Invoke(label, isBack)) == true;
     }
 
     // The keys are this place's: no text or list elsewhere has them, and nothing is open over it that takes keys. Those that are nowhere are for the place that was pressed last.
@@ -719,6 +719,9 @@ internal sealed partial class ThreadSelector
         && (place.IsDialog || IsStopHere() || KeyboardFocus.IsIn(_surface.Root) || (place.Places.Pressed is { } pressed ? ReferenceEquals(pressed, place) : place.IsMain));
 
     private static bool IsInField() => KeyboardFocus.IsInTextInPlatform?.Invoke() == true;
+
+    // Ctrl+C in a dialog's field: its own when something in it is selected, and always in a password field, where it copies nothing (DQ-492).
+    private static bool IsTheFields() => IsInField() && KeyboardFocus.FieldInPlatform?.Invoke() is not (FieldWithKeys.NothingSelected or FieldWithKeys.None);
 
     private bool IsStopHere() => KeyboardStop.Focused is not null && !IsStopElsewhere();
 

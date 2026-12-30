@@ -190,7 +190,16 @@ internal sealed partial class ProjectService(
         return refused;
     }
 
-    /// <summary>Deletes the row and the project's draft; no file, no git (O-8). Refused while it has threads.</summary>
+    /// <summary>The user's choices for a project, each kept by its id: "Its choices for new threads, git hooks, pushes and pull requests" in the dialog that removes it.</summary>
+    internal static readonly string[] ChoicesOfProject =
+    [
+        Commits.PushSwitches.MyCheckoutPrefix, Commits.PushSwitches.SettingPrefix, Commits.PushSwitches.PullRequestPrefix, Commits.PushSwitches.DraftPrefix, Commits.HooksAnswers.SettingPrefix,
+    ];
+
+    /// <summary>The settings kept by a project's id: nothing of them is the project's once it is gone (DQ-503).</summary>
+    private static readonly string[] SettingsOfProject = [.. ChoicesOfProject, Commits.ReviewRuleService.SettingPrefix];
+
+    /// <summary>Deletes the row, the project's draft and its settings; no file, no git (O-8). Refused while it has threads.</summary>
     public async Task<RemoveProjectResult> RemoveAsync(string projectId, CancellationToken cancellationToken)
     {
         if (WhyNotRemove(projectId) is RemoveProjectResult refused)
@@ -204,7 +213,7 @@ internal sealed partial class ProjectService(
         }
 
         DateTimeOffset now = time.GetUtcNow();
-        await store.WriteAsync(new WriteCommand([new DeleteProject(project.Id), new SetDraft("project:" + project.Id, string.Empty, now), new SetSetting(Commits.PushSwitches.MyCheckoutPrefix + project.Id, ValueJson: null, now)], Flush: true), cancellationToken).ConfigureAwait(false);
+        await store.WriteAsync(new WriteCommand([new DeleteProject(project.Id), new SetDraft("project:" + project.Id, string.Empty, now), .. SettingsOfProject.Select(prefix => new SetSetting(prefix + project.Id, ValueJson: null, now))], Flush: true), cancellationToken).ConfigureAwait(false);
         lock (catalog.Gate)
         {
             _projects.Remove(project);

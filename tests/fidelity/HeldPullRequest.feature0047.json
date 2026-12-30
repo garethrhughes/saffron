@@ -1,0 +1,16 @@
+{
+  "frame": "A pull request's text not drafted yet (RunAnswers, a sheet)",
+  "note": "Feature 0047, round I, at 1440 by 900. DQ-533, on the held-pull-request fixture: with nothing to commit, \"Draft it\" stands beside \"Not drafted yet.\" under the pull request's fields. A REGRESSION GUARD measured from the app, after RunAnswers.dc.html, an answer sheet.",
+  "elements": [
+    {
+      "id": "textarea:pull request body"
+    },
+    {
+      "id": "div:pull request draft offer",
+      "below": "textarea:pull request body"
+    },
+    {
+      "id": "button:Draft it"
+    }
+  ]
+}

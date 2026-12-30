@@ -2,6 +2,7 @@ using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Commits;
 using Saffron.Core.Definitions;
+using Saffron.Core.Git;
 using Saffron.Core.Storage;
 using Saffron.Core.Text;
 using Saffron.Core.Workflows;
@@ -16,9 +17,11 @@ internal sealed record CommandsFileRead(LoadedCommands? File, string? Problem);
 /// Saffron's store. The file is read through the definitions' bounded loader. No name, line, hash or path is logged.
 /// </summary>
 /// <param name="readFile">Reads the commands file of a project's folder.</param>
+/// <param name="git">Says whether a project's folder is a repository.</param>
 /// <param name="myCheckout">Which projects' new threads start in the checkout (<see cref="PushSwitches.MyCheckoutPrefix"/>).</param>
 internal sealed class ProjectSettingsService(
-    IThreadStore store, ProjectService projects, Func<string, CancellationToken, Task<CommandsFileRead>> readFile, PushSwitches myCheckout, TimeProvider time) : IProjectSettings
+    IThreadStore store, ProjectService projects, Func<string, CancellationToken, Task<CommandsFileRead>> readFile, IGitTool git,
+    PushSwitches myCheckout, TimeProvider time) : IProjectSettings
 {
     internal const string Empty = "Type the command first.";
     internal const string OneLine = "Type one line. A command can't have a line break.";
@@ -95,9 +98,11 @@ internal sealed class ProjectSettingsService(
         }
 
         StoredProjectCommands stored = await projects.ReadCommandsAsync(projectId, cancellationToken).ConfigureAwait(false);
-        CommandsFileRead read = await FolderLook.AtMostAsync(
-            async stop => projects.IsAvailable(project) ? await readFile(project.Path, stop).ConfigureAwait(false) : new CommandsFileRead(null, null),
-            new CommandsFileRead(null, CouldNotRead), time, cancellationToken).ConfigureAwait(false);
+        (CommandsFileRead read, bool isRepository) = await FolderLook.AtMostAsync(
+            async stop => projects.IsAvailable(project)
+                ? (await readFile(project.Path, stop).ConfigureAwait(false), await git.ProbeAsync(project.Path, stop).ConfigureAwait(false) is not NotUsable { Reason: WorktreeUnavailable.NotARepository })
+                : (new CommandsFileRead(null, null), true),
+            (new CommandsFileRead(null, CouldNotRead), true), time, cancellationToken).ConfigureAwait(false);
         ProjectCommandSet set = ProjectCommandSets.Effective(stored, read.File);
         return new ProjectSettings(
             projectId,
@@ -106,6 +111,9 @@ internal sealed class ProjectSettingsService(
             await myCheckout.ReadAsync(projectId, cancellationToken).ConfigureAwait(false) ? WorkspaceKind.Checkout : WorkspaceKind.Worktree,
             read.Problem is string why ? HiddenCharacters.Replace(why) : null,
             HasAcceptance: stored.State.AcceptedFileSha256 is not null || stored.State.AcceptedAgentSha256 is not null,
-            problem);
+            problem)
+        {
+            IsRepository = isRepository,
+        };
     }
 }

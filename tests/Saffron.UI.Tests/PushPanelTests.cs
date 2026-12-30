@@ -347,7 +347,7 @@ public sealed class PushPanelTests : IDisposable
     [Theory]
     [InlineData(PushRefusal.NothingToPush, null, "There's nothing to push: the remote has this branch as it is.", "")]
     [InlineData(PushRefusal.BranchMoved, null, "The branch moved since you looked. Check it, then push again.", "")]
-    [InlineData(PushRefusal.HooksChanged, null, "Nothing was pushed: the repository's hooks changed since this thread started. Saffron won't run them. Git's settings have a hook too, which Saffron can't leave out, so you can't push without hooks here. Look at what changed, then start a new thread or push from a terminal, where they run.", "")]
+    [InlineData(PushRefusal.HooksChanged, null, "Nothing was pushed: the repository's hooks changed since this thread started. You can't push without hooks here. Saffron won't run them, and git's settings have a hook too, which Saffron can't leave out. Look at what changed, then start a new thread or push from a terminal, where they run.", "")]
     [InlineData(PushRefusal.ProgramLeftOut, "cannot run ssh", "Nothing was pushed: git couldn't find a program it runs. Install it outside the project, or give the full path of one that is outside in your git settings.", "cannot run ssh")]
     [InlineData(PushRefusal.ConfigurationInTree, null, "Nothing was pushed: an agent could change your git settings. Move the settings file, or the file it includes, out of this project, or push from a terminal. If it is outside already, or this project is your home folder, open Why.", "")]
     [InlineData(PushRefusal.DestinationChanged, null, "Where this branch goes changed as Saffron was about to push. Nothing was pushed. Check it, then push again.", "")]

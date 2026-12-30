@@ -64,6 +64,9 @@ public static partial class Fixtures
     /// <summary>Feature 0024 (review round 1, m4): a command that had the network, then one that asks for it, waiting on its card.</summary>
     public const string WaitingNetwork = "waiting-network";
 
+    /// <summary>The network card of a command that starts in a folder and that the last commit doesn't list (DQ-513).</summary>
+    public const string NetworkFolder = "waiting-network-folder";
+
     /// <summary>Feature 0039: a call of a connection's tool that was cut off, then the card that asks about another.</summary>
     public const string WaitingConnection = "waiting-connection";
 
@@ -161,6 +164,10 @@ public static partial class Fixtures
         WsDonePullRequestToken,
         WsDoneRule,
         WsDoneHooks,
+        WsDoneNoWayOut,
+        HeldPullRequest,
+        RefusedOpened,
+        NetworkFolder,
         WsDonePullRequestFull,
         CommitRowLong,
         WsAll,
@@ -260,6 +267,10 @@ public static partial class Fixtures
             WsDonePullRequestToken => DoneAskingForToken(time),
             WsDoneRule => DoneWithRuleOpen(time),
             WsDoneHooks => DoneWithHooksChanged(time),
+            WsDoneNoWayOut => DoneWithHooksChanged(time, offers: false),
+            HeldPullRequest => DoneWithHeldPullRequest(time),
+            RefusedOpened => WithRefusedRows(time),
+            NetworkFolder => Waiting(time, [new WaitingCommand("npm ci", ApprovalOfferKind.Network, StartFolder: "web", Note: "This line is not in the last commit's commands.yml.")]),
             WsDonePullRequestFull => DoneWithEverythingAndPullRequest(time),
             CommitRowLong => DoneWithLongCommitRow(time),
             ChangesScratchpad => ScratchpadChanges(time),
@@ -713,7 +724,7 @@ public static partial class Fixtures
         return world;
     }
 
-    private sealed record WaitingCommand(string Command, ApprovalOfferKind Offer, string? Workflow = null, RunCommandSource? Source = null);
+    private sealed record WaitingCommand(string Command, ApprovalOfferKind Offer, string? Workflow = null, RunCommandSource? Source = null, string? StartFolder = null, string Note = "");
 
     /// <summary>Core's rule line for a workflow's run step (infosec L-3; PLACEHOLDER, DQ-187).</summary>
     private const string WorkflowCommandAsks = "A workflow's command asks every time it runs.";
@@ -753,11 +764,12 @@ public static partial class Fixtures
                 RequestSeq: seq++, callSeq, "Bash", ToolKind.Command, command.Command,
                 command.Workflow is not null ? null : "It adds a dev dependency so the contract tests can fake a provider that stalls.",
                 command.Workflow is not null ? WorkflowCommandAsks
-                    : command.Offer == ApprovalOfferKind.Network ? string.Empty
+                    : command.Offer == ApprovalOfferKind.Network ? command.Note
                     : command.Offer == ApprovalOfferKind.None ? OnlyPlainCommands : EveryCommandAsks, command.Offer, OfferLabel: null, MoreWaiting: 0,
                 command.Workflow, command.Source)
             {
                 ReachesAbstractSockets = command.Offer == ApprovalOfferKind.Network,
+                StartFolder = command.StartFolder,
             });
         }
 

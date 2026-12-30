@@ -64,6 +64,9 @@ internal sealed class JoinedRows : IVirtualListSource, IDisposable
         throw new ArgumentOutOfRangeException(nameof(index));
     }
 
+    /// <summary>Which of the rows are one list's.</summary>
+    public (int First, int Count) RangeOf(IVirtualListSource list) => (_lists.TakeWhile(before => !ReferenceEquals(before, list)).Sum(static before => before.Count), list.Count);
+
     public void Dispose()
     {
         foreach (Action leave in _leave)

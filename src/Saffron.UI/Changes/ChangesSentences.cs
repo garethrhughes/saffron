@@ -309,6 +309,9 @@ public static class ChangesSentences
     /// <summary>A later hunk's divider (DQ-69): "Line 214", its first line after the change.</summary>
     public static string LineDivider(int newLine) => string.Create(Invariant, $"Line {newLine}");
 
+    /// <summary>What a copy has in that divider's place, as a diff writes one (DQ-491): "@@ line 214".</summary>
+    public static string CopiedGap(int newLine) => string.Create(Invariant, $"@@ line {newLine}");
+
     /// <summary>A hidden character's tag (DQ-74): its code point, "U+202E".</summary>
     public static string CodePoint(int value) => string.Create(Invariant, $"U+{value:X4}");
 

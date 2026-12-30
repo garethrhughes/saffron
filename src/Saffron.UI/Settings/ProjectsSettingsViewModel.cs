@@ -222,12 +222,20 @@ public sealed partial class ProjectSettingsItem : ObservableObject
 
     public string PlaceName => $"New threads in {Name}: {PlaceText}";
 
+    /// <summary>False for a folder that is no git repository: its new threads run in the checkout, which is said as text (DQ-502).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasOnePlace))]
+    [NotifyCanExecuteChangedFor(nameof(ChoosePlaceCommand))]
+    public partial bool HasPlaces { get; private set; } = true;
+
+    public bool HasOnePlace => !HasPlaces;
+
     public string RemoveName => $"Remove {Name} from Saffron";
 
     [RelayCommand]
     private Task ToggleAsync() => _page.ToggleAsync(this);
 
-    private bool CanChoosePlace => !IsMissing;
+    private bool CanChoosePlace => !IsMissing && HasPlaces;
 
     [RelayCommand(CanExecute = nameof(CanChoosePlace))]
     private void ChoosePlace() => _page.OpenPlaceMenu(this);
@@ -235,17 +243,13 @@ public sealed partial class ProjectSettingsItem : ObservableObject
     [RelayCommand(CanExecute = nameof(CanRemove))]
     private async Task RemoveAsync()
     {
-        int answer = await _services.Dialogs.ShowAsync(ProjectSentences.RemoveDialog(Name)).ConfigureAwait(false);
-        if (answer == 1)
+        try
         {
-            try
-            {
-                await _services.Projects.RemoveProjectAsync(Id).ConfigureAwait(false);
-            }
-            catch (Exception failure) when (failure is not OperationCanceledException)
-            {
-                _services.Ui.Post(() => Problem = ProjectSentences.CouldNotRemove);
-            }
+            await _services.Projects.RemoveProjectAsync(Id).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            _services.Ui.Post(() => Problem = ProjectSentences.CouldNotRemove);
         }
     }
 
@@ -347,6 +351,7 @@ public sealed partial class ProjectSettingsItem : ObservableObject
             }
 
             NewThreadsIn = answer.NewThreadsIn;
+            HasPlaces = answer.IsRepository;
             Parts.FirstOrDefault()?.Take(answer);
         });
         return answer;
@@ -575,6 +580,10 @@ public sealed partial class ProjectCommandItem : ObservableObject
 
     public bool ShowsLine => !IsEditing;
 
+    /// <summary>The field was opened empty over a line that isn't the user's (DQ-500).</summary>
+    [ObservableProperty]
+    public partial bool SaysWhyEmpty { get; private set; }
+
     public bool ShowsClear => IsOwn && !IsEditing;
 
     [ObservableProperty]
@@ -602,7 +611,8 @@ public sealed partial class ProjectCommandItem : ObservableObject
     [RelayCommand]
     private void Edit()
     {
-        Text = Origin is ProjectCommandOrigin.User or ProjectCommandOrigin.Detected ? Line : string.Empty;
+        SaysWhyEmpty = Origin is ProjectCommandOrigin.Repository or ProjectCommandOrigin.Agent;
+        Text = SaysWhyEmpty ? string.Empty : Line;
         Problem = string.Empty;
         IsEditing = true;
     }

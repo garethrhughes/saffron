@@ -295,7 +295,7 @@ public sealed class CommitPanelTests : IDisposable
     [Theory]
     [InlineData(CommitRefusal.TreeChanged, null, "The files changed since you looked. Check them, then commit again.")]
     [InlineData(CommitRefusal.AnotherThreadWorking, null, "Another thread is working in this folder. Commit when it has finished.")]
-    [InlineData(CommitRefusal.HooksChanged, null, "Nothing was committed: the repository's hooks changed since this thread started. Saffron won't run them. Git's settings have a hook too, which Saffron can't leave out, so you can't commit without hooks here. Look at what changed, then start a new thread or commit from a terminal, where they run.")]
+    [InlineData(CommitRefusal.HooksChanged, null, "Nothing was committed: the repository's hooks changed since this thread started. You can't commit without hooks here. Saffron won't run them, and git's settings have a hook too, which Saffron can't leave out. Look at what changed, then start a new thread or commit from a terminal, where they run.")]
     [InlineData(CommitRefusal.ProgramLeftOut, "cannot run gpg: No such file or directory", "Nothing was committed: git couldn't find a program it runs. Install it outside the project, or give the full path of one that is outside in your git settings.")]
     [InlineData(CommitRefusal.ConfigurationInTree, null, "Nothing was committed: an agent could change your git settings. Move the settings file, or the file it includes, out of this project, or commit from a terminal. If it is outside already, or this project is your home folder, open Why.")]
     [InlineData(CommitRefusal.NoIdentity, null, "Git has no name or email for you. Set user.name and user.email, then commit again.")]
@@ -919,6 +919,24 @@ public sealed class CommitPanelTests : IDisposable
         await _harness.Ui.Until(() => !panel.ShowsSuggestion);
 
         (await _harness.World.ReviewRules.ReadAsync(Project, CancellationToken.None)).Reviewers.Select(reviewer => reviewer.Agent).ShouldBe(["reviewer", "infosec"]);
+    }
+
+    /// <summary>DQ-501: it stands where the rule is chosen, behind Change.</summary>
+    [Fact]
+    public async Task The_suggestion_stands_behind_Change()
+    {
+        CommitViewModel panel = WithRules();
+        _harness.World.ReviewRules.Suggest(Project, new RuleSuggestion("s1", [new("infosec", "verdict == \"approved\"")], Problem: null));
+        await ShowAsync(panel, State(met: true));
+        List<string?> changed = [];
+        _harness.Ui.Post(() => panel.PropertyChanged += (_, args) => changed.Add(args.PropertyName));
+        _harness.Ui.Run(() => panel.ShowsSuggestion).ShouldBeFalse();
+
+        await _harness.Ui.RunAsync(() => panel.EditRuleCommand.ExecuteAsync(null));
+        _harness.Ui.Run(() => (panel.ShowsSuggestion, changed.Contains(nameof(CommitViewModel.ShowsSuggestion)))).ShouldBe((true, true));
+
+        _harness.Ui.Post(() => panel.RuleEditor!.CancelCommand.Execute(null));
+        _harness.Ui.Run(() => panel.ShowsSuggestion).ShouldBeFalse();
     }
 
     [Fact]

@@ -45,7 +45,7 @@ public static partial class Fixtures
         ThreadDelta? card = name switch
         {
             "command" => new ApprovalChanged(command with { Allowance = ThreadAllowance.BuildsAndTests }),
-            "network" => new ApprovalChanged(command with { RequestSeq = seq + 1, Offer = ApprovalOfferKind.Network, Reason = "I need the \\u{202E}list.", StartFolder = "src/app" }),
+            "network" => new ApprovalChanged(command with { RequestSeq = seq + 1, Offer = ApprovalOfferKind.Network, RuleSentence = "This line is not in the last commit's commands.yml.", Reason = "I need the \\u{202E}list.", StartFolder = "src/app" }),
             "long" => new ApprovalChanged(command with { RequestSeq = seq + 2, Input = string.Join('\n', Enumerable.Range(1, LongCommandLines).Select(line => string.Create(CultureInfo.InvariantCulture, $"echo line {line}"))) }),
             "connection" => new ApprovalChanged(CardOfConnection(seq + 3)),
             "changed" => new ApprovalChanged(CardOfConnection(seq + 4) with

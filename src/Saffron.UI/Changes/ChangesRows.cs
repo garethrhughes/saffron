@@ -126,6 +126,9 @@ public class DiffLineRow : TextRow
     private const string ContextMarker = "  ";
     private const char Replacement = '\uFFFD';
 
+    // Of a divider: what a copy has for it.
+    private string? _gap;
+
     private protected DiffLineRow(DiffRowKind kind, string text, string name, IReadOnlyList<DiffRun>? runs = null, double width = 0)
     {
         Kind = kind;
@@ -142,8 +145,11 @@ public class DiffLineRow : TextRow
         _ => 0,
     };
 
-    // "Line 214" is a line's number, which isn't copied either; and of what isn't there the file's header says so (AC-13f).
+    // "Line 214" is no text of the file's, and a copy says it in its own way (PassedAs); and of what isn't there the file's header says so (AC-13f).
     internal override bool HasText => Kind is not (DiffRowKind.Hunk or DiffRowKind.Space or DiffRowKind.Pending or DiffRowKind.Failed);
+
+    /// <summary>An empty line there would look like code that is all there (DQ-491).</summary>
+    internal override string? PassedAs => Kind == DiffRowKind.Hunk ? _gap : null;
 
     // The line as it is drawn: each hidden character as its tag.
     internal override RowText? TextAt(double width) => !HasText ? null : new RowText(RowShape.Line, () => Runs is not { } runs || Kind == DiffRowKind.Note
@@ -216,7 +222,7 @@ public class DiffLineRow : TextRow
         if (line.Kind == DiffLineKind.Hunk)
         {
             string divider = line.NewNumber is { } first ? ChangesSentences.LineDivider(first) : line.Text;
-            return new DiffLineRow(DiffRowKind.Hunk, divider, divider);
+            return new DiffLineRow(DiffRowKind.Hunk, divider, divider) { _gap = line.NewNumber is { } number ? ChangesSentences.CopiedGap(number) : line.Text };
         }
 
         (DiffRowKind kind, string marker) = line.Kind switch

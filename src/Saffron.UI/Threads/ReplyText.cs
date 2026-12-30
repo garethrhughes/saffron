@@ -82,7 +82,7 @@ internal static class ReplyText
         if (span.Style.HasFlag(SpanStyle.Code))
         {
             run.FontFamily = span.Style.HasFlag(SpanStyle.Strong) ? Fonts.GeistMono600 : Fonts.GeistMono400;
-            run.FontSize = codeSize;
+            run.FontSize = span.Style.HasFlag(SpanStyle.Quiet) ? Metrics.Transcript.ImageAddressSize : codeSize;
             run.SetDynamicResource(Span.TextColorProperty, "Color.TitleInk");
         }
         else if (span.Style.HasFlag(SpanStyle.Strong))
@@ -139,7 +139,9 @@ internal static class ReplyText
                 continue;
             }
 
-            bool hasAddress = text == link.Address || text.EndsWith($"({link.Address})", StringComparison.Ordinal);
+            // An image's is after it already (DQ-515).
+            bool hasAddress = text == link.Address
+                || (index + 1 < spans.Count && spans[index + 1] is { Link: null } next && next.Style.HasFlag(SpanStyle.Quiet) && next.Text.StartsWith($" ({link.Address})", StringComparison.Ordinal));
             string[] beside = [.. hasAddress ? Array.Empty<string>() : [link.Address], .. link.Title is { } title ? [$"\"{title}\""] : Array.Empty<string>()];
             if (beside.Length > 0)
             {

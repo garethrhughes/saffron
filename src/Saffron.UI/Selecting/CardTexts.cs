@@ -68,12 +68,13 @@ internal static class CardTexts
     public const int Source = 21;
     public const int Command = 22;
     public const int StartFolder = 23;
-    public const int Lead = 24;
-    public const int Reason = 25;
-    public const int ReachesLead = 26;
+    public const int CommitNote = 24;
+    public const int Lead = 25;
+    public const int Reason = 26;
+    public const int ReachesLead = 27;
 
     /// <summary>The first of what the network reaches, and the first place after them.</summary>
-    public const int Reaches = 27;
+    public const int Reaches = 28;
     public const int ReachesEnd = 41;
     public const int Rule = 42;
     public const int Allowance = 43;
@@ -95,8 +96,8 @@ internal static class CardTexts
     /// <summary>The first of the shown fields' (<see cref="ReturnedTexts"/>), or of the commands to accept (<see cref="CommandTexts"/>); what is under them has its places after all there can be.</summary>
     public const int Fields = 64;
 
-    // The dot before each thing the network reaches, which is drawn as a shape.
-    private const string Point = "\u2022 ";
+    // For the dot before each thing the network reaches, which is drawn as a shape: what other programs read as a list (DQ-496).
+    private const string Point = "- ";
 
     private const int UnderFields = ReturnedTexts.Most;
     public const int Hint = UnderFields;
@@ -125,6 +126,7 @@ internal static class CardTexts
             }
 
             parts.AddFromOutside(StartFolder, row.StartFolderLine)
+                .Add(CommitNote, row.CommitNote)
                 .Add(Lead, row.Lead)
                 .AddFromOutside(Reason, row.Body)
                 .Add(ReachesLead, row.ReachesLead);
@@ -395,6 +397,12 @@ internal static class DividerTexts
     private const double NamesLeast = 160;
 
     public static RowText Of(InterruptedRow row) => Line((Words, row.Text));
+
+    public static RowText Of(ModelLineRow row)
+    {
+        string family = row.Family;
+        return new RowText(RowShape.Block, () => [new RowPart(Words, family) { IsOfLine = true }, new RowPart(More, row.Model, " ") { IsOfLine = true, IsLiteral = true }]);
+    }
 
     public static RowText Of(AskedAgainRow row) => Line((Words, row.Text), (Time, row.Time));
 

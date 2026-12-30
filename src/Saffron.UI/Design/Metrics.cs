@@ -1121,6 +1121,9 @@ public static class Metrics
         public const double BubblePaddingVertical = 10;
         public const double BubblePaddingHorizontal = 14;
         public const double InlineCodeSize = 12.5;
+
+        /// <summary>An image's address after its link (RunAnswers, DQ-515).</summary>
+        public const double ImageAddressSize = 12;
         public const double ErrorGap = 8;
 
         /// <summary>A row not yet measured is assumed this tall: a paragraph of two or three lines.</summary>
@@ -1178,7 +1181,8 @@ public static class Metrics
         /// <summary>How far Left and Right scroll it.</summary>
         public const double SidewaysStep = 60;
 
-        /// <summary>"Copied" over its top right (ReplyMarkdown, DQ-367).</summary>
+        /// <summary>"Copied" 8 right of the table (DQ-518), or over its top right where there is no room (ReplyMarkdown, DQ-367).</summary>
+        public const double CopiedGap = 8;
         public const double CopiedRight = 8;
         public const double CopiedTop = 7;
         public const double CopiedRadius = 6;
@@ -1198,6 +1202,9 @@ public static class Metrics
 
         /// <summary>What Saffron says of a copy (DQ-463), over the end of the place it was made in: the mark is 13 at stroke 2.2, 8 before the words.</summary>
         public static readonly Thickness NoticeMargin = new(16, 0, 16, 12);
+
+        /// <summary>While a dialog is open: 12 from the window's upper edge (DQ-494).</summary>
+        public static readonly Thickness NoticeOverDialogMargin = new(16, 12, 16, 0);
 
         /// <summary>In a thread it is 8 above the message box, which is what the box has above it.</summary>
         public static readonly Thickness NoticeOverMessageMargin = new(16, 0, 16, NoticeOverMessage - Composer.OuterPaddingTop);
@@ -1222,6 +1229,12 @@ public static class Metrics
         public const double PaddingVertical = 10;
         public const double PaddingHorizontal = 14;
         public const double Gap = 3;
+
+        /// <summary>The characters what a search looked for keeps, however long where it looked is (DQ-512).</summary>
+        public const int LeastPattern = 8;
+
+        /// <summary>From what the agent was told of a refusal to what only the user is (DQ-534).</summary>
+        public const double ReasonGap = 8;
 
         /// <summary>From a box to what comes after it, as over it (DQ-431).</summary>
         public const double GapUnder = Transcript.RowGap;
@@ -1430,6 +1443,9 @@ public static class Metrics
     {
         /// <summary>Between why the card is the user's, the model's words and what it refused (feature 0046; no frame, DQ-530).</summary>
         public const double AnswerGap = 4;
+
+        /// <summary>Between where a network card's command starts and the note on the last commit, in the line under it (RunAnswers, DQ-513).</summary>
+        public const double UnderCommandGap = 14;
 
         /// <summary>A connection's card (ConnectionsUse): "Tool" and its name, 10 apart; its input's box.</summary>
         public const double ToolGap = 10;
@@ -2667,6 +2683,9 @@ public static class Metrics
         public const double ChevronGap = 4;
         public const double LiteralSize = 12;
         public static readonly Thickness ActionMargin = new(0, 3, 0, 0);
+
+        /// <summary>The points of a refusal, 10 under its sentence (RunAnswers, DQ-440).</summary>
+        public static readonly Thickness PointsMargin = new(0, 10, 0, 0);
     }
 
     /// <summary>A sentence with a mark before it (CommitPanel): the mark's slot 12 by 18, 8 before the sentence; a literal in it at 12.</summary>

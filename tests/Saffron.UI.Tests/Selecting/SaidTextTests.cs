@@ -54,7 +54,9 @@ public sealed class SaidTextTests
 
         npm install
 
-        Starts in src/app
+        In src/app/
+
+        Every command asks first in this thread.
 
         This command asks for the network.
 
@@ -63,14 +65,12 @@ public sealed class SaidTextTests
 
         With the network it can reach:
 
-        • the internet
-        • your local network
-        • services on this computer, which may let it act as you
-        • abstract sockets on this computer, such as the display's, which may let it act as you
+        - the internet
+        - your local network
+        - services on this computer, which may let it act as you
+        - abstract sockets on this computer, such as the display's, which may let it act as you
 
         The folders the sandbox hides stay hidden.
-
-        Every command asks first in this thread.
         """)]
     [InlineData("gate of commands", """
         Accept this project's commands?

@@ -50,8 +50,7 @@ public sealed class WholeWindowKeyboardTests : IDisposable
         KeyboardFocus.IsInPlatform = null;
         KeyboardFocus.LeaveInPlatform = null;
         KeyboardStop.Reset();
-        _thread.Dispose();
-        _harness.Dispose();
+        _harness.End(_thread);
     }
 
     private View Slot => (View)((ChangesView)_view.FindByName("ChangesPanel")).FindByName("RequestSlot");

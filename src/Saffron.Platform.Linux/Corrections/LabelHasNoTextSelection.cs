@@ -91,7 +91,11 @@ public sealed class SelectableLabelHandler : LabelHandler
 
         if (command == TextPartBoxesRequest.Command && args is TextPartBoxesRequest parts)
         {
-            parts.Boxes = PlatformView?.GetLayout().Copy() is { } layout ? LabelPartsCannotBePressed.Boxes(layout, parts.Width, parts.Parts) : null;
+            if (PlatformView?.GetLayout().Copy() is { } layout)
+            {
+                (parts.Boxes, parts.Lasts) = LabelPartsCannotBePressed.Boxes(layout, parts.Width, parts.Parts);
+            }
+
             return;
         }
 

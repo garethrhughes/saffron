@@ -51,8 +51,7 @@ public sealed class CardAnswersTests : IDisposable
     {
         ContentButton.KeyboardFocused?.SetKeyboardFocus(false);
         KeyboardStop.Reset();
-        _thread.Dispose();
-        _harness.Dispose();
+        _harness.End(_thread);
     }
     public static TheoryData<string, string, bool> Allowing
     {
@@ -257,7 +256,7 @@ public sealed class CardAnswersTests : IDisposable
         {
             _harness.Ui.Run(() =>
             {
-                WrapRow buttons = Descendants().OfType<WrapRow>().Single();
+                WrapRow buttons = Descendants().OfType<WrapRow>().Single(row => row.Children.OfType<ContentButton>().Any());
                 List<IView> parts = [.. ((Layout)buttons.Parent).Children];
                 LengthLines line = (LengthLines)parts[parts.IndexOf(buttons) - 1];
                 line.IsVisible.ShouldBeTrue("directly over the buttons, and read before them");

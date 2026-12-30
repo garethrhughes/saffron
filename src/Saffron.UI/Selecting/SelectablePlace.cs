@@ -116,6 +116,9 @@ internal sealed class SelectablePlace(ThreadSelection selection, ThreadTextMenu 
     /// <summary>A selection is being made in it, or its menu is open; and that it isn't any more. What it says then can't be answered (AC-22).</summary>
     public Action<bool>? Held { get; init; }
 
+    /// <summary>In a dialog: Tab, or Shift+Tab, from a text of it that was pressed (DQ-539). False when nothing came of it.</summary>
+    public Func<SelectableLabel, bool, bool>? TabFrom { get; init; }
+
     /// <summary>Gives the keyboard back as the menu closes, where that is known better than where it was; false when it didn't.</summary>
     public Func<bool>? GivesKeysBack { get; init; }
 }

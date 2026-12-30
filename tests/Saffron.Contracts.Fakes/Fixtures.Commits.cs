@@ -90,6 +90,12 @@ public static partial class Fixtures
     /// </summary>
     public const string WsDoneHooks = "changes-ws-done-hooks";
 
+    /// <summary>The same where git's settings have a hook too: no button goes without hooks, and the refusal says so (DQ-440).</summary>
+    public const string WsDoneNoWayOut = "changes-ws-done-no-way-out";
+
+    /// <summary>Everything committed and nothing pushed, the PR switch on, and drafts held until the user acts: "Not drafted yet." with "Draft it" beside it (DQ-533).</summary>
+    public const string HeldPullRequest = "held-pull-request";
+
     /// <summary>The pull request the open fixtures show.</summary>
     public const int WsDonePullRequestNumber = 12;
 
@@ -229,11 +235,19 @@ public static partial class Fixtures
         return world;
     }
 
-    private static FakeWorld DoneWithHooksChanged(TimeProvider? time)
+    private static FakeWorld DoneWithHeldPullRequest(TimeProvider? time)
+    {
+        FakeWorld world = Done(time);
+        CommitState state = PushedState(time);
+        world.Commits.Set(state with { Push = state.Push with { SomethingToPush = true, UpstreamSet = false }, PullRequest = state.PullRequest with { On = true } });
+        return world;
+    }
+
+    private static FakeWorld DoneWithHooksChanged(TimeProvider? time, bool offers = true)
     {
         FakeWorld world = Done(time);
         world.Commits.Set(DoneState(DoneFiles, WsDoneReview(time)) with { HooksWillRun = true, Hooks = HooksAnswer.Run });
-        world.Commits.NextRefusal = new CommitRefused(CommitRefusal.HooksChanged) { OffersWithoutHooks = true };
+        world.Commits.NextRefusal = new CommitRefused(CommitRefusal.HooksChanged) { OffersWithoutHooks = offers };
         return world;
     }
 

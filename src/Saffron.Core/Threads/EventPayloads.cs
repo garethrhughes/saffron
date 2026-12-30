@@ -265,6 +265,12 @@ public sealed record ToolResultPayload(
     /// second can hold a path of the user's (confidential). Like <c>Tail</c> it is the user's only: nothing that builds a prompt reads either (D-S24).
     /// </summary>
     public string[]? Why { get; init; }
+
+    /// <summary>Feature 0047, DQ-534: with <see cref="Why"/>, the text the agent was told; left out for a command that ran, and on every result written before it.</summary>
+    public string? Told { get; init; }
+
+    /// <summary>With <see cref="Told"/>, what the user alone is told: like <see cref="Why"/>, nothing that builds a prompt reads it.</summary>
+    public string? Apart { get; init; }
 }
 
 /// <summary>What the checker answered for a command (feature 0046).</summary>

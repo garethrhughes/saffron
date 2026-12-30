@@ -66,7 +66,8 @@ public sealed class RefusalView : ContentView
         Grid row = new() { ColumnSpacing = Metrics.Refusal.MarkGap, ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)] };
         row.Add(_mark);
         row.Add(new VerticalStackLayout { Spacing = Metrics.Refusal.Gap, Children = { What, Setting, Do, WhyButton, _why, ActionButton } }, 1);
-        Content = row;
+        DesignId.SetId(Points, "div:refusal points");
+        Content = new VerticalStackLayout { row, Points };
         Show();
         ShowAction();
     }
@@ -75,6 +76,9 @@ public sealed class RefusalView : ContentView
 
     /// <summary>What happened.</summary>
     public Label What { get; } = Line(TextStyles.BodyMediumWrap, "Color.TitleInk");
+
+    /// <summary>The points under it, from the mark's edge as RunAnswers draws them (DQ-440).</summary>
+    public VerticalStackLayout Points { get; } = new() { Margin = Metrics.Refusal.PointsMargin };
 
     /// <summary>The git setting at fault.</summary>
     public Label Setting { get; } = Line(TextStyles.RefusalSetting, "Color.TextSecondary");
@@ -118,7 +122,8 @@ public sealed class RefusalView : ContentView
     {
         RefusalText? refusal = Refusal;
         IsVisible = refusal is not null;
-        What.Text = refusal?.What ?? string.Empty;
+        ShowWhat(refusal);
+        ShowPoints(refusal?.Points ?? []);
         Setting.Text = refusal?.Setting ?? string.Empty;
         Setting.IsVisible = Setting.Text.Length > 0;
         ShowDo(refusal?.Do ?? []);
@@ -126,6 +131,33 @@ public sealed class RefusalView : ContentView
         WhyButton.IsVisible = _why.Text.Length > 0;
         ShowWhy(open: false);
         _mark.Content = Mark(refusal?.IsWarning == true);
+    }
+
+    private void ShowWhat(RefusalText? refusal)
+    {
+        IReadOnlyList<DialogRun> runs = refusal is null ? []
+            : refusal.Strong.Length == 0 ? [new DialogRun(refusal.What)]
+            : [new DialogRun(refusal.What), new DialogRun($" {refusal.Strong}", DialogRunStyle.Strong)];
+        RunsText.Show(What, runs, Metrics.Refusal.LiteralSize, "Color.TitleInk");
+    }
+
+    private void ShowPoints(IReadOnlyList<string> points)
+    {
+        Points.IsVisible = points.Count > 0;
+        Points.Children.Clear();
+        foreach (string point in points)
+        {
+            Label mark = Line(TextStyles.DialogPoint, "Color.TextPrimary"), words = Line(TextStyles.DialogPoint, "Color.TextPrimary");
+            mark.Text = "\u2022";
+            mark.HorizontalOptions = LayoutOptions.End;
+            mark.Margin = Metrics.Dialog.PointMarkMargin;
+            AutomationProperties.SetIsInAccessibleTree(mark, false);
+            words.Text = point;
+            Grid row = new() { ColumnSpacing = 0, ColumnDefinitions = [new ColumnDefinition(Metrics.Dialog.PointIndent), new ColumnDefinition(GridLength.Star)] };
+            row.Add(mark);
+            row.Add(words, 1);
+            Points.Children.Add(row);
+        }
     }
 
     private void ShowDo(IReadOnlyList<DialogRun> runs)

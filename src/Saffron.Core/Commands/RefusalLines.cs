@@ -12,6 +12,16 @@ internal static class RefusalLines
 {
     private const string FileToolsWork = " The file tools still work.";
 
+    private const string LinkMissingOrMoved = "A protected folder in this thread's folder is a link, missing or moved.";
+    /// <summary>A worktree's .git is a file, so "a real folder" was untrue (infosec, L-2). With <see cref="FileToolsWork"/> it is over the row's 74 characters (DQ-506): the opened row says that.</summary>
+    private const string SeeWhatChanged = "See what changed: it must be there, and not be a link.";
+    private const string WithoutTheNetwork = "Run it without the network.";
+    private const string InstallIt = "Install it, then restart Saffron.";
+    private const string UpdateIt = "Update it, then restart Saffron.";
+    private const string InstallOrUpdateIt = "Install or update it, then restart Saffron.";
+    private const string PublishesItself = "Saffron makes commits and pushes itself.";
+    private const string LeavesTheFolder = "It leaves this thread's folder, or Saffron can't tell where it goes.";
+
     /// <summary>The store refused the request, so no answer to it could be taken (DQ-274).</summary>
     public static WhyLines RequestNotSaved { get; } = new(PermissionMessages.RequestNotSaved, "Ask the agent to try again.");
 
@@ -33,17 +43,49 @@ internal static class RefusalLines
         SandboxReasons.SelfTestNeverEnds => new("The check of its sandbox keeps running out of time.", "The first command 5 minutes after the last check tries it again."),
         SandboxReasons.NetworkSelfTestNeverEnds => new(
             "The check of its sandbox for network runs keeps running out of time.", "Run it without the network, or try again 5 minutes after the last check."),
-        SandboxReasons.TooManyGitFolders => new("This thread's folder holds too many git repositories to protect.", "Saffron can protect about 500." + FileToolsWork),
+        SandboxReasons.TooManyGitFolders => new("This thread's folder holds too many git repositories to protect.", "Saffron can protect about 450." + FileToolsWork),
         SandboxReasons.ReferencesElsewhere => new("A git repository here keeps its branches outside its git folder.", "Saffron can't protect them there." + FileToolsWork),
+        SandboxReasons.ProtectedPathUnsafe => new(LinkMissingOrMoved, SeeWhatChanged),
+        SandboxReasons.FolderTooLarge => new("Saffron couldn't check this thread's folder for sockets: it is too large.", "It holds over 1,000,000 files, or folders nested deeper than 256."),
+        SandboxReasons.ScopeUnavailable => new("Saffron couldn't keep a network run from this computer's desktop sockets.", WithoutTheNetwork),
+        SandboxReasons.ScopeWrapperWritable => new("Saffron's own files are in a folder commands can write.", WithoutTheNetwork),
+
+        // Restart: CommandRunner.MayPass doesn't look for these again in a session.
+        SandboxReasons.BwrapMissing => new("bubblewrap (bwrap) isn't installed.", InstallIt + FileToolsWork),
+        SandboxReasons.BwrapTooOld => new("The installed bubblewrap (bwrap) is too old.", UpdateIt + FileToolsWork),
+        SandboxReasons.SeccompMissing => new("libseccomp isn't installed, or is too old.", InstallOrUpdateIt + FileToolsWork),
+        SandboxReasons.NamespacesOff => new("The system doesn't allow user namespaces.", FileToolsWork.TrimStart()),
+        SandboxReasons.UnsupportedPlatform => new("Saffron doesn't run agent commands on this system yet.", FileToolsWork.TrimStart()),
+        SandboxReasons.SelfTestFailed => new("Saffron's sandbox failed its check.", FileToolsWork.TrimStart()),
+        SandboxReasons.HomeUnknown => new("Saffron doesn't know the home folder, so it can't hide it.", FileToolsWork.TrimStart()),
+        SandboxReasons.StartFailed => new("Saffron's sandbox couldn't start.", FileToolsWork.TrimStart()),
         _ => new(SandboxMessages.For(reason)),
+    };
+
+    /// <summary>What the opened row adds to the agent's text of a reason (DQ-534); null when that has every fact.</summary>
+    public static string? Apart(string reason, RefusalDetail? detail) => reason switch
+    {
+        SandboxReasons.ProtectedPathUnsafe => $"{LinkMissingOrMoved} {SeeWhatChanged}",
+        SandboxReasons.BwrapMissing => InstallIt,
+        SandboxReasons.BwrapTooOld => UpdateIt,
+        SandboxReasons.SeccompMissing => InstallOrUpdateIt,
+        _ => SandboxMessages.ForUserAlone(reason, detail),
+    };
+
+    /// <summary>As <see cref="Apart(string, RefusalDetail?)"/>, for a fixed rule with lines of its own.</summary>
+    public static string? ApartForRule(string rule) => rule switch
+    {
+        PermissionRules.LeavesWorkingFolder => LeavesTheFolder,
+        PermissionRules.GitPublish => PublishesItself,
+        _ => null,
     };
 
     /// <summary>For a fixed rule that refuses a command (<see cref="PermissionRules"/>); null for any other rule, whose row keeps its tail.</summary>
     public static WhyLines? ForRule(string rule) => rule switch
     {
-        PermissionRules.LeavesWorkingFolder => new("It leaves this thread's folder, or Saffron can't tell where it goes.", "Commands run inside it: use paths inside this thread's folder."),
-        PermissionRules.GitPublish => new("Saffron makes commits and pushes itself. Agents can't."),
-        PermissionRules.GitUnsure => new("Saffron couldn't tell what this command does with git, so it didn't run it."),
+        PermissionRules.LeavesWorkingFolder => new(LeavesTheFolder, "Commands run inside it: use paths inside this thread's folder."),
+        PermissionRules.GitPublish => new(PublishesItself + " Agents can't."),
+        PermissionRules.GitUnsure => new("Saffron couldn't tell what this does with git, so it didn't run it."),
         _ => null,
     };
 

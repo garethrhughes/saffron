@@ -28,7 +28,10 @@ public interface IWorkspaceService
     /// </summary>
     Task<AddProjectResult> AddProjectAsync(string folder, CancellationToken cancellationToken);
 
-    /// <summary>Removes the project from the list and its draft; touches no file. Refused while it has threads (O-8).</summary>
+    /// <summary>What <see cref="RemoveProjectAsync"/> would delete of the user's, for the dialog that asks first (DQ-503): only that it is there, never what it says.</summary>
+    Task<ProjectBelongings> ReadBelongingsAsync(string projectId, CancellationToken cancellationToken);
+
+    /// <summary>Removes the project from the list, with its draft and all that Saffron keeps for it (<see cref="ProjectBelongings"/>); touches none of its files. Refused while it has threads (O-8).</summary>
     Task<RemoveProjectResult> RemoveProjectAsync(string projectId, CancellationToken cancellationToken);
 
     /// <summary>

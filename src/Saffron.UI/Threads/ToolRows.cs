@@ -115,6 +115,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         CallEnd = item.CallEnd;
         Status = item.Status;
         Tail = item.Tail;
+        Opened = item.Opened;
         Why = item.Why;
         Answer = item.Checker;
         Decision = item.Decision;
@@ -166,9 +167,6 @@ public sealed partial class ToolCallRow : TranscriptRow
 
     /// <summary>The target in the row's words: for a search, " · not in .git" where Saffron left git folders out. The filter as it was sent stays in the tooltip and the name.</summary>
     public string ShownTarget => Search is { } search ? search.Pattern + search.Filter + (search.LeavesGitOut ? RunSentences.NotInGit : string.Empty) : Target;
-
-    /// <summary>From here on <see cref="ShownTarget"/> says where it looked, in the second ink.</summary>
-    public int SearchedAt => Search?.Pattern.Length ?? int.MaxValue;
 
     /// <summary>Feature 0024, AC-6: the run had the network, which the user allowed; the row shows a label beside the command.</summary>
     [ObservableProperty]
@@ -230,6 +228,11 @@ public sealed partial class ToolCallRow : TranscriptRow
     [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusColourRole), nameof(StatusWidth), nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(Height), nameof(AccessibleName), nameof(IsMeasured), nameof(WhyFirst), nameof(WhySecond))]
     public partial WhyLines? Why { get; private set; }
 
+    /// <summary>What the opened row says in its place; null for a row from before it was kept.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OpenReason), nameof(OpenApart))]
+    public partial WhyOpened? Opened { get; private set; }
+
     /// <summary>Feature 0046, AC-13 and AC-17: what the model that answers for the user does, or did, with the command; null when it wasn't asked.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusWidth), nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(AnswerLine), nameof(AnswerSites), nameof(AnswerHeight), nameof(Height), nameof(AccessibleName), nameof(IsMeasured))]
@@ -244,11 +247,14 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// <summary>The least height of what is said of the answer: it wraps, and the view has the rest (<see cref="IsMeasured"/>).</summary>
     public double AnswerHeight => AnswerLine.Length == 0 ? 0 : Metrics.ToolBox.Gap + ((AnswerSites.Length > 0 ? 2 : 1) * Metrics.ToolBox.WhyLineHeight);
 
+    /// <summary>The two lines, which go while the row is open to all of it (DQ-534).</summary>
+    private WhyLines? ShownWhy => OpenReason is null ? Why : null;
+
     /// <summary>What is in the way, whole: it wraps and is never cut.</summary>
-    public string WhyFirst => Why?.First ?? string.Empty;
+    public string WhyFirst => ShownWhy?.First ?? string.Empty;
 
     /// <summary>What to do about it, or where it is; empty when there is nothing. A long path in it is cut: all of it is in the opened row.</summary>
-    public string WhySecond => Why?.Second is { } second ? CodedText.Cut(second, Metrics.ToolBox.LongestWhy) : string.Empty;
+    public string WhySecond => ShownWhy?.Second is { } second ? CodedText.Cut(second, Metrics.ToolBox.LongestWhy) : string.Empty;
 
     /// <summary>DQ-270: it ran, and nobody can say how it ended.</summary>
     private bool IsUnknown => Run?.State == CommandState.Unknown;
@@ -288,15 +294,21 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// <summary>The row is as high as its view: its boxes, or what Saffron says in it, hold texts that wrap.</summary>
     public bool IsMeasured => HasBoxes || Why is not null || AnswerLine.Length > 0 || OpenReason is not null;
 
-    /// <summary>All of what Saffron said of a command it didn't run, the text the agent read, while the row is open (CommandRows, DQ-228); null otherwise.</summary>
-    public string? OpenReason => IsOpen ? Reason : null;
+    /// <summary>What the agent was told of a command Saffron didn't run, whole, while the row is open (CommandRows, DQ-228); all that was said of it in a row from before that was kept apart; null otherwise.</summary>
+    public string? OpenReason => IsOpen && Reason is { } said ? Opened?.Told ?? said : null;
+
+    /// <summary>Under it, what of the two lines and of the refusal isn't in that text, the user's alone (DQ-534); null when there is nothing.</summary>
+    public string? OpenApart => OpenReason is not { } told ? null
+        : Opened is { } opened ? opened.Apart
+        : string.Join('\n', new[] { Why?.First, Why?.Second }.OfType<string>().Where(line => !told.Contains(line, StringComparison.Ordinal))) is { Length: > 0 } left ? left
+        : null;
 
     /// <summary>The foot of the opened output's box, outside what scrolls, so that no output can pass for it (DQ-226): the end of the output wasn't kept.</summary>
     public bool HasFoot => ShowsLines && !FollowsOutputEnd && _kept is { IsCut: true };
 
     /// <summary>Whether the command's output is shown under the row (feature 0022, AC-3). Per row, not stored.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(OutputHeight), nameof(Height), nameof(AccessibleName), nameof(IsMeasured), nameof(OpenReason))]
+    [NotifyPropertyChangedFor(nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(OutputHeight), nameof(Height), nameof(AccessibleName), nameof(IsMeasured), nameof(OpenReason), nameof(OpenApart), nameof(WhyFirst), nameof(WhySecond))]
     public partial bool IsOpen { get; private set; }
 
     /// <summary>
@@ -491,7 +503,7 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// The tail's block under the line (States, DQ-31/39): the 3 between lines, 1 above, its lines, 4 under; none without a tail. What Saffron says in its place wraps, so
     /// this is only its least height, and the view has the rest (<see cref="IsMeasured"/>).
     /// </summary>
-    public double TailHeight => Why is not null ? Metrics.ToolBox.Gap + ((WhySecond.Length > 0 ? 2 : 1) * Metrics.ToolBox.WhyLineHeight)
+    public double TailHeight => ShownWhy is not null ? Metrics.ToolBox.Gap + ((WhySecond.Length > 0 ? 2 : 1) * Metrics.ToolBox.WhyLineHeight)
         : TailLines.Count == 0 ? 0
         : Metrics.ToolBox.Gap + Metrics.ToolBox.TailMarginTop + (TailLines.Count * Metrics.ToolBox.TailLineHeight) + Metrics.ToolBox.TailMarginBottom;
 
@@ -522,6 +534,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         Run = item.Run;
         Status = item.Status;
         Tail = item.Tail;
+        Opened = item.Opened;
         Why = item.Why;
         Answer = item.Checker;
         Decision = item.Decision;

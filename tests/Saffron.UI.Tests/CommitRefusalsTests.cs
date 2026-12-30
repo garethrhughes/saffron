@@ -12,7 +12,8 @@ namespace Saffron.UI.Tests;
 /// </summary>
 public sealed class CommitRefusalsTests
 {
-    private static string Parts(RefusalText text) => string.Join(" | ", text.What, text.Setting, text.DoText, text.Why, text.IsWarning ? "warn" : "danger");
+    private static string Parts(RefusalText text) => string.Join(" | ",
+        [text.What, .. text.Strong.Length == 0 ? [] : new[] { $"*{text.Strong}*" }, .. text.Points.Select(point => $"- {point}"), text.Setting, text.DoText, text.Why, text.IsWarning ? "warn" : "danger"]);
 
     [Fact]
     public void A_refused_commit_says_what_happened_and_what_to_do()
@@ -26,7 +27,7 @@ public sealed class CommitRefusalsTests
         Parts(CommitRefusals.Of(new CommitRefused(CommitRefusal.HooksChanged) { OffersWithoutHooks = true })).ShouldBe(
             "Nothing was committed: the repository's hooks changed since this thread started. |  | Saffron won't run them. Commit without hooks leaves out every hook, your own checks too, and doesn't push. Or look at what changed, then start a new thread or commit from a terminal, where they run. |  | danger");
         Parts(CommitRefusals.Of(new CommitRefused(CommitRefusal.HooksChanged))).ShouldBe(
-            "Nothing was committed: the repository's hooks changed since this thread started. |  | Saffron won't run them. Git's settings have a hook too, which Saffron can't leave out, so you can't commit without hooks here. Look at what changed, then start a new thread or commit from a terminal, where they run. |  | danger");
+            "Nothing was committed: the repository's hooks changed since this thread started. | *You can't commit without hooks here.* | - Saffron won't run them, and git's settings have a hook too, which Saffron can't leave out. | - Look at what changed, then start a new thread or commit from a terminal, where they run. |  |  |  | danger");
     }
 
     [Theory]
@@ -49,7 +50,7 @@ public sealed class CommitRefusalsTests
         CommitRefusals.Of(new PushRefused(PushRefusal.HooksChanged) { OffersWithoutHooks = true }).Line
             .ShouldBe("Nothing was pushed: the repository's hooks changed since this thread started. Saffron won't run them. Push without hooks leaves out every hook, your own checks too, and opens no pull request. If this repository uses Git LFS, its large files aren't uploaded: only their pointers are sent. Or look at what changed, then start a new thread or push from a terminal, where they run.");
         Parts(CommitRefusals.Of(new PushRefused(PushRefusal.HooksChanged))).ShouldBe(
-            "Nothing was pushed: the repository's hooks changed since this thread started. |  | Saffron won't run them. Git's settings have a hook too, which Saffron can't leave out, so you can't push without hooks here. Look at what changed, then start a new thread or push from a terminal, where they run. |  | danger");
+            "Nothing was pushed: the repository's hooks changed since this thread started. | *You can't push without hooks here.* | - Saffron won't run them, and git's settings have a hook too, which Saffron can't leave out. | - Look at what changed, then start a new thread or push from a terminal, where they run. |  |  |  | danger");
         Parts(CommitRefusals.Of(new PushRefused(PushRefusal.LfsAddressChanged) { LfsHost = "lfs.example.org" })).ShouldBe(
             "Nothing was pushed: where large files go changed since this thread started. |  | They would go to lfs.example.org. If that is right, push from a terminal. If not, undo the change to .lfsconfig. |  | warn");
         Parts(CommitRefusals.Of(new PushRefused(PushRefusal.LfsAddressChanged))).ShouldBe(

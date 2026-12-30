@@ -50,6 +50,9 @@ public sealed partial class TranscriptRowTemplate
     public const string ToolOutputFootId = "div:tool-output-foot";
     public const string ToolReasonId = "div:tool-reason";
 
+    /// <summary>What of the refusal the agent wasn't told, apart from what it was (DQ-534).</summary>
+    public const string ToolReasonApartId = "div:tool-reason-apart";
+
     /// <summary>Feature 0025, AC-10 (DQ-233): each "Reached" and "Refused" line under a command row.</summary>
     public const string ToolReachedId = "span:tool-reached";
 
@@ -153,6 +156,8 @@ public sealed partial class TranscriptRowTemplate
         private readonly Border _foot;
         private readonly SelectableLabel _footWords;
         private readonly SelectableLabel _reason;
+        private readonly SelectableLabel _reasonApart;
+        private readonly VerticalStackLayout _reasonBlock;
         private VerticalStackLayout? _boxes;
         private SelectableLabel? _allowedBy;
         private ReadBox? _input;
@@ -169,6 +174,7 @@ public sealed partial class TranscriptRowTemplate
             _answer = ToolText("Color.TextPrimary", LineBreakMode.WordWrap, TextStyles.SaidWrap);
             _answerSites = ToolText("Color.TextSecondary", LineBreakMode.WordWrap, TextStyles.SaidWrap);
             _reason = ToolText("Color.TextPrimary", LineBreakMode.WordWrap, TextStyles.StepWrap);
+            _reasonApart = ToolText("Color.TextPrimary", LineBreakMode.WordWrap, TextStyles.StepWrap);
             _footWords = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, TextStyles.WordLabel);
             _status = ToolText("Color.TextSecondary", LineBreakMode.NoWrap, TextStyles.ToolStatus);
             _tail = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, TextStyles.ToolTail);
@@ -267,8 +273,9 @@ public sealed partial class TranscriptRowTemplate
             // AC-4: the opened output is one text region in the accessible tree, named for its command.
             AutomationProperties.SetIsInAccessibleTree(_output, true);
             _output.Margin = new Thickness(Metrics.ToolBox.OutputPaddingHorizontal, Metrics.ToolBox.OutputPaddingVertical);
-            _reason.Margin = _output.Margin;
+            _reasonBlock = new VerticalStackLayout { Spacing = Metrics.ToolBox.ReasonGap, Margin = _output.Margin, IsVisible = false, Children = { _reason, _reasonApart } };
             DesignId.SetId(_reason, ToolReasonId);
+            DesignId.SetId(_reasonApart, ToolReasonApartId);
             _footWords.Text = RunSentences.OutputCut;
             _footWords.HeightRequest = Metrics.ToolBox.OutputFootLine;
             BoxView footRule = new() { HeightRequest = Metrics.ToolBox.OutputBorder, VerticalOptions = LayoutOptions.Start, InputTransparent = true };
@@ -278,7 +285,7 @@ public sealed partial class TranscriptRowTemplate
             DesignId.SetId(_foot, ToolOutputFootId);
             _outputParts = new Grid { RowSpacing = 0, RowDefinitions = [new RowDefinition(GridLength.Star), new RowDefinition(0)] };
             _outputParts.Add(_output, 0, 0);
-            _outputParts.Add(_reason, 0, 0);
+            _outputParts.Add(_reasonBlock, 0, 0);
             _outputParts.Add(_foot, 0, 1);
             _outputBox = new Border
             {
@@ -373,8 +380,8 @@ public sealed partial class TranscriptRowTemplate
             .. new (int Part, SelectableLabel? Label)[]
             {
                 (CallTexts.Name, _name), (CallTexts.Target, _target), (CallTexts.Network, _network), (CallTexts.Status, _status), (CallTexts.Answer, _answerBlock.IsVisible ? _answer : null), (CallTexts.AnswerSites, _answerBlock.IsVisible ? _answerSites : null), (CallTexts.Tail, _tail), (CallTexts.Tail + 1, _tail2),
-                (CallTexts.Tail, _row.Why is null ? null : _whyFirst), (CallTexts.Tail + 1, _row.Why is null ? null : _whySecond),
-                (CallTexts.Source, _source), (CallTexts.Registries, _reached), (CallTexts.Registries + 1, _refused), (CallTexts.AllowedBy, _row.HasBoxes ? _allowedBy : null), (CallTexts.Reason, _row.OpenReason is null ? null : _reason),
+                (CallTexts.Tail, _whyBlock.IsVisible ? _whyFirst : null), (CallTexts.Tail + 1, _whyBlock.IsVisible ? _whySecond : null),
+                (CallTexts.Source, _source), (CallTexts.Registries, _reached), (CallTexts.Registries + 1, _refused), (CallTexts.AllowedBy, _row.HasBoxes ? _allowedBy : null), (CallTexts.Reason, _row.OpenReason is null ? null : _reason), (CallTexts.ReasonApart, _row.OpenApart is null ? null : _reasonApart),
             }.Where(text => text.Label is { IsVisible: true } && IsShown(text.Label)).Select(text => PartLabel.Of(text.Part, text.Label!)),
             .. !_row.HasBoxes ? Lines : _input is null || _result is null ? [] : _input.Texts.Concat(_result.Texts),
             .. _row.HasFoot ? [PartLabel.Of(CallTexts.Foot, _footWords)] : Array.Empty<PartLabel>(),
@@ -446,7 +453,8 @@ public sealed partial class TranscriptRowTemplate
                 return;
             }
 
-            ShowInTwoInks(_target, CallTexts.TargetOf(row, Width), row.SearchedAt, null, "Color.TextSecondary");
+            (string target, int searchedAt) = CallTexts.TargetAndWhere(row, Width);
+            ShowInTwoInks(_target, target, searchedAt, null, "Color.TextSecondary");
             (_whyFirst.Text, _whySecond.Text) = (row.WhyFirst, row.WhySecond);
             (_answer.Text, _answerSites.Text) = (row.AnswerLine, row.AnswerSites);
             Show(_source, row.SourceLine, CallTexts.UnderOf);
@@ -523,9 +531,9 @@ public sealed partial class TranscriptRowTemplate
             }
 
             _tailBlock.IsVisible = tail.Count > 0;
-            _whyBlock.IsVisible = row.Why is not null;
+            _whyBlock.IsVisible = row.WhyFirst.Length > 0;
             _whySecond.IsVisible = row.WhySecond.Length > 0;
-            _lines.RowDefinitions[2].Height = row.Why is not null ? GridLength.Auto : row.TailHeight;
+            _lines.RowDefinitions[2].Height = row.WhyFirst.Length > 0 ? GridLength.Auto : row.TailHeight;
             bool answered = row.AnswerLine.Length > 0;
             _answerBlock.IsVisible = answered;
             _answerSites.IsVisible = row.AnswerSites.Length > 0;
@@ -546,7 +554,7 @@ public sealed partial class TranscriptRowTemplate
             _registryBlock.IsVisible = sourced || registries.Count > 0;
             _lines.RowDefinitions[3].Height = row.UnderHeight;
             ShowTexts();
-            _body.RowDefinitions[0].Height = answered || row.Why is not null ? GridLength.Auto : Metrics.ToolBox.LineHeight + row.TailHeight + row.UnderHeight;
+            _body.RowDefinitions[0].Height = answered || row.WhyFirst.Length > 0 ? GridLength.Auto : Metrics.ToolBox.LineHeight + row.TailHeight + row.UnderHeight;
             SemanticProperties.SetDescription(this, row.AccessibleName);
             if (_button is not null)
             {
@@ -633,8 +641,10 @@ public sealed partial class TranscriptRowTemplate
             string? reason = row.OpenReason;
             _outputBox.IsVisible = open || reason is not null;
             _output.IsVisible = open;
-            _reason.IsVisible = reason is not null;
+            _reasonBlock.IsVisible = _reason.IsVisible = reason is not null;
             _reason.Text = reason ?? string.Empty;
+            _reasonApart.IsVisible = row.OpenApart is not null;
+            _reasonApart.Text = row.OpenApart ?? string.Empty;
             SemanticProperties.SetDescription(_reason, reason is null ? null : $"{row.OutputDescription}: {reason}");
             _foot.IsVisible = row.HasFoot;
             _outputParts.RowDefinitions[0].Height = open ? GridLength.Star : GridLength.Auto;
