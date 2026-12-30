@@ -1,7 +1,7 @@
 # 0054 — Fewer wasted commands
 
 **Date:** 2026-12-30
-**Status:** Planned; infosec's design review comes first. Pieces 1 and 2 need no answer from the owner unless infosec says so; piece 4 does.
+**Status:** Planned. Infosec's design review (2026-12-30): REQUIRES CHANGES, 1 High, 9 Medium, 7 Low, all taken in below, AC-19 in a narrower form that infosec looks at again. Pieces 1 to 3 are no security exception; piece 4 waits for the owner.
 **Decision:** [ADR 0088](../decisions/0088-the-fixes-from-the-first-real-run-come-before-slice-8.md), part 4; [ADR 0091](../decisions/0091-a-threads-tmp-is-kept-and-plain-git-may-stand-in-a-list.md)
 
 ## Summary
@@ -13,7 +13,7 @@ Commands that did no harm were refused, and work was done twice. **It ends when*
 - **AC-1** Every agent that can run commands is told: use paths from the project's top folder rather than `cd`; a `cd` stays in effect for the next commands of the turn, and the result says so. A project's command that belongs to a folder still starts in that folder (feature 0051, AC-23): the words must not speak against it.
 - **AC-2** It is told to run git in a command of its own, or in a list of plain commands, with no variable, function, `$(…)` or here-document in the same command.
 - **AC-3** An agent that has Write or Edit is told to make and change files with them, never with a command: no here-document, no `sed -i`, no script that writes them. The `run` tool's own text says the same. One without them is told nothing of it.
-- **AC-4** When a command of an agent ends in another folder than it began in, its result says: "The next command you ask for in this turn starts in `web/`, not in the project's top folder." Back at the top, it says that. The name is relative, one line, without hidden characters, at most 200 characters. Nothing is said when the folder didn't change, or in a workflow's `run` step.
+- **AC-4** When a command of an agent ends in another folder than it began in, its result says: "The next command you ask for in this turn starts in `web/`, not in the project's top folder." Back at the top, it says that. The name is relative, one line, without hidden characters, at most 200 characters. It is the folder Saffron will start in, never one read from the output. One that can't be shown exactly as it is, holds a quote or a backtick, or is too long is called "another folder". Nothing is said when the folder didn't change, or in a workflow's `run` step.
 - **AC-5** A refused `cd` out of the working folder to `/tmp/…` says that full paths under `/tmp` work without `cd`.
 
 ## 2. Git in a list (piece 2)
@@ -31,34 +31,42 @@ The guard is not the lock; the sandbox is (ADR 0081). What it calls plain must s
   | `ls src/hub`; `dotnet test tests/Hub` | a path part reads as a forge's program |
   | `git ls-files -m -o --exclude-standard` | a form not on the list |
 
-  `cd` counts only with one argument, written out, that stays in the working folder. Beside it only git's reading commands are plain: `status`, `diff`, `log`, `show`, `ls-files`, `rev-parse`, `blame`, `grep`, and listing branches. A mention counts as text only as an argument of `echo`, of a reading form (ADR 0072) or of a known build, when every command in the line is one of those, plain git, or such a `cd`.
-- **AC-7** `{ git diff --name-only HEAD; git ls-files --others --exclude-standard; } > /tmp/f` is plain if the guard can read a brace group without loosening anything else. If it can't, it stays refused with its reason, and the brief says so.
-- **AC-8** These stay refused: an assignment, `export`, `unset`, a function or `$(…)` beside git; `git -C`; a here-document whose text mentions git, to a file or a program; a mention that is piped to a shell or written to a file that is then run; `.gitattributes` and the other files that steer git. `.gitconfig` and `.config/git` join those names.
-- **AC-9** A refusal gives its own cause and what to do, one of a fixed set of sentences, for the agent and in the user's row. Such as: "The text you are writing mentions git. Write the file with your file tools instead.", "Run git in a command of its own: this one sets a variable." It quotes nothing of the command.
-- **AC-10** Every refused form of `GitGuardTests` stays refused, but those named in AC-6; the test that runs real bash with a stand-in for git covers the new forms, both ways.
+  The guard first judges a command as today. Only when it is unsure solely because of a `cd` or a mention does it read the whole command with `ShellWords`: no line break, expansion, group, assignment, function, here-document or background, and no redirect but to `/dev/null` and `2>&1`. It is then plain only if every part is one of:
+  1. `cd` with exactly one written-out argument, not empty, without a glob or a leading `-`, which the folder check has kept in the working folder;
+  2. the bare word `git`, not under `timeout`, with only today's harmless global flags, then `status`, `diff`, `log`, `show`, `ls-files`, `rev-parse`, `blame`, `grep` or a listing `branch`, with options from that subcommand's own table and no glob before `--`;
+  3. a reading form (`CommandAllowances.IsReading`), `echo` included;
+  4. a known build (`BuildArguments.Accepts`).
+
+  A mention is text only in the arguments of 3 and 4; names that steer git may stand only in the arguments of 3. Plain never means allowed: git still asks each time.
+- **AC-6a** Each git subcommand has its own table of options, each with what it takes, for every command the guard judges, not only lists. No word is skipped unread. `-m` and `-o` are for `ls-files` only. A format that holds `%G` is refused. The tables are tested against the git that is installed. This comes first.
+- **AC-7** `{ git diff --name-only HEAD; git ls-files --others --exclude-standard; } > /tmp/f` is plain only when the whole command is one such group of parts of kind 2, with at most one `>`, to a written-out path under `/tmp/`. With anything after it, it stays refused, with its reason.
+- **AC-8** These stay refused: an assignment, `export`, `unset`, a function or `$(…)` beside git; `git -C`; a here-document whose text mentions git, to a file or a program; a mention that is piped to a shell or written to a file that is then run; `.gitattributes` and the other files that steer git. `.gitconfig` and `.config/git` join those names. A command the guard calls plain runs with git's user settings pinned to an empty file; where git is too old for that (before 2.32), a build beside git stays refused.
+- **AC-9** A refusal gives its own cause and what to do, one of a fixed set of sentences, for the agent and in the user's row. Such as: "The text you are writing mentions git. Write the file with your file tools instead.", "Run git in a command of its own: this one sets a variable." It quotes nothing of the command. The causes have a fixed order, publishing first. The advice to use file tools goes only to an agent that has them, never for a file that steers git, and says not to put git commands in a script.
+- **AC-10** Every refused form of `GitGuardTests` stays refused, but for a named list that AC-6 frees; real git with a stand-in pager, external diff and `~/.gitconfig` (written by name, by a copy, by a build) runs none of them; the test that runs real bash with a stand-in for git covers the new forms, both ways.
 
 ## 3. The tool home and the runtime folder (piece 3)
 
-- **AC-11** `DOTNET_CLI_HOME`, the other tool homes and `XDG_RUNTIME_DIR` name folders under `/run/saffron`, empty at each command, on a file system no other command sees. Builds, restores and a throwaway database's sockets work as before.
+- **AC-11** `DOTNET_CLI_HOME` and `XDG_RUNTIME_DIR` name `/run/saffron/home` and `/run/saffron/runtime`, each the user's alone, empty at each command, on a file system no other command sees. `/run/saffron` itself, where the registry socket is, is neither. Builds, restores and a throwaway database's sockets work as before.
 
 ## 4. A `/tmp` that is kept (piece 4)
 
 - **AC-12** A file an agent's command wrote in `/tmp` is there at its next command, also in a later turn of a thread with one agent.
-- **AC-13** It isn't there in another thread, in the next step of a workflow, in the same step's next round, in a check, in a `run` step, or after Saffron starts again.
-- **AC-14** The folder is in Saffron's data folder, the user's alone, and on the list of what no command can otherwise see. Saffron never follows a link in it when it measures or deletes it.
-- **AC-15** It holds at most 2 GiB and 100,000 entries, measured after each command. Past that, or when it can't be read, the next command gets an empty one, and the result says so. No socket, pipe or device is kept. Nothing left there refuses or delays a later command by more than its measuring, at most 2 s.
-- **AC-16** Where the working folder or another mount lies under `/tmp`, commands get an empty one as today, and the agent is told that.
-- **AC-17** A network self-test, a check and a `run` step get an empty `/tmp` by policy, never by leaving something out. The sandbox's arguments for them are, byte for byte, those of piece 3.
-- **AC-18** The words that say `/tmp` is empty at each call are true for who reads them.
+- **AC-13** It isn't there in another thread, in the next step of a workflow, in the same step's next round, in a check, in a `run` step, in a step that is retried, in a run with the network (whose agent is told so), after the user changes the thread's agent, or after Saffron starts again.
+- **AC-14** The folder is in Saffron's data folder, the user's alone, and on the list of what no command can otherwise see. Saffron never follows a link in it when it measures, cleans or deletes it. It is renamed aside, then deleted; what is left from before is cleared at start, before any command can run.
+- **AC-15** It holds at most 2 GiB and 100,000 entries, by size on disk and by apparent size, measured after each command within 2 s. After each command, once all its processes have ended, sockets, pipes, devices and setuid bits are removed. If they may not have ended, or it is past a limit, or anything can't be read, the folder is replaced with an empty one and the result says so. Nothing in it is looked at for git. Nothing left there refuses a later command: such a refusal replaces the folder and the command starts again.
+- **AC-16** Where the working folder or the target of another mount is at, under or above `/tmp`, commands get an empty one as today, and the agent is told that.
+- **AC-17** Only an agent's own command asks for the kept `/tmp`, in one place; the default is an empty one. So a check, a `run` step, a self-test, a run with the network and `command-finder` get an empty one. The sandbox's arguments for them are, byte for byte, those of piece 3.
+- **AC-18** The words that say `/tmp` is empty at each call (`McpResults`, `SaffronPreamble`) are true for who reads them.
+- **AC-19** A command that names `/tmp` other than in a reading form gets no Always allow, matches no such rule and is covered by no thread allowance. A pytest operand that is absolute or leaves the working folder is no known build. A model answers such a command only when each `/tmp` in it is where output goes (a `>` or `>>` to a written-out path) or an argument of a reading form or of `mkdir`; one that could run or be steered by a file kept there goes to the user. The model's instructions stay as tested.
 
 ## Pieces
 
 | Piece | Holds | Needs |
 |---|---|---|
 | 1 Words and the folder note | AC-1 to AC-5 | nothing |
-| 2 Git in a list | AC-6 to AC-10 | infosec's design review |
-| 3 The tool home moves | AC-11 | infosec's design review; not at the same time as proposal 0005's part 3 |
-| 4 The kept `/tmp` | AC-12 to AC-18 | piece 3; the owner's answer |
+| 2 Git in a list | AC-6a first, then AC-6 to AC-10 | nothing |
+| 3 The tool home moves | AC-11 | not at the same time as proposal 0005's part 3 |
+| 4 The kept `/tmp` | AC-12 to AC-19 | piece 3; the owner's answer |
 
 With piece 1 or before it: issue #114, a workflow's own changes shown as made outside the thread.
 
