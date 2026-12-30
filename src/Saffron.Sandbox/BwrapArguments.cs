@@ -189,6 +189,12 @@ public static class BwrapArguments
 
         for (int index = 0; index < policy.Files.Count; index++)
         {
+            // bwrap makes an empty file, and the folders above it, where one it lays another over is missing; a bind's own source it never makes, and looks for first.
+            if (policy.Files[index].Over is string there)
+            {
+                list.AddRange(["--ro-bind", there, policy.Files[index].Path]);
+            }
+
             list.AddRange(["--ro-bind-data", fileFds[index].ToString(CultureInfo.InvariantCulture), policy.Files[index].Path]);
         }
 

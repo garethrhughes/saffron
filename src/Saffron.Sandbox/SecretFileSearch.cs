@@ -7,9 +7,10 @@ namespace Saffron.Sandbox;
 /// <summary>
 /// Feature 0056, AC-20a: what the walk of a command's folders (<see cref="SocketWalk"/>) finds of the files that <see cref="SandboxPolicy.SecretFiles"/> asks to be shown empty: each
 /// file of such a name that isn't committed, in the working folder and the rest of its work tree; and what a link of such a name leads to, wherever that is, unless it is
-/// committed or the system's own (root's). The inside of a git folder is left alone: its files are git's, named by branches among others.
+/// committed or the system's own (root's). A <c>.pem</c> of nothing but certificates and public keys is shown. The inside of a git folder is left alone: its files are git's, named by
+/// branches among others; so is that of a package folder (<see cref="PackageFolders"/>): its files are the packages', and an installer couldn't replace one with a mount in it.
 /// One with a name bwrap can't be given, or that can't be looked at, refuses the command (<see cref="SandboxReasons.SecretFilesUnlisted"/>); so do more than <see cref="Most"/>
-/// (<see cref="SandboxReasons.TooManySecretFiles"/>). It can't know a secret under another name: a hard link, a copy, or a file reached only through a folder that is a link.
+/// (<see cref="SandboxReasons.TooManySecretFiles"/>). It can't know a secret under another name: a hard link, a copy, one put into a package folder, or a file reached only through a folder that is a link.
 /// </summary>
 /// <param name="committed">The path on the host of each committed file, which is shown.</param>
 /// <param name="roots">The folders it looks in, resolved; it leaves any other the walk goes through alone.</param>
@@ -17,6 +18,18 @@ internal sealed class SecretFileSearch(IReadOnlySet<string> committed, IReadOnly
 {
     /// <summary>The most files hidden from one command: each is a mount, and bwrap takes longer over each than the last.</summary>
     public const int Most = 500;
+
+    /// <summary>The most bytes of a <c>.pem</c> that are read to see that it holds no secret, about four times a system's whole list of authorities; a larger one is hidden.</summary>
+    public const int LargestPem = 1024 * 1024;
+
+    /// <summary>The most <c>.pem</c> files read for one command; those past it are hidden.</summary>
+    private const int MostPemsRead = 500;
+
+    /// <summary>Where npm and Python's installers put packages.</summary>
+    private static readonly string[] PackageFolders = ["node_modules", "site-packages", "dist-packages"];
+
+    /// <summary>The steps nothing below which is hidden: git's folder, and <see cref="PackageFolders"/>.</summary>
+    private static readonly byte[][] LeftAlone = [.. PackageFolders.Prepend(".git").Select(name => Encoding.UTF8.GetBytes("/" + name + "/"))];
 
     private const byte UnknownType = 0;
     private const byte FolderType = 4;
@@ -30,6 +43,7 @@ internal sealed class SecretFileSearch(IReadOnlySet<string> committed, IReadOnly
 
     private readonly byte[][] _roots = [.. roots.Select(root => Encoding.UTF8.GetBytes(root.TrimEnd('/')))];
     private readonly HashSet<string> _found = new(StringComparer.Ordinal);
+    private int _pemsRead;
 
     /// <summary>The path on the host of each file to hide.</summary>
     public IReadOnlyCollection<string> Found => _found;
@@ -58,7 +72,7 @@ internal sealed class SecretFileSearch(IReadOnlySet<string> committed, IReadOnly
             }
 
             string place = Named([.. path, (byte)'/', .. name]);
-            if ((type == LinkType ? LedTo(place) : place) is string file && !committed.Contains(file) && _found.Add(file) && _found.Count > Most)
+            if ((type == LinkType ? LedTo(place) : place) is string file && !committed.Contains(file) && !IsPublic(place, file) && _found.Add(file) && _found.Count > Most)
             {
                 throw new SandboxStartException(SandboxReasons.TooManySecretFiles);
             }
@@ -91,15 +105,20 @@ internal sealed class SecretFileSearch(IReadOnlySet<string> committed, IReadOnly
         return FolderPaths.Resolved(link) is string file && !file.Any(char.IsControl) ? file : throw new SandboxStartException(SandboxReasons.SecretFilesUnlisted);
     }
 
-    /// <summary>The folder at <paramref name="path"/> is one it looks in, and not in a git folder there.</summary>
+    /// <summary>Read once Saffron has the folder's turn, so no command changes it before it is shown.</summary>
+    private bool IsPublic(string place, string file) =>
+        (place.EndsWith(".pem", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".pem", StringComparison.OrdinalIgnoreCase))
+        && _pemsRead++ < MostPemsRead && Posix.ReadRegularFile(file, LargestPem) is byte[] content && SecretFiles.IsPublicPem(content);
+
+    /// <summary>The folder at <paramref name="path"/> is one it looks in, and not in a git or a package folder there.</summary>
     private bool IsSearched(byte[] path)
     {
         foreach (byte[] root in _roots)
         {
             if (path.AsSpan().StartsWith(root) && (path.Length == root.Length || path[root.Length] == (byte)'/'))
             {
-                ReadOnlySpan<byte> below = path.AsSpan(root.Length);
-                return below.IndexOf("/.git/"u8) < 0 && !below.EndsWith("/.git"u8);
+                byte[] below = [.. path.AsSpan(root.Length), (byte)'/'];
+                return !LeftAlone.Any(step => below.AsSpan().IndexOf(step) >= 0);
             }
         }
 

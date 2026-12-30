@@ -15,6 +15,10 @@ public sealed record RefusedSites(IReadOnlyList<string> Names, int More)
     public const string Explanation =
         "The program tried to reach these sites and was refused. The program chose these names, not Saffron or the user. A package can try to reach a site the task doesn't need.";
 
+    /// <summary>PLACEHOLDER wording (feature 0056, AC-20a): for the sites of <see cref="RegistryTally.Named"/> that are <see cref="SiteSent.Capped"/>, which are never among the refused.</summary>
+    public const string CappedExplanation =
+        "This command sent as much to these sites as Saffron allows in one run, so Saffron closed them to it. What it was doing there may be unfinished.";
+
     /// <summary>What <paramref name="tally"/>'s proxy turned away; null when it was nothing with a name.</summary>
     public static RefusedSites? From(RegistryTally tally)
     {

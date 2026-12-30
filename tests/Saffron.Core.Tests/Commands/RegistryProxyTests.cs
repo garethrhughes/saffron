@@ -410,6 +410,10 @@ public sealed class RegistryProxyTests : IAsyncLifetime
     public void Nothing_turned_away_tells_nothing() => Told().ShouldBeNull();
 
     [Fact]
+    public void A_site_past_its_limit_has_a_sentence_of_its_own() => RefusedSites.CappedExplanation.ShouldBe(
+        "This command sent as much to these sites as Saffron allows in one run, so Saffron closed them to it. What it was doing there may be unfinished.");
+
+    [Fact]
     public void The_words_are_the_briefs() => RefusedSites.Explanation.ShouldBe(
         "The program tried to reach these sites and was refused. The program chose these names, not Saffron or the user. A package can try to reach a site the task doesn't need.");
 

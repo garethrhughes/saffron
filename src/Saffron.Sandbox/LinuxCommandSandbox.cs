@@ -450,7 +450,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         SecretFileSearch? secrets = policy is { SecretFiles: not null, CommittedFiles: { } committed } ? new(committed, [work, .. resolved.ReadOnlyAround]) : null;
         SocketCounts counts = new();
         List<string> sockets;
-        IReadOnlyList<string> secretPlaces;
+        IReadOnlyList<SandboxFile> secretPlaces;
         try
         {
             (sockets, secretPlaces) = SocketsSeen(resolved, toolchains, maskedFolders, maskedFiles, shared, git, secrets, counts, cancellationToken);
@@ -471,7 +471,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
         GitFoldersFound(logger, held.Folders.Count, git.Settings.Count, reflogs.Count, emptied.Count);
         GitFoldersHeld?.Invoke();
-        resolved = resolved with { Files = [.. resolved.Files, .. git.Settings, .. reflogs, .. secretPlaces.Select(place => new SandboxFile(place, string.Empty))] };
+        resolved = resolved with { Files = [.. resolved.Files, .. git.Settings, .. reflogs, .. secretPlaces] };
         if (sockets.Count > 0)
         {
             SocketsCovered(logger, sockets.Count);
@@ -726,9 +726,9 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// tree (<see cref="SocketWalk"/>, <see cref="WalkRoots"/>). Throws <see cref="SandboxStartException"/>
     /// when any of it cannot be read or placed: the command is refused, never run with a host socket in reach.
     /// <paramref name="git"/> is shown every folder walked (ADR 0081), and has <see cref="KeptOutside"/> walked too.
-    /// <paramref name="secrets"/> likewise (feature 0056, AC-20a); the second list is where a command would see what it finds.
+    /// <paramref name="secrets"/> likewise (feature 0056, AC-20a); the second list lays an empty file where a command would see each it finds.
     /// </summary>
-    private (List<string> Sockets, IReadOnlyList<string> SecretFiles) SocketsSeen(SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, IReadOnlyList<string> shared, GitFolderSearch? git, SecretFileSearch? secrets, SocketCounts counts, CancellationToken cancellationToken)
+    private (List<string> Sockets, IReadOnlyList<SandboxFile> SecretFiles) SocketsSeen(SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, IReadOnlyList<string> shared, GitFolderSearch? git, SecretFileSearch? secrets, SocketCounts counts, CancellationToken cancellationToken)
     {
         IReadOnlyList<string> mounts = BwrapArguments.For(
             resolved, 0, [.. resolved.Files.Select(_ => 0)], Mounts(resolved, toolchains, maskedFolders, maskedFiles, [], shared), "/bin/true", []);
@@ -768,7 +768,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             throw new SandboxStartException(SandboxReasons.HostSocketUnsafe) { Socket = fault };
         }
 
-        return (covers, secrets is null ? [] : [.. HostSockets.CoversOf(mounts, secrets.Found).Except(covers, StringComparer.Ordinal)]);
+        return (covers, secrets is null ? [] : [.. secrets.Found.SelectMany(file => HostSockets.SeenAt(mounts, file).Select(place => new SandboxFile(place, string.Empty) { Over = file }))]);
     }
 
     /// <summary>
@@ -978,7 +978,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     {
         List<string> sockets = [.. mounts.CoveredSockets.Select(cover => cover.Path)];
         return [.. sockets, .. mounts.GitFolders, .. mounts.Pinned.Where(folder => sockets.Concat(mounts.GitFolders).Any(place => BwrapArguments.IsInside(place, folder))),
-            .. files.Select(file => file.Path).Where(path => !path.StartsWith(OwnRun, StringComparison.Ordinal)), .. emptied];
+            .. files.SelectMany(file => file.Over is string over ? new[] { file.Path, over } : [file.Path]).Where(path => !path.StartsWith(OwnRun, StringComparison.Ordinal)), .. emptied];
     }
 
     /// <summary>How every line <see cref="ScopedExec"/> writes begins.</summary>

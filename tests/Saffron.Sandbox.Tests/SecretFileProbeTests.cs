@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Saffron.Core.Commands;
 using Saffron.Testing;
 using Shouldly;
@@ -43,11 +44,11 @@ public sealed class SecretFileProbeTests : IDisposable
     {
         Made(".env");
         Made("a/b/.env.local");
-        Made("node_modules/pkg/test.key");
+        Made("pkg/test.key");
         Made(".env.example", "example\n", committed: true);
         Made("a/readme.txt", "readme\n");
 
-        CommandResult result = await RunAsync("cat .env a/b/.env.local node_modules/pkg/test.key .env.example a/readme.txt hello.txt");
+        CommandResult result = await RunAsync("cat .env a/b/.env.local pkg/test.key .env.example a/readme.txt hello.txt");
 
         (result.Kept, result.SecretFilesHidden).ShouldBe(("example\nreadme\nhello\n", 3));
     }
@@ -207,6 +208,95 @@ public sealed class SecretFileProbeTests : IDisposable
 
         (result.Kept, result.SecretFilesHidden).ShouldBe(("0\n", SecretFileSearch.Most));
     }
+
+    /// <summary>The packages' own files are in no project's commit; a mount over one would keep an installer from replacing its folder.</summary>
+    [Fact]
+    public async Task What_is_in_a_package_folder_is_shown_and_the_folder_can_be_removed()
+    {
+        Made("node_modules/pkg/test.key", "key\n");
+        Made("node_modules/pkg/.env", "env\n");
+        Made("web/node_modules/a/b/.env", "deep\n");
+        Made(".venv/lib/python3/site-packages/x/a.key", "site\n");
+        Made("py/dist-packages/x/a.key", "dist\n");
+        Made("my_node_modules/.env");
+
+        CommandResult result = await RunAsync(
+            "cat node_modules/pkg/test.key node_modules/pkg/.env web/node_modules/a/b/.env .venv/lib/python3/site-packages/x/a.key py/dist-packages/x/a.key my_node_modules/.env; "
+            + "rm -rf node_modules && echo removed; ls -d node_modules 2>/dev/null; echo end");
+
+        (result.Kept, result.SecretFilesHidden).ShouldBe(("key\nenv\ndeep\nsite\ndist\nremoved\nend\n", 1));
+        Directory.Exists(Path.Combine(_rig.Work, "node_modules")).ShouldBeFalse();
+    }
+
+    private const string Certificate = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
+
+    [Fact]
+    public async Task A_pem_of_certificates_alone_is_shown_and_any_other_is_not()
+    {
+        Made("ca.pem", Certificate);
+        Made("server.pem", Certificate + "-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\n");
+        Made("server.key", Certificate);
+        Made("large.pem", Certificate + new string('#', SecretFileSearch.LargestPem));
+        Made("certs/roots.txt", Certificate);
+        File.CreateSymbolicLink(Path.Combine(_rig.Work, "roots.pem"), "certs/roots.txt");
+
+        CommandResult result = await RunAsync("wc -c ca.pem server.pem server.key large.pem roots.pem | awk '{print $1}'");
+
+        (result.Kept, result.SecretFilesHidden).ShouldBe(($"{Certificate.Length}\n0\n0\n0\n{Certificate.Length}\n{2 * Certificate.Length}\n", 3));
+    }
+
+    /// <summary>
+    /// A file, or its folder, that goes after Saffron looked and before the sandbox starts: the sandbox must not make an empty one in its place in the user's project. The run starts again,
+    /// from a new look.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_file_that_goes_just_before_the_start_leaves_nothing_behind(bool withItsFolder)
+    {
+        string secret = Made("conf/.env");
+        string stays = Made("other/.env");
+        int looks = 0;
+        CommandRunner runner = Runner(() =>
+        {
+            if (looks++ > 0)
+            {
+                return;
+            }
+
+            File.Delete(secret);
+            if (withItsFolder)
+            {
+                Directory.Delete(Path.GetDirectoryName(secret)!);
+            }
+        });
+
+        CommandResult result = await runner.RunAsync(
+            Hiding(_rig.Policy), "cat other/.env; echo ran", _rig.Work, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
+
+        (File.Exists(secret), Directory.Exists(Path.GetDirectoryName(secret)), File.ReadAllText(stays)).ShouldBe((false, !withItsFolder, "canary\n"));
+        (result.Kept, result.SecretFilesHidden, looks).ShouldBe(("ran\n", 1, 2));
+    }
+
+    /// <summary>One replaced meanwhile, as an editor saves, is covered as the one that was there.</summary>
+    [Fact]
+    public async Task A_file_replaced_just_before_the_start_is_hidden()
+    {
+        string secret = Made(".env");
+        CommandRunner runner = Runner(() =>
+        {
+            File.WriteAllText(secret + ".new", "canary2\n");
+            File.Move(secret + ".new", secret, overwrite: true);
+        });
+
+        CommandResult result = await runner.RunAsync(Hiding(_rig.Policy), "cat .env; echo ran", _rig.Work, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
+
+        (result.Kept, File.ReadAllText(secret)).ShouldBe(("ran\n", "canary2\n"));
+    }
+
+    /// <summary>With <paramref name="looked"/> called after each look at the host and before the sandbox it is for.</summary>
+    private static CommandRunner Runner(Action looked) =>
+        new(new LinuxCommandSandbox(NullLogger<LinuxCommandSandbox>.Instance, TestRunner.Sources(HostSocketSources.System)) { GitFoldersHeld = looked }, NullLogger.Instance);
 
     /// <summary>A policy that asks and was given no list, which only the command runner makes, is never run with the files shown.</summary>
     [Fact]

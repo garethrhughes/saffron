@@ -32,6 +32,21 @@ public sealed class SecretFilesTests : IDisposable
     [InlineData("Server.KEY")]
     [InlineData("signing.pfx")]
     [InlineData("id_rsa")]
+    [InlineData("ID_DSA")]
+    [InlineData("id_ecdsa")]
+    [InlineData("id_ecdsa_sk")]
+    [InlineData("id_ed25519")]
+    [InlineData("id_ed25519_sk_work")]
+    [InlineData("id_rsa_work")]
+    [InlineData("id_rsa-old")]
+    [InlineData(".netrc")]
+    [InlineData("client.p12")]
+    [InlineData("release.jks")]
+    [InlineData("debug.keystore")]
+    [InlineData("putty.PPK")]
+    [InlineData("prod.tfvars")]
+    [InlineData("terraform.tfstate")]
+    [InlineData("terraform.tfstate.backup")]
     [InlineData("id_ed25519.bak")]
     [InlineData("local.settings.json")]
     [InlineData("settings.local.json")]
@@ -55,6 +70,16 @@ public sealed class SecretFilesTests : IDisposable
     [InlineData("keys.ts")]
     [InlineData("monkey")]
     [InlineData("valid_name")]
+    [InlineData("id_card.tsx")]
+    [InlineData("id_token.py")]
+    [InlineData("id_rsakey")]
+    [InlineData("id_rsa.pub")]
+    [InlineData("id_ed25519_work.PUB")]
+
+    // An install needs these: a known gap (coordinator's decision, feature 0056).
+    [InlineData(".npmrc")]
+    [InlineData(".pypirc")]
+    [InlineData("local.properties")]
     [InlineData("appsettings.json")]
     [InlineData("settings.json")]
     [InlineData("package.json")]
@@ -62,6 +87,26 @@ public sealed class SecretFilesTests : IDisposable
     [InlineData("db.ts")]
     [InlineData("package-lock.json")]
     public void Another_name_isnt(string name) => SecretFiles.IsSecretName(Encoding.UTF8.GetBytes(name)).ShouldBeFalse();
+
+    private const string Certificate = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
+    private const string PublicKey = "-----BEGIN PUBLIC KEY-----\nMIIB\n-----END PUBLIC KEY-----\n";
+
+    [Theory]
+    [InlineData(Certificate, true)]
+    [InlineData(PublicKey, true)]
+    [InlineData("# Issuer: CN=Some Root\n" + Certificate + "\n# Label\n" + Certificate + PublicKey, true)]
+    [InlineData("-----BEGIN RSA PUBLIC KEY-----\nMIIB\n-----END RSA PUBLIC KEY-----\n", true)]
+    [InlineData("-----BEGIN TRUSTED CERTIFICATE-----\nMIIB\n-----END TRUSTED CERTIFICATE-----\n", true)]
+    [InlineData("", false)]
+    [InlineData("just text\n", false)]
+    [InlineData(Certificate + "-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\n", false)]
+    [InlineData("-----BEGIN RSA PRIVATE KEY-----\nMIIB\n-----END RSA PRIVATE KEY-----\n" + Certificate, false)]
+    [InlineData(Certificate + "-----BEGIN SOMETHING ELSE-----\nMIIB\n", false)]
+    [InlineData(Certificate + "-----BEGIN CERTIFICATE", false)]
+    [InlineData(Certificate + "-----begin private key-----\nMIIB\n", false)]
+    [InlineData(Certificate + "---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----\nMIIB\n", false)]
+    public void Only_blocks_that_are_certificates_or_public_keys_make_a_pem_public(string content, bool isPublic) =>
+        SecretFiles.IsPublicPem(Encoding.UTF8.GetBytes(content)).ShouldBe(isPublic);
 
     private string Work => Path.Combine(_root, "work");
 

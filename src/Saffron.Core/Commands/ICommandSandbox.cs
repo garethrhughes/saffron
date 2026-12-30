@@ -131,6 +131,12 @@ public sealed record SandboxFile(string Path, string Content)
 {
     /// <summary>The content in place of <see cref="Content"/>, for a file that need not be UTF-8 text.</summary>
     public ReadOnlyMemory<byte>? Bytes { get; init; }
+
+    /// <summary>
+    /// The file of the user's that it is laid over, by its path on the host, which must still be there as the sandbox starts: one that is gone stops the start, before anything is made in its
+    /// place in the user's folder, and the host is looked at again. Null for a file that need not be.
+    /// </summary>
+    public string? Over { get; init; }
 }
 
 /// <summary>

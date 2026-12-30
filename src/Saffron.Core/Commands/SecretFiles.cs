@@ -6,7 +6,8 @@ namespace Saffron.Core.Commands;
 /// <summary>
 /// Feature 0056, AC-20a: which files a command that the approving agent allowed is shown empty: each whose name is on a closed list (<see cref="IsSecretName"/>) and which the
 /// last commit doesn't hold (<see cref="CommittedAsync"/>). Asked of the last commit and not of git's ignore rules: an ignore file is the agent's to change, and what git
-/// ignores isn't in the commit, so nothing it ignores is missed. Agents never commit. Names only: no file is opened.
+/// ignores isn't in the commit, so nothing it ignores is missed. Agents never commit. A <c>.pem</c> is also read, and shown when it holds nothing but certificates and public
+/// keys (<see cref="IsPublicPem"/>).
 /// </summary>
 public sealed class SecretFiles
 {
@@ -18,6 +19,14 @@ public sealed class SecretFiles
 
     /// <summary>Settings kept on one computer: <c>config.local.yml</c>, <c>settings.local.json</c>.</summary>
     private static readonly string[] SettingsEndings = [".json", ".yml", ".yaml", ".toml", ".ini", ".conf", ".config", ".xml", ".php"];
+
+    /// <summary>
+    /// Keys and key stores, and what Terraform keeps of its secrets. Not <c>.npmrc</c>, <c>.pypirc</c> or <c>local.properties</c>, which can hold one too: an install needs them.
+    /// </summary>
+    private static readonly string[] SecretEndings = [".pem", ".key", ".pfx", ".p12", ".jks", ".keystore", ".ppk", ".tfvars", ".tfstate", ".tfstate.backup"];
+
+    /// <summary>The keys ssh makes, by its own names; <c>id_ecdsa_sk</c> and <c>id_ed25519_sk</c> are two of these with a suffix.</summary>
+    private static readonly string[] SshKeys = ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"];
 
     private static readonly string[] DatabaseEndings = [".db", ".db3", ".sqlite", ".sqlite3", ".mdf", ".ldf"];
 
@@ -62,11 +71,59 @@ public sealed class SecretFiles
         }
 
         ReadOnlySpan<char> file = text;
-        return Is(file, ".env") || Starts(file, ".env.") || Is(file, ".envrc")
-            || Starts(file, "id_")
-            || Ends(file, ".pem") || Ends(file, ".key") || Ends(file, ".pfx")
+        return Is(file, ".env") || Starts(file, ".env.") || Is(file, ".envrc") || Is(file, ".netrc")
+            || EndsInOne(file, SecretEndings)
+            || IsSshKey(file)
             || IsLocalSettings(file)
             || IsDatabase(file);
+    }
+
+    /// <summary>
+    /// Whether a <c>.pem</c> that holds <paramref name="content"/> is nobody's secret: it has at least one block, each is a certificate or a public key, and nothing in it, a
+    /// comment included, speaks of a private key.
+    /// </summary>
+    public static bool IsPublicPem(ReadOnlySpan<byte> content)
+    {
+        string text = System.Text.Encoding.Latin1.GetString(content);
+        if (text.Contains("PRIVATE KEY", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        const string Begin = "-----BEGIN ";
+        bool any = false;
+        for (int at = text.IndexOf(Begin, StringComparison.Ordinal); at >= 0; at = text.IndexOf(Begin, at, StringComparison.Ordinal))
+        {
+            at += Begin.Length;
+            int end = text.IndexOf("-----", at, StringComparison.Ordinal);
+            if (end < 0 || text[at..end] is not ("CERTIFICATE" or "X509 CERTIFICATE" or "TRUSTED CERTIFICATE" or "PUBLIC KEY" or "RSA PUBLIC KEY"))
+            {
+                return false;
+            }
+
+            any = true;
+        }
+
+        return any;
+    }
+
+    /// <summary>One of ssh's names, or one with a suffix that somebody gave it (<c>id_rsa_work</c>); never the public half.</summary>
+    private static bool IsSshKey(ReadOnlySpan<char> file)
+    {
+        if (!Starts(file, "id_") || Ends(file, ".pub"))
+        {
+            return false;
+        }
+
+        foreach (string key in SshKeys)
+        {
+            if (Starts(file, key) && (file.Length == key.Length || !char.IsAsciiLetterOrDigit(file[key.Length])))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsLocalSettings(ReadOnlySpan<char> file) =>
