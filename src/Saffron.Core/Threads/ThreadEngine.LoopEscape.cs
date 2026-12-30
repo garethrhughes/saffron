@@ -129,8 +129,8 @@ internal sealed partial class ThreadEngine
     private async Task<string?> CaptureRoundAsync(ThreadEntry entry, SnapshotPlace place, CancellationToken cancellationToken) =>
         (await CaptureFolderAsync(entry, place, cancellationToken).ConfigureAwait(false))?.Tree;
 
-    /// <summary>The tree's id as what a check ran on (feature 0051, AC-15): only when nothing is left out of it, as a change of that wouldn't be seen.</summary>
-    private static string? WholeTree(TreeCapture? taken) => taken is not null && taken.Skips == SnapshotSkips.None ? taken.Tree : null;
+    /// <summary>The tree's id as what a check ran on (feature 0051, AC-15): only when it is whole, as a change of what it leaves out or doesn't look into wouldn't be seen.</summary>
+    private static string? WholeTree(TreeCapture? taken) => taken is { IsWhole: true } ? taken.Tree : null;
 
     private async Task<TreeCapture?> CaptureFolderAsync(ThreadEntry entry, SnapshotPlace place, CancellationToken cancellationToken)
     {

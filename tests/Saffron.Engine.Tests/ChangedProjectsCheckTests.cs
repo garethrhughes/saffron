@@ -215,6 +215,37 @@ public sealed class ChangedProjectsCheckTests : IAsyncDisposable
         ]);
     }
 
+    /// <summary>Infosec of ce897a38, M-1: such as a submodule, at the thread's start alone, or all the while.</summary>
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public async Task While_the_folder_holds_what_no_snapshot_looks_into_all_of_them_run(bool atFirst, bool afterTheTurn, bool atTheEnd)
+    {
+        Parts("api", "web");
+        Fixture.Git.HoldsUnseen = () => atFirst;
+
+        await RunAsync(() =>
+        {
+            Write("web/page.js");
+            Fixture.Git.HoldsUnseen = () => afterTheTurn;
+        });
+
+        Order().ShouldBe(atTheEnd ? ["api", "web", "api", "web", "api", "web"] : ["api", "web", "api", "web"]);
+        Summaries()[0].ShouldBe("2 of 2 projects ran: api passed, web passed. Covered: api/, web/.");
+    }
+
+    /// <summary>The snapshot as the check begins has the tree of the one before, which was of the whole folder: this one isn't, and is kept all the same.</summary>
+    [Fact]
+    public async Task What_no_snapshot_looks_into_is_seen_though_the_files_are_as_the_snapshot_before_has_them()
+    {
+        Parts("api", "web");
+        Flow(Loop.Replace("        - id: tests", "        - agent: developer\n          id: second\n        - id: tests", StringComparison.Ordinal));
+
+        await RunAsync(() => Write("web/page.js"), () => Fixture.Git.HoldsUnseen = () => true);
+
+        Order().ShouldBe(["api", "web", "api", "web", "api", "web"]);
+    }
+
     [Fact]
     public async Task A_folder_that_was_deleted_is_a_change_of_its_project_which_is_then_lost()
     {

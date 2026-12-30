@@ -597,7 +597,7 @@ internal sealed partial class ThreadEngine
 
     /// <summary>
     /// Feature 0051, AC-14: what the thread has changed as this step begins, from its snapshots alone. Null when that can't be told: no snapshot of either end, one that left something
-    /// out, a list that was cut, or git failed.
+    /// out or doesn't look into something the folder holds, a list that was cut, or git failed.
     /// </summary>
     /// <param name="projects">Every project's folder, which each file is given to.</param>
     private async Task<CheckChanges?> ThreadChangesAsync(ThreadEntry entry, StepStart start, IEnumerable<string> projects, CancellationToken cancellationToken)
@@ -616,7 +616,7 @@ internal sealed partial class ThreadEngine
                 return null;
             }
 
-            if (first.Skips != SnapshotSkips.None || last.Skips != SnapshotSkips.None)
+            if (!first.IsWhole || !last.IsWhole)
             {
                 ChangesNotTold(logger, "left_out");
                 return null;

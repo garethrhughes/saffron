@@ -285,7 +285,14 @@ public sealed record SetThreadPullRequest(PullRequestRecord PullRequest) : Write
 /// <param name="Gap">An attempt failed since the snapshot before this one.</param>
 public sealed record SnapshotRecord(
     string ThreadId, int N, string Kind, string CommitId, string TreeId, string? HeadCommit, string? StepExecutionId, long EventSeq,
-    bool Gap, SnapshotSkips Skips, DateTimeOffset CreatedAt);
+    bool Gap, SnapshotSkips Skips, DateTimeOffset CreatedAt)
+{
+    /// <summary>As <see cref="TreeCapture.HoldsUnseen"/>. True unless said: nobody looked for it in a row from before feature 0051's third piece.</summary>
+    public bool HoldsUnseen { get; init; } = true;
+
+    /// <summary>As <see cref="TreeCapture.IsWhole"/>.</summary>
+    public bool IsWhole => Skips == SnapshotSkips.None && !HoldsUnseen;
+}
 
 /// <summary>Written in the same flushed command as its <c>snapshot</c> event (section 6.3).</summary>
 public sealed record InsertSnapshot(SnapshotRecord Snapshot) : WriteOp;

@@ -178,6 +178,52 @@ public sealed class RepositoryCheckTests : IAsyncDisposable
         (await Fixture.Engine.Commits.ReadStateAsync(thread, Token)).Review.Met.ShouldBe(!writes);
     }
 
+    /// <summary>
+    /// Infosec of ce897a38, M-1: a change in a submodule, or in a file git was told not to look at, leaves the tree as it was. mcp/ passed in the round, and is run again all the same.
+    /// </summary>
+    [Theory]
+    [InlineData("submodule", true)]
+    [InlineData("skip-worktree", true)]
+    [InlineData("assume-unchanged", true)]
+    [InlineData("empty submodule", false)]
+    public async Task A_project_edited_where_no_snapshot_looks_runs_again_before_the_loop_ends(string where, bool again)
+    {
+        MakeRepository();
+        Write("mcp/local.js", "0\n");
+        Write("mcp/mended", "0\n");
+        _world.Commit("local");
+        _world.PlainGit(_world.Repository, "submodule", "--quiet", "deinit", "-f", "shared");
+        string edited = "mcp/local.js";
+        if (where == "submodule")
+        {
+            _world.PlainGit(_world.Repository, "-c", "protocol.file.allow=always", "submodule", "add", "-q", Path.Combine(_world.Root, "inner"), "mcp/lib");
+            _world.Commit("lib");
+            edited = "mcp/lib/package.json";
+        }
+        else if (again)
+        {
+            _world.PlainGit(_world.Repository, "update-index", "--" + where, edited);
+        }
+
+        Flow("steps:\n  - loop:\n      until: tests.exit_code == 0\n      max_rounds: 2\n      steps:\n        - agent: developer\n        - id: tests\n          run: project.commands.check\n        - agent: developer\n          id: tidy\n");
+        Fixture.Provider.Enqueue(Turn(folder => File.WriteAllText(Path.Combine(folder, "mcp", "page.js"), "1\n")));
+        Fixture.Provider.Enqueue(Turn(folder =>
+        {
+            if (again)
+            {
+                File.WriteAllText(Path.Combine(folder, edited), "{}\n");
+            }
+        }));
+        ThreadId thread = await StartAsync(new Placement(WorkspaceKind.Checkout, null));
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+        (await _world.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        string[] all = ["dotnet", .. Nodes];
+        File.ReadAllLines(_starts).ShouldBe(again ? [.. all, .. all, .. all] : [.. all, "mcp", .. all.Except(["mcp"])]);
+    }
+
     /// <summary>AC-33, test 2: the thread's branch begins at a commit from before a project was there.</summary>
     [Fact]
     public async Task A_worktree_whose_commit_lacks_a_project_never_runs_it_and_says_so()
@@ -237,11 +283,13 @@ public sealed class RepositoryCheckTests : IAsyncDisposable
 
     private void Flow(string steps) => WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), "name: Checked\n" + steps);
 
-    private async Task<ThreadId> StartAsync(string branch)
+    private Task<ThreadId> StartAsync(string branch) => StartAsync(new Placement(WorkspaceKind.Worktree, branch));
+
+    private async Task<ThreadId> StartAsync(Placement placement)
     {
         await _world.StartAsync();
         await _detected.Task.WaitAsync(Token);
-        return (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Make it", new Placement(WorkspaceKind.Worktree, branch), "workflow:flow", Token)).ShouldBeOfType<ThreadStarted>().Id;
+        return (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Make it", placement, "workflow:flow", Token)).ShouldBeOfType<ThreadStarted>().Id;
     }
 
     private FakeTurn Turn(Action<string> change)

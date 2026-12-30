@@ -64,6 +64,9 @@ public sealed partial class FakeGitTool
     /// <summary>What every capture reports as left out.</summary>
     public SnapshotSkips Skips { get; set; } = SnapshotSkips.None;
 
+    /// <summary>Asked at every capture: whether the folder holds something no snapshot looks into, such as a submodule.</summary>
+    public Func<bool> HoldsUnseen { get; set; } = () => false;
+
     /// <summary>The place every capture was given, in order.</summary>
     public IReadOnlyList<SnapshotPlace> Places => Locked(() => (IReadOnlyList<SnapshotPlace>)[.. _places]);
 
@@ -172,6 +175,7 @@ public sealed partial class FakeGitTool
                 Directory.CreateDirectory(place.StoreDirectory);
             }
 
+            bool holdsUnseen = HoldsUnseen();
             bool seeded = store!.Seeded;
             store.Seeded = true;
             store.Trees[treeId] = tree;
@@ -181,7 +185,7 @@ public sealed partial class FakeGitTool
             }
 
             // As the real tool: a store is new until a snapshot is written into it (X2d-I4).
-            return new TreeCapture(treeId, HeadCommit, Skips, seeded ? SnapshotSeeds.Kept : SnapshotSeeds.CheckoutIndex, !store.HoldsSnapshot);
+            return new TreeCapture(treeId, HeadCommit, Skips, holdsUnseen, seeded ? SnapshotSeeds.Kept : SnapshotSeeds.CheckoutIndex, !store.HoldsSnapshot);
         }
     }
 

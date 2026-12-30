@@ -67,7 +67,7 @@ public sealed partial class GitTool
             try
             {
                 (string tree, SnapshotSkips skips) = await IndexAndTreeAsync(git, store, cancellationToken).ConfigureAwait(false);
-                return new TreeCapture(tree, head, skips, seed, made);
+                return new TreeCapture(tree, head, skips, await HoldsUnseenAsync(git, store, cancellationToken).ConfigureAwait(false), seed, made);
             }
             catch (GitOperationException failure) when (failure.Code == SnapshotCodes.GitFailed)
             {
@@ -77,7 +77,7 @@ public sealed partial class GitTool
                 SnapshotStoreFiles.Sweep(place);
                 seed = await SeedAsync(git, store, head, copy: false, cancellationToken).ConfigureAwait(false);
                 (string tree, SnapshotSkips skips) = await IndexAndTreeAsync(git, store, cancellationToken).ConfigureAwait(false);
-                return new TreeCapture(tree, head, skips, seed, made);
+                return new TreeCapture(tree, head, skips, await HoldsUnseenAsync(git, store, cancellationToken).ConfigureAwait(false), seed, made);
             }
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
@@ -438,6 +438,19 @@ public sealed partial class GitTool
         }
 
         return (tree, new SnapshotSkips(paths.TooLarge, paths.Nested, paths.Other + ignored));
+    }
+
+    /// <summary>
+    /// <see cref="TreeCapture.HoldsUnseen"/>, from the entries of the index the tree was just written from. A list git didn't give, or gave too much of, is a yes: a snapshot is never
+    /// lost over it.
+    /// </summary>
+    private async Task<bool> HoldsUnseenAsync(string git, StoreSession store, CancellationToken cancellationToken)
+    {
+        SnapshotPlace place = store.Place;
+        GitRun listed = await IndexRunAsync(
+            git, "snapshot_entries", GitCommands.Entries(place.StoreDirectory, place.WorkTree, place.Scope), store, _options.SnapshotListTimeout, cancellationToken,
+            readOnly: true, mostOutputBytes: _options.MostListOutputBytes).ConfigureAwait(false);
+        return !listed.Succeeded || listed.OutputTooLarge || UnseenEntries.AnyIn(place.WorkTree, listed.Output, _files);
     }
 
     /// <summary>How many paths command 8 said it ignored: one line each on standard error, read only to be counted.</summary>

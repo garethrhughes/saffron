@@ -91,7 +91,7 @@ public sealed class SnapshotTests : IDisposable
         TreeCapture capture = await tool.CaptureTreeAsync(place, Token);
         string commit = await tool.WriteSnapshotAsync(place, 0, SnapshotKinds.Baseline, capture.Tree, parent: null, DateTimeOffset.FromUnixTimeSeconds(1_700_000_000), Token);
 
-        capture.ShouldBe(new TreeCapture(capture.Tree, head, SnapshotSkips.None, SnapshotSeeds.CheckoutIndex, StoreMade: true));
+        capture.ShouldBe(new TreeCapture(capture.Tree, head, SnapshotSkips.None, HoldsUnseen: false, SnapshotSeeds.CheckoutIndex, StoreMade: true));
         _sandbox.StoreGit(place, "for-each-ref", "--format=%(refname) %(objectname)").Trim().ShouldBe("refs/saffron/threads/0193a6f0c1d27e5fb1d2c3a4b5c6d7e8/0 " + commit);
         _sandbox.StoreGit(place, "rev-parse", commit + "^{tree}").Trim().ShouldBe(capture.Tree);
 
@@ -327,6 +327,90 @@ public sealed class SnapshotTests : IDisposable
 
         capture.Seed.ShouldBe(SnapshotSeeds.CheckoutIndex);
         _sandbox.PathsOf(place, commit).ShouldContain("docs/guide.md");
+    }
+
+    /// <summary>
+    /// Feature 0051, infosec of ce897a38, M-1: what git is told not to look at, or Saffron tells it not to, can change with the tree as it was. The capture says that it is there.
+    /// </summary>
+    [Theory]
+    [InlineData("submodule", true)]
+    [InlineData("submodule that is empty", false)]
+    [InlineData("submodule that is gone", false)]
+    [InlineData("submodule that is a file", true)]
+    [InlineData("skip-worktree", true)]
+    [InlineData("skip-worktree that is gone", false)]
+    [InlineData("assume-unchanged", true)]
+    [InlineData("skip-worktree and assume-unchanged", true)]
+    [InlineData("skip-worktree, a name with an accent", true)]
+    [InlineData("nothing", false)]
+    public async Task What_no_snapshot_looks_into_is_told_apart_from_what_is_left_out(string what, bool holds)
+    {
+        string repository = Checkout();
+        string file = Path.Combine(repository, "src", "a.txt");
+        if (what.StartsWith("submodule", StringComparison.Ordinal))
+        {
+            string inner = Checkout("inner");
+            _sandbox.Git(repository, "-c", "protocol.file.allow=always", "submodule", "add", "-q", inner, "deep/sub");
+            _sandbox.Commit(repository, "with a submodule");
+            file = Path.Combine(repository, "deep", "sub", "b.txt");
+        }
+        else if (what.EndsWith("accent", StringComparison.Ordinal))
+        {
+            _sandbox.Git(repository, "mv", "-f", "b.txt", "\u00e9.txt");
+            _sandbox.Commit(repository, "renamed");
+            _sandbox.Git(repository, "update-index", "--skip-worktree", "\u00e9.txt");
+        }
+        else
+        {
+            foreach (string flag in (string[])["skip-worktree", "assume-unchanged"])
+            {
+                if (what.Contains(flag, StringComparison.Ordinal))
+                {
+                    _sandbox.Git(repository, "update-index", "--" + flag, "src/a.txt");
+                }
+            }
+        }
+
+        switch (what)
+        {
+            case "submodule that is empty":
+                _sandbox.Git(repository, "submodule", "--quiet", "deinit", "-f", "deep/sub");
+                break;
+            case "submodule that is gone":
+                Directory.Delete(Path.Combine(repository, "deep"), recursive: true);
+                break;
+            case "submodule that is a file":
+                Directory.Delete(Path.Combine(repository, "deep", "sub"), recursive: true);
+                File.WriteAllText(Path.Combine(repository, "deep", "sub"), "a file\n");
+                break;
+            case "skip-worktree that is gone":
+                File.Delete(file);
+                break;
+            default:
+                break;
+        }
+
+        SnapshotPlace place = _sandbox.Place(repository);
+        GitTool tool = await _sandbox.ToolAsync();
+        TreeCapture first = await tool.CaptureTreeAsync(place, Token);
+
+        (first.HoldsUnseen, first.IsWhole, first.Skips).ShouldBe((holds, !holds, SnapshotSkips.None));
+        if (what is "submodule" or "skip-worktree" or "assume-unchanged")
+        {
+            // Why it matters: the control.
+            File.WriteAllText(file, "another\n");
+            (await tool.CaptureTreeAsync(place, Token)).ShouldBe(first with { Seed = SnapshotSeeds.Kept });
+        }
+    }
+
+    [Fact]
+    public async Task Only_what_is_in_the_threads_folder_is_looked_for()
+    {
+        string repository = Checkout();
+        _sandbox.Git(repository, "update-index", "--skip-worktree", "b.txt");
+        GitTool tool = await _sandbox.ToolAsync();
+
+        (await tool.CaptureTreeAsync(_sandbox.Place(repository) with { Scope = "src" }, Token)).HoldsUnseen.ShouldBeFalse();
     }
 
     [Fact]

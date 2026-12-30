@@ -56,7 +56,8 @@ internal sealed partial class SnapshotRecorder(IGitTool git, TimeProvider time, 
             // Section 6.3: a store that vanished was made again by this capture. Its snapshot has no parent, is always
             // written, and is marked as covering a gap; the rows before it name commits that are gone.
             bool storeLost = capture.StoreMade && newest is not null;
-            if (kind == SnapshotKinds.BeforeTurn && !storeLost && newest is not null && newest.TreeId == capture.Tree)
+            // Feature 0051: the same tree, but no longer all of the folder, is written, so nothing takes the newest row for the whole of it.
+            if (kind == SnapshotKinds.BeforeTurn && !storeLost && newest is not null && newest.TreeId == capture.Tree && (capture.IsWhole || !newest.IsWhole))
             {
                 return new SnapshotNotNeeded();
             }

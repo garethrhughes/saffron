@@ -23,7 +23,15 @@ public sealed record SnapshotSkips(int TooLarge, int Nested, int Other)
 /// The store holds no snapshot: this capture made it, or an earlier one did and no snapshot has been written into it since
 /// (that capture failed or was cut short). Any snapshot the thread has a row for is gone (section 6.3; X2d-I4).
 /// </param>
-public sealed record TreeCapture(string Tree, string? Head, SnapshotSkips Skips, string Seed, bool StoreMade);
+/// <param name="HoldsUnseen">
+/// The folder holds something no snapshot looks into: a submodule that isn't empty, or a file the user told git not to look at (skip-worktree, assume-unchanged) that is there. A change
+/// in it leaves <paramref name="Tree"/> as it was. True too when that couldn't be told. Apart from <paramref name="Skips"/>, which counts new or changed files.
+/// </param>
+public sealed record TreeCapture(string Tree, string? Head, SnapshotSkips Skips, bool HoldsUnseen, string Seed, bool StoreMade)
+{
+    /// <summary>Every change of a file git doesn't ignore changes <see cref="Tree"/>, so the same tree is the same files (feature 0051, AC-14 and AC-15).</summary>
+    public bool IsWhole => Skips == SnapshotSkips.None && !HoldsUnseen;
+}
 
 /// <summary>
 /// A raw entry's status (section 8.1). Other: a letter that cannot arise between two trees; drawn as modified, not trusted.
