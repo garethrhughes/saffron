@@ -23,11 +23,7 @@ public sealed class ThreadTextMenuTests : IDisposable
 
     public void Dispose()
     {
-        KeyboardStop.Reset();
-        KeyboardFocus.LeaveInPlatform = null;
-        KeyboardFocus.IsInPlatform = null;
-        KeyboardFocus.HolderInPlatform = null;
-        DialogHost.CaptureFocus = null;
+        KeyboardState.Reset();
     }
 
     private static UserMessageItem Message(long seq, string text) => new(seq, text);

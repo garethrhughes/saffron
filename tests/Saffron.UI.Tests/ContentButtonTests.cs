@@ -7,8 +7,11 @@ using Xunit;
 
 namespace Saffron.UI.Tests;
 
-public sealed class ContentButtonTests
+[Collection(nameof(KeyboardStopTests))]
+public sealed class ContentButtonTests : IDisposable
 {
+    public void Dispose() => KeyboardState.Reset();
+
     [Fact]
     public void Activating_raises_clicked_and_runs_the_command_with_its_parameter()
     {

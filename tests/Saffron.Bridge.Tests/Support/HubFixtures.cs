@@ -128,6 +128,8 @@ internal sealed class RecordingHandler : IBridgeHandler
 
     public string Reply { get; set; } = """{"behavior":"allow"}""";
 
+    public bool ChangesFiles { get; set; }
+
     /// <summary>When set, a call waits for it before answering.</summary>
     public TaskCompletionSource? Gate { get; set; }
 

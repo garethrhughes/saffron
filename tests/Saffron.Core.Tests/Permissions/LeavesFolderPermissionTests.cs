@@ -30,6 +30,38 @@ public sealed class LeavesFolderPermissionTests
             "Saffron refused this command: it leaves the project folder. Commands run inside the project folder; use paths inside it.");
     }
 
+    /// <summary>Feature 0054, AC-5.</summary>
+    [Theory]
+    [InlineData("cd /tmp/logs && ls")]
+    [InlineData("mkdir -p /tmp/logs && cd '/tmp/logs' && ls")]
+    [InlineData("cd /tmp")]
+    [InlineData("cd web && pushd /tmp/a/../b")]
+    [InlineData("(cd /tmp/logs; ls)")]
+    [InlineData("bash -c 'cd /tmp/logs && ls'")]
+    public void A_cd_to_tmp_stays_refused_and_is_told_that_full_paths_there_work(string command)
+    {
+        PermissionEngine.Evaluate(Command(command), Granted, [], folders: Folders)
+            .ShouldBe(PermissionEvaluation.Deny(PermissionRules.LeavesWorkingFolder, PermissionMessages.LeavesForTmp));
+        PermissionMessages.LeavesForTmp.ShouldBe(PermissionMessages.LeavesWorkingFolder + " Full paths under /tmp work without cd.");
+    }
+
+    [Theory]
+    [InlineData("cd /tmp/../etc")]
+    [InlineData("cd /tmpfiles")]
+    [InlineData("cd /etc && ls /tmp/x")]
+    [InlineData("cd $D/tmp")]
+    [InlineData("cd ..; cd /tmp/x")]
+    [InlineData("cat ../../x > /tmp/y")]
+    public void Any_other_refused_cd_says_nothing_of_tmp(string command) =>
+        PermissionEngine.Evaluate(Command(command), Granted, [], folders: Folders)
+            .ShouldBe(PermissionEvaluation.Deny(PermissionRules.LeavesWorkingFolder, PermissionMessages.LeavesWorkingFolder));
+
+    [Theory]
+    [InlineData("cd /tmp/proj/web && ls")]
+    [InlineData("ls /tmp/logs")]
+    public void A_project_under_tmp_and_a_full_path_there_are_not_refused(string command) =>
+        PermissionEngine.Evaluate(Command(command), Granted, [], folders: new CommandFolders("/tmp/proj", "/tmp/proj")).Outcome.ShouldBe(PermissionOutcome.Ask);
+
     [Fact]
     public void An_always_allow_rule_for_the_exact_command_cannot_allow_it()
     {

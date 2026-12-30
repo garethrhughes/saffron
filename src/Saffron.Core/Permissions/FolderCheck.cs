@@ -40,8 +40,12 @@ public static class FolderCheck
 
     /// <param name="workingFolder">The working folder, resolved (<c>FolderPaths.Resolved</c>), with no trailing separator.</param>
     /// <param name="startFolder">The folder the command starts in, resolved; taken as the working folder when it is outside it (AC-11).</param>
-    public static bool Leaves(string command, string workingFolder, string startFolder)
+    public static bool Leaves(string command, string workingFolder, string startFolder) => Leaves(command, workingFolder, startFolder, out _);
+
+    /// <param name="forTmp">It is refused for a <c>cd</c> or <c>pushd</c> to <c>/tmp</c> or a folder in it, written out: what it does there works with full paths (feature 0054, AC-5).</param>
+    public static bool Leaves(string command, string workingFolder, string startFolder, out bool forTmp)
     {
+        forTmp = false;
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(workingFolder);
         ArgumentNullException.ThrowIfNull(startFolder);
@@ -58,11 +62,14 @@ public static class FolderCheck
         {
             if (walker.Take(piece))
             {
+                forTmp = walker.WentToTmp;
                 return true;
             }
         }
 
-        return walker.Finish();
+        bool left = walker.Finish();
+        forTmp = walker.WentToTmp;
+        return left;
     }
 
     private static string Trimmed(string folder) => folder.Length > 1 ? folder.TrimEnd('/') : folder;
@@ -539,6 +546,9 @@ public static class FolderCheck
         private readonly List<Word> _arguments = [];
         private bool _redirectTarget;
 
+        /// <summary>What left the folder was a <c>cd</c> to <c>/tmp</c>.</summary>
+        public bool WentToTmp { get; private set; }
+
         /// <summary>Takes one piece; true when the command leaves the folder.</summary>
         public bool Take(Piece piece)
         {
@@ -670,7 +680,13 @@ public static class FolderCheck
 
             Word text = arguments[script];
             string here = _current.Count == 0 ? working : (working == "/" ? "/" : working + "/") + string.Join('/', _current);
-            return text.Unknown || Leaves(text.Text, working, here);
+            if (text.Unknown || !Leaves(text.Text, working, here, out bool forTmp))
+            {
+                return text.Unknown;
+            }
+
+            WentToTmp = forTmp;
+            return true;
         }
 
         private bool ChangesFolderOut(string command, List<Word> arguments)
@@ -701,7 +717,9 @@ public static class FolderCheck
             List<string>? next;
             if (target.Text[0] == '/')
             {
-                next = Inside(Trimmed(Normal(target.Text)), working);
+                string normal = Trimmed(Normal(target.Text));
+                next = Inside(normal, working);
+                WentToTmp = next is null && Inside(normal, "/tmp") is not null;
             }
             else
             {

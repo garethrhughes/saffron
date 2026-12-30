@@ -177,7 +177,7 @@ public sealed class McpServer : IDisposable
                 await WriteResultAsync(id, McpResults.Initialize(_server, RequestedVersion(parameters)), McpJsonContext.Default.InitializeResult).ConfigureAwait(false);
                 return;
             case "tools/list":
-                await WriteResultAsync(id, McpResults.ToolsList(_server, _hub.Tools), McpJsonContext.Default.ToolsListResult).ConfigureAwait(false);
+                await WriteResultAsync(id, McpResults.ToolsList(_server, _hub.Tools, _hub.ChangesFiles), McpJsonContext.Default.ToolsListResult).ConfigureAwait(false);
                 return;
             case "ping":
                 await WriteAsync(id, writer =>

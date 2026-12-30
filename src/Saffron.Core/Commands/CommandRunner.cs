@@ -594,14 +594,9 @@ public sealed partial class CommandRunner
         // The sandbox mounts the folder at its resolved path: a name through a link (a data folder on another disk, under the
         // hidden home folder) is not there inside it.
         string fallback = Diagnostics.FolderPaths.Resolved(policy.WorkingDirectory) ?? policy.WorkingDirectory;
-        string start = Diagnostics.FolderPaths.Resolved(startDirectory) ?? fallback;
 
         // Feature 0022, AC-11: a remembered folder outside the working folder is never started in; the agent is told.
-        bool startedOver = !Diagnostics.FolderPaths.IsInside(start, fallback);
-        if (startedOver)
-        {
-            start = fallback;
-        }
+        (string start, bool startedOver) = NextFolder.StartOf(fallback, startDirectory);
 
         if (folder is not null)
         {

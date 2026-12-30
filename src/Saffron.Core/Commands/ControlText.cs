@@ -39,7 +39,7 @@ internal sealed class ControlText
     /// <summary>The command's shell couldn't start in its folder, so it ran nothing (<see cref="CommandRunner.FolderGoneMarker"/>).</summary>
     public bool FolderGone { get; private set; }
 
-    /// <summary>The folder on the last folder line, when it is absolute.</summary>
+    /// <summary>The folder on the last folder line that holds an absolute path. One with a NUL is none: only a command that writes the line itself can put it there.</summary>
     public string? Directory { get; private set; }
 
     public void Append(string chunk)
@@ -90,7 +90,7 @@ internal sealed class ControlText
         Started |= ended && line.SequenceEqual(CommandRunner.StartMarker);
         FolderGone |= ended && line.SequenceEqual(CommandRunner.FolderGoneMarker);
         int folder = ended ? line.IndexOf(CommandRunner.DirectoryMarker, StringComparison.Ordinal) : -1;
-        if (folder >= 0 && line[(folder + CommandRunner.DirectoryMarker.Length)..] is ['/', ..] directory)
+        if (folder >= 0 && line[(folder + CommandRunner.DirectoryMarker.Length)..] is ['/', ..] directory && !directory.Contains('\0'))
         {
             Directory = directory.ToString();
         }

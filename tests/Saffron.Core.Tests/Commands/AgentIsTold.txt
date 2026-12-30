@@ -50,6 +50,7 @@ Permission GitDir: The repository's git folder is out of an agent's reach in Saf
 Permission GitDirSearch: This search would reach a git folder, which is out of an agent's reach in Saffron. Name file types in it, as in **/*.cs, or search a folder that holds no git folder.
 Permission GitPublish: Saffron never lets an agent commit, push or open a pull request. Leave your changes in the folder; the user publishes them.
 Permission GitUnsure: Saffron could not tell what this command does with git, so it did not run. Run git on its own as `git <subcommand> …`, with nothing around it.
+Permission LeavesForTmp: Saffron refused this command: it leaves the project folder. Commands run inside the project folder; use paths inside it. Full paths under /tmp work without cd.
 Permission LeavesWorkingFolder: Saffron refused this command: it leaves the project folder. Commands run inside the project folder; use paths inside it.
 Permission NotGranted: This tool is not available in this thread.
 Permission NotRecorded: Saffron could not record your answer, so nothing ran.

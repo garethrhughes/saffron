@@ -153,6 +153,18 @@ public sealed class BridgedTurnTests : IDisposable
         _fixture.Host.Requests.ShouldHaveSingleItem().Flags.ShouldBe(PermissionFlags.UnsandboxedRequested);
     }
 
+    /// <summary>Feature 0054, AC-3: the bridge's text for the command tool goes by the tools the turn was granted.</summary>
+    [Theory]
+    [InlineData("Read Grep Glob Edit Write Bash", true)]
+    [InlineData("Read Edit Bash", true)]
+    [InlineData("Read Grep Glob Bash Check", false)]
+    public void The_hub_is_told_whether_the_turns_agent_may_change_files(string tools, bool changes)
+    {
+        IBridgeHandler tool = new PermissionTool(_fixture.Host, _fixture.ToolRequest() with { GrantedTools = tools.Split(' ') }, new TurnClock(_fixture.Time), _fixture.Log, Token);
+
+        tool.ChangesFiles.ShouldBe(changes);
+    }
+
     [Theory]
     [InlineData("""{"dangerouslyDisableSandbox":true}""", PermissionFlags.UnsandboxedRequested)]
     [InlineData("""{"dangerouslyDisableSandbox":"yes"}""", PermissionFlags.UnsandboxedRequested)]

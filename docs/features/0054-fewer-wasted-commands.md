@@ -10,11 +10,22 @@ Commands that did no harm were refused, and work was done twice. **It ends when*
 
 ## 1. What agents are told (piece 1)
 
-- **AC-1** Every agent that can run commands is told: use paths from the project's top folder rather than `cd`; a `cd` stays in effect for the next commands of the turn, and the result says so. A project's command that belongs to a folder still starts in that folder (feature 0051, AC-23): the words must not speak against it.
+- **AC-1** Every agent that can run commands is told: use paths from the top folder rather than `cd`; a `cd` stays in effect for the next commands of the turn, and the result says so. A project's command that belongs to a folder still starts in that folder (feature 0051, AC-23): the words must not speak against it.
 - **AC-2** It is told to run git in a command of its own, or in a list of plain commands, with no variable, function, `$(…)` or here-document in the same command.
 - **AC-3** An agent that has Write or Edit is told to make and change files with them, never with a command: no here-document, no `sed -i`, no script that writes them. The `run` tool's own text says the same. One without them is told nothing of it.
-- **AC-4** When a command of an agent ends in another folder than it began in, its result says: "The next command you ask for in this turn starts in `web/`, not in the project's top folder." Back at the top, it says that. The name is relative, one line, without hidden characters, at most 200 characters. It is the folder Saffron will start in, never one read from the output. One that can't be shown exactly as it is, holds a quote or a backtick, or is too long is called "another folder". Nothing is said when the folder didn't change, or in a workflow's `run` step.
+- **AC-4** When a command of an agent ends in another folder than it began in, its result says: "The next command you ask for in this turn starts in `web/`, not in the top folder." Back at the top, it says that. The name is relative, one line, without hidden characters, at most 200 characters. It is the folder Saffron will start in, never one read from the output. One that can't be shown exactly as it is, holds a quote or a backtick, or is too long is called "another folder". Nothing is said when the folder didn't change, or in a workflow's `run` step.
 - **AC-5** A refused `cd` out of the working folder to `/tmp/…` says that full paths under `/tmp` work without `cd`.
+
+**As built (2026-12-30).**
+
+- **What it costs.** The preamble of a thread with the assistant and the default sites went from 315 to 405 words; an agent with no file tool that writes gets 58 of those 90. The `run` tool's text went from 286 to 304 words, or to 283 without such a tool. An agent with no command tool is told none of it.
+- **One command elsewhere (AC-1).** Agents are told to give it the path, or to `cd` first in a command of its own, never brackets: those match no allowance, and the git guard refuses git in them. A test holds each command the preamble shows to what an allowance reads or the guard calls plain.
+- **"The top folder"** is said in every thread, as a Scratchpad thread has no project.
+- **A project's command (AC-1).** Brackets, or a `cd` in the same line, match no allowance. So where commands are listed under folders, the words are now: first `cd` to its folder in a command of its own, then run its line exactly as written.
+- **Who has the file tools (AC-3).** The bridge is told with the run's list of tools (`changes_files`), left out when false.
+- **The folder (AC-4).** `NextFolder` works it out as the runner does, from the folder on disk, links followed. Of two commands asked for together, each says what holds as it ends, also when the other moved the folder. A folder in the project that is gone when its command ends counts as the top at once; one outside is still told by the next command, as in feature 0022. A folder line with a NUL, which only a forged one has, is ignored, so the command keeps its result.
+- **`/tmp` (AC-5).** Only for a `cd` or `pushd` whose written-out target is `/tmp` or in it. It doesn't say that files stay there. The user's row is unchanged.
+- **Issue #114.** Done, see feature [0005](0005-slice-2d-snapshots-and-diff.md), section 5.
 
 ## 2. Git in a list (piece 2)
 

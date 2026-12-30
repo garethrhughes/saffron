@@ -613,6 +613,14 @@ changes made outside this thread" is said on Whole thread for a before-turn mark
 marker after a failed attempt may hold the thread's own unrecorded turn. The gap note is said on This round only, from
 the round's end row; the skip counts are those of the newer snapshot of the pair.
 
+**In a workflow (issue #114, 2026-12-30).** One turn runs several steps, and between two of them only a before-turn
+marker is taken, which holds what the step before it changed. So each row says whether a step of the thread's own ran
+since the row before (`own_work`, `0023_snapshot_own_work.sql`), and of a workflow the sentence is said only for a marker
+where none did: an edit by hand while the thread waited for the user, or after it stopped or failed. No snapshot more is
+taken, and rounds, `SnapshotPairs` and `gap` are as they were. An edit by hand while a step runs, or in the moment
+between two steps, can't be told from the step's own and is not said, nor is any of a workflow from before the script. A
+thread with one agent is as it was. Held by `OutsideChangesTests`.
+
 ## 6. When snapshots are taken
 
 ### 6.1 The moments

@@ -14,8 +14,11 @@ namespace Saffron.UI.Tests;
 /// pointer press for <see cref="CardPointerGuard.Length"/>, so a click aimed at the row that was there does not answer
 /// it. A key press waits as long (feature 0044): it can have been typed ahead. Time is the test's clock.
 /// </summary>
-public sealed class CardPointerGuardTests
+[Collection(nameof(KeyboardStopTests))]
+public sealed class CardPointerGuardTests : IDisposable
 {
+    public void Dispose() => KeyboardState.Reset();
+
     private static readonly TimeSpan JustUnder = CardPointerGuard.Length - TimeSpan.FromMilliseconds(1);
 
     private readonly ManualTimeProvider _time = new();

@@ -134,6 +134,8 @@ internal sealed partial class ThreadEngine
         KeepResult(entry, turn, request.CallId, result);
         result = await WithToolNoteAsync(policy!, request.Command!, running.Folder, result, either.Token).ConfigureAwait(false);
         string told = ranWithout ? CommandRunner.RanWithoutNetworkNote + "\n" + result.ForModel : result.ForModel;
+        string? ended = NextFolder.Kept(policy.WorkingDirectory, result.Directory);
+        string? before;
         lock (entry.Gate)
         {
             if (!ReferenceEquals(entry.Turn, turn))
@@ -144,13 +146,19 @@ internal sealed partial class ThreadEngine
 
             // Feature 0022, AC-11: the folder it ended in is kept as it is; the runner starts the next command in the working
             // folder, and says so, when it is outside it (a forged line included, infosec F-6).
-            entry.CommandDirectory = result.Directory;
+            before = entry.CommandDirectory;
+            entry.CommandDirectory = ended;
             entry.CommandResults[request.CallId] = result;
         }
 
         if (result.StatusUnknown)
         {
             SayInRow(entry, request.CallId, EndUnknown);
+        }
+
+        if (NextFolder.Note(policy.WorkingDirectory, start, before, ended) is string next)
+        {
+            told = next + "\n" + told;
         }
 
         return new CommandReply(told, result.IsError, Allowed: true);

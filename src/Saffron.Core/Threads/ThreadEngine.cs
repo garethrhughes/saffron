@@ -1700,6 +1700,7 @@ internal sealed partial class ThreadEngine(
                 WorkflowBlock? own;
                 lock (entry.Gate)
                 {
+                    entry.WorkedSinceSnapshot = true;
                     own = entry.Workflow is { Current: WorkflowBlock current, Running: null } ? current : null;
                     if (before is SnapshotResult.Written or SnapshotResult.NotNeeded && entry.Workflow is ThreadWorkflow workflow && entry.Snapshots.Count > 0)
                     {
