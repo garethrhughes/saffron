@@ -40,7 +40,7 @@ public sealed class SandboxStartsTests : IDisposable
     };
 
     private SandboxPolicy Policy(params string[] registries) =>
-        new(Work, [], [], new Dictionary<string, string>(StringComparer.Ordinal) { ["PATH"] = CommandPolicy.SearchPath }) { Registries = registries };
+        new(Work, [], [], new Dictionary<string, string>()) { Registries = registries };
 
     private Task<CommandResult> RunAsync(string command) => Runner().RunAsync(Policy(), command, Work, TimeSpan.FromSeconds(30), live: null, Token);
 

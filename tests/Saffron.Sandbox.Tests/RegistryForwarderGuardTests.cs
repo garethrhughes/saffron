@@ -20,7 +20,7 @@ public sealed class RegistryForwarderGuardTests : IDisposable
 {
     /// <summary>The proxy variables, whether the run's socket is there, and whether anything listens on the forwarder's port.</summary>
     private static readonly string Probe =
-        "echo \"P=${HTTPS_PROXY-none}|${npm_config_proxy-none}|${no_proxy-none}\"; test -e " + RegistrySandbox.SocketInSandbox + " && echo SOCKET; " +
+        "echo \"P=${HTTPS_PROXY-none}|${npm_config_proxy-none}|${no_proxy-none}\"; test -e " + RegistryForward.SocketInSandbox + " && echo SOCKET; " +
         "bash -c 'exec 3<>/dev/tcp/127.0.0.1/" + RegistrySandbox.Port + "' 2>/dev/null && echo LISTENING; true";
 
     private const string NothingAdded = "P=none|none|none\n";

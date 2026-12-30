@@ -179,6 +179,8 @@ public sealed class SelfTestSocketProbeTests : IDisposable
             }
         }
 
+        public CommandPlatform Platform => inner.Platform;
+
         public string? Unavailable() => inner.Unavailable();
 
         public bool NetworkRunsScopeAbstractSockets => inner.NetworkRunsScopeAbstractSockets;

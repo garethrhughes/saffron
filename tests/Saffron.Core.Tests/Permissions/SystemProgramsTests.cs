@@ -1,3 +1,4 @@
+using Saffron.Core.Commands;
 using Saffron.Core.Permissions;
 using Shouldly;
 using Xunit;
@@ -13,7 +14,9 @@ public sealed class SystemProgramsTests
 {
     private const string Toolchain = "/home/u/.dotnet";
 
-    private static SystemPrograms With(params string[] present) => new(() => [Toolchain], path => present.Contains(path));
+    private static readonly CommandPlatform Linux = new(["/usr/local/bin"], ["/usr/bin", "/bin"], [], "/bin/true");
+
+    private static SystemPrograms With(params string[] present) => new(() => [Toolchain], Linux, path => present.Contains(path));
 
     [Fact]
     public void A_program_in_usr_bin_is_a_system_program()
@@ -47,5 +50,26 @@ public sealed class SystemProgramsTests
     public void A_name_with_a_path_is_not()
     {
         With("/usr/bin/grep").Resolves("../grep").ShouldBeFalse();
+    }
+
+    // --- feature 0054, AC-4: the folders are the sandbox's own
+
+    [Theory]
+    [InlineData(true, "/sys/a/grep")]
+    [InlineData(true, "/sys/b/grep")]
+    [InlineData(false, "/own/grep", "/sys/a/grep")]
+    [InlineData(false, "/usr/bin/grep")]
+    public void The_folders_are_those_the_sandboxs_search_path_is_made_of(bool found, params string[] present)
+    {
+        CommandPlatform platform = new(["/own"], ["/sys/a", "/sys/b"], [], "/sys/a/true");
+
+        platform.SearchPath.ShouldBe("/own:/sys/a:/sys/b");
+        new SystemPrograms(() => [], platform, path => present.Contains(path)).Resolves("grep").ShouldBe(found);
+    }
+
+    [Fact]
+    public void With_no_sandbox_no_program_is_the_systems()
+    {
+        new SystemPrograms(() => [], platform: null, _ => true).Resolves("grep").ShouldBeFalse();
     }
 }

@@ -128,10 +128,10 @@ public sealed class CommandTests : IAsyncDisposable
             await view.WaitForStateAsync(ThreadState.Done);
         }
 
-        _fixture.CommandSandbox.Started[^2].Files.ShouldBe([new SandboxFile(CommandPolicy.RuntimeStubsExcludeFile, "/.env\n/.npmrc\n")]);
+        _fixture.CommandSandbox.Started[^2].GitExcludes.ShouldBe("/.env\n/.npmrc\n");
 
         // The first command wrote to .npmrc: from then on it is the project's, and only .env is ignored.
-        _fixture.CommandSandbox.Started[^1].Files.ShouldBe([new SandboxFile(CommandPolicy.RuntimeStubsExcludeFile, "/.env\n")]);
+        _fixture.CommandSandbox.Started[^1].GitExcludes.ShouldBe("/.env\n");
     }
 
     [Fact]

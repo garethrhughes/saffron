@@ -17,9 +17,6 @@ public static class CommandPolicy
     /// <summary>The folder in the data folder a turn with no repository of its own has its git pinned to; never made (contract 8).</summary>
     public const string NoRepositoryFolder = "no-git-repository";
 
-    /// <summary>A fixed search path: the user's own PATH names folders in the home folder, which the command cannot see.</summary>
-    public const string SearchPath = "/usr/local/bin:/usr/bin:/bin";
-
     /// <summary>
     /// ADR 0028 and feature 0004, section 5.5: the repository's own config cannot make the agent's git run a program, ask for
     /// a credential or reach a remote. Command scope overrides every file.
@@ -86,11 +83,9 @@ public static class CommandPolicy
         string git = repository ? gitDirectory! : Path.Combine(dataDirectory, NoRepositoryFolder);
         Dictionary<string, string> environment = new(StringComparer.Ordinal)
         {
-            ["PATH"] = SearchPath,
             ["HOME"] = homeDirectory,
             ["LANG"] = "C.UTF-8",
             ["TERM"] = "dumb",
-            ["TMPDIR"] = "/tmp",
 
             // ADR 0067, point 3: no build server or reused node outlives the command (the sandbox kills what it leaves), no
             // banner or telemetry, and a name that says the process is in Saffron's sandbox and promises nothing else.
@@ -148,12 +143,6 @@ public static class CommandPolicy
         return string.Equals(held, root, StringComparison.Ordinal)
             || held.StartsWith(root.EndsWith('/') ? root : root + "/", StringComparison.Ordinal);
     }
-
-    /// <summary>
-    /// Where a command's git finds the runtime's stubs to ignore (issue #2): a file in the sandbox's own <c>/run</c>, named by
-    /// <c>core.excludesFile</c> in command scope. Only there while the turn has stubs.
-    /// </summary>
-    public const string RuntimeStubsExcludeFile = "/run/saffron-git-excludes";
 
     private const string ConfigFile = "config";
 
@@ -320,9 +309,9 @@ public static class CommandPolicy
     /// <summary>
     /// Issue #2: the runtime's stubs, made empty in the working folder as it started this turn, kept out of the agent's
     /// <c>git status</c>. Of <paramref name="stubs"/> (each absent before the turn), only one that is now an empty regular
-    /// file, not a link nor reached through one, inside the work tree, is named, anchored at the work tree's root, in a file
-    /// at <see cref="RuntimeStubsExcludeFile"/> that <c>core.excludesFile</c> names in command scope. A stub with content is
-    /// the project's and is never named. With none to name the policy is returned as it is.
+    /// file, not a link nor reached through one, inside the work tree, is named, anchored at the work tree's root, in
+    /// <see cref="SandboxPolicy.GitExcludes"/>. A stub with content is the project's and is never named. With none to name the
+    /// policy is returned as it is.
     /// </summary>
     public static SandboxPolicy IgnoringRuntimeStubs(SandboxPolicy policy, IReadOnlyList<string> stubs)
     {
@@ -343,18 +332,33 @@ public static class CommandPolicy
             }
         }
 
-        if (patterns.Length == 0)
+        return patterns.Length == 0 ? policy : policy with { GitExcludes = patterns.ToString() };
+    }
+
+    /// <summary>
+    /// Feature 0054, D-2: <paramref name="policy"/> with what its sandbox alone knows, which a sandbox adds as it starts a run: the platform's search
+    /// path (whatever the policy has: <see cref="Permissions.SystemPrograms"/> trusts programs by those folders), the run's temporary folder, and, when it has <see cref="SandboxPolicy.GitExcludes"/>, the file
+    /// <c>core.excludesFile</c> names in command scope. The sandbox makes that file.
+    /// </summary>
+    public static SandboxPolicy ForRun(SandboxPolicy policy, CommandPlatform platform, string temporaryFolder, string excludesFile)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(platform);
+        ArgumentException.ThrowIfNullOrEmpty(temporaryFolder);
+        ArgumentException.ThrowIfNullOrEmpty(excludesFile);
+        Dictionary<string, string> environment = new(policy.Environment, StringComparer.Ordinal);
+        environment["PATH"] = platform.SearchPath;
+        environment["TMPDIR"] = temporaryFolder;
+        if (policy.GitExcludes is not null)
         {
-            return policy;
+            int count = int.Parse(environment["GIT_CONFIG_COUNT"], CultureInfo.InvariantCulture);
+            string number = count.ToString(CultureInfo.InvariantCulture);
+            environment["GIT_CONFIG_KEY_" + number] = "core.excludesFile";
+            environment["GIT_CONFIG_VALUE_" + number] = excludesFile;
+            environment["GIT_CONFIG_COUNT"] = (count + 1).ToString(CultureInfo.InvariantCulture);
         }
 
-        Dictionary<string, string> environment = new(policy.Environment, StringComparer.Ordinal);
-        int count = int.Parse(environment["GIT_CONFIG_COUNT"], CultureInfo.InvariantCulture);
-        string number = count.ToString(CultureInfo.InvariantCulture);
-        environment["GIT_CONFIG_KEY_" + number] = "core.excludesFile";
-        environment["GIT_CONFIG_VALUE_" + number] = RuntimeStubsExcludeFile;
-        environment["GIT_CONFIG_COUNT"] = (count + 1).ToString(CultureInfo.InvariantCulture);
-        return policy with { Environment = environment, Files = [.. policy.Files, new SandboxFile(RuntimeStubsExcludeFile, patterns.ToString())] };
+        return policy with { Environment = environment };
     }
 
     /// <summary>Now an empty regular file, reached by its own path: no link at it or on the way to it.</summary>

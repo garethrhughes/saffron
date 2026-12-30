@@ -86,5 +86,5 @@ public sealed class WorkTreeLeaseTests : IDisposable
     }
 
     private static SandboxPolicy Policy(string work, string tree) =>
-        new(work, [], [], new Dictionary<string, string> { ["PATH"] = "/usr/bin:/bin" }) { ReadOnlyAround = [tree] };
+        new(work, [], [], new Dictionary<string, string>()) { ReadOnlyAround = [tree] };
 }

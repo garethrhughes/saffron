@@ -13,6 +13,11 @@ public sealed class FakeCommandSandbox : ICommandSandbox
     private readonly Lock _gate = new();
     private readonly List<SandboxPolicy> _started = [];
 
+    /// <summary>The real sandbox's values for the platform the tests run on (feature 0054).</summary>
+    public static CommandPlatform HostPlatform { get; } = OperatingSystem.IsMacOS() ? Saffron.Sandbox.CommandPlatforms.Mac : Saffron.Sandbox.CommandPlatforms.Linux;
+
+    public CommandPlatform Platform { get; set; } = HostPlatform;
+
     /// <summary>What a network run is told of abstract sockets (ADR 0068, point 10): scoped, unless a test says the kernel cannot.</summary>
     public bool NetworkRunsScopeAbstractSockets { get; set; } = true;
 
@@ -62,7 +67,7 @@ public sealed class FakeCommandSandbox : ICommandSandbox
     public Func<Stream, Stream>? Control { get; set; }
 
     /// <summary>
-    /// When set, one of <c>env</c>'s signal options each program is started with (issue #58). A signal ignored when bash starts
+    /// When set, one of GNU <c>env</c>'s signal options with its signals, <c>--default-signal=HUP,INT</c>, each program is started with (issue #58; <see cref="WithSignals"/>). A signal ignored when bash starts
     /// can be neither trapped nor its death, and a program inherits what its parent ignores: a test run under <c>nohup</c>
     /// ignores HUP. A test whose command signals itself says here what the command inherits.
     /// </summary>
@@ -176,8 +181,7 @@ public sealed class FakeCommandSandbox : ICommandSandbox
 
         if (!selfTest && SignalOption is string signals)
         {
-            arguments = [signals, program, .. arguments];
-            program = "/usr/bin/env";
+            (program, arguments) = WithSignals(signals, program, arguments);
         }
 
         ProcessStartInfo info = new(program)
@@ -194,7 +198,7 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         }
 
         info.Environment.Clear();
-        foreach ((string name, string value) in policy.Environment)
+        foreach ((string name, string value) in CommandPolicy.ForRun(policy, Platform, "/tmp", "/run/saffron-git-excludes").Environment)
         {
             info.Environment[name] = value;
         }
@@ -210,6 +214,27 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         }
 
         return running;
+    }
+
+    /// <summary>What starts <paramref name="program"/> with <paramref name="option"/>, one of GNU <c>env</c>'s: a Mac's has none, so its <c>perl</c> does the same there.</summary>
+    public static (string Program, IReadOnlyList<string> Arguments) WithSignals(string option, string program, IReadOnlyList<string> arguments)
+    {
+        ArgumentNullException.ThrowIfNull(option);
+        ArgumentNullException.ThrowIfNull(arguments);
+        if (!OperatingSystem.IsMacOS())
+        {
+            return ("/usr/bin/env", [option, program, .. arguments]);
+        }
+
+        string[] parts = option.Split('=');
+        string handler = parts[0] switch
+        {
+            "--default-signal" => "DEFAULT",
+            "--ignore-signal" => "IGNORE",
+            _ => throw new ArgumentException("Not a signal option.", nameof(option)),
+        };
+        const string script = "my ($to, $names) = splice(@ARGV, 0, 2); $SIG{$_} = $to for split(/,/, $names); exec { $ARGV[0] } @ARGV; exit 127";
+        return ("/usr/bin/perl", ["-e", script, "--", handler, parts[1], program, .. arguments]);
     }
 
     public string? ReasonFor(string controlText)

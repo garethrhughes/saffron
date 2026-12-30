@@ -475,12 +475,36 @@ public sealed class ThreadAllowanceTests : IAsyncDisposable
     [Fact]
     public async Task A_reading_program_the_system_folders_do_not_hold_is_offered_no_allowance()
     {
-        _fixture.Programs = new SystemPrograms(() => [], path => path is "/usr/bin/head");
+        _fixture.Programs = new SystemPrograms(() => [], FakeCommandSandbox.HostPlatform, path => path is "/usr/bin/head");
 
         (_, ThreadView view) = await WaitingAsync(Run("c1", "cat notes.txt | head"));
         await using (view)
         {
             view.Approval!.Allowance.ShouldBeNull();
+        }
+    }
+
+    // Feature 0054, AC-4: the engine's own lookup has the sandbox's folders and the user's toolchain folders, which go ahead of them.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_reading_program_is_offered_an_allowance_unless_a_listed_toolchain_folder_has_its_own(bool shadowed)
+    {
+        _fixture.Programs = null;
+        _fixture.HomeDirectory = Path.Combine(_fixture.Root, "home");
+        string toolchain = Directory.CreateDirectory(Path.Combine(_fixture.HomeDirectory, ".dotnet")).FullName;
+        if (shadowed)
+        {
+            await File.WriteAllTextAsync(Path.Combine(toolchain, "cat"), string.Empty, Token);
+        }
+
+        // The host's /usr/bin/cat or /bin/cat is all that is looked at: what it has in /usr/local/bin is its own.
+        _fixture.CommandSandbox.Platform = FakeCommandSandbox.HostPlatform with { AheadOfSystem = [] };
+
+        (_, ThreadView view) = await WaitingAsync(Run("c1", "cat notes.txt"));
+        await using (view)
+        {
+            (view.Approval!.Allowance is not null).ShouldBe(!shadowed);
         }
     }
 

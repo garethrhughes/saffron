@@ -164,7 +164,7 @@ public sealed class OwnRepositoriesTests : IAsyncDisposable
     }
 
     private SandboxPolicy Policy(CommandRunner runner) =>
-        new(_fixture.Root, [], [], new Dictionary<string, string> { ["PATH"] = "/usr/bin:/bin" }) { Repositories = runner.NewRepositories() };
+        new(_fixture.Root, [], [], new Dictionary<string, string>()) { Repositories = runner.NewRepositories() };
 
     private List<SandboxPolicy> Commands() =>
         [.. _fixture.CommandSandbox.Started.Where(policy => !policy.WorkingDirectory.EndsWith("sandbox-check", StringComparison.Ordinal))];

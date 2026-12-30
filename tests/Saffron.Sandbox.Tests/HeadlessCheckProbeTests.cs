@@ -36,7 +36,7 @@ public sealed class HeadlessCheckProbeTests : IDisposable
     public async Task The_geometry_check_passes_inside_the_sandbox()
     {
         Assert.SkipUnless(OperatingSystem.IsLinux() && File.Exists(LinuxCommandSandbox.BwrapPath), "bwrap is not installed at " + LinuxCommandSandbox.BwrapPath + ".");
-        string? missing = Tools.FirstOrDefault(tool => !CommandPolicy.SearchPath.Split(':').Any(folder => File.Exists(Path.Combine(folder, tool))));
+        string? missing = Tools.FirstOrDefault(tool => !CommandPlatforms.Linux.SearchPath.Split(':').Any(folder => File.Exists(Path.Combine(folder, tool))));
         Assert.SkipWhen(missing is not null, missing + " is not installed.");
         string app = RepositoryRoot.Combine("src", "Saffron.App.Linux", "bin", "Debug", "net11.0", "Saffron");
         string compare = RepositoryRoot.Combine("tools", "Saffron.Fidelity.Compare", "bin", "Debug", "net11.0", "Saffron.Fidelity.Compare.dll");

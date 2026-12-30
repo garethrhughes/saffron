@@ -21,7 +21,7 @@ public sealed class CommandRunnerNetworkTests : IDisposable
 
     private CommandRunner Runner() => new(_sandbox, _log);
 
-    private SandboxPolicy Probe => new(_folder, [], [], new Dictionary<string, string>(StringComparer.Ordinal) { ["PATH"] = CommandPolicy.SearchPath });
+    private SandboxPolicy Probe => new(_folder, [], [], new Dictionary<string, string>());
 
     [Fact]
     public async Task A_passing_ordinary_self_test_does_not_stand_in_for_a_network_run()

@@ -97,7 +97,7 @@ Each goes through `create-feature`, with its own brief. Parts 3 to 8 need infose
 |---|---|---|
 | **1, the head on main** ([feature 0052](../features/0052-the-mac-head-on-main.md)) | The first Mac build brought onto main; the data folder (#8) | Main builds and opens on a Mac, with its data in `~/Library/Application Support` |
 | **2, the probes and the ADR** ([feature 0053](../features/0053-the-mac-sandbox-probes.md)) | S10 part B corrected and finished; the owner's answers recorded | Each row of B is same, another mechanism or weaker, with a probe for each |
-| **3, a neutral command path** | Linux's search path, `/tmp`, `/run`, GNU `env` options and self-test move out of Core | Linux's sandbox arguments are byte for byte as before; the command wrapper's tests pass on the Mac's bash 3.2 too |
+| **3, a neutral command path** ([feature 0054](../features/0054-a-neutral-command-path.md)) | Linux's search path, `/tmp`, `/run`, GNU `env` options and self-test move out of Core | Linux's sandbox arguments are byte for byte as before; the command wrapper's tests pass on the Mac's bash 3.2 too |
 | **4, the Mac sandbox** | The profile, hidden folders, no internet, the self-test, ending processes | The shared probes pass; a detached process is gone after Stop; a failed self-test refuses commands |
 | **5, git in it** | Git folders, filtered `config` and reflogs, nested repositories, the thread's own repositories | ADR 0081's cases pass on a Mac |
 | **6, toolchains** | Homebrew, Xcode, the user's listed folders, a Mac list of credential folders | .NET, Node and clang projects build; no credential folder is readable |
@@ -110,6 +110,24 @@ project can be opened without it.
 
 **Cautions for the parts**
 
+- **4, trust:** once a sandbox gives the Mac's values, `SystemPrograms` starts to say yes. That turns on the commands a thread may
+  allow (ADR 0072), the approval model's downloads, and builds, which need no lookup. All are written from GNU's options, and a Mac's
+  tools are BSD's. Add a switch that is off, with a test, and review the git guard's use of the same list.
+- **4, what it can't do yet:** refuse a policy that asks for something parts 5 to 7 build (files laid over, read-only folders, stubs,
+  the network, toolchains, registries). Ignoring the files would show the tokens in a repository's `config`.
+- **4, the home folder:** a run's own `HOME` must not replace the policy's, from which the hidden folders are worked out. `/etc/passwd`
+  doesn't list a Mac's users.
+- **4, ending:** the runner waits for both output streams with no limit, so the sweep must come before that wait; the folder stays held
+  when a sweep fails. The self-test must try a host socket: the interface's default is none.
+- **4, the run's folder:** private and random; the programs in it and the exclude file are read-only to commands, and it counts as ahead
+  of the system's folders. `CommandPolicy.ForRun` is called once a run.
+- **4, the shell's environment:** cleared by the sandbox itself, with no `PERL5OPT`, `PERL5LIB`, `BASH_ENV`, `ENV`, `SHELLOPTS`, `DYLD_*`
+  or exported function. The `exit 127` of the signal reset and its test stay.
+- **4, the locale:** check `C.UTF-8` on the oldest macOS Saffron supports. Where it is missing, `perl` writes warnings on the control stream.
+- **4, what agents and the approval model are told** of the sandbox (`/tmp`, hidden services) is Linux's.
+- **4 to 9:** the Mac app registers no sandbox until M-6, M-7, M-9 and the bridge's check of its caller are built.
+- **6:** leave a search-path folder a command can write (Homebrew's, when a project is in or around it) off the path, and still count it
+  as ahead. `ToolchainFolders` still takes `/tmp` for the sandbox's own.
 - **5:** a rule refusing every `.git` by pattern also stops `git init`, which ADR 0081 point 10 allows. List the folders for each run.
 - **6:** never make the shared `xcrun` cache writable. The user's own tools read it. Use the toolchain's real folder.
 - **7:** a network run's rules name IP only, or Unix sockets such as Docker's, the ssh agent's and Saffron's own open too. Probe it.

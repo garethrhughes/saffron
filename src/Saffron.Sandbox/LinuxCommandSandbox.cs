@@ -82,6 +82,14 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// </summary>
     public bool NetworkRunsScopeAbstractSockets => _landlockAbi >= Landlock.ScopeAbi;
 
+    public CommandPlatform Platform => CommandPlatforms.Linux;
+
+    /// <summary>A command's <c>TMPDIR</c>: the sandbox's own, empty and private.</summary>
+    private const string TemporaryFolder = "/tmp";
+
+    /// <summary>Where a command's git finds the runtime's stubs to ignore (issue #2): a file in the sandbox's own <c>/run</c>, there only when the policy names some.</summary>
+    private const string GitExcludesFile = "/run/saffron-git-excludes";
+
     /// <summary>The distribution's bwrap. Never looked up on PATH.</summary>
     public const string BwrapPath = "/usr/bin/bwrap";
 
@@ -407,9 +415,8 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             throw new SandboxStartException(SandboxReasons.StartFailed);
         }
 
-        // Feature 0024, AC-5: a network run's resolver file, laid in the sandbox's own /run with the policy's files.
-        policy = ResolvConf.WithResolver(policy);
-        (SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, int outsideHidden) = Planned(policy);
+        PlannedRun plan = PlanOf(policy);
+        (SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, int outsideHidden) = plan;
         IReadOnlyList<string> shared = SharedFolders(_sources);
         string work = resolved.WorkingDirectory;
 
@@ -466,7 +473,6 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             TargetsLaidOverOutside(logger, outsideHidden);
         }
 
-        resolved = WithToolchains(resolved, toolchains);
         using SafeFileHandle filter = SeccompProgram.Handle();
         using SafeFileHandle nothing = File.OpenHandle("/dev/null", FileMode.Open, FileAccess.Read);
         List<SafeFileHandle> files = [];
@@ -485,24 +491,15 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
                 masks.Add(SeccompProgram.Sealed("saffron-mask", []));
             }
 
-            ToolchainMounts mounts = Mounts(resolved, toolchains, maskedFolders, maskedFiles, sockets, shared);
-            mounts = mounts with
-            {
-                Pinned = [.. mounts.Pinned.Concat(held.Above).Distinct(StringComparer.Ordinal).OrderBy(path => path.Count(character => character == '/')).ThenBy(path => path, StringComparer.Ordinal)],
-                GitFolders = held.Folders,
-                MaskedFolders = [.. mounts.MaskedFolders, .. emptied],
-                Held = BindsDescriptors ? held.Descriptors : new Dictionary<string, int>(),
-                MaskedFiles = [.. maskedFiles.Select((path, index) => new MaskedFile(path, (int)masks[index].DangerousGetHandle()))],
-                CoveredSockets = [.. sockets.Select((path, index) => new MaskedFile(path, (int)masks[maskedFiles.Count + index].DangerousGetHandle()))],
+            HostFindings found = new(sockets, held.Above, held.Folders, emptied, BindsDescriptors ? held.Descriptors : new Dictionary<string, int>());
+            RunDescriptors descriptors = new((int)filter.DangerousGetHandle(), [.. files.Select(Number)], [.. masks.Select(Number)]);
+            ComposedRun run = Composed(plan with { Policy = resolved }, shared, found, descriptors, program, arguments);
 
-                // Feature 0025, AC-6: the run's own socket, bound after everything the cover was worked out from.
-                Registry = resolved.RegistrySocket is string socket ? new RegistryMount(socket, _forwarder!) : null,
-            };
             // ADR 0068, point 10: a network run's bwrap is started through the app's scoped mode where the kernel can scope
             // abstract sockets; elsewhere as any run, and the card has said they are reachable.
             ScopeWrapper? scoped = resolved.Network && NetworkRunsScopeAbstractSockets ? _wrapper : null;
             own?.Begin(() => PlacesIn(work, readOnly, unseen, covered));
-            return Started(resolved, mounts, filter, nothing, files, [.. masks, .. BindsDescriptors ? held.Handles : []], program, arguments, scoped, emptied);
+            return Started(run, filter, nothing, files, [.. masks, .. BindsDescriptors ? held.Handles : []], scoped, emptied);
         }
         finally
         {
@@ -511,6 +508,44 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
                 file.Dispose();
             }
         }
+    }
+
+    private static int Number(SafeFileHandle handle) => (int)handle.DangerousGetHandle();
+
+    /// <summary>What <see cref="Start"/> does before it looks at the host's sockets and git folders, which the golden test goes through too (feature 0054): the policy as this run has it, resolved and planned.</summary>
+    internal PlannedRun PlanOf(SandboxPolicy policy) => Planned(Resolver(Filled(policy)));
+
+    /// <summary>Feature 0054, D-2: the policy with this sandbox's own values; the stubs' exclude file goes after the policy's own files.</summary>
+    private SandboxPolicy Filled(SandboxPolicy policy)
+    {
+        SandboxPolicy filled = CommandPolicy.ForRun(policy, Platform, TemporaryFolder, GitExcludesFile);
+        return policy.GitExcludes is string patterns ? filled with { Files = [.. policy.Files, new SandboxFile(GitExcludesFile, patterns)] } : filled;
+    }
+
+    /// <summary>Feature 0024, AC-5: a network run's resolver file, laid in the sandbox's own /run with the policy's files. A test gives its own.</summary>
+    internal Func<SandboxPolicy, SandboxPolicy> Resolver { get; init; } = static policy => ResolvConf.WithResolver(policy);
+
+    /// <summary>The account's home folder, hidden as well as the policy's; a test gives its own.</summary>
+    internal string? AccountHomeDirectory { get; init; } = AccountHomeFolder.Value;
+
+    /// <summary>What <see cref="Start"/> does after it has looked at the host's sockets and git folders, which the golden test goes through too (feature 0054): everything bwrap is told of a run.</summary>
+    internal ComposedRun Composed(PlannedRun plan, IReadOnlyList<string> shared, HostFindings found, RunDescriptors descriptors, string program, IReadOnlyList<string> arguments)
+    {
+        SandboxPolicy policy = WithToolchains(plan.Policy, plan.Toolchains);
+        ToolchainMounts mounts = Mounts(policy, plan.Toolchains, plan.MaskedFolders, plan.MaskedFiles, found.Sockets, shared);
+        mounts = mounts with
+        {
+            Pinned = [.. mounts.Pinned.Concat(found.Above).Distinct(StringComparer.Ordinal).OrderBy(path => path.Count(character => character == '/')).ThenBy(path => path, StringComparer.Ordinal)],
+            GitFolders = found.GitFolders,
+            MaskedFolders = [.. mounts.MaskedFolders, .. found.Emptied],
+            Held = found.Held,
+            MaskedFiles = [.. plan.MaskedFiles.Select((path, index) => new MaskedFile(path, descriptors.Masks[index]))],
+            CoveredSockets = [.. found.Sockets.Select((path, index) => new MaskedFile(path, descriptors.Masks[plan.MaskedFiles.Count + index]))],
+
+            // Feature 0025, AC-6: the run's own socket, bound after everything the cover was worked out from.
+            Registry = policy.RegistrySocket is string socket ? new RegistryMount(socket, _forwarder!) : null,
+        };
+        return new ComposedRun(policy, mounts, BwrapArguments.For(policy, descriptors.Filter, descriptors.Files, mounts, program, arguments));
     }
 
     public ThreadRepositories NewRepositories() => new OwnRepositories(logger, GitLimits.MostOwnEntries, TimeProvider.System);
@@ -534,16 +569,16 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// mounts are built), and every mask: the toolchain folders' own, and the deny list and the masks over every other folder
     /// shown (the working folder, the rest of the work tree, the read-only folders).
     /// </summary>
-    private (SandboxPolicy Resolved, ToolchainPlan Toolchains, List<string> MaskedFolders, List<string> MaskedFiles, int OutsideHidden) Planned(SandboxPolicy policy)
+    private PlannedRun Planned(SandboxPolicy policy)
     {
-        SandboxPolicy resolved = Resolve(policy, AccountHomeFolder.Value);
-        if (ToolchainFolders.LinkedInWorkingFolder(resolved, AccountHomeFolder.Value) is not null)
+        SandboxPolicy resolved = Resolve(policy, AccountHomeDirectory);
+        if (ToolchainFolders.LinkedInWorkingFolder(resolved, AccountHomeDirectory) is not null)
         {
             // A denied or masked path through a link the command could change: fail closed, as for a read-only entry.
             throw new SandboxStartException(SandboxReasons.ProtectedPathUnsafe);
         }
 
-        ToolchainPlan toolchains = ToolchainFolders.Plan(policy.Toolchains, AccountHomeFolder.Value);
+        ToolchainPlan toolchains = ToolchainFolders.Plan(policy.Toolchains, AccountHomeDirectory);
         if (policy.RegistrySocket is not null && _forwarder is not null)
         {
             // Feature 0025, AC-6: what the forwarder loads, read-only at its own path, shown as a toolchain folder is (and so
@@ -551,7 +586,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             toolchains = toolchains with { Binds = [.. toolchains.Binds, .. _forwarder.Shown.Select(path => new ToolchainBind(path, path))] };
         }
 
-        ShownOverlays overlays = ToolchainFolders.Overlays(resolved, AccountHomeFolder.Value);
+        ShownOverlays overlays = ToolchainFolders.Overlays(resolved, AccountHomeDirectory);
         List<string> maskedFolders = [.. toolchains.MaskedFolders.Concat(overlays.Folders).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         List<string> maskedFiles = [.. toolchains.MaskedFiles.Concat(overlays.Files).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
@@ -563,7 +598,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         {
             Files = [.. resolved.Files.Where(file => file.Path.StartsWith(OwnRun, StringComparison.Ordinal) || HostSockets.SeenAt(shown, file.Path).Contains(file.Path, StringComparer.Ordinal))],
         };
-        return (resolved, toolchains, maskedFolders, maskedFiles, overlays.OutsideHidden);
+        return new PlannedRun(resolved, toolchains, maskedFolders, maskedFiles, overlays.OutsideHidden);
     }
 
     public IReadOnlyList<string> SelfTestMasked(SandboxPolicy policy)
@@ -571,7 +606,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         ArgumentNullException.ThrowIfNull(policy);
         try
         {
-            (SandboxPolicy resolved, ToolchainPlan toolchains, List<string> folders, List<string> files, _) = Planned(policy);
+            (SandboxPolicy resolved, ToolchainPlan toolchains, List<string> folders, List<string> files, _) = Planned(Filled(policy));
 
             // ADR 0067, point 2: each host socket the probe could see is laid over too, and must not be a socket inside.
             IReadOnlyList<string> sockets = SocketsSeen(resolved, toolchains, folders, files, SharedFolders(_sources), git: null, new SocketCounts(), CancellationToken.None);
@@ -795,7 +830,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
         if (toolchains.SearchPath.Count > 0)
         {
-            string fixedPath = environment.TryGetValue("PATH", out string? path) ? path : CommandPolicy.SearchPath;
+            string fixedPath = environment.TryGetValue("PATH", out string? path) ? path : CommandPlatforms.Linux.SearchPath;
             environment["PATH"] = string.Join(':', toolchains.SearchPath.Distinct(StringComparer.Ordinal).Append(fixedPath));
         }
 
@@ -803,8 +838,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     }
 
     private BwrapProcess Started(
-        SandboxPolicy resolved, ToolchainMounts toolchains, SafeFileHandle filter, SafeFileHandle nothing, List<SafeFileHandle> files, List<SafeFileHandle> masks, string program,
-        IReadOnlyList<string> arguments, ScopeWrapper? scoped, IReadOnlyList<string> emptied)
+        ComposedRun run, SafeFileHandle filter, SafeFileHandle nothing, List<SafeFileHandle> files, List<SafeFileHandle> masks, ScopeWrapper? scoped, IReadOnlyList<string> emptied)
     {
         SandboxInit init;
         try
@@ -827,7 +861,6 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             KillOnParentExit = true,
             InheritedHandles = [filter, .. files, .. masks, .. init.Inherited],
         };
-        List<int> fileFds = [.. files.Select(file => (int)file.DangerousGetHandle())];
         if (scoped is not null)
         {
             // The wrapper's own arguments, then bwrap's path: ScopedExec execs it with what follows, the descriptors kept.
@@ -837,7 +870,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             }
         }
 
-        foreach (string argument in init.Arguments.Concat(BwrapArguments.For(resolved, (int)filter.DangerousGetHandle(), fileFds, toolchains, program, arguments)))
+        foreach (string argument in init.Arguments.Concat(run.Arguments))
         {
             info.ArgumentList.Add(argument);
         }
@@ -863,9 +896,9 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         }
 
         init.Started(process.Id);
-        return new BwrapProcess(this, process, init, PlacesThatMayGo(toolchains, resolved.Files, emptied), toolchains.Held)
+        return new BwrapProcess(this, process, init, PlacesThatMayGo(run.Mounts, run.Policy.Files, emptied), run.Mounts.Held)
         {
-            HidesReflogs = emptied.Count > 0 || resolved.Files.Any(file => file.Bytes is { IsEmpty: true }),
+            HidesReflogs = emptied.Count > 0 || run.Policy.Files.Any(file => file.Bytes is { IsEmpty: true }),
         };
     }
 
@@ -940,7 +973,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         SandboxPolicy resolved;
         try
         {
-            resolved = Resolve(policy, AccountHomeFolder.Value);
+            resolved = Resolve(policy, AccountHomeDirectory);
         }
         catch (SandboxStartException)
         {
@@ -952,7 +985,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             return RegistryRefusals.ForwarderWritable;
         }
 
-        List<string> homes = ToolchainFolders.HomesOf(policy, AccountHomeFolder.Value);
+        List<string> homes = ToolchainFolders.HomesOf(policy, AccountHomeDirectory);
         List<string> never = [.. ToolchainFolders.AllForms(ToolchainFolders.NeverShown(homes, ToolchainFolders.RuntimeFoldersOf(policy))
             .Concat(ToolchainFolders.MaskedIn(homes))
             .Concat(ToolchainFolders.SaffronData(homes, ToolchainFolders.DataDirectoryOf(policy))))];
@@ -961,19 +994,19 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             : null;
     }
 
-    public ToolchainRefusal? CheckToolchain(string folder, ToolchainRequest around) => ToolchainFolders.Check(folder, around, AccountHomeFolder.Value);
+    public ToolchainRefusal? CheckToolchain(string folder, ToolchainRequest around) => ToolchainFolders.Check(folder, around, AccountHomeDirectory);
 
     public IReadOnlyList<string> NeverShownAround(string homeDirectory, IReadOnlyList<string> runtimeFolders)
     {
         ArgumentException.ThrowIfNullOrEmpty(homeDirectory);
         ArgumentNullException.ThrowIfNull(runtimeFolders);
-        return [.. ToolchainFolders.NeverShown(ToolchainFolders.Homes(homeDirectory, AccountHomeFolder.Value), runtimeFolders)];
+        return [.. ToolchainFolders.NeverShown(ToolchainFolders.Homes(homeDirectory, AccountHomeDirectory), runtimeFolders)];
     }
 
     public IReadOnlyList<string> NotInsideAround(string homeDirectory)
     {
         ArgumentException.ThrowIfNullOrEmpty(homeDirectory);
-        return [.. ToolchainFolders.MaskedIn(ToolchainFolders.Homes(homeDirectory, AccountHomeFolder.Value))];
+        return [.. ToolchainFolders.MaskedIn(ToolchainFolders.Homes(homeDirectory, AccountHomeDirectory))];
     }
 
     /// <summary>The account's home folder from the password file, when there is one: the head denies the runtime's login there too (infosec F-7).</summary>
@@ -1348,3 +1381,16 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         }
     }
 }
+
+/// <summary>A run before the host is looked at: the policy resolved, the toolchain folders planned, and every mask.</summary>
+internal sealed record PlannedRun(SandboxPolicy Policy, ToolchainPlan Toolchains, List<string> MaskedFolders, List<string> MaskedFiles, int OutsideHidden);
+
+/// <summary>What the look at the host adds to a run: the sockets to cover, the git folders held, those above them, and the reflog folders shown empty.</summary>
+internal sealed record HostFindings(
+    IReadOnlyList<string> Sockets, IReadOnlyList<string> Above, IReadOnlyList<string> GitFolders, IReadOnlyList<string> Emptied, IReadOnlyDictionary<string, int> Held);
+
+/// <summary>The descriptors a run's bwrap is given: the filter, one for each of the policy's files, and one for each masked file and then each covered socket.</summary>
+internal sealed record RunDescriptors(int Filter, IReadOnlyList<int> Files, IReadOnlyList<int> Masks);
+
+/// <summary>A run as bwrap is told of it.</summary>
+internal sealed record ComposedRun(SandboxPolicy Policy, ToolchainMounts Mounts, IReadOnlyList<string> Arguments);

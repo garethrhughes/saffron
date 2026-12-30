@@ -709,7 +709,7 @@ public sealed class SandboxProbeTests : IDisposable
         CancellationToken token = TestContext.Current.CancellationToken;
         for (int start = 1; ; start++)
         {
-            await using ISandboxProcess process = _rig.Sandbox.Start(_rig.Policy, CommandRunner.Shell, CommandRunner.Arguments(_rig.Work, _rig.Work, command), token);
+            await using ISandboxProcess process = _rig.Sandbox.Start(_rig.Policy, CommandRunner.Shell, CommandRunner.Arguments(_rig.Sandbox.Platform, _rig.Work, _rig.Work, command), token);
             using StreamReader output = new(process.Output);
             using StreamReader control = new(process.Control);
             Task<string> written = output.ReadToEndAsync(token);

@@ -100,10 +100,10 @@ public sealed class EngineFixture : IAsyncDisposable
 
     /// <summary>
     /// Feature 0031, round 3 (B6): the programs the system's own folders hold, a fixed set so that no engine test depends on
-    /// what the host has installed. A test that needs another sets it before the engine is made.
+    /// what the host has installed. A test that needs another sets it before the engine is made; null: the engine makes its own.
     /// </summary>
-    public Saffron.Core.Permissions.SystemPrograms Programs { get; set; } =
-        new(() => [], path => FixedSystemPrograms.Contains(path, StringComparer.Ordinal));
+    public Saffron.Core.Permissions.SystemPrograms? Programs { get; set; } =
+        new(() => [], FakeCommandSandbox.HostPlatform, path => FixedSystemPrograms.Contains(path, StringComparer.Ordinal));
 
     private static readonly string[] FixedSystemPrograms =
     [

@@ -70,7 +70,7 @@ public sealed class ToolchainProbeTests : IDisposable
 
         result.ExitCode.ShouldBe(0, result.Kept);
         result.Kept.ShouldContain("tool-ran");
-        result.Kept.ShouldContain(In(".tool/bin") + ":" + CommandPolicy.SearchPath);
+        result.Kept.ShouldContain(In(".tool/bin") + ":" + CommandPlatforms.Linux.SearchPath);
     }
 
     [Fact]
