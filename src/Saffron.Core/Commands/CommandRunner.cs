@@ -48,6 +48,9 @@ public sealed record CommandResult(string ForModel, string Kept, bool KeptTrunca
     /// </summary>
     public RegistryTally? Registry { get; init; }
 
+    /// <summary>Feature 0056, AC-20a: how many files it was shown empty (<see cref="SandboxPolicy.SecretFiles"/>). The caller tells the agent; it isn't in <see cref="ForModel"/>.</summary>
+    public int SecretFilesHidden { get; init; }
+
     /// <summary>Feature 0051, AC-26: what Saffron's row and a run step's summary say of a program that seems not to have started; never in <see cref="ForModel"/>.</summary>
     public string? Note { get; init; }
 
@@ -446,7 +449,7 @@ public sealed partial class CommandRunner
             return _checks[key] ??= Task.Run(() =>
             {
                 (SandboxPolicy policy, IReadOnlyList<string> hidden) = probe();
-                return SelfTestAsync(key, policy with { Network = network, Registries = registries ? policy.Registries : [], NamedHosts = registries ? policy.NamedHosts : [] }, hidden);
+                return SelfTestAsync(key, policy with { SecretFiles = null, Network = network, Registries = registries ? policy.Registries : [], NamedHosts = registries ? policy.NamedHosts : [] }, hidden);
             });
         }
     }
@@ -641,6 +644,19 @@ public sealed partial class CommandRunner
             policy = CommandPolicy.WithoutUserGitSettings(policy);
         }
 
+        if (policy.SecretFiles is SecretFiles secrets)
+        {
+            // Feature 0056, AC-20a: with the folder held, and before anything of the run is made. No list, or a sandbox that can't use one, is no run.
+            IReadOnlySet<string>? committed = _sandbox.HidesSecretFiles ? await secrets.CommittedAsync(cancellationToken).ConfigureAwait(false) : null;
+            if (committed is null)
+            {
+                CommandFailedToStart(_logger, SandboxReasons.SecretFilesUnlisted, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                return Refused(SandboxReasons.SecretFilesUnlisted);
+            }
+
+            policy = policy with { CommittedFiles = committed };
+        }
+
         // Feature 0025, AC-2 and AC-5: the run's own proxy, closed with every tunnel when the run ends or is cancelled.
         (policy, RegistryProxy? proxy) = WithRegistry(policy, isSelfTest: false);
         ControlText control;
@@ -749,7 +765,7 @@ public sealed partial class CommandRunner
             CommandHadNetwork(_logger);
         }
 
-        return new CommandResult(text, output.Kept(), output.Truncated, exit, timedOut, directory) { TotalCharacters = output.TotalCharacters, Registry = registry };
+        return new CommandResult(text, output.Kept(), output.Truncated, exit, timedOut, directory) { TotalCharacters = output.TotalCharacters, Registry = registry, SecretFilesHidden = control.SecretFilesHidden };
     }
 
     /// <summary>Whether a command, as written, asks git for a reflog or a stash.</summary>
@@ -921,7 +937,7 @@ public sealed partial class CommandRunner
                 Began();
                 (live ?? (text => collected.Append(text)))(chunk);
             });
-            ControlText controlText = new() { HidesReflogs = process.HidesReflogs };
+            ControlText controlText = new() { HidesReflogs = process.HidesReflogs, SecretFilesHidden = process.SecretFilesHidden };
             Task control = ReadTextAsync(process.Control, chunk =>
             {
                 controlText.Append(chunk);

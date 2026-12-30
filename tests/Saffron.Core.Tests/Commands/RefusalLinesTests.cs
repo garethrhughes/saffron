@@ -22,6 +22,8 @@ public sealed class RefusalLinesTests
     [InlineData(SandboxReasons.ReferencesElsewhere, "A git repository here keeps its branches outside its git folder.", "Saffron can't protect them there. The file tools still work.")]
     [InlineData(
         SandboxReasons.ProtectedPathUnsafe, "A protected folder in this thread's folder is a link, missing or moved.", "See what changed: it must be there, and not be a link.")]
+    [InlineData(SandboxReasons.SecretFilesUnlisted, "Saffron couldn't list the files here that may hold secrets.", "It hides them from a run you didn't allow yourself.")]
+    [InlineData(SandboxReasons.TooManySecretFiles, "Too many files here may hold secrets.", "Saffron hides them from a run you didn't allow yourself.")]
     [InlineData(SandboxReasons.FolderTooLarge, "Saffron couldn't check this thread's folder for sockets: it is too large.", "It holds over 1,000,000 files, or folders nested deeper than 256.")]
     [InlineData(SandboxReasons.ScopeUnavailable, "Saffron couldn't keep a network run from this computer's desktop sockets.", "Run it without the network.")]
     [InlineData(SandboxReasons.ScopeWrapperWritable, "Saffron's own files are in a folder commands can write.", "Run it without the network.")]
@@ -54,7 +56,7 @@ public sealed class RefusalLinesTests
     public void Every_reason_has_a_pair()
     {
         Reasons.ShouldAllBe(reason => RefusalLines.For(reason, null).Second != null);
-        Reasons.Length.ShouldBe(20);
+        Reasons.Length.ShouldBe(22);
     }
 
     /// <summary>DQ-506, infosec: the pairs are the row's only.</summary>

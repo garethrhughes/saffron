@@ -74,6 +74,16 @@ public sealed record SandboxPolicy(
     /// </summary>
     public long? MostSentToNamedSite { get; init; }
 
+    /// <summary>
+    /// Feature 0056, AC-20a: which files the command is shown empty and read-only, wherever they are in a folder it is shown of its work tree; what it writes to one doesn't reach the
+    /// file. Null shows them all. Set by the caller for a run that the approving agent allowed, never for one the user allowed. When they can't be found, nothing starts
+    /// (<see cref="SandboxReasons.SecretFilesUnlisted"/>, <see cref="SandboxReasons.TooManySecretFiles"/>).
+    /// </summary>
+    public SecretFiles? SecretFiles { get; init; }
+
+    /// <summary>What <see cref="SecretFiles"/> found committed, each its path on the host: shown as it is. Set only by the command runner, for each command anew.</summary>
+    public IReadOnlySet<string>? CommittedFiles { get; init; }
+
     /// <summary>Whether the run gets a proxy where it can.</summary>
     internal bool WantsProxy => !Network && (Registries.Count > 0 || NamedHosts.Count > 0);
 
@@ -159,6 +169,9 @@ public interface ICommandSandbox
     /// it never runs unscoped. False only where the kernel cannot scope them: the run goes on, and the card says they are reachable.
     /// </summary>
     bool NetworkRunsScopeAbstractSockets { get; }
+
+    /// <summary>Feature 0056, AC-20a: it can do what <see cref="SandboxPolicy.SecretFiles"/> asks. False: a command whose policy asks for it is refused, never run with the files shown.</summary>
+    bool HidesSecretFiles => false;
 
     /// <summary>A thread's memory of the repositories its commands make (<see cref="SandboxPolicy.Repositories"/>); null from a sandbox that keeps none.</summary>
     ThreadRepositories? NewRepositories() => null;
@@ -253,6 +266,9 @@ public interface ISandboxProcess : IAsyncDisposable
 
     /// <summary>ADR 0081: a repository's reflogs, or one of them, are shown to the program empty, though they are not.</summary>
     bool HidesReflogs => false;
+
+    /// <summary>Feature 0056, AC-20a: how many files the program is shown empty for <see cref="SandboxPolicy.SecretFiles"/>.</summary>
+    int SecretFilesHidden => 0;
 
     /// <summary>Ends the sandbox and everything in it at once. Harmless once it has ended.</summary>
     void Kill();
@@ -374,6 +390,15 @@ public static class SandboxReasons
     /// <summary>ADR 0081: the thread's folder holds more git repositories than one command's sandbox protects. The command is refused.</summary>
     public const string TooManyGitFolders = "too_many_git_folders";
 
+    /// <summary>
+    /// Feature 0056, AC-20a: the files a run that the approving agent allowed may not read couldn't all be found (git didn't list the commit's files whole and in time, or one
+    /// has a name Saffron can't use), so nothing started. The same command runs when the user allows it.
+    /// </summary>
+    public const string SecretFilesUnlisted = "secret_files_unlisted";
+
+    /// <summary>As <see cref="SecretFilesUnlisted"/>: there are more of them than Saffron covers.</summary>
+    public const string TooManySecretFiles = "too_many_secret_files";
+
     /// <summary>ADR 0081, point 11: a repository the command would see keeps its branches and reflogs outside its git folder. The command is refused.</summary>
     public const string ReferencesElsewhere = Git.ReferenceStorage.ElsewhereCode;
 
@@ -412,6 +437,14 @@ public static class SandboxMessages
     /// <summary>PLACEHOLDER wording (ADR 0081). The row and the agent read the same sentence.</summary>
     private const string TooManyGitFoldersText =
         "Saffron didn't run this command: this thread's folder holds more git repositories than Saffron can protect (about 500). The file tools still work.";
+
+    /// <summary>PLACEHOLDER wording (feature 0056, AC-20a). The row and the agent read the same sentence.</summary>
+    private const string SecretFilesUnlistedText =
+        "Saffron didn't run this command: it couldn't list this folder's files that may hold secrets, which a command the approving agent allows isn't shown. The file tools still work.";
+
+    /// <summary>PLACEHOLDER wording (feature 0056, AC-20a). The row and the agent read the same sentence.</summary>
+    private const string TooManySecretFilesText =
+        "Saffron didn't run this command: this folder has more files that may hold secrets than Saffron can keep from a command the approving agent allows. The file tools still work.";
 
     /// <summary>PLACEHOLDER wording (ADR 0081, point 11). The row's alone goes on with <see cref="ReferencesElsewhereAtText"/> and the place, when it is another repository than the thread's.</summary>
     private const string ReferencesElsewhereText =
@@ -595,6 +628,8 @@ public static class SandboxMessages
         SandboxReasons.FolderTooLarge => FolderTooLargeText,
         SandboxReasons.GitFolderUnsafe => GitFolderUnsafeText,
         SandboxReasons.TooManyGitFolders => TooManyGitFoldersText,
+        SandboxReasons.SecretFilesUnlisted => SecretFilesUnlistedText,
+        SandboxReasons.TooManySecretFiles => TooManySecretFilesText,
         SandboxReasons.ReferencesElsewhere => ReferencesElsewhereText,
         SandboxReasons.ScopeUnavailable =>
             "Saffron didn't run this command with the network: it couldn't keep the run from this computer's desktop sockets. Run it without the network; other commands and the file tools still work.",
@@ -623,6 +658,8 @@ public static class SandboxMessages
         SandboxReasons.FolderTooLarge => FolderTooLargeText,
         SandboxReasons.GitFolderUnsafe => GitFolderUnsafeText,
         SandboxReasons.TooManyGitFolders => TooManyGitFoldersText,
+        SandboxReasons.SecretFilesUnlisted => SecretFilesUnlistedText,
+        SandboxReasons.TooManySecretFiles => TooManySecretFilesText,
         SandboxReasons.ReferencesElsewhere => ReferencesElsewhereText,
         SandboxReasons.HostSocketsClosing => HostSocketsClosingText,
         SandboxReasons.SelfTestTimedOut => SelfTestTimedOutText,

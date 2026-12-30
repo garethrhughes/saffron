@@ -429,6 +429,12 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             throw new SandboxStartException(SandboxReasons.StartFailed);
         }
 
+        // Feature 0056, AC-20a: never run with the files shown because nobody listed those that may be.
+        if (policy.SecretFiles is not null && policy.CommittedFiles is null)
+        {
+            throw new SandboxStartException(SandboxReasons.SecretFilesUnlisted);
+        }
+
         PlannedRun plan = PlanOf(policy);
         (SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, int outsideHidden) = plan;
         IReadOnlyList<string> shared = SharedFolders(_sources);
@@ -441,11 +447,13 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         OwnRepositories? own = policy.Repositories as OwnRepositories;
         own?.Looking();
         GitFolderSearch git = new(work, readOnly, unseen, covered, GitLimits, own is null ? null : own.IsOwn);
+        SecretFileSearch? secrets = policy is { SecretFiles: not null, CommittedFiles: { } committed } ? new(committed, [work, .. resolved.ReadOnlyAround]) : null;
         SocketCounts counts = new();
         List<string> sockets;
+        IReadOnlyList<string> secretPlaces;
         try
         {
-            sockets = SocketsSeen(resolved, toolchains, maskedFolders, maskedFiles, shared, git, counts, cancellationToken);
+            (sockets, secretPlaces) = SocketsSeen(resolved, toolchains, maskedFolders, maskedFiles, shared, git, secrets, counts, cancellationToken);
         }
         catch (SandboxStartException problem) when (problem.Reason == SandboxReasons.HostSocketUnsafe)
         {
@@ -463,7 +471,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
         GitFoldersFound(logger, held.Folders.Count, git.Settings.Count, reflogs.Count, emptied.Count);
         GitFoldersHeld?.Invoke();
-        resolved = resolved with { Files = [.. resolved.Files, .. git.Settings, .. reflogs] };
+        resolved = resolved with { Files = [.. resolved.Files, .. git.Settings, .. reflogs, .. secretPlaces.Select(place => new SandboxFile(place, string.Empty))] };
         if (sockets.Count > 0)
         {
             SocketsCovered(logger, sockets.Count);
@@ -520,7 +528,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             }
 
             own?.Begin(() => PlacesIn(work, readOnly, unseen, covered));
-            return Started(run, filter, nothing, files, [.. masks, .. BindsDescriptors ? held.Handles : []], scoped, emptied, kept);
+            return Started(run, filter, nothing, files, [.. masks, .. BindsDescriptors ? held.Handles : []], scoped, emptied, kept, secretPlaces.Count);
         }
         finally
         {
@@ -530,6 +538,8 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             }
         }
     }
+
+    public bool HidesSecretFiles => true;
 
     public ThreadTemporary NewTemporary(string folder) => new KeptTemporary(folder, Temporaries, TemporaryLimits, Time, logger);
 
@@ -660,7 +670,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             (SandboxPolicy resolved, ToolchainPlan toolchains, List<string> folders, List<string> files, _) = Planned(Filled(policy));
 
             // ADR 0067, point 2: each host socket the probe could see is laid over too, and must not be a socket inside.
-            IReadOnlyList<string> sockets = SocketsSeen(resolved, toolchains, folders, files, SharedFolders(_sources), git: null, new SocketCounts(), CancellationToken.None);
+            (IReadOnlyList<string> sockets, _) = SocketsSeen(resolved, toolchains, folders, files, SharedFolders(_sources), git: null, secrets: null, new SocketCounts(), CancellationToken.None);
             return [.. folders.Where(HoldsEntries).Concat(files.Where(HoldsContent)).Concat(sockets)];
         }
         catch (SandboxStartException)
@@ -716,8 +726,9 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// tree (<see cref="SocketWalk"/>, <see cref="WalkRoots"/>). Throws <see cref="SandboxStartException"/>
     /// when any of it cannot be read or placed: the command is refused, never run with a host socket in reach.
     /// <paramref name="git"/> is shown every folder walked (ADR 0081), and has <see cref="KeptOutside"/> walked too.
+    /// <paramref name="secrets"/> likewise (feature 0056, AC-20a); the second list is where a command would see what it finds.
     /// </summary>
-    private List<string> SocketsSeen(SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, IReadOnlyList<string> shared, GitFolderSearch? git, SocketCounts counts, CancellationToken cancellationToken)
+    private (List<string> Sockets, IReadOnlyList<string> SecretFiles) SocketsSeen(SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, IReadOnlyList<string> shared, GitFolderSearch? git, SecretFileSearch? secrets, SocketCounts counts, CancellationToken cancellationToken)
     {
         IReadOnlyList<string> mounts = BwrapArguments.For(
             resolved, 0, [.. resolved.Files.Select(_ => 0)], Mounts(resolved, toolchains, maskedFolders, maskedFiles, [], shared), "/bin/true", []);
@@ -733,7 +744,8 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         int entries;
         try
         {
-            (inShared, entries) = SocketWalk.Walk(roots, mounts: table, git: git, cancellationToken: cancellationToken);
+            // A read-only mount inside can hold no socket a command made, but it can hold a secret: with no table, every mount is entered.
+            (inShared, entries) = SocketWalk.Walk(roots, mounts: secrets is null ? table : null, git: git, secrets: secrets, cancellationToken: cancellationToken);
         }
         catch (SandboxStartException refused) when (refused.Socket is { NameUnusable: true } file)
         {
@@ -756,7 +768,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             throw new SandboxStartException(SandboxReasons.HostSocketUnsafe) { Socket = fault };
         }
 
-        return covers;
+        return (covers, secrets is null ? [] : [.. HostSockets.CoversOf(mounts, secrets.Found).Except(covers, StringComparer.Ordinal)]);
     }
 
     /// <summary>
@@ -890,7 +902,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
     private BwrapProcess Started(
         ComposedRun run, SafeFileHandle filter, SafeFileHandle nothing, List<SafeFileHandle> files, List<SafeFileHandle> masks, ScopeWrapper? scoped, IReadOnlyList<string> emptied,
-        KeptTemporary? kept)
+        KeptTemporary? kept, int secretFiles)
     {
         SandboxInit init;
         try
@@ -951,6 +963,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         return new BwrapProcess(this, process, init, PlacesThatMayGo(run.Mounts, run.Policy.Files, emptied), run.Mounts.Held)
         {
             Kept = run.Mounts.Temporary is string folder && kept is not null ? (kept, [folder, BwrapArguments.Temporary]) : null,
+            SecretFilesHidden = secretFiles,
             HidesReflogs = emptied.Count > 0 || run.Policy.Files.Any(file => file.Bytes is { IsEmpty: true }),
         };
     }
@@ -1387,6 +1400,8 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         }
 
         public bool HidesReflogs { get; init; }
+
+        public int SecretFilesHidden { get; init; }
 
         public Stream Output => process.StandardOutput.BaseStream;
 
