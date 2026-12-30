@@ -41,6 +41,7 @@ export SAFFRON_APP="$REPO/src/Saffron.App.Linux/bin/$CONFIGURATION/net11.0/Saffr
 PARTS="${PARTS:-a b c d runtime twice real release}"
 CANARY="canary7391"
 CHILD_MARK="sleep 86399"
+. "$REPO/scripts/lib/own-session.sh" # left_count: run-headless.sh stops what a run left, and lists it first
 DATA="$OUT/data"
 # The build channel names the data folder and the application id (ADR 0044): a Debug build is saffron-dev, a
 # Release build saffron. CHANNEL is the one SAFFRON_APP was built on.
@@ -58,7 +59,8 @@ has() { case " $PARTS " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; STATUS=1; }
 expect() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: expected $2, got $3"; fi; }
-children() { pgrep -f -c "^$CHILD_MARK\$" || true; }
+# The provider's children that a launch left, before run-headless.sh stopped them.
+children() { left_count "$OUT/$1/left" command "^$CHILD_MARK\$"; }
 
 launch() { # name, scenario, fixture or "", extra environment...
   local name="$1" scenario="$2" fixture="$3"; shift 3
@@ -77,13 +79,11 @@ launch() { # name, scenario, fixture or "", extra environment...
 
 logged() { grep -h -o "\"@mt\":\"$2\"" -r "$1/logs" 2> /dev/null | wc -l; }
 
-BEFORE_CHILDREN="$(children)"
-
 if has a; then
   launch a engine-a engine SAFFRON_DATA_HOME="$DATA"
   [ -f "$APPDATA/saffron.db" ] && ok "a: the database is in the run's own data folder" || bad "a: no database in $APPDATA"
   expect "a: closing the window stopped the engine" 1 "$(logged "$APPDATA" 'The engine stopped')"
-  expect "a: no provider child is left after the quit" "$BEFORE_CHILDREN" "$(children)"
+  expect "a: no provider child is left after the quit" 0 "$(children a)"
   expect "a: a fixture wrote nothing to the folder the real app uses" 0 "$(find "$DATA/$CHANNEL" -type f 2> /dev/null | wc -l)"
   expect "a: the canary is in no log file" 0 "$(grep -r -l "$CANARY" "$APPDATA/logs" 2> /dev/null | wc -l)"
   expect "a: the dummy token is in no file" 0 "$(grep -r -a -l 'sk-test-token-0123' "$DATA" 2> /dev/null | wc -l)"
@@ -93,14 +93,15 @@ fi
 if has b; then
   launch b engine-b engine SAFFRON_DATA_HOME="$DATA"
   expect "b: SIGTERM stopped the engine" 2 "$(logged "$APPDATA" 'The engine stopped')"
-  expect "b: no provider child is left after SIGTERM" "$BEFORE_CHILDREN" "$(children)"
+  expect "b: no provider child is left after SIGTERM" 0 "$(children b)"
 fi
 
 if has c; then
   launch c engine-c engine SAFFRON_DATA_HOME="$DATA"
   # SIGKILL cannot be caught: the scripted provider's child is an orphan here, as the CLI would be. It is
-  # this run's own (run-headless ends everything left in its session); the count is reported, not judged.
-  echo "note c: provider children left by SIGKILL after the session was cleaned up: $(( $(children) - BEFORE_CHILDREN ))"
+  # this run's own (run-headless stops everything a launch left, so the next start finds none to stop); the count is
+  # reported, not judged.
+  echo "note c: provider children left by SIGKILL: $(children c)"
 fi
 
 if has d; then
@@ -162,5 +163,7 @@ fi
 expect "nothing was written to the real Saffron data folder" 0 "$(find "$REAL_SAFFRON" -newer "$OUT/started" 2> /dev/null | wc -l)"
 expect "nothing was written to an installed Saffron's data folder" 0 "$(find "${XDG_DATA_HOME:-$HOME/.local/share}/saffron" -newer "$OUT/started" 2> /dev/null | wc -l)"
 expect "nothing was written to the real keyrings folder" 0 "$(find "$REAL_KEYRINGS" -newer "$OUT/started" 2> /dev/null | wc -l)"
-expect "no provider child is left at the end" "$BEFORE_CHILDREN" "$(children)"
+for launched in d runtime twice real release; do
+  if has "$launched"; then expect "$launched: no provider child is left at the end" 0 "$(children "$launched")"; fi
+done
 exit "$STATUS"

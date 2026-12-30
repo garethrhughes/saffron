@@ -26,6 +26,7 @@ CONFIGURATION="${2:-Debug}"
 export SAFFRON_APP="$REPO/src/Saffron.App.Linux/bin/$CONFIGURATION/net11.0/Saffron"
 [ -x "$SAFFRON_APP" ] || fail "$SAFFRON_APP is not built"
 CHANNEL="${CHANNEL:-saffron-dev}"
+. "$REPO/scripts/lib/own-session.sh" # left_count: run-headless.sh stops what a run left, and lists it first
 STATUS=0
 
 random() { od -An -N4 -tx1 /dev/urandom | tr -d ' \n'; }
@@ -94,7 +95,11 @@ if grep -r -a -q "$CANARY" "$APPDATA/saffron.db"*; then ok "the kept threads are
 LEFT="$({ grep -r -a -l "$GONE" "$SAFFRON_DATA_HOME"; find "$SAFFRON_DATA_HOME" -name "*$GONE*"; } 2> /dev/null)"
 if [ -z "$LEFT" ]; then ok "nothing of the deleted thread is in the data folder"; else bad "the deleted thread is still in: ${LEFT//$ROOT\//}"; fi
 if [ -e "$ROOT/cli-started" ]; then bad "something started the CLI"; else ok "nothing started the CLI"; fi
-if pgrep -f "steps.sh ($CANARY|$GONE)" > /dev/null; then bad "a command is left running"; else ok "no command is left running"; fi
-if pgrep -f "^$(dirname "$SAFFRON_APP")/saffron-bridge" > /dev/null; then bad "a bridge is left running"; else ok "no bridge is left running"; fi
+for PHASE in first again; do
+  LEFT="$(left_count "$ROOT/$PHASE/left" command -E "steps.sh ($CANARY|$GONE)")"
+  if [ "$LEFT" = 0 ]; then ok "$PHASE: no command is left running"; else bad "$PHASE: commands left running: $LEFT"; fi
+  LEFT="$(left_count "$ROOT/$PHASE/left" command "^$(dirname "$SAFFRON_APP")/saffron-bridge")"
+  if [ "$LEFT" = 0 ]; then ok "$PHASE: no bridge is left running"; else bad "$PHASE: bridges left running: $LEFT"; fi
+done
 if [ "$BEFORE" = "$(project_state)" ]; then ok "the project's own folder is as it was"; else bad "the project's own folder changed"; fi
 exit "$STATUS"

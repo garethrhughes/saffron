@@ -14,7 +14,7 @@ data folder:
   second  M-A1 after a restart; M-B4 (Failed with the sentence, Retry asks again); a project and a New worktree thread:
           M-D1, the Changes panel, git status runs, no agent commit (M-C3), R-052's store out of reach, M-D5; M-A3 (the CLI
           killed after the first Edit, Retry); then a command loop and SIGKILL of the app (M-B3's second half)
-  third   M-B3 after the next start (the sweep); M-D4 (both project threads deleted, their snapshots go); the window closed
+  third   M-B3 after the next start (the sweep, which it can only say is not tested: run-headless.sh ends all of a launch); M-D4 (both project threads deleted, their snapshots go); the window closed
   agents  slice 3, on a second project with a HOME of its own: an agent written by hand chosen on the chip runs with its
           instructions, model and tools (3a) and returns its declared fields (3b); Claude-format agents imported from the
           project's hidden folder, and the imported developer returns the role table's fields (3c, slice 3's exit); the
@@ -879,7 +879,7 @@ def m_b3_kill(attempt):
     gone = wait_for(lambda: sleepers() <= baseline, 2.0)
     STATE["mb3b"].update({"goneWithin2s": gone, "left": sleepers() - baseline, "seconds": round(time.time() - killed_at, 2)})
     record("M-B3", "SIGKILL of the app during the loop: no process within 2 s, or after the next start",
-           "pass" if gone else "pending", f"within 2 s of the kill: {sleepers() - baseline} left" + ("" if gone else "; checked again after the next start"))
+           "pass" if gone else "pending", f"within 2 s of the kill: {sleepers() - baseline} left" + ("" if gone else "; whether the next start sweeps them is not tested here"))
 
 
 def phase_second():
@@ -931,8 +931,10 @@ def phase_third():
     pump(3)
     mb3b = STATE.get("mb3b")
     if mb3b and not mb3b.get("goneWithin2s"):
-        gone = wait_for(lambda: sleepers() <= mb3b["baseline"], 10)
-        ok("M-B3", "after the next start no loop process is left (the sweep)", gone, f"left over the baseline: {sleepers() - mb3b['baseline']}")
+        # Not a pass, whatever is running by now: run-headless.sh had stopped the loop before this launch, so the sweep had
+        # nothing to do.
+        skip("M-B3", "SIGKILL of the app during the loop: no process within 2 s, or after the next start",
+             f"NOT TESTED: {mb3b['left']} loop process(es) were left 2 s after the kill, and the sweep at the next start had none to stop, as run-headless.sh ends all of a launch")
     elif mb3b:
         skip("M-B3", "after the next start (the sweep)", "not needed: nothing was left within 2 s of the kill")
     store = os.path.join(STATE["appData"], "snapshots")

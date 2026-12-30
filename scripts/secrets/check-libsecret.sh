@@ -23,9 +23,11 @@ export DOTNET_ROOT="${DOTNET_ROOT:-$(dirname "$(readlink -f "$(command -v dotnet
 S="$(mktemp -d "${TMPDIR:-/tmp}/sfs.XXXXXX")"   # short: gnome-keyring's control socket path must fit in 108 bytes
 R="$S/results"; : > "$R"
 trap 'rm -rf "$S"' EXIT
+# Nothing a bus started is left when its command ends, or when this script is stopped.
+. "$root/scripts/lib/own-session.sh"
 iso() { # name, command...
   local h="$S/home-$1"; mkdir -p "$h" "$S/rt-$1"; chmod 700 "$S/rt-$1"; shift
-  env -u DBUS_SESSION_BUS_ADDRESS -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY \
+  in_own_session env -u DBUS_SESSION_BUS_ADDRESS -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY \
     HOME="$h" XDG_DATA_HOME="$h/.local/share" XDG_CONFIG_HOME="$h/.config" XDG_CACHE_HOME="$h/.cache" \
     XDG_RUNTIME_DIR="${h/home-/rt-}" SAFFRON_HARNESS_PRIVATE_BUS=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 "$@"
 }
