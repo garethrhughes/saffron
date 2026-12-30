@@ -44,6 +44,9 @@ internal sealed partial class ThreadEngine
 
     private Permissions.SystemPrograms ProgramLookup => _programs ??= Programs ?? new Permissions.SystemPrograms(() => Toolchains?.Current ?? []);
 
+    /// <summary>Feature 0054, AC-8: whether the git a command runs can be told to read no user's settings.</summary>
+    private bool PinsGitSettings => git.Availability.PinsUserSettings && ProgramLookup.Resolves("git");
+
     /// <summary>The <c>request</c>'s reason, as the state's: the thread needs the user's approval.</summary>
     private const string ApprovalReason = "approval";
 
@@ -522,7 +525,8 @@ internal sealed partial class ThreadEngine
 
             PermissionEvaluation RulesOfOne() => PermissionEngine.Evaluate(
                 request, granted, entry.Rules ?? [], commandsUnavailable, AskFolders(entry), workflowRun: runStep is not null, folders, committed ? named!.Name : null,
-                allowances: [.. entry.Allowances], systemProgram: ProgramLookup.Resolves, projectFolder: committed ? named!.Folder : Projects.ProjectPart.Top, keepsNothing: IsShownAltered(named));
+                allowances: [.. entry.Allowances], systemProgram: ProgramLookup.Resolves, projectFolder: committed ? named!.Folder : Projects.ProjectPart.Top, keepsNothing: IsShownAltered(named),
+                gitSettingsPinned: PinsGitSettings);
 
             OpenToolCall Opened(List<WriteOp> ops)
             {
@@ -614,7 +618,7 @@ internal sealed partial class ThreadEngine
                         {
                             // Its own lines, over any the sandbox's check left: that is not what refused it.
                             _ = entry.SaffronSays.Remove(request.CallId);
-                            if (Commands.RefusalLines.ForRule(evaluation.Rule) is WhyLines why)
+                            if (Commands.RefusalLines.ForRule(evaluation.Rule, evaluation.GitCause) is WhyLines why)
                             {
                                 entry.SaffronSays[request.CallId] = new RowWords(evaluation.Message!, why, new WhyOpened(evaluation.Message!, Commands.RefusalLines.ApartForRule(evaluation.Rule)));
                             }

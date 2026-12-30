@@ -7,6 +7,8 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 ### Added
 
 - **Agents are told how to waste fewer commands.** Use paths from the top folder, run git by itself, and change files with their file tools, not a command you must read. When a command ends in another folder, its result says where the next one starts. A refused `cd` to /tmp says what works instead.
+- **Agents find their files in /tmp again.** What an agent's command writes to /tmp is there for the thread's next command and next step, until the thread is deleted or Saffron starts again. It is never your computer's own /tmp. Checks and commands with the network start with an empty one.
+- **Agents can use git beside other commands.** Looking at git may stand in one command with a cd, reading commands and a build or test, and still asks you as before. When Saffron refuses a command because of git, the row and the agent are told what was in the way.
 - **A check runs every project of a repository.** Saffron finds the projects in a repository's folders. A workflow's check runs each one's own, in its folder, after one question that shows them all. The result names what was covered and what wasn't. Leave one out in Settings, Projects.
 - **A loop checks what changed, then everything.** In a repository of several projects, each round of a loop checks those the thread changed and those that failed. Before the loop ends, the check runs once more for every project that hasn't passed on the files as they are.
 - **A command that didn't start says so.** When a command seems not to have started for want of a tool's version, its row says that, with the version your project names.

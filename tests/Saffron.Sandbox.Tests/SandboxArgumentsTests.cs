@@ -50,7 +50,7 @@ public sealed class SandboxArgumentsTests
     {
         // ADR 0081: each folder above first, writable; then the read-only folders, the policy's own by path.
         SandboxPolicy policy = new("/w", ["/w/.git"], [], new Dictionary<string, string>());
-        ToolchainMounts mounts = new([], [], [], null)
+        ToolchainMounts mounts = new([], [], [], [])
         {
             Pinned = ["/w/a"],
             GitFolders = ["/w/a/.git", "/w/b.git"],
@@ -95,11 +95,25 @@ public sealed class SandboxArgumentsTests
         ]));
     }
 
+    /// <summary>Feature 0054, AC-17: the one mount apart, a command given the thread's kept folder is started as any other; without one nothing is changed.</summary>
+    [Fact]
+    public void A_kept_tmp_takes_the_place_of_the_empty_one_and_changes_nothing_else()
+    {
+        ToolchainMounts mounts = new([], [], [], []) { SharedHidden = ["/var/tmp"] };
+
+        string[] empty = [.. BwrapArguments.For(Worktree, 42, [], mounts, "/bin/bash", [])];
+        string[] kept = [.. BwrapArguments.For(Worktree, 42, [], mounts with { Temporary = "/data/tmp/t1" }, "/bin/bash", [])];
+
+        int at = Array.IndexOf(empty, "/tmp") - 1;
+        string.Join(' ', empty[..(at + 4)]).ShouldBe("--unshare-all --die-with-parent --new-session --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run");
+        kept.ShouldBe([.. empty[..at], "--bind", "/data/tmp/t1", "/tmp", .. empty[(at + 2)..]]);
+    }
+
     [Fact]
     public void A_network_runs_arguments_differ_from_an_ordinary_runs_by_the_one_option_alone()
     {
         SandboxPolicy policy = Worktree with { Files = [new SandboxFile("/run/systemd/resolve/stub-resolv.conf", "nameserver 127.0.0.53\n")] };
-        ToolchainMounts mounts = new([new ToolchainBind("/home/u/.dotnet", "/home/u/.dotnet")], ["/home/u/.dotnet/x"], [new MaskedFile("/home/u/.dotnet/c", 9)], "/tmp/r")
+        ToolchainMounts mounts = new([new ToolchainBind("/home/u/.dotnet", "/home/u/.dotnet")], ["/home/u/.dotnet/x"], [new MaskedFile("/home/u/.dotnet/c", 9)], ["/run/r"])
         {
             CoveredSockets = [new MaskedFile("/var/lib/s.sock", 11)],
             SharedHidden = ["/var/tmp"],
@@ -162,19 +176,19 @@ public sealed class SandboxArgumentsTests
     }
 
     [Fact]
-    public void The_runtime_folder_is_made_private_before_the_working_folder_and_each_mask_is_laid_after_every_bind_and_before_the_policys_files()
+    public void The_tool_home_and_the_runtime_folder_are_made_private_before_the_working_folder_and_each_mask_is_laid_after_every_bind_and_before_the_policys_files()
     {
         ToolchainMounts mounts = new(
             [new ToolchainBind("/home/u/.dotnet", "/home/u/.dotnet"), new ToolchainBind("/home/u/.cargo", "/home/u/.cargo")],
             ["/home/u/.dotnet/corefx"],
             [new MaskedFile("/home/u/.cargo/credentials.toml", 9)],
-            "/tmp/saffron-runtime");
+            ["/run/saffron/home", "/run/saffron/runtime"]);
         SandboxPolicy policy = Worktree with { Files = [new SandboxFile("/home/u/code/proj/.git/config", "x")] };
 
         IReadOnlyList<string> arguments = BwrapArguments.For(policy, 42, [7], mounts, "/bin/bash", ["-c", "echo hi"]);
 
         string.Join(' ', arguments).ShouldContain(
-            "--ro-bind /home/u/.cargo /home/u/.cargo --ro-bind /home/u/.dotnet /home/u/.dotnet --perms 0700 --dir /tmp/saffron-runtime "
+            "--ro-bind /home/u/.cargo /home/u/.cargo --ro-bind /home/u/.dotnet /home/u/.dotnet --perms 0700 --dir /run/saffron/home --perms 0700 --dir /run/saffron/runtime "
             + "--bind /home/u/.local/share/saffron/worktrees/p/t /home/u/.local/share/saffron/worktrees/p/t "
             + "--ro-bind /home/u/code/proj/.git /home/u/code/proj/.git --ro-bind /home/u/code/proj/.git/worktrees/t /home/u/code/proj/.git/worktrees/t "
             + "--tmpfs /home/u/.dotnet/corefx --ro-bind-data 9 /home/u/.cargo/credentials.toml "
@@ -186,7 +200,7 @@ public sealed class SandboxArgumentsTests
     {
         // ADR 0067, point 2 (AC-2): after every other bind, so no bind can show a host socket again.
         SandboxPolicy policy = Worktree with { Files = [new SandboxFile("/home/u/code/proj/.git/config", "[core]\n")] };
-        ToolchainMounts mounts = new([], [], [], null) { CoveredSockets = [new MaskedFile("/var/lib/thing/s.sock", 11), new MaskedFile("/srv/a b.sock", 12)] };
+        ToolchainMounts mounts = new([], [], [], []) { CoveredSockets = [new MaskedFile("/var/lib/thing/s.sock", 11), new MaskedFile("/srv/a b.sock", 12)] };
 
         IReadOnlyList<string> arguments = BwrapArguments.For(policy, 42, [7], mounts, "/bin/bash", []);
 
@@ -198,7 +212,7 @@ public sealed class SandboxArgumentsTests
     public void Each_folder_above_a_mask_in_the_working_folder_is_bound_onto_itself_writable_after_the_working_folder_and_before_the_masks()
     {
         SandboxPolicy policy = new("/home/u/.local", [], ["/home/u", "/data"], new Dictionary<string, string>(StringComparer.Ordinal));
-        ToolchainMounts mounts = new([], ["/home/u/.local/share/keyrings"], [], null) { Pinned = ["/home/u/.local/share"] };
+        ToolchainMounts mounts = new([], ["/home/u/.local/share/keyrings"], [], []) { Pinned = ["/home/u/.local/share"] };
 
         IReadOnlyList<string> arguments = BwrapArguments.For(policy, 42, [], mounts, "/bin/bash", []);
 
@@ -213,7 +227,7 @@ public sealed class SandboxArgumentsTests
         {
             ReadOnlyAround = ["/home/u/.cargo"],
         };
-        ToolchainMounts mounts = new([new ToolchainBind("/home/u/.cargo", "/home/u/.cargo")], [], [new MaskedFile("/home/u/.cargo/credentials.toml", 9)], "/tmp/saffron-runtime");
+        ToolchainMounts mounts = new([new ToolchainBind("/home/u/.cargo", "/home/u/.cargo")], [], [new MaskedFile("/home/u/.cargo/credentials.toml", 9)], ["/run/saffron/home", "/run/saffron/runtime"]);
 
         IReadOnlyList<string> arguments = BwrapArguments.For(policy, 42, [], mounts, "/bin/bash", []);
 

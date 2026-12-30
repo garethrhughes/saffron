@@ -323,6 +323,9 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// </summary>
     public Commands.ThreadRepositories? Repositories { get; set; }
 
+    /// <summary>Feature 0054, AC-12: the <c>/tmp</c> the thread's agents share, made on first use. Under its lock.</summary>
+    public Commands.ThreadTemporary? Temporary { get; set; }
+
     /// <summary>Where a project thread runs; null for a Scratchpad thread. Read once at load, written once at creation.</summary>
     public WorkspaceRecord? Workspace { get; init; }
 

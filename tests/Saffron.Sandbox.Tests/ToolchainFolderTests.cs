@@ -195,13 +195,13 @@ public sealed class ToolchainFolderTests : IDisposable
 
         ToolchainPlan plan = ToolchainFolders.Plan(new ToolchainRequest(Home, Data, [In(".dotnet"), In(".nuget/packages")]), accountHome: null);
 
-        plan.Environment["DOTNET_CLI_HOME"].ShouldStartWith("/tmp/");
+        // Feature 0054, AC-11: in the sandbox's own /run, which is empty for every command, and never in /tmp, which an agent's commands keep.
+        plan.Environment["DOTNET_CLI_HOME"].ShouldBe("/run/saffron/home");
 
         // The .NET runtime keeps its named mutexes' files in $XDG_RUNTIME_DIR, which must exist, else in $HOME/.dotnet, bound
-        // read-only: a folder only the command's user may enter, in the sandbox's own /tmp, made by bwrap.
-        plan.Environment["XDG_RUNTIME_DIR"].ShouldBe(ToolchainFolders.RuntimeDirectory);
-        plan.RuntimeDirectory.ShouldBe(ToolchainFolders.RuntimeDirectory);
-        ToolchainFolders.RuntimeDirectory.ShouldStartWith("/tmp/");
+        // read-only: a folder only the command's user may enter, made by bwrap.
+        plan.Environment["XDG_RUNTIME_DIR"].ShouldBe("/run/saffron/runtime");
+        plan.PrivateFolders.ShouldBe(["/run/saffron/home", "/run/saffron/runtime"]);
         plan.Environment["NUGET_PACKAGES"].ShouldBe(In(".nuget/packages"));
         plan.Environment["DOTNET_ROOT"].ShouldBe(In(".dotnet"));
         plan.Environment["DOTNET_GENERATE_ASPNET_CERTIFICATE"].ShouldBe("false");

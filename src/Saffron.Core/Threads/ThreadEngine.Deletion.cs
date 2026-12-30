@@ -34,6 +34,9 @@ internal sealed partial class ThreadEngine
     /// </summary>
     public async Task SweepAsync(CancellationToken cancellationToken)
     {
+        // Feature 0054, AC-14: no thread's kept /tmp outlives the run of the app. What is there is out of every command's reach from here on; its deletion is waited for by nobody.
+        _ = commands.SweepTemporaries(paths.TemporaryRoot);
+
         HashSet<string> live = [.. catalog.All().Select(entry => entry.Id)];
         int stillUsed = 0;
         int unfinished = 0;
@@ -61,7 +64,7 @@ internal sealed partial class ThreadEngine
                 continue;
             }
 
-            if (await RemoveFilesAsync(threadId, record).ConfigureAwait(false))
+            if (await RemoveFilesAsync(threadId, record, isStart: true).ConfigureAwait(false))
             {
                 await store.WriteAsync(new WriteCommand([new SetSetting(key, ValueJson: null, time.GetUtcNow())], Flush: true) { Scrub = true }, CancellationToken.None).ConfigureAwait(false);
                 unfinished++;
@@ -369,7 +372,7 @@ internal sealed partial class ThreadEngine
         }
 
         // 4, 5 and 6. The working directory, and what the provider's runtime wrote in its state folder and outside it.
-        if (await RemoveFilesAsync(entry.Id, pending).ConfigureAwait(false))
+        if (await RemoveFilesAsync(entry.Id, pending, isStart: false).ConfigureAwait(false))
         {
             // The record names the branch, and so words of the first message: it goes as the thread's rows did.
             await store.WriteAsync(new WriteCommand([new SetSetting(pendingKey, ValueJson: null, time.GetUtcNow())], Flush: true) { Scrub = true }, CancellationToken.None).ConfigureAwait(false);
@@ -410,7 +413,7 @@ internal sealed partial class ThreadEngine
     /// whatever became of the others; a failure is logged with the thread's id and the kind of exception, never its
     /// message. True when nothing is left.
     /// </summary>
-    private async Task<bool> RemoveFilesAsync(string threadId, PendingDeletion record)
+    private async Task<bool> RemoveFilesAsync(string threadId, PendingDeletion record, bool isStart)
     {
         bool worktreeSettled = record.Worktree is not WorktreeRecord worktree || await SettleWorktreeAsync(threadId, worktree, record.RemoveWorktree).ConfigureAwait(false);
         string providerId = record.ProviderId;
@@ -480,8 +483,15 @@ internal sealed partial class ThreadEngine
             reportsGone = false;
         }
 
+        // 4f. Its kept /tmp (feature 0054, AC-14): at start the sweep under way has it, and so has each later one while any of it is left.
+        bool temporaryGone = isStart || await commands.DeleteTemporaryAsync(paths.TemporaryDirectory(threadId)).ConfigureAwait(false);
+        if (!temporaryGone)
+        {
+            FilesNotRemoved(logger, threadId, "temporary folder", nameof(IOException));
+        }
+
         return await RemoveProviderFilesAsync(threadId, providerId, session, record.WorkingDirectory, record.WorkingDirectoryShared).ConfigureAwait(false) && scratchGone && blobsGone
-            && snapshotsGone && runGone && reportsGone && worktreeSettled;
+            && snapshotsGone && runGone && reportsGone && temporaryGone && worktreeSettled;
     }
 
     private async Task<bool> RemoveProviderFilesAsync(string threadId, string providerId, string? session, string? workingDirectory = null, bool shared = false)

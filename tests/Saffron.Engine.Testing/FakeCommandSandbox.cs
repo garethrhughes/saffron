@@ -129,11 +129,70 @@ public sealed class FakeCommandSandbox : ICommandSandbox
 
     private readonly List<string> _repositoryEvents = [];
 
+    /// <summary>When set, each thread's agents share a <c>/tmp</c> (feature 0054), as the real sandbox's do; here nothing is kept in it.</summary>
+    public bool KeepsTemporary { get; set; }
+
+    public ThreadTemporary? NewTemporary(string folder) => KeepsTemporary ? new FakeTemporary(folder) : null;
+
+    /// <summary>Each folder that holds the threads' own, as the engine had it swept, with how many programs had started by then.</summary>
+    public List<(string Root, int Started)> SweptTemporaries { get; } = [];
+
+    public Task SweepTemporaries(string root)
+    {
+        SweptTemporaries.Add((root, Started.Count));
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Each folder a deleted thread's was asked to be deleted from.</summary>
+    public List<string> DeletedTemporaries { get; } = [];
+
+    /// <summary>What <see cref="DeleteTemporaryAsync"/> answers.</summary>
+    public bool DeletesTemporaries { get; set; } = true;
+
+    public Task<bool> DeleteTemporaryAsync(string folder)
+    {
+        DeletedTemporaries.Add(folder);
+        return Task.FromResult(DeletesTemporaries);
+    }
+
     private void Note(string happened)
     {
         lock (_gate)
         {
             _repositoryEvents.Add(happened);
+        }
+    }
+
+    /// <summary>A thread's shared <c>/tmp</c>: a test says what became of it.</summary>
+    public sealed class FakeTemporary(string folder) : ThreadTemporary
+    {
+        public string Folder { get; } = folder;
+
+        /// <summary>What <see cref="Without"/> answers.</summary>
+        public TemporaryNote? HasNone { get; set; }
+
+        /// <summary>Why it is replaced once the next command has ended; then cleared.</summary>
+        public TemporaryNote? ReplaceNext { get; set; }
+
+        /// <summary>For each command given it, whether it may have run.</summary>
+        public List<bool> Commands { get; } = [];
+
+        private TemporaryNote? _replaced;
+
+        public override TemporaryNote? Without => HasNone;
+
+        public override void Ended(bool mayHaveRun)
+        {
+            Commands.Add(mayHaveRun);
+            _replaced = ReplaceNext ?? _replaced;
+            ReplaceNext = null;
+        }
+
+        public override TemporaryNote? TakeReplaced()
+        {
+            TemporaryNote? replaced = _replaced;
+            _replaced = null;
+            return replaced;
         }
     }
 

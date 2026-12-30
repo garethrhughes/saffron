@@ -225,6 +225,9 @@ internal static class HostSockets
         return seen;
     }
 
+    /// <summary>The place in the sandbox of each mount, in their order.</summary>
+    public static IEnumerable<string> Targets(IReadOnlyList<string> arguments) => Laid(arguments).Select(mount => mount.Target);
+
     /// <summary>Each mount in order: where it is in the sandbox, and the host folder it shows there (null for one that shows nothing of the host).</summary>
     private static List<(string Target, string? Source)> Laid(IReadOnlyList<string> arguments)
     {

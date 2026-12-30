@@ -46,10 +46,21 @@ Permission ConnectionCallRepeated: Saffron has already had this call. Nothing wa
 Permission ConnectionInputTooLong: The input is too long for the user to read before they answer, so they weren't asked. Nothing was sent. Send less at once.
 Permission Denied: The user denied this.
 Permission Expired: The agent stopped waiting.
+Permission GitBeside: This command runs or names git beside something Saffron can't be sure of, so it did not run. Run git in a command of its own. Beside it, on one line, may stand only cd, commands that read, and plain builds and tests.
 Permission GitDir: The repository's git folder is out of an agent's reach in Saffron.
 Permission GitDirSearch: This search would reach a git folder, which is out of an agent's reach in Saffron. Name file types in it, as in **/*.cs, or search a folder that holds no git folder.
+Permission GitElsewhere: Run git without an option that points it at another folder, repository or setting, such as -C, --git-dir or -c.
+Permission GitFolder: Saffron can't tell which folder git would run in, so this did not run. Use cd with one folder of the project, written out, or run git in a command of its own.
+Permission GitForm: Saffron can't tell that this use of git only reads, so it did not run. Use a plain form, such as git status, git diff or git log.
+Permission GitGroup: Run git in a command of its own: this one has a { } group or a [ ] test.
 Permission GitPublish: Saffron never lets an agent commit, push or open a pull request. Leave your changes in the folder; the user publishes them.
-Permission GitUnsure: Saffron could not tell what this command does with git, so it did not run. Run git on its own as `git <subcommand> …`, with nothing around it.
+Permission GitShellState: Run git in a command of its own: this one changes the shell, as export, unset, source or a function does.
+Permission GitSteeringFile: This command names a file that steers git, such as .gitattributes, .gitconfig or a .git folder, so it did not run. Leave that file as it is.
+Permission GitTooOld: Run git in a command of its own: this computer's git is too old to run beside other programs.
+Permission GitUnreadable: Saffron can't read what this command runs, so it did not run. Write each program's name out, with no variable, pattern or eval in its place, and close every quote.
+Permission GitVariable: Run git in a command of its own: this one sets a variable.
+Permission GitWrittenText: The text you are writing mentions git. Write the file with your file tools instead. Don't put git commands in a script.
+Permission GitWrittenTextNoFileTools: The text you are writing mentions git, so Saffron did not run this. Leave git out of the text, and don't put git commands in a script.
 Permission LeavesForTmp: Saffron refused this command: it leaves the project folder. Commands run inside the project folder; use paths inside it. Full paths under /tmp work without cd.
 Permission LeavesWorkingFolder: Saffron refused this command: it leaves the project folder. Commands run inside the project folder; use paths inside it.
 Permission NotGranted: This tool is not available in this thread.

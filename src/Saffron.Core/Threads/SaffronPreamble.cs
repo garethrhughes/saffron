@@ -87,7 +87,7 @@ public static class SaffronPreamble
     /// </summary>
     public const string LeftRepository =
         "A git repository left in this folder by an earlier command can't be changed, moved or removed by a later one. Make and remove it in "
-        + "the same command, or put it in /tmp for that command. Otherwise, ask the user to remove it.";
+        + "the same command, or put it in /tmp. Otherwise, ask the user to remove it.";
 
     /// <summary>What the sandbox text says of who approves a run with the network.</summary>
     public const string UserApproves = "the user approves each time.";
@@ -115,7 +115,7 @@ public static class SaffronPreamble
     /// <summary>How a command asks for the network, and to use it once (feature 0024, AC-8).</summary>
     private const string SandboxAsk =
         ", pass network: true to run, with your reason in description; " + UserApproves + " Prefer one restore with the network, then build and test without it. "
-        + "Only the working folder can be written, ";
+        + "Only the working folder and /tmp can be written, ";
 
     private const string NoGitFolder = "and no git folder already in it";
 

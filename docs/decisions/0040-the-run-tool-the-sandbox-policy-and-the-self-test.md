@@ -106,6 +106,10 @@ working folder; the folders pinned in point 4 cannot be renamed or removed, but 
 check-then-mount gap stays until bubblewrap 0.10.0 can bind by file descriptor (R-065); a folder moved out of home by a
 bind mount rather than a link is not followed (R-054).
 
+## Amended 2026-12-30
+
+Point 3's private `/tmp` is, for an agent's own command without the network, one the thread's agents share, bound from `<data>/tmp/<thread>` ([0091](0091-a-threads-tmp-is-kept-and-plain-git-may-stand-in-a-list.md), points 1, 2 and 4, owner, security exception). The bind takes the place of the empty `/tmp` and changes no other argument. The self-test, a check, a `run` step and a run with the network keep the empty one.
+
 ## Related Decisions
 
 [0038](0038-saffron-runs-commands-in-its-own-sandbox.md), [0041](0041-spawn-contract-9.md),

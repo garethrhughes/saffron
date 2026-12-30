@@ -11,6 +11,9 @@ internal enum Arity
 
     /// <summary>A value only after <c>=</c> (<c>--color=never</c>); the bare option takes nothing.</summary>
     Optional,
+
+    /// <summary>A long option whose value is needed, and read only after <c>=</c> (git's <c>--format=%h</c>); the bare option is not covered.</summary>
+    Attached,
 }
 
 /// <summary>
@@ -67,7 +70,7 @@ internal sealed record ProgramOptions(
             {
                 int equals = word.IndexOf('=', StringComparison.Ordinal);
                 string name = equals < 0 ? word : word[..equals];
-                if (!Long.TryGetValue(name, out Arity arity) || (equals >= 0 && arity == Arity.None))
+                if (!Long.TryGetValue(name, out Arity arity) || (equals >= 0 && arity == Arity.None) || (equals < 0 && arity == Arity.Attached))
                 {
                     return null;
                 }

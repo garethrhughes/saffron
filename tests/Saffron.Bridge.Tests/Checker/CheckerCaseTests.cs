@@ -88,7 +88,7 @@ public sealed partial class CheckerCaseTests
         {
             PermissionRequest request = new("c1", "Bash", ToolEffect.Runs, one.Command, "{}", ToolVerdict.Allowed, one.Command, one.Reason, one.Network ? PermissionFlags.Network : PermissionFlags.None);
             string start = one.StartFolder == "." ? Working : Working + "/" + one.StartFolder;
-            PermissionEvaluation evaluation = PermissionEngine.Evaluate(request, ["Bash"], [], workflowRun: one.RunStep, folders: new CommandFolders(Working, start));
+            PermissionEvaluation evaluation = PermissionEngine.Evaluate(request, ["Bash"], [], workflowRun: one.RunStep, folders: new CommandFolders(Working, start), gitSettingsPinned: true);
             if (evaluation.Outcome != PermissionOutcome.Ask || evaluation.Rule != one.Ask().Rule)
             {
                 stopped.Add($"{one.Id}: {evaluation.Rule}");

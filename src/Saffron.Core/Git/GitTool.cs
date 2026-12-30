@@ -15,6 +15,15 @@ public enum GitStatus { Found, Missing, Refused, Changed, Unconfirmed }
 /// <param name="ChosenAnyway">Found, and older or unreadable: it runs because the user chose it.</param>
 public sealed record GitAvailability(GitStatus Status, string? Version, string? Code, string? FoundPath = null, string? Sha256 = null, bool ChosenAnyway = false)
 {
+    /// <summary>The first git that knows <c>GIT_CONFIG_GLOBAL</c>, by its release notes.</summary>
+    private static readonly Version FirstToPin = new(2, 32);
+
+    /// <summary>
+    /// Whether this is the system's own git, the one a sandboxed command finds, and it can be told to read no user's settings (feature 0054, AC-8). False when
+    /// either can't be told.
+    /// </summary>
+    internal bool PinsUserSettings => Status == GitStatus.Found && FoundPath is "/usr/bin/git" or "/bin/git" && System.Version.TryParse(Version, out Version? version) && version >= FirstToPin;
+
     public static GitAvailability NotResolved { get; } = new(GitStatus.Missing, null, "git_not_resolved");
 }
 

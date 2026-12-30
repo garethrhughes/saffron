@@ -122,8 +122,8 @@ with the real bwrap and throwaway repositories, and are now tests (`NestedReposi
     - It is known in memory only, for that thread. Another thread, and Saffron started again, protect it.
     - **My checkout and a project in a subfolder of its repository stay strict**: that folder is the user's.
     - Words (provisional). Strict threads' agents are told: "A git repository left in this folder by an earlier command can't be changed,
-      moved or removed by a later one. Make and remove it in the same command, or put it in /tmp for that command. Otherwise, ask the user to
-      remove it." The others': "Only the working folder can be written, and no git folder in it but one that this thread's own commands made
+      moved or removed by a later one. Make and remove it in the same command, or put it in /tmp. Otherwise, ask the user to
+      remove it." (since 2026-12-30: `/tmp` is kept, [0091](0091-a-threads-tmp-is-kept-and-plain-git-may-stand-in-a-list.md)) The others' (with `/tmp` since the same day): "Only the working folder and /tmp can be written, and no git folder in it but one that this thread's own commands made
       and nothing else has changed since", and "If a repository this thread made has become read-only, use another folder or ask the user to
       remove it."
 11. **A repository that keeps its references outside its git folder is not worked in** (2026-12-23, from the security review; a refusal, so accepted on

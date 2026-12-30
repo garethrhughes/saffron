@@ -89,6 +89,17 @@ public sealed class McpResultTests
         JsonSerializer.Serialize(McpResults.ToolsList(Server), McpJsonContext.Default.ToolsListResult)
             .ShouldContain("""{"name":"approve","description":"Asks Saffron whether a tool call may run.","inputSchema":{"type":"object","properties":{"tool_name":{"type":"string"},"input":{"type":"object"},"tool_use_id":{"type":"string"}},"required":["tool_name","input"]}},{"name":"run",""");
 
+    /// <summary>Feature 0054, AC-18: what is in <c>/tmp</c> may be anyone's of the thread, and some runs don't see it.</summary>
+    [Fact]
+    public void The_run_tool_says_that_tmp_is_kept_whose_it_is_and_who_does_not_see_it()
+    {
+        McpResults.RunDescription.ShouldContain(
+            "\n- /tmp is kept from one call to the next and shared by this thread's agents. A log there may be another agent's, or old, so by itself it proves nothing. "
+            + "A run with the network and a check don't see it: theirs is empty. Restarting Saffron empties it. "
+            + "Programs a call started end with it, so a lock or pid file left in /tmp is old.\n");
+        McpResults.RunDescription.ShouldNotContain("empty at the start of every call");
+    }
+
     [Fact]
     public void The_run_tool_says_a_command_may_ask_for_the_network_with_a_reason_the_user_approves_each_time()
     {

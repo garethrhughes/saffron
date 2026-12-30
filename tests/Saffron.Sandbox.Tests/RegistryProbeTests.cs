@@ -234,7 +234,7 @@ public sealed class RegistryProbeTests : IDisposable
         policy = policy with { Environment = new Dictionary<string, string>(policy.Environment, StringComparer.Ordinal) { ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1", ["DOTNET_NOLOGO"] = "1" } };
 
         CommandResult result = await RunAsync(
-            policy, $"NUGET_PACKAGES=/tmp/packages DOTNET_CLI_HOME=/tmp/cli {dotnet} restore tiny.csproj -v q >/dev/null && ls /tmp/packages | grep -x newtonsoft.json", seconds: 300);
+            policy, $"NUGET_PACKAGES=/tmp/packages DOTNET_CLI_HOME=${{DOTNET_CLI_HOME:-/tmp/cli}} {dotnet} restore tiny.csproj -v q >/dev/null && ls /tmp/packages | grep -x newtonsoft.json", seconds: 300);
 
         (result.SandboxFailure, result.ExitCode, result.Kept).ShouldBe((null, 0, "newtonsoft.json\n"), result.ForUserOnly ?? result.ForModel);
         result.Registry!.Reached.ShouldContain("api.nuget.org");

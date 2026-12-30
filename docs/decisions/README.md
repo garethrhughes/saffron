@@ -31,7 +31,7 @@
 | [0027](0027-projects-and-worktrees.md) | Projects and workspaces: a new worktree, the user's checkout, or the Scratchpad | Accepted: on record (ADR 0042); points 3, 5, 7 in part by the owner, 2026-12-03 ([review](owner-review-2026-12-03.md)) | 2026-12-01 |
 | [0028](0028-saffron-runs-git-against-untrusted-repositories.md) | Saffron runs git itself against repositories it does not trust | Accepted on record (ADR 0042) | 2026-12-01 |
 | [0029](0029-slice-2c-spawn-contract-and-isolation-canary.md) | Slice 2c: the spawn contract in a project, read-only and pinned git for agents, the isolation canary | Accepted: on record (ADR 0042); points 1 (R-042), 8 (Z-1) by the owner, 2026-12-03 ([review](owner-review-2026-12-03.md)) | 2026-12-01 |
-| [0030](0030-git-guard-refuses-commit-and-publish.md) | The git guard: commits, pushes and pull requests refused, and anything Saffron cannot read; amendment 1: `[ … ]` and `{ …; }` are let through around a listed few commands (issue #35) | Accepted on record (ADR 0042) | 2026-12-01 |
+| [0030](0030-git-guard-refuses-commit-and-publish.md) | The git guard: commits, pushes and pull requests refused, and anything Saffron cannot read; amendment 1: `[ … ]` and `{ …; }` are let through around a listed few commands (issue #35); amendment 2: a table of options for each subcommand, and git in a list (feature 0054) | Accepted on record (ADR 0042) | 2026-12-01 |
 | [0031](0031-snapshots-live-in-saffrons-own-store-per-thread.md) | Snapshots live in Saffron's own store per thread, not in the user's repository | Accepted by the owner, 2026-12-03 ([review](owner-review-2026-12-03.md)) | 2026-12-01 |
 | [0032](0032-how-a-snapshot-is-made-and-when.md) | How a shadow snapshot is made, and when | Accepted: on record (ADR 0042); point 1 in part by the owner, 2026-12-03 ([review](owner-review-2026-12-03.md)) | 2026-12-01 |
 | [0033](0033-the-diff-and-its-bounds.md) | The diff: two snapshots compared in the store, bounded, made safe to draw, sent in batches | Accepted on record (ADR 0042) | 2026-12-01 |
@@ -92,6 +92,6 @@
 | [0088](0088-the-fixes-from-the-first-real-run-come-before-slice-8.md) | The fixes from the first real run come before slice 8, in seven parts | Accepted by the owner | 2026-12-29 |
 | [0089](0089-a-check-covers-the-projects-of-a-repository.md) | A check covers the projects of a repository | Accepted by the owner | 2026-12-30 |
 | [0090](0090-commands-on-a-mac-run-in-a-seatbelt-sandbox.md) | Commands on a Mac run in a Seatbelt sandbox, weaker than Linux's in named places | Accepted by the owner | 2026-12-30 |
-| [0091](0091-a-threads-tmp-is-kept-and-plain-git-may-stand-in-a-list.md) | A thread's /tmp is kept, and plain git may stand in a list | Planned | 2026-12-30 |
+| [0091](0091-a-threads-tmp-is-kept-and-plain-git-may-stand-in-a-list.md) | A thread's /tmp is kept, and plain git may stand in a list | Points 1 to 6 built; point 1 accepted by the owner, security exception | 2026-12-30 |
 
 The owner's review of slice 2's pending records: [owner-review-2026-12-03.md](owner-review-2026-12-03.md).

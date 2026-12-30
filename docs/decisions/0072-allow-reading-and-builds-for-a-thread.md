@@ -31,7 +31,7 @@ program names leaked in every review, so the rule here is a positive allowlist o
    lists them): searching, listing, printing and counting files (`grep`, `rg` without a preprocessor, `cat`, `head`, `tail`, `wc`, `ls`, `find`
    without any action that runs or writes, `sed -n` with print commands only, `sort` and `uniq` without an output file,
    `cut`, `tr`, `diff`, `stat`, `file`, `which`, `pwd`, `echo`, `true`, and `cd` to a literal folder), joined by `|`, `;`, `&&` or `||`, with `2>&1`,
-   `2>/dev/null` and `>/dev/null` as the only redirects. Git is not in it (its configuration and attributes can run
+   `2>/dev/null` and `>/dev/null` (a blank may stand before `/dev/null`: feature 0054) as the only redirects. Git is not in it (its configuration and attributes can run
    programs); `git status` and the like keep asking.
 3. **Builds and tests** covers a command whose first part is a build or test of a known toolchain (`dotnet build`,
    `dotnet test`, `dotnet restore`, `cargo build`, `cargo test`, `cargo check`, `go build`, `go test`, `go vet`, `npm test`,

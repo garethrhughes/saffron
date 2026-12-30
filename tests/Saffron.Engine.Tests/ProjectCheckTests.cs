@@ -84,6 +84,20 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         Fixture.Provider.Requests[0].UserMessage.ShouldContain("3 of 3 projects ran");
     }
 
+    /// <summary>Feature 0054, AC-13: what an agent left in <c>/tmp</c> changes no check's answer.</summary>
+    [Fact]
+    public async Task No_part_is_given_the_tmp_the_agents_share()
+    {
+        Fixture.CommandSandbox.KeepsTemporary = true;
+        Part("api", PartKinds.Go, "exit 0");
+        Part("web", PartKinds.Node, "exit 0");
+
+        await RunAllowedAsync();
+
+        Fixture.CommandSandbox.Arguments.Count.ShouldBe(2);
+        Fixture.CommandSandbox.Started.ShouldAllBe(policy => policy.Temporary == null);
+    }
+
     [Fact]
     public async Task What_the_row_says_of_a_check_is_the_same_when_the_thread_is_read_again()
     {

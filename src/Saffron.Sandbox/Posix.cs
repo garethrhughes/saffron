@@ -550,6 +550,7 @@ internal static unsafe partial class Posix
         [FieldOffset(28)] public ushort ModeAndType;
         [FieldOffset(32)] public ulong Inode;
         [FieldOffset(40)] public ulong Size;
+        [FieldOffset(48)] public ulong Blocks;
         [FieldOffset(80)] public StatxTime Born;
         [FieldOffset(96)] public StatxTime Changed;
         [FieldOffset(112)] public StatxTime Modified;

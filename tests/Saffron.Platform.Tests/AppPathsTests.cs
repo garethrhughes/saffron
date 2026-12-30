@@ -126,4 +126,16 @@ public sealed class AppPathsTests
         paths.SnapshotRoot.ShouldBe(Path.Combine(data, "snapshots"));
         paths.SnapshotDirectory(Thread).ShouldBe(Path.Combine(data, "snapshots", Thread));
     }
+
+    /// <summary>Feature 0054, AC-14.</summary>
+    [Fact]
+    public void A_threads_kept_tmp_is_one_folder_under_the_data_folder_named_after_the_thread()
+    {
+        const string Thread = "0193a6f0c0de7000a000000000000001";
+        AppPaths paths = AppPaths.Under(Path.Combine(Root, "share"), linuxNaming: true);
+        string data = Path.Combine(Root, "share", AppIdentity.DataFolderName);
+
+        (paths.TemporaryRoot, paths.TemporaryDirectory(Thread)).ShouldBe((Path.Combine(data, "tmp"), Path.Combine(data, "tmp", Thread)));
+        Should.Throw<ArgumentException>(() => paths.TemporaryDirectory("../elsewhere"));
+    }
 }

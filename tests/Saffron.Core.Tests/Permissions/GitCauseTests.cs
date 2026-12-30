@@ -1,0 +1,138 @@
+using Saffron.Contracts.Threads;
+using Saffron.Core.Commands;
+using Saffron.Core.Permissions;
+using Saffron.Core.Providers;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Core.Tests.Permissions;
+
+/// <summary>Feature 0054, AC-9: a refusal beside git gives its own cause, one of a fixed set, in a fixed order, and quotes nothing.</summary>
+public sealed class GitCauseTests
+{
+    private const string Folder = "/w/p";
+
+    [Theory]
+    [InlineData("echo '* filter=x' > .gitattributes && git status", GitCause.SteeringFile)]
+    [InlineData("cp cfg ~/.gitconfig; git diff", GitCause.SteeringFile)]
+    [InlineData("git diff sub/.gitattributes", GitCause.SteeringFile)]
+    [InlineData("cat > .gitattributes <<'E'\ngit\nE", GitCause.SteeringFile)]
+    [InlineData("cat > .config/git/ignore <<'E'\ngit\nE", GitCause.SteeringFile)]
+    [InlineData("cat > README.md <<'E'\nRun git push.\nE", GitCause.WrittenText)]
+    [InlineData("cat > README.md <<'E'\nLook in .git/ with git log\nE", GitCause.WrittenText)]
+    [InlineData("cat > a.md <<'E'\nIt sits in .git/\nE\ngit status", GitCause.WrittenText)]
+    [InlineData("cat <<E >> a.md\nA=1 git push\nE", GitCause.WrittenText)]
+    [InlineData("tee a.md <<E\ngit push\nE", GitCause.WrittenText)]
+    [InlineData("echo 'use git' > a.md", GitCause.WrittenText)]
+    [InlineData("printf 'use git now\\n' >> a.md; ls", GitCause.WrittenText)]
+    [InlineData("echo 'git push' | tee x.sh", GitCause.WrittenText)]
+    [InlineData("FOO=1; git status", GitCause.Variable)]
+    [InlineData("GIT_DIR=x git log", GitCause.Variable)]
+    [InlineData("export GIT_PAGER=x; git log", GitCause.Variable)]
+    [InlineData("x=$(git rev-parse HEAD); echo $x", GitCause.Variable)]
+    [InlineData("export FOO; git status", GitCause.ShellState)]
+    [InlineData("unset HOME; git log", GitCause.ShellState)]
+    [InlineData("f() { ls; }; git log", GitCause.ShellState)]
+    [InlineData("pushd x; git status", GitCause.ShellState)]
+    [InlineData("git -C sub status", GitCause.Elsewhere)]
+    [InlineData("git --git-dir=x status", GitCause.Elsewhere)]
+    [InlineData("git --no-pager -c core.pager=x log", GitCause.Elsewhere)]
+    [InlineData("git branch x", GitCause.Form)]
+    [InlineData("git", GitCause.Form)]
+    [InlineData("cd sub; git log --ext-diff", GitCause.Form)]
+    [InlineData("{ git status; } > /tmp/x; ls", GitCause.Group)]
+    [InlineData("[ -d x ] && git status", GitCause.Group)]
+    [InlineData("$X; git status", GitCause.Unreadable)]
+    [InlineData("eval ls", GitCause.Unreadable)]
+    [InlineData("$CMD push", GitCause.Unreadable)]
+    [InlineData("git status 'unclosed", GitCause.Unreadable)]
+    [InlineData("cd $X; git status", GitCause.Folder)]
+    [InlineData("cd; git status", GitCause.Folder)]
+    [InlineData("cd ~/x; git status", GitCause.Folder)]
+    [InlineData("cd -P sub; git status", GitCause.Folder)]
+    [InlineData("cd s*; git status", GitCause.Folder)]
+    [InlineData("cd sub; ./build.sh; git status", GitCause.Beside)]
+    [InlineData("cd sub\ngit status", GitCause.Beside)]
+    [InlineData("sh -c 'git status'", GitCause.Beside)]
+    [InlineData("echo 'git push' | sh", GitCause.Beside)]
+    [InlineData("echo $(git status)", GitCause.Beside)]
+    [InlineData("./git status", GitCause.Beside)]
+    [InlineData("git log --grep git", GitCause.Beside)]
+    public void An_unsure_command_has_the_cause_that_comes_first(string command, GitCause cause) =>
+        GitGuard.Read(command, GitSurroundings.Widest).ShouldBe(new GitFinding(GitGuardVerdict.Unsure, cause));
+
+    /// <summary>Each command has its own cause and every one after it.</summary>
+    [Theory]
+    [InlineData("cat x > .gitattributes; echo git > a; A=1; unset B; git -C x status; git branch x; { ls; }; $X; cd; ./x", GitCause.SteeringFile)]
+    [InlineData("echo git > a; A=1; unset B; git -C x status; git branch x; { ls; }; $X; cd; ./x", GitCause.WrittenText)]
+    [InlineData("A=1; unset B; git -C x status; git branch x; { ls; }; $X; cd; ./x", GitCause.Variable)]
+    [InlineData("unset B; git -C x status; git branch x; { ls; }; $X; cd; ./x", GitCause.ShellState)]
+    [InlineData("git -C x status; git branch x; { ls; }; $X; cd; ./x", GitCause.Elsewhere)]
+    [InlineData("git branch x; { ls; }; $X; cd; ./x", GitCause.Form)]
+    [InlineData("git status; { ls; }; $X; cd; ./x", GitCause.Group)]
+    [InlineData("git status; $X; cd; ./x", GitCause.Unreadable)]
+    [InlineData("git status; cd; ./x", GitCause.Folder)]
+    [InlineData("git status; cd sub; ./x", GitCause.Beside)]
+    public void The_causes_have_one_order_and_publishing_comes_before_them_all(string command, GitCause cause)
+    {
+        GitGuard.Read(command, GitSurroundings.Widest).Cause.ShouldBe(cause);
+        GitGuard.Read(command + "; git push", GitSurroundings.Widest).ShouldBe(new GitFinding(GitGuardVerdict.Publish));
+    }
+
+    [Theory]
+    [InlineData("npm test; git status", GitCause.OldGit)]
+    [InlineData("cd sub; dotnet test; git status", GitCause.OldGit)]
+    [InlineData("cd sub; ./x; git status", GitCause.Beside)]
+    [InlineData("cd $X; npm test; git status", GitCause.Folder)]
+    public void An_old_git_is_the_cause_only_where_a_newer_one_would_do(string command, GitCause cause) =>
+        GitGuard.Read(command, GitSurroundings.Widest with { PinsSettings = false }).Cause.ShouldBe(cause);
+
+    [Fact]
+    public void A_cd_through_a_link_out_of_the_folder_is_the_folders() =>
+        GitGuard.Read("cd out; git status", GitSurroundings.Widest with { StaysInside = static _ => false }).Cause.ShouldBe(GitCause.Folder);
+
+    [Theory]
+    [InlineData("Read,Write,Bash", "The text you are writing mentions git. Write the file with your file tools instead. Don't put git commands in a script.")]
+    [InlineData("Edit,Bash", "The text you are writing mentions git. Write the file with your file tools instead. Don't put git commands in a script.")]
+    [InlineData("Read,Bash", "The text you are writing mentions git, so Saffron did not run this. Leave git out of the text, and don't put git commands in a script.")]
+    public void Only_an_agent_with_file_tools_is_sent_to_them(string granted, string message) =>
+        Evaluate("cat > a.md <<'E'\ngit push\nE", granted.Split(',')).Message.ShouldBe(message);
+
+    [Fact]
+    public void Nobody_is_sent_to_the_file_tools_for_a_file_that_steers_git()
+    {
+        foreach (GitCause cause in Enum.GetValues<GitCause>().Where(cause => cause != GitCause.WrittenText))
+        {
+            PermissionMessages.GitUnsure(cause, fileTools: true).ShouldBe(PermissionMessages.GitUnsure(cause, fileTools: false));
+            PermissionMessages.GitUnsure(cause, fileTools: true).ShouldNotContain("file tools");
+        }
+
+        Evaluate("cat > .gitattributes <<'E'\ngit\nE", ["Write", "Bash"]).Message.ShouldBe(PermissionMessages.GitSteeringFile);
+    }
+
+    [Fact]
+    public void Every_cause_has_words_of_its_own_for_the_agent_and_the_row_and_the_rows_fit()
+    {
+        GitCause[] causes = Enum.GetValues<GitCause>();
+
+        causes.Select(cause => PermissionMessages.GitUnsure(cause, fileTools: true)).Distinct().Count().ShouldBe(causes.Length);
+        WhyLines[] rows = [.. causes.Select(cause => RefusalLines.ForRule(PermissionRules.GitUnsure, cause).ShouldNotBeNull())];
+        rows.Distinct().Count().ShouldBe(causes.Length);
+        foreach (WhyLines row in rows)
+        {
+            row.First.Length.ShouldBeLessThanOrEqualTo(74, row.First);
+            (row.Second?.Length ?? 0).ShouldBeLessThanOrEqualTo(74, row.Second);
+        }
+    }
+
+    [Fact]
+    public void The_evaluation_carries_the_cause_to_the_row_and_quotes_nothing_of_the_command()
+    {
+        PermissionEvaluation evaluation = Evaluate("SECRETNAME=secretvalue; git status", ["Bash"]);
+
+        evaluation.ShouldBe(PermissionEvaluation.Deny(PermissionRules.GitUnsure, "Run git in a command of its own: this one sets a variable.") with { GitCause = GitCause.Variable });
+    }
+
+    private static PermissionEvaluation Evaluate(string command, string[] granted) => PermissionEngine.Evaluate(
+        new PermissionRequest("c1", "Bash", ToolEffect.Runs, command, "{}", ToolVerdict.Allowed, command, null, PermissionFlags.None), granted, [], folders: new CommandFolders(Folder, Folder));
+}

@@ -37,7 +37,7 @@ public enum GitGuardVerdict
 /// <c>/</c>-part is <c>git</c>, starts with <c>git-</c>, or is a forge CLI (<c>gh</c>, <c>hub</c>, <c>glab</c>), in any case.</item>
 /// <item>Each mention must be the command word of a top-level simple command, with no assignment before it, written as
 /// a literal word; git's global options from a fixed set; a subcommand from a fixed positive list, with only its safe
-/// options, and literal arguments (an expansion only after <c>--</c>). Anything else is unsure.</item>
+/// options, every word before <c>--</c> read (<see cref="GitOptions"/>), and literal arguments (an expansion only after <c>--</c>). Anything else is unsure.</item>
 /// <item>With a mention, any assignment, <c>export</c>, <c>declare</c>, <c>typeset</c>, <c>readonly</c> or <c>local</c> of
 /// a name starting <c>GIT_</c> or <c>GH_</c> (any case), anywhere in the command, is unsure (review B1).</item>
 /// <item>Publishing subcommands and forge CLIs are refused as publish.</item>
@@ -51,72 +51,14 @@ public static partial class GitGuard
     private const int DeepestNesting = 8;
 
     /// <summary>
-    /// Built-in subcommands that go on to the user (rule 5), a positive list, each with the options it may carry
-    /// (<see cref="SafeOptions"/>; review B2). Left out because a form of them rewrites refs or config or runs a program:
+    /// Built-in subcommands that go on to the user (rule 5), a positive list, each with the options its table holds
+    /// (<see cref="GitOptions"/>; review B2; feature 0054, AC-6a). Left out because a form of them rewrites refs or config or runs a program:
     /// <c>config</c>, <c>reset</c>, <c>symbolic-ref</c>, <c>help</c>, <c>init</c>, <c>sparse-checkout</c>,
     /// <c>verify-commit</c>, <c>verify-tag</c>, and <c>fetch</c>, <c>ls-remote</c>, <c>archive</c> (<c>--upload-pack</c>,
-    /// <c>--exec</c>). <c>branch</c>, <c>reflog</c> and <c>remote</c> are asked only in their listing forms.
+    /// <c>--exec</c>). <c>branch</c>, <c>reflog</c> and <c>remote</c> are asked only in their listing forms (<see cref="SafeForm"/>).
     /// </summary>
-    public static IReadOnlySet<string> AskedSubcommands { get; } = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "add", "annotate", "apply", "blame", "branch", "cat-file", "check-attr", "check-ignore", "check-mailmap",
-        "check-ref-format", "checkout", "cherry", "clean", "count-objects", "describe", "diff", "diff-files",
-        "diff-index", "diff-tree", "for-each-ref", "fsck", "grep", "log", "ls-files", "ls-tree", "merge-base", "mv",
-        "name-rev", "range-diff", "reflog", "remote", "restore", "rev-list", "rev-parse", "rm", "shortlog", "show",
-        "show-branch", "show-ref", "status", "switch", "var", "version", "whatchanged",
-    };
-
-    /// <summary>
-    /// Long options (the name before any <c>=</c>) a listed subcommand may carry: display, selection and plumbing queries.
-    /// Not here, so unsure: <c>--ext-diff</c>, <c>--textconv</c>, <c>--filters</c>, <c>--exec</c>, <c>--output</c>,
-    /// <c>--open-files-in-pager</c>, <c>--show-signature</c>, and every option not recognised (review B2).
-    /// </summary>
-    private static readonly HashSet<string> SafeLongOptions = new(StringComparer.Ordinal)
-    {
-        "--all", "--short", "--branch", "--porcelain", "--untracked-files", "--ignored", "--quiet", "--patch",
-        "--stat", "--shortstat", "--numstat", "--name-only", "--name-status", "--summary", "--no-patch", "--oneline", "--graph",
-        "--decorate", "--no-decorate", "--abbrev-commit", "--abbrev", "--pretty", "--format", "--date", "--relative-date",
-        "--reverse", "--follow", "--first-parent", "--no-merges", "--merges", "--author", "--committer", "--since", "--after",
-        "--until", "--before", "--grep", "--regexp-ignore-case", "--max-count", "--skip", "--ignore-all-space",
-        "--ignore-space-change", "--cached", "--staged", "--word-diff", "--color", "--no-color", "--color-words", "--unified",
-        "--function-context", "--minimal", "--diff-filter", "--raw", "--full-index", "--no-ext-diff", "--no-textconv",
-        "--exit-code", "--check", "--tags", "--long", "--always", "--contains", "--merged", "--no-merged", "--points-at",
-        "--sort", "--count", "--heads", "--remotes", "--list", "--extended-regexp", "--fixed-strings", "--line-number",
-        "--show-toplevel", "--git-dir", "--git-common-dir", "--is-inside-work-tree", "--abbrev-ref", "--verify",
-        "--symbolic-full-name", "--show-prefix", "--show-cdup", "--is-bare-repository", "--path-format", "--others",
-        "--modified", "--deleted", "--exclude-standard", "--error-unmatch", "--full-name", "--ancestry-path", "--left-right",
-        "--cherry-pick", "--boundary", "--topo-order", "--date-order", "--source", "--name-rev", "--detach", "--dry-run",
-        "--ignore-case", "--word-regexp", "--files-with-matches", "--no-index", "--show-current", "--stdin",
-    };
-
-    /// <summary>Short options a listed subcommand may carry, alone or clustered (<c>-sb</c>), or with digits (<c>-n5</c>, <c>-U3</c>, <c>-5</c>).</summary>
-    private const string SafeShortLetters = "sbuvqpzarinlehHEFIULS";
-
-    /// <summary>Options whose value may follow as the next word.</summary>
-    private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
-    {
-        "-n", "-U", "-L", "-S", "-G", "-e", "--max-count", "--format", "--pretty", "--author", "--committer", "--since", "--after",
-        "--until", "--before", "--grep", "--sort", "--date", "--diff-filter", "--skip", "--contains", "--merged", "--no-merged",
-        "--points-at", "--abbrev", "--path-format", "--unified",
-    };
-
-    /// <summary>Per subcommand, the short letters that mean something else there and so are not safe (review B2).</summary>
-    private static readonly Dictionary<string, string> UnsafeLetters = new(StringComparer.Ordinal)
-    {
-        ["checkout"] = "bBpi",
-        ["switch"] = "cC",
-        ["add"] = "pei",
-        ["restore"] = "pi",
-        ["hash-object"] = "w",
-    };
-
-    /// <summary>Per subcommand, the long options on the safe list that are not safe there: hunk-by-hunk and editor forms (review round 2).</summary>
-    private static readonly Dictionary<string, string[]> UnsafeLongOptions = new(StringComparer.Ordinal)
-    {
-        ["checkout"] = ["--patch", "--interactive", "--edit"],
-        ["add"] = ["--patch", "--interactive", "--edit"],
-        ["restore"] = ["--patch", "--interactive", "--edit"],
-    };
+    public static IReadOnlySet<string> AskedSubcommands { get; } =
+        new HashSet<string>([.. GitOptions.Subcommands, "branch", "reflog", "remote"], StringComparer.Ordinal);
 
     /// <summary>
     /// Subcommands that make commits or publish them (step 3): section 6.2's list, plus the plumbing and bridges that
@@ -150,15 +92,27 @@ public static partial class GitGuard
     /// </summary>
     private static readonly string[] RedirectingValueOptions = ["-C", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--exec-path", "--config-env", "-c"];
 
-    public static GitGuardVerdict Check(string command)
+    /// <summary>Whether a run of <paramref name="command"/>, once allowed, is of one the guard calls plain: git's user settings are then pinned (feature 0054, AC-8).</summary>
+    internal static bool IsPlain(string command) => Check(command) == GitGuardVerdict.Plain;
+
+    /// <summary>The widest reading of a command (<see cref="GitSurroundings.Widest"/>); what decides whether one may run is <see cref="Read"/>.</summary>
+    internal static GitGuardVerdict Check(string command) => Read(command, GitSurroundings.Widest).Verdict;
+
+    /// <summary>
+    /// Reads <paramref name="command"/> as a whole. One that is unsure only for a <c>cd</c> or a mention is read again as a list
+    /// (<see cref="IsList"/>; feature 0054, AC-6); where git's settings can't be pinned, only such a list without a build may stand beside git (AC-8).
+    /// </summary>
+    public static GitFinding Read(string command, GitSurroundings surroundings)
     {
         ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(surroundings);
 
         int mentions = CountMentions(command);
         Parsed parsed = Shell.Parse(command);
 
+        // Never freed by the second reading, but for the one group of AC-7.
         bool unsure = parsed.Malformed && mentions > 0;
-        unsure |= mentions > 0 && (SetsGitVariable(command) || ChangesShellState(parsed) || DefinesFunction().IsMatch(command) || NamesGitSteeringPath(command));
+        unsure |= mentions > 0 && (SetsGitVariable(command) || ChangesShellState(parsed) || DefinesFunction().IsMatch(command));
         unsure |= HasUnreadableCommandWord(parsed, depth: 0) && (mentions > 0 || !PlainCommand.HasTestOrGroupAndIsRead(command));
 
         bool publish = false;
@@ -196,15 +150,23 @@ public static partial class GitGuard
 
         if (publish)
         {
-            return GitGuardVerdict.Publish;
+            return new GitFinding(GitGuardVerdict.Publish);
         }
 
-        if (unsure || mentions > accounted)
+        if (mentions == 0)
         {
-            return GitGuardVerdict.Unsure;
+            return unsure ? new GitFinding(GitGuardVerdict.Unsure, GitCause.Unreadable) : new GitFinding(GitGuardVerdict.None);
         }
 
-        return mentions == 0 ? GitGuardVerdict.None : GitGuardVerdict.Plain;
+        bool alone = parsed.Commands.Count == 1 && parsed.Substitutions.Count == 0;
+        bool plain = !unsure && mentions == accounted && !ChangesFolder(parsed) && !NamesGitSteeringPath(command);
+        if ((plain && (alone || surroundings.PinsSettings)) || (!unsure && IsList(command, surroundings)) || IsGroup(command))
+        {
+            return new GitFinding(GitGuardVerdict.Plain);
+        }
+
+        bool wouldDoWithANewerGit = plain || (!unsure && IsList(command, surroundings with { PinsSettings = true }));
+        return new GitFinding(GitGuardVerdict.Unsure, wouldDoWithANewerGit ? GitCause.OldGit : CauseOf(command, parsed, surroundings));
     }
 
     /// <summary>Rules 4 and 5, then step 3, for a simple command whose command word is git.</summary>
@@ -288,52 +250,14 @@ public static partial class GitGuard
         switch (subcommand)
         {
             case "branch":
-                return values.All(value => value is "-a" or "--all" or "-r" or "--remotes" or "--list" or "-l" or "-v" or "-vv");
+                return values is ["--show-current"] || values.All(value => value is "-a" or "--all" or "-r" or "--remotes" or "--list" or "-l" or "-v" or "-vv");
             case "reflog":
                 return values.Length == 0 || (values.Length == 1 && values[0] == "show");
             case "remote":
                 return values.Length == 0 || (values.Length == 1 && values[0] is "-v");
             default:
-                break;
+                return GitOptions.Accepts(subcommand, values);
         }
-
-        string unsafeLetters = UnsafeLetters.GetValueOrDefault(subcommand, string.Empty);
-        for (int at = 0; at < values.Length; at++)
-        {
-            string value = values[at];
-            if (!value.StartsWith('-') || value == "-")
-            {
-                continue;
-            }
-
-            if (value.StartsWith("--", StringComparison.Ordinal))
-            {
-                string name = value.Split('=', 2)[0];
-                if (!SafeLongOptions.Contains(name) || UnsafeLongOptions.GetValueOrDefault(subcommand, []).Contains(name, StringComparer.Ordinal))
-                {
-                    return false;
-                }
-
-                at += !value.Contains('=', StringComparison.Ordinal) && ValueOptions.Contains(name) ? 1 : 0;
-                continue;
-            }
-
-            string cluster = value[1..];
-            if (cluster.All(char.IsAsciiDigit))
-            {
-                continue;
-            }
-
-            string letters = cluster.TrimEnd("0123456789".ToCharArray());
-            if (letters.Length == 0 || !letters.All(letter => SafeShortLetters.Contains(letter, StringComparison.Ordinal) && !unsafeLetters.Contains(letter, StringComparison.Ordinal)))
-            {
-                return false;
-            }
-
-            at += letters.Length == cluster.Length && ValueOptions.Contains("-" + letters[^1]) && letters.Length == 1 ? 1 : 0;
-        }
-
-        return true;
     }
 
     /// <summary>
@@ -369,7 +293,7 @@ public static partial class GitGuard
     private static readonly HashSet<string> StateBuiltins = new(StringComparer.Ordinal)
     {
         "export", "declare", "typeset", "readonly", "local", "unset", "source", ".", "hash", "alias", "enable", "builtin",
-        "command", "shopt", "eval", "exec", "function", "cd", "pushd", "popd",
+        "command", "shopt", "eval", "exec", "function", "pushd", "popd",
     };
 
     /// <summary>
@@ -395,6 +319,9 @@ public static partial class GitGuard
 
         return false;
     }
+
+    /// <summary>A <c>cd</c>, which only a list may hold beside git (<see cref="IsList"/>).</summary>
+    private static bool ChangesFolder(Parsed parsed) => parsed.Commands.Any(simple => simple.FirstOrDefault(word => !word.IsAssignment)?.Value == ChangeFolder);
 
     /// <summary>A shell function definition, <c>name()</c> with or without the <c>function</c> keyword (review round 2).</summary>
     [System.Text.RegularExpressions.GeneratedRegex(@"(^|[\s;&|(){}])[A-Za-z_.][A-Za-z0-9_.:-]*[ \t]*\([ \t]*\)")]
@@ -463,12 +390,15 @@ public static partial class GitGuard
         return count;
     }
 
-    /// <summary>The path parts that steer git when written: a git folder, attributes (filters) and submodules (review round 4).</summary>
-    private static readonly HashSet<string> SteeringParts = new(StringComparer.OrdinalIgnoreCase) { ".git", ".gitattributes", ".gitmodules" };
+    /// <summary>The path parts that steer git when written: a git folder, attributes (filters), submodules (review round 4) and the user's settings (feature 0054, AC-8).</summary>
+    private static readonly HashSet<string> SteeringParts = new(StringComparer.OrdinalIgnoreCase) { ".git", ".gitattributes", ".gitmodules", ".gitconfig" };
+
+    /// <summary>The user's settings in their other place, two parts of a path one after the other.</summary>
+    private static readonly (string Folder, string In) SteeringFolder = (".config", "git");
 
     /// <summary>
-    /// Review round 4 (Major): a word with a path part <c>.git</c>, <c>.gitattributes</c> or <c>.gitmodules</c> (any case), read
-    /// as the mentions are. In a folder with no repository pinned, an agent-made <c>.git</c> would put its config behind
+    /// Review round 4 (Major): a word with a path part <c>.git</c>, <c>.gitattributes</c>, <c>.gitmodules</c> or <c>.gitconfig</c>, or
+    /// <c>.config/git</c> (any case), read as the mentions are. In a folder with no repository pinned, an agent-made <c>.git</c> would put its config behind
     /// <c>git</c>; attributes and submodules name filters and nested repositories. <c>.gitignore</c> and <c>.github</c> do not.
     /// </summary>
     private static bool NamesGitSteeringPath(string command)
@@ -484,7 +414,9 @@ public static partial class GitGuard
             }
             else if (!inRun && start >= 0)
             {
-                if (text[start..index].Split('/').Any(SteeringParts.Contains))
+                string[] parts = [.. text[start..index].Split('/').Where(part => part is not ("" or "."))];
+                if (parts.Any(SteeringParts.Contains) || parts.Zip(parts.Skip(1)).Any(pair =>
+                    pair.First.Equals(SteeringFolder.Folder, StringComparison.OrdinalIgnoreCase) && pair.Second.Equals(SteeringFolder.In, StringComparison.OrdinalIgnoreCase)))
                 {
                     return true;
                 }
@@ -524,7 +456,9 @@ public static partial class GitGuard
     /// <param name="Commands">The simple commands at top level and in <c>( … )</c> subshells, in order.</param>
     /// <param name="Substitutions">The text inside every <c>$( )</c>, backticks and process substitution, and every expanding here-document body.</param>
     /// <param name="Malformed">An unclosed quote or substitution.</param>
-    private sealed record Parsed(IReadOnlyList<IReadOnlyList<Word>> Commands, IReadOnlyList<string> Substitutions, bool Malformed);
+    /// <param name="Bodies">The text of every here-document.</param>
+    /// <param name="WritesFile">Output is redirected to a file that is not <c>/dev/null</c>.</param>
+    private sealed record Parsed(IReadOnlyList<IReadOnlyList<Word>> Commands, IReadOnlyList<string> Substitutions, bool Malformed, IReadOnlyList<string> Bodies, bool WritesFile);
 
     /// <summary>
     /// A small bash-like lexer (section 6.2, step 2): quotes, backslashes, the operators <c>; &amp;&amp; || | &amp;</c>,
@@ -537,6 +471,7 @@ public static partial class GitGuard
         private readonly string _text;
         private readonly List<IReadOnlyList<Word>> _commands = [];
         private readonly List<string> _substitutions = [];
+        private readonly List<string> _bodies = [];
         private readonly List<Word> _words = [];
         private readonly List<(string Delimiter, bool StripTabs, bool Expands)> _pendingBodies = [];
         private readonly StringBuilder _value = new();
@@ -547,6 +482,8 @@ public static partial class GitGuard
         private bool _quoted;
         private bool _malformed;
         private Redirect _redirect;
+        private bool _output;
+        private bool _writesFile;
 
         private enum Redirect { None, Target, HereDocument, StrippedHereDocument }
 
@@ -556,7 +493,7 @@ public static partial class GitGuard
         {
             Shell shell = new(text);
             shell.Run();
-            return new Parsed(shell._commands, shell._substitutions, shell._malformed);
+            return new Parsed(shell._commands, shell._substitutions, shell._malformed, shell._bodies, shell._writesFile);
         }
 
         private void Run()
@@ -592,6 +529,7 @@ public static partial class GitGuard
                         _index += 2;
                         _index += _index < _text.Length && _text[_index] == '>' ? 1 : 0;
                         _redirect = Redirect.Target;
+                        _output = true;
                         break;
                     case '&' or '|':
                         EndCommand();
@@ -659,6 +597,8 @@ public static partial class GitGuard
             switch (_redirect)
             {
                 case Redirect.Target:
+                    // A number is the stream another is joined to.
+                    _writesFile |= _output && value != "/dev/null" && !value.All(char.IsAsciiDigit);
                     break;
                 case Redirect.HereDocument or Redirect.StrippedHereDocument:
                     _pendingBodies.Add((value, _redirect == Redirect.StrippedHereDocument, !_quoted));
@@ -735,6 +675,7 @@ public static partial class GitGuard
                 length = 2;
             }
 
+            _output = _text[_index] == '>';
             _index += length;
             _redirect = kind;
         }
@@ -772,6 +713,7 @@ public static partial class GitGuard
         /// <summary>An expanding here-document body runs its substitutions: they are read as if in double quotes.</summary>
         private void RecordBody(int start, int end, bool expands)
         {
+            _bodies.Add(_text[start..end]);
             if (expands)
             {
                 Parsed body = Parse("\"" + _text[start..end].Replace("\"", "\\\"", StringComparison.Ordinal) + "\"");

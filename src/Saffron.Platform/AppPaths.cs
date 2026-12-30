@@ -23,6 +23,7 @@ public sealed class AppPaths : IAppPaths
     private const string RunsFolderName = "runs";
     private const string ReportsFolderName = "reports";
     private const string ConnectionsFolderName = "connections";
+    private const string TemporaryFolderName = "tmp";
 
     private AppPaths(string dataDirectory) => DataDirectory = dataDirectory;
 
@@ -93,6 +94,10 @@ public sealed class AppPaths : IAppPaths
     public string ReportRoot => Path.Combine(DataDirectory, ReportsFolderName);
 
     public string ReportDirectory(string threadId) => Path.Combine(ReportRoot, FolderNameFrom(threadId));
+
+    public string TemporaryRoot => Path.Combine(DataDirectory, TemporaryFolderName);
+
+    public string TemporaryDirectory(string threadId) => Path.Combine(TemporaryRoot, FolderNameFrom(threadId));
 
     public string ConnectionRoot => Path.Combine(DataDirectory, ConnectionsFolderName);
 

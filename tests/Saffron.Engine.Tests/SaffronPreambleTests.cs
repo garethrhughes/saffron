@@ -197,7 +197,7 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
     [Fact]
     public void Every_preamble_says_what_the_sandbox_allows()
     {
-        const string Allows = "Only the working folder can be written, and no git folder already in it; the rest of the machine is read-only, and the home folder and the "
+        const string Allows = "Only the working folder and /tmp can be written, and no git folder already in it; the rest of the machine is read-only, and the home folder and the "
             + "machine's services are hidden. Command output is already cut to fit, so do not pipe it through tail or head.";
         SaffronPreamble.For(null).ShouldContain(Allows);
         SaffronPreamble.For(new PreambleStep(1, 2, ShownAtGate: false), WithSites("pypi.org")).ShouldContain(Allows);
@@ -219,7 +219,7 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
         strict.ShouldContain(SaffronPreamble.LeftRepository);
         SaffronPreamble.LeftRepository.ShouldBe(
             "A git repository left in this folder by an earlier command can't be changed, moved or removed by a later one. Make and remove it in the same "
-            + "command, or put it in /tmp for that command. Otherwise, ask the user to remove it.");
+            + "command, or put it in /tmp. Otherwise, ask the user to remove it.");
     }
 
     [Fact]

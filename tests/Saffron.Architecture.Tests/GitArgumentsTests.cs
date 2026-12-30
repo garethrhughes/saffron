@@ -21,6 +21,9 @@ public sealed partial class GitArgumentsTests
     /// </summary>
     private const string Guard = "src/Saffron.Core/Permissions/GitGuard.cs";
 
+    /// <summary>The guard's tables of each subcommand's options (feature 0054, AC-6a), exempt and checked as the guard is.</summary>
+    private const string GuardTables = "src/Saffron.Core/Permissions/GitOptions.cs";
+
     /// <summary>
     /// The list of publishing commands the checker is never asked about (feature 0046, AC-5) names <c>gem push</c>, <c>nuget push</c>,
     /// <c>docker push</c> and others like them. Only that one word is let through, and only there; every other git argument in it is still found.
@@ -38,7 +41,7 @@ public sealed partial class GitArgumentsTests
         List<string> found = [];
         foreach (string project in Directory.GetDirectories(RepositoryRoot.Combine("src")).Where(folder => Path.GetFileName(folder) != GitProject))
         {
-            foreach (string file in SourceFiles(project).Where(file => Path.GetRelativePath(RepositoryRoot.Path, file).Replace('\\', '/') != Guard))
+            foreach (string file in SourceFiles(project).Where(file => Path.GetRelativePath(RepositoryRoot.Path, file).Replace('\\', '/') is not (Guard or GuardTables)))
             {
                 string[] lines = File.ReadAllLines(file);
                 bool publishList = Path.GetRelativePath(RepositoryRoot.Path, file).Replace('\\', '/') == PublishList;
@@ -73,6 +76,11 @@ public sealed partial class GitArgumentsTests
         guard.ShouldNotContain("Process.Start", Case.Sensitive);
         guard.ShouldNotContain("ProcessStartInfo", Case.Sensitive);
         guard.ShouldContain("\"--no-pager\"");
+
+        string tables = File.ReadAllText(RepositoryRoot.Combine(GuardTables.Split('/')));
+        tables.ShouldNotContain("Process.Start", Case.Sensitive);
+        tables.ShouldNotContain("ProcessStartInfo", Case.Sensitive);
+        tables.ShouldContain("\"--name-only\"");
     }
 
     /// <summary>The guard on the guard: the same search finds the arguments where they are allowed to be.</summary>

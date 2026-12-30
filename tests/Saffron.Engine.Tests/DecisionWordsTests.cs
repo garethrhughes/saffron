@@ -123,9 +123,9 @@ public sealed class DecisionWordsTests : IAsyncDisposable
 
         ToolCallItem refused = view.ToolCalls.ShouldHaveSingleItem();
         refused.Status.ShouldBe(ToolCallStatus.Refused);
-        refused.Why.ShouldBe(new WhyLines("Saffron couldn't tell what this does with git, so it didn't run it."));
-        refused.Tail.ShouldBe(PermissionMessages.GitUnsure);
-        refused.Opened.ShouldBe(new WhyOpened(PermissionMessages.GitUnsure));
+        refused.Why.ShouldBe(new WhyLines("Saffron can't tell that this use of git only reads, so it didn't run it."));
+        refused.Tail.ShouldBe(PermissionMessages.GitForm);
+        refused.Opened.ShouldBe(new WhyOpened(PermissionMessages.GitForm));
     }
 
     [Fact]
