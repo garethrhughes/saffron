@@ -13,6 +13,17 @@ public sealed class GitOptionsGuardTests
     /// <summary>Forms whose option takes no value where it stands, so the word after it is an option of its own, and others the tables keep out.</summary>
     public static TheoryData<string> Refused { get; } =
     [
+        // For these three a word after -- is a branch to make, or a command of their own.
+        "git branch -- new",
+        "git branch --",
+        "git branch --sort=x -- new",
+        "git branch --list -- new",
+        "git branch --show-current -- new",
+        "git remote -- add n url",
+        "git remote -v -- add n url",
+        "git reflog -- expire",
+        "git reflog show -- a.txt",
+
         // The word after an option that takes nothing in this subcommand.
         "git grep -n -O./x.sh pat",
         "git grep -L -O./x.sh pat",

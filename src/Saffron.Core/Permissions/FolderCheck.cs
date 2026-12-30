@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using Saffron.Core.Diagnostics;
 
 namespace Saffron.Core.Permissions;
@@ -19,7 +20,7 @@ namespace Saffron.Core.Permissions;
 /// A text check is defence in depth and can be got round by a command that hides its target (risk R-075): the remembered
 /// folder never leaving the working folder (AC-11) and the sandbox are behind it.
 /// </remarks>
-public static class FolderCheck
+public static partial class FolderCheck
 {
     /// <summary>The shell's words after which another command word follows.</summary>
     internal static readonly HashSet<string> KeepCommandPosition = new(StringComparer.Ordinal)
@@ -39,6 +40,9 @@ public static class FolderCheck
     private const int NotArithmetic = -1;
 
     private const int Unreadable = -2;
+
+    /// <summary>Joined lines of a heredoc that are longer than its word already: no word holds a line's end.</summary>
+    private const string Longer = ">\n";
 
     /// <summary>The characters a backslash escapes inside double quotes; before any other, it is kept (review of c90393f, m2).</summary>
     private const string EscapedInDoubleQuotes = "$`\"\\\n";
@@ -75,7 +79,7 @@ public static class FolderCheck
     /// folder with every link on its way followed (feature 0054, AC-6). One that may be skipped, or whose folder isn't there now, may leave the shell where it was, and
     /// so may every one after it: each place it may be is checked. It looks at the links and folders there are now. What holds when a command changes one meanwhile: on Linux git's repository, work tree and settings are pinned
     /// for every run (<see cref="Commands.CommandPolicy"/>), so the folder decides neither, and the sandbox shows only the folders it was given. A Mac must be
-    /// checked for both (ADR 0030, amendment 2, point 5).
+    /// checked for both (ADR 0030, amendment 2, point 5). A folder that is there but can't be entered counts as entered: a Mac must check that too.
     /// </summary>
     internal static bool StaysInside(IReadOnlyList<FolderChange> targets, string workingFolder, string startFolder)
     {
@@ -185,7 +189,28 @@ public static class FolderCheck
     private sealed record Redirect : Piece;
 
     /// <summary>A heredoc waiting for its body, which starts at the next line end. Not a piece: its body is skipped.</summary>
-    private sealed record Heredoc(string Word, bool StripsTabs);
+    /// <param name="Expands">Its word has no quotes, so a backslash at a line's end in the body joins the lines.</param>
+    /// <param name="Depth">How many substitutions and subshells it stands in.</param>
+    private sealed record Heredoc(string Word, bool StripsTabs, bool Expands, int Depth);
+
+    /// <summary>
+    /// Feature 0054 (infosec, L-2): from a redirection's first character, one whose end bash sees elsewhere than it looks. A line continuation parts or follows the
+    /// operator, or a <c>-</c> that closes a stream has a word right after it, which starts the next one.
+    /// </summary>
+    [GeneratedRegex(@"\G(?:[<>](?:\\\n|[<>&|]+-?\\\n)|[<>]&(?:[ \t]|\\\n)*-[^ \t\n;&|<>()])")]
+    private static partial Regex UncertainRedirection();
+
+    /// <summary>From a dollar, a <c>${</c> or <c>$[</c> whose end, or that of a substitution around it, bash may see elsewhere: it holds a bracket, a quote or an escaped one.</summary>
+    [GeneratedRegex(@"\G\$(?:\{(?!(?:[^{}'""\\`()]|\\[^{}'""\\`()\n]|\$\{[^{}'""\\`()]*\})*\})|\[(?![^\[\]'""\\`()]*\]))")]
+    private static partial Regex UncertainExpansion();
+
+    /// <summary>A <c>$$</c> right before what a dollar opens.</summary>
+    [GeneratedRegex(@"\G\$\$(?:\\\n)*[({[]")]
+    private static partial Regex UncertainDollars();
+
+    /// <summary>From the start of <c>$'…'</c>, one with an escaped quote: only some shells read on after it.</summary>
+    [GeneratedRegex(@"\G\$'[^']*(?<!\\)(?:\\\\)*\\'")]
+    private static partial Regex EscapedQuote();
 
     /// <summary>
     /// Reads the text into words, redirections and boundaries, quoting and escapes honoured, comments, arithmetic and heredoc
@@ -228,6 +253,12 @@ public static class FolderCheck
         for (int index = 0; index < command.Length; index++)
         {
             char character = command[index];
+            if (character == '\n' && quote != '\0' && heredocs.Count > 0)
+            {
+                // A heredoc's body starts after a line's end; which one isn't certain when a quote holds one.
+                return null;
+            }
+
             if (quote == '\'')
             {
                 if (character == '\'')
@@ -260,6 +291,22 @@ public static class FolderCheck
                 }
 
                 text.Append(next);
+                index++;
+                continue;
+            }
+
+            if (character == '$' && ((quotes.Count > 0 && UncertainExpansion().IsMatch(command, index)) || UncertainDollars().IsMatch(command, index)
+                || (quote == '\0' && EscapedQuote().IsMatch(command, index))))
+            {
+                return null;
+            }
+
+            if (character == '$' && index + 1 < command.Length && command[index + 1] == '$')
+            {
+                // $$: a value of its own; the second dollar opens nothing.
+                unknown = true;
+                inWord = true;
+                text.Append("$$");
                 index++;
                 continue;
             }
@@ -362,6 +409,12 @@ public static class FolderCheck
                     pieces.Add(new Redirect());
                     break;
                 case '\n':
+                    if (heredocs.Exists(heredoc => heredoc.Depth != quotes.Count))
+                    {
+                        // Its line went on into, or out of, a substitution: where its body starts isn't certain.
+                        return null;
+                    }
+
                     EndWord();
                     pieces.Add(new Boundary());
                     index = SkipHeredocBodies(index);
@@ -438,6 +491,12 @@ public static class FolderCheck
         // < > >> >& <& >| <> and a number before them; << starts a heredoc, <<< takes a word.
         int ReadRedirection(int index)
         {
+            if (UncertainRedirection().IsMatch(command, index))
+            {
+                failed = true;
+                return index;
+            }
+
             string written = text.ToString();
             if (inWord && !unknown && written.Length > 0 && written.All(char.IsAsciiDigit))
             {
@@ -483,6 +542,8 @@ public static class FolderCheck
                 index++;
             }
 
+            int start = index;
+
             // The word as the shell reads it, quotes honoured: <<"E O" ends at the line "E O" (re-check of 476eff0, n1).
             StringBuilder word = new();
             char quoted = '\0';
@@ -526,8 +587,10 @@ public static class FolderCheck
                 }
             }
 
-            failed |= quoted != '\0' || word.Length == 0;
-            heredocs.Add(new Heredoc(word.ToString(), stripsTabs));
+            // Bash keeps a word that would expand as it is written, which this reader doesn't follow.
+            string ends = word.ToString();
+            failed |= quoted != '\0' || ends.AsSpan().IndexOfAny("\n$`") >= 0 || ends.Length == 0;
+            heredocs.Add(new Heredoc(ends, stripsTabs, Expands: command.AsSpan(start..index).IndexOfAny("'\"\\") < 0, quotes.Count));
             return index - 1;
         }
 
@@ -564,12 +627,19 @@ public static class FolderCheck
             foreach (Heredoc heredoc in heredocs)
             {
                 bool ended = false;
+                string before = string.Empty;
                 while (!ended && index + 1 < command.Length)
                 {
                     int lineEnd = command.IndexOf('\n', index + 1);
                     string line = lineEnd < 0 ? command[(index + 1)..] : command[(index + 1)..lineEnd];
                     index = lineEnd < 0 ? command.Length - 1 : lineEnd;
-                    ended = (heredoc.StripsTabs ? line.TrimStart('\t') : line) == heredoc.Word;
+                    line = heredoc.StripsTabs ? line.TrimStart('\t') : line;
+                    ended = line == heredoc.Word;
+
+                    // Lines a backslash joins are one line to bash: refused where that makes the word, or takes it apart.
+                    failed |= before.Length > 0 && (ended || before[1..] + line == heredoc.Word);
+                    bool joins = heredoc.Expands && (line.Length - line.AsSpan().TrimEnd('\\').Length) % 2 == 1;
+                    before = !joins ? string.Empty : line.Length + before.Length > heredoc.Word.Length + 2 ? Longer : (before.Length > 0 ? before : ">") + line[..^1];
                 }
 
                 // A word that never comes: the rest is not known to be a body, so the text is refused.

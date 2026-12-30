@@ -259,6 +259,12 @@ public static partial class GitGuard
     private static bool SafeForm(string subcommand, IReadOnlyList<Word> arguments)
     {
         string[] values = [.. arguments.TakeWhile(word => word.Value != "--" || !word.IsLiteral).Select(word => word.IsLiteral || ReadsAsWritten(word) ? word.Value : "\0")];
+        if (subcommand is "branch" or "reflog" or "remote" && values.Length < arguments.Count)
+        {
+            // Not paths: what follows -- is a branch to make, or a command of its own.
+            return false;
+        }
+
         if (values.Contains("\0"))
         {
             // An argument that expands could be any option; only paths after -- may.
@@ -482,11 +488,14 @@ public static partial class GitGuard
         return false;
     }
 
-    /// <summary>Step 1: the mentions in the text with quotes, backslashes and line continuations removed.</summary>
-    private static int CountMentions(string command)
-    {
-        string text = Unquoted(command);
+    /// <summary>
+    /// Step 1: the mentions in the text with quotes, backslashes and line continuations removed. In a comment a backslash joins nothing, so a mention that
+    /// joining hides counts too.
+    /// </summary>
+    private static int CountMentions(string command) => Math.Max(MentionsIn(Unquoted(command)), MentionsIn(WithoutQuotes(command)));
 
+    private static int MentionsIn(string text)
+    {
         int count = 0;
         int start = -1;
         for (int index = 0; index <= text.Length; index++)
@@ -544,7 +553,13 @@ public static partial class GitGuard
         return false;
     }
 
-    private static string Unquoted(string command) => command.Replace("\\\n", string.Empty, StringComparison.Ordinal)
+    /// <summary>A backslash before a line's end joins the lines, but for one that is itself written with a backslash.</summary>
+    [System.Text.RegularExpressions.GeneratedRegex(@"(?<!\\)((?:\\\\)*)\\\n")]
+    private static partial System.Text.RegularExpressions.Regex LineContinuation();
+
+    private static string Unquoted(string command) => WithoutQuotes(LineContinuation().Replace(command, "$1"));
+
+    private static string WithoutQuotes(string command) => command
         .Replace("'", string.Empty, StringComparison.Ordinal)
         .Replace("\"", string.Empty, StringComparison.Ordinal)
         .Replace("\\", string.Empty, StringComparison.Ordinal);
@@ -604,14 +619,17 @@ public static partial class GitGuard
         private bool _writesFile;
         private bool _evaluates;
         private bool _hasSubshell;
+        private readonly int _depth;
 
         private enum Redirect { None, Target, HereDocument, StrippedHereDocument }
 
-        private Shell(string text) => _text = text;
+        private Shell(string text, int depth) => (_text, _depth) = (text, depth);
 
-        public static Parsed Parse(string text)
+        public static Parsed Parse(string text) => Parse(text, depth: 0);
+
+        private static Parsed Parse(string text, int depth)
         {
-            Shell shell = new(text);
+            Shell shell = new(text, depth);
             shell.Run();
             return new Parsed(shell._commands, shell._substitutions, shell._malformed, shell._bodies, shell._writesFile, shell._evaluates, shell._hasSubshell);
         }
@@ -620,6 +638,7 @@ public static partial class GitGuard
         {
             while (_index < _text.Length)
             {
+                int start = _index;
                 char c = _text[_index];
                 char next = _index + 1 < _text.Length ? _text[_index + 1] : '\0';
                 switch (c)
@@ -639,6 +658,8 @@ public static partial class GitGuard
                             _index++;
                         }
 
+                        // A comment ends here whatever it ends in; the count of mentions, which joins the lines, would miss what follows.
+                        _malformed |= _index < _text.Length && _text[_index - 1] == '\\';
                         break;
                     case ';' or '(' or ')':
                         _hasSubshell |= c == '(';
@@ -691,6 +712,9 @@ public static partial class GitGuard
                         _index++;
                         break;
                 }
+
+                // The text of a here-document starts after the next line's end: which that is isn't certain when a quote or a substitution holds one.
+                _malformed |= _pendingBodies.Count > 0 && c is '\'' or '"' or '$' or '`' or '<' or '>' && _text.AsSpan(start.._index).Contains('\n');
             }
 
             EndCommand();
@@ -723,6 +747,8 @@ public static partial class GitGuard
                     _writesFile |= _output && value != "/dev/null" && !value.All(char.IsAsciiDigit);
                     break;
                 case Redirect.HereDocument or Redirect.StrippedHereDocument:
+                    // Bash and this reader end the text at the same line only for a plain word.
+                    _malformed |= _expands || !PlainDelimiter().IsMatch(value);
                     _pendingBodies.Add((value, _redirect == Redirect.StrippedHereDocument, !_quoted));
                     break;
                 default:
@@ -813,10 +839,18 @@ public static partial class GitGuard
 
             // Bash joins an operator that a line continuation parts, which could make a here-document of it.
             _malformed |= ContinuationsSkipped(_index + 1).Length < _text.Length - _index - 1 || ContinuationsSkipped(_index + length).Length < _text.Length - _index - length;
+            _malformed |= length == 2 && rest[1] == '&' && ClosesAndGoesOn().IsMatch(_text, _index + length);
             _output = _text[_index] == '>';
             _index += length;
             _redirect = kind;
         }
+
+        /// <summary>After <c>&gt;&amp;</c> or <c>&lt;&amp;</c>, a <c>-</c> is a word to bash whatever stands right after it, which then starts the next one.</summary>
+        [System.Text.RegularExpressions.GeneratedRegex(@"\G(?:[ \t]|\\\n)*-[^ \t\n;&|<>()]")]
+        private static partial System.Text.RegularExpressions.Regex ClosesAndGoesOn();
+
+        [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Za-z0-9_.-]+\z")]
+        private static partial System.Text.RegularExpressions.Regex PlainDelimiter();
 
         private void SkipHereDocumentBodies()
         {
@@ -856,7 +890,7 @@ public static partial class GitGuard
             {
                 // Bash joins a line that ends in a backslash to the next, which may be the one that would end the text; and before a quote a backslash is only text.
                 _malformed |= _text[start..end].Contains("\\\n", StringComparison.Ordinal) || _text[start..end].Contains("\\\"", StringComparison.Ordinal);
-                Parsed body = Parse("\"" + _text[start..end].Replace("\"", "\\\"", StringComparison.Ordinal) + "\"");
+                Parsed body = Parse("\"" + _text[start..end].Replace("\"", "\\\"", StringComparison.Ordinal) + "\"", _depth);
                 _substitutions.AddRange(body.Substitutions);
                 _malformed |= body.Malformed;
                 _evaluates |= body.Evaluates;
@@ -956,6 +990,8 @@ public static partial class GitGuard
                     _expands = true;
                     break;
                 default:
+                    // $$ is a value of its own, but bash's search for the end of a quote may pair its second dollar with what follows.
+                    _malformed |= next == '$' && ContinuationsSkipped(_index + 2) is ['(' or '{' or '[' or '\'' or '"', ..];
                     _value.Append('$');
                     _index++;
                     break;
@@ -993,7 +1029,8 @@ public static partial class GitGuard
                 depth += c == '(' ? 1 : 0;
                 if (c == closing && --depth == 0)
                 {
-                    _malformed |= !CertainEnd().IsMatch(_text[start.._index]);
+                    // Not read deeper than this: the text can nest as deep as it is long.
+                    _malformed |= !CertainEnd().IsMatch(_text[start.._index]) || _depth >= DeepestNesting || Parse(_text[start.._index], _depth + 1).Malformed;
                     _substitutions.Add(_text[start.._index]);
                     _value.Append(_text[(start - 1).._index]);
                     _index++;
@@ -1009,10 +1046,10 @@ public static partial class GitGuard
         }
 
         /// <summary>
-        /// The text of a substitution whose end this reader and bash see at the same place: no backslash, backquote, comment, here-document or <c>case</c>, and in
-        /// double quotes no substitution of its own.
+        /// The text of a substitution whose end this reader and bash see at the same place: no backslash, backquote, comment, here-document, <c>case</c>,
+        /// <c>${</c> or <c>$[</c>, and in double quotes no substitution of its own.
         /// </summary>
-        [System.Text.RegularExpressions.GeneratedRegex(@"^(?!.*\bcase\b)('[^'\\]*'|""([^""\\`$]|\$(?![({]))*""|<(?!<)|[^'""\\`#<])*\z", System.Text.RegularExpressions.RegexOptions.Singleline)]
+        [System.Text.RegularExpressions.GeneratedRegex(@"^(?!.*\bcase\b)('[^'\\]*'|""([^""\\`$]|\$(?![({[]))*""|<(?!<)|\$(?![{[])|[^'""\\`#<$])*\z", System.Text.RegularExpressions.RegexOptions.Singleline)]
         private static partial System.Text.RegularExpressions.Regex CertainEnd();
 
         private void Backtick()

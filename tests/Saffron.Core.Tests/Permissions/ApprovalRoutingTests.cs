@@ -330,6 +330,8 @@ public sealed class ApprovalRoutingTests
     [InlineData("while true; do npm pub\"lish\"; done")]
     [InlineData("while true; do npm `echo publish`; done")]
     [InlineData("while true; do npm {publish,--tag=a}; done")]
+    [InlineData("while true; do npm --tag \"a b\" publish $X; done")]
+    [InlineData("while true; do npm --tag 'a b' publish $X; done")]
     [InlineData("while true; do npm >/dev/null publish; done")]
     [InlineData("while true; do npm 2>/dev/null publish; done")]
     [InlineData("V=publish; npm --no-test $V test")]

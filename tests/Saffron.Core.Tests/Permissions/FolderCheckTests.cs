@@ -39,6 +39,47 @@ public sealed class FolderCheckTests
     public void A_cd_or_pushd_out_of_the_working_folder_is_refused(string command) =>
         FolderCheck.Leaves(command, Working, Working).ShouldBeTrue();
 
+    /// <summary>Feature 0054 (infosec, L-2): bash ends a word, a quote or a text elsewhere than it looks, so a <c>cd</c> could go unseen.</summary>
+    [Theory]
+    [InlineData(">&-cd /; ls")]
+    [InlineData(">& -cd /; ls")]
+    [InlineData("<&-cd /; ls")]
+    [InlineData("<& \\\n-cd /; ls")]
+    [InlineData(">\\\n&-cd /; ls")]
+    [InlineData("cat <\\\n<E\n'\nE\ncd /\necho a # '")]
+    [InlineData("ls \"$(echo ${x%)}\"'\" ) \"; cd / # '\nls")]
+    [InlineData("ls $(echo ${x%)} ' ) '; cd / # '\nls")]
+    [InlineData("ls \"$(echo $[1)]\"'\" ) \"; cd / # '\nls")]
+    [InlineData("ls \"$$(\" ; cd / # \")\"\nls")]
+    [InlineData("echo $'\\''; cd /; echo $'\\''")]
+    [InlineData("cat <<E\nE\\\n\ncd /\ncat <<E\nE")]
+    [InlineData("cat <<E\na\\\nE\ncat <<'X'\nE\ncd /\ncat <<'X'\nX")]
+    [InlineData("cat <<EOF\nE\\\nO\\\nF\ncd /\ncat <<EOF\nEOF")]
+    [InlineData("cat <<-EOF\n\tE\\\n\tOF\ncd /\ncat <<EOF\nEOF")]
+    [InlineData("cat <<$(a)\n$(a)\ncd /\n(a\nls)")]
+    [InlineData("cat <<`a`\n`a`\ncd /\n(a\nls)")]
+    [InlineData("cat <<E; echo \"\nE\ncd /\n\"\nE\nls")]
+    [InlineData("cat <<E; echo $(ls\n)\ncd /\nE\n")]
+    [InlineData("echo $(cat <<E)\ncd /\nE\nls")]
+    public void A_text_that_bash_may_end_elsewhere_is_refused(string command) =>
+        FolderCheck.Leaves(command, Working, Working).ShouldBeTrue();
+
+    /// <summary>The ordinary commands that look like those.</summary>
+    [Theory]
+    [InlineData("ls >&-; ls 2>&- >&2")]
+    [InlineData("grep $'\\t' a.txt; IFS=$'\\n'; echo $'a\\\\'")]
+    [InlineData("name=$(basename \"${file%.cs}\"); echo \"$name\"")]
+    [InlineData("echo \"/tmp/a.$$\" $$; echo $((1 + 2))")]
+    [InlineData("echo \"$(git rev-parse \"${1:-HEAD}\")\"")]
+    [InlineData("name=$(basename \"${branch//\\//-}\"); (ls \"${1:-${2:-src}}\")")]
+    [InlineData("cat <<E > run.sh\ndotnet build \\\n  --no-restore\nE\nls")]
+    [InlineData("cat <<'E'\nE\\\n\nE\nls")]
+    [InlineData("echo \"$(cat <<'E'\nit's (a) text\nE\n)\"; ls")]
+    [InlineData("(cat <<E\ntext\nE\n); ls")]
+    [InlineData("echo \"${branch//\\//-}\" ${x:-a}")]
+    public void What_ends_where_it_looks_is_not_refused(string command) =>
+        FolderCheck.Leaves(command, Working, Working).ShouldBeFalse();
+
     [Theory]
     [InlineData("cd")]
     [InlineData("cd ~")]

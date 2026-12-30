@@ -87,6 +87,27 @@ public sealed class GitShellStateTests : IDisposable
         }
     }
 
+    /// <summary>In (b), <c>grep</c> and <c>sed</c> may be given the one file a loop is at, after <c>--</c>, when all else is written out and only reads.</summary>
+    [Theory]
+    [InlineData("for f in a b; do grep -n pat -- \"$f\"; done; git status", GitGuardVerdict.Plain)]
+    [InlineData("for f in a b; do grep -i -cE 'a b' -- \"$f\"; done; git status", GitGuardVerdict.Plain)]
+    [InlineData("for f in a b; do grep pat -- \"$f\"; done; git status", GitGuardVerdict.Plain)]
+    [InlineData("for f in a b; do sed -n 10p -- \"$f\"; done; git status", GitGuardVerdict.Plain)]
+    [InlineData("for f in a b; do sed -n '1,$p' -- \"$f\"; done; git status", GitGuardVerdict.Plain)]
+    [InlineData("for f in a b; do sed -n 10,20p -- \"$f\"; done; git status", GitGuardVerdict.Plain)]
+    [InlineData("for f in a b; do grep -n pat \"$f\"; done; git status", GitGuardVerdict.Unsure)]
+    [InlineData("for f in a b; do grep -n pat -- $f; done; git status", GitGuardVerdict.Unsure)]
+    [InlineData("for f in a b; do grep -n \"$f\" -- a; done; git status", GitGuardVerdict.Unsure)]
+    [InlineData("for f in a b; do grep -f a pat -- \"$f\"; done; git status", GitGuardVerdict.Unsure)]
+    [InlineData("for f in a b; do grep -n -pat -- \"$f\"; done; git status", GitGuardVerdict.Unsure)]
+    [InlineData("for f in a b; do grep -n pat -- \"$f\" \"$f\"; done; git status", GitGuardVerdict.Unsure)]
+    [InlineData("for f in a b; do sed -n 1w -- \"$f\"; done; git status", GitGuardVerdict.Unsure)]
+    [InlineData("for f in a b; do sed 1p -- \"$f\"; done; git status", GitGuardVerdict.Unsure)]
+    [InlineData("for f in a b; do sed -n 1p \"$f\"; done; git status", GitGuardVerdict.Unsure)]
+    [InlineData("for f in a b; do sed -n \"${f}p\" -- \"$f\"; done; git status", GitGuardVerdict.Unsure)]
+    [InlineData("for f in a b; do sed -i -n 1p -- \"$f\"; done; git status", GitGuardVerdict.Unsure)]
+    public void Grep_and_sed_may_read_the_file_a_loop_is_at(string command, GitGuardVerdict verdict) => GitGuard.Check(command).ShouldBe(verdict);
+
     /// <summary>What was plain and stays so.</summary>
     [Theory]
     [InlineData("set -e; git status")]
@@ -195,10 +216,7 @@ public sealed class GitShellStateTests : IDisposable
 
         foreach (string where in (string[])["programs", "r/bin"])
         {
-            string program = Path.Combine(_folder.Root, where, "git");
-            _ = Directory.CreateDirectory(Path.GetDirectoryName(program)!);
-            File.WriteAllText(program, "#!/bin/sh\necho SEEN; /bin/pwd; /usr/bin/env | /usr/bin/grep -v '^_=\\|^SHLVL=\\|^OLDPWD='\n");
-            File.SetUnixFileMode(program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            WriteStandIn(where, "git", "#!/bin/sh\necho SEEN; /bin/pwd; /usr/bin/env | /usr/bin/grep -v '^_=\\|^SHLVL=\\|^OLDPWD='\n");
         }
 
         string before = Seen("ls; git status");
@@ -207,7 +225,91 @@ public sealed class GitShellStateTests : IDisposable
         GitGuard.Check(command).ShouldBe(GitGuardVerdict.Unsure);
     }
 
+    /// <summary>
+    /// Infosec's re-check of 79bfb784: whole commands in which bash ends a word, a quote or a text elsewhere than it looks. In real bash the git in each has another
+    /// folder or another home, or git is told to publish.
+    /// </summary>
+    public static TheoryData<string> EndsElsewhere { get; } =
+    [
+        // A closed stream, and a word of its own right after it.
+        ">&-cd x; git status", ">&-HOME=z; git status", ">& -cd x; git status", ">&\t -cd x; git status", "<&-cd x; git status", "<&-HOME=z; git status", "<& -cd x; git status", "ls 2>&-; >&-cd x; git status",
+        ">& \\\n-cd x; git status", ">&-\\\ncd x; git status", ">&-\"cd\" x; git status",
+
+        // A here-document whose word bash and the reader end differently.
+        "cat <<$(a)\n$(a)\ncd x\n(a\ngit status)", "cat <<`a`\n`a`\ncd x\n(a\ngit status)", "cat <<\"$(a)\"\n$(a)\ncd x\n(a\ngit status)",
+
+        // A bracket or a quote in ${ }, in a substitution.
+        "ls \"$(echo ${x%)}\"'\" ) \"; cd x # '\ngit status",
+
+        // A comment ends with its line, whatever it ends in.
+        "ls # a\\\ngit push", "ls a\\\\\ngit push",
+    ];
+
+    /// <summary>The same kinds, refused whether or not this bash reads them in another way.</summary>
+    public static TheoryData<string> MayEndElsewhere { get; } =
+    [
+        "ls \"$$(\" ; cd x # \")\"\ngit status", "ls \"$${\" ; cd x # \"}\"\ngit status", "ls $$(a); git status", "ls $$[1]; git status", "ls $$'a'; git status", "ls $$\"a\"; git status", "ls \"$$\\\n(a)\"; git status",
+        "ls $(echo \"$$(\"); git status", "ls $(echo $[1)]); git status", "ls \"$(echo $[1])\"; git status", "ls $(echo ${x%)}); git status", "ls \"$(echo \"${x}\")\"; git status", "ls <(echo ${x%)}); git status",
+        "ls $(echo >&-cd x); git status", "ls $(echo $(echo ${x%)})); git status",
+        "cat <<'E O'\nE O\ngit status", "cat <<''\n\ngit status", "cat <<{E,F}\n{E,F}\ngit status", "cat <<$E\n$E\ngit status", "cat <<E*\nE*\ngit status", "cat <<~\n~\ngit status",
+        "ls $(echo ${x%)} ' ) '; cd x # '\ngit status", "cat <<E; echo \"\nE\ncd x\n\"\nE\ngit status", "cat <<E; echo '\nE\ncd x\n'\nE\ngit status",
+        "cat <<E; ls $(a\nb)\nE\ngit status", "cat <<E; ls `a\nb`\nE\ngit status", "cat <<E; ls ${x-\n}\nE\ngit status", "cat <<E 'a\nE\n'\nE\ngit status",
+        "ls # a\\\ngit status; sh -c 'git push'", "./x a\\\\\ngit status; sh -c 'git push'", "ls # a\\\ngit status; sh -c 'gi\\\nt push'",
+    ];
+
+    [Theory]
+    [MemberData(nameof(EndsElsewhere))]
+    [MemberData(nameof(MayEndElsewhere))]
+    public void A_text_that_bash_may_end_elsewhere_is_refused_beside_git(string command) =>
+        GitGuard.Check(command).ShouldBeOneOf(command.EndsWith("git push", StringComparison.Ordinal) ? GitGuardVerdict.Publish : GitGuardVerdict.Unsure, GitGuardVerdict.Unsure);
+
+    [Theory]
+    [MemberData(nameof(EndsElsewhere))]
+    public void Real_bash_ends_each_of_those_elsewhere(string command)
+    {
+        _ = Directory.CreateDirectory(Path.Combine(_folder.Repository, "x"));
+        WriteStandIn("programs", "git", "#!/bin/sh\n{ echo SEEN $1; /bin/pwd; echo $HOME; } >&7\n");
+        WriteStandIn("programs", "a", "#!/bin/sh\n");
+
+        // Bash tells of what it can't read further on, after it has run what stands before; the stand-in writes to a stream no text here closes.
+        string Run(string text) => _folder.Run("/bin/bash", ["-c", "exec 7>&1; eval \"$1\"", "-", text], new Dictionary<string, string> { ["PATH"] = Path.Combine(_folder.Root, "programs") + ":/usr/bin:/bin" }).Said;
+        string plain = Run("git status");
+        plain.ShouldStartWith("SEEN status\n");
+        string said = Run(command);
+        said.ShouldContain("SEEN");
+        said[said.IndexOf("SEEN", StringComparison.Ordinal)..].ShouldNotStartWith(plain);
+    }
+
+    /// <summary>After an even number of backslashes the line ends, so git stands at the start of the next one.</summary>
+    [Fact]
+    public void A_git_after_a_line_that_ends_in_a_written_backslash_is_seen() => GitGuard.Check("ls x\\\\\ngit status").ShouldBe(GitGuardVerdict.Plain);
+
+    /// <summary>What looks like those and ends where it looks.</summary>
+    [Theory]
+    [InlineData("ls 2>&-; git status")]
+    [InlineData("ls >&- 2>&1; git status")]
+    [InlineData("ls x \\\n  -l; git status")]
+    [InlineData("ls \"$(basename \"$x\")\"; git status")]
+    [InlineData("ls $(dirname $(pwd)); git status")]
+    [InlineData("wc -l <<'END-1'\na ${x%)} \"\nEND-1\ngit status")]
+    [InlineData("echo $$; git status")]
+    [InlineData("echo \"${x%.cs} $$ a\"; git status")]
+    public void What_ends_where_it_looks_goes_on_to_the_user(string command) => GitGuard.Check(command).ShouldBe(GitGuardVerdict.Plain);
+
+    /// <summary>Text of an agent's own making can nest as deep as it is long.</summary>
+    [Fact]
+    public void Substitutions_nested_very_deep_are_refused_and_end() =>
+        GitGuard.Check(string.Concat(Enumerable.Repeat("$(", 20_000)) + "ls" + new string(')', 20_000) + "; git status").ShouldBe(GitGuardVerdict.Unsure);
+
     public void Dispose() => _folder.Dispose();
+
+    private void WriteStandIn(string where, string name, string text)
+    {
+        string program = Path.Combine(_folder.Root, where, name);
+        _ = Directory.CreateDirectory(Path.GetDirectoryName(program)!);
+        File.WriteAllText(program, text);
+        File.SetUnixFileMode(program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
 
     private string Seen(string command)
     {

@@ -75,9 +75,19 @@ internal sealed partial class PlainCommand
             "IFS=" => IsPlainRead([.. words.Skip(1)]),
             "set" => SetBesideGit().IsMatch(string.Join(' ', words.Skip(1).Select(word => word.Written))),
             "cd" => false,
+            "grep" or "sed" when ReadsOneFile().IsMatch(string.Join(' ', words.SkipLast(3).Select(word => word.Written)))
+                && words is [.., { IsLiteral: true } what, { Written: "--" }, { Written: ['"', '$', .. var name, '"'] }] && OrdinaryName().IsMatch(name) =>
+                words[0].Written == "sed" ? PrintedLines().IsMatch(what.Text) : !what.Text.StartsWith('-'),
             _ => !AnyAssignment().IsMatch(words[0].Written) && reader.IsListed(words),
         });
     }
+
+    /// <summary>A <c>grep</c> or <c>sed</c> up to its pattern or lines, with options that only choose what it prints.</summary>
+    [GeneratedRegex(@"^(grep( -[nilcvwEFHho]+)*|sed -n)\z")]
+    private static partial Regex ReadsOneFile();
+
+    [GeneratedRegex(@"^[0-9]+(,([0-9]+|\$))?p\z")]
+    private static partial Regex PrintedLines();
 
     /// <summary><c>read -r name …</c>, with a <c>-d ''</c> or without.</summary>
     private static bool IsPlainRead(IReadOnlyList<Word> words)

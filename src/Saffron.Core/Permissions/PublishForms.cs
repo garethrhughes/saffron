@@ -112,6 +112,7 @@ internal static partial class PublishForms
     private static IReadOnlyList<string>? CommandsOf(string program, string raw, IReadOnlyList<string> words)
     {
         List<string> taken = [];
+        int firstQuote = raw.AsSpan().IndexOfAny('\'', '"');
         bool afterOption = false;
         int end = 0;
         foreach (string word in words)
@@ -142,7 +143,8 @@ internal static partial class PublishForms
                 continue;
             }
 
-            return raw.AsSpan(0, end).IndexOfAny(PutTogether) >= 0 || (end < raw.Length && !char.IsWhiteSpace(raw[end]) && raw[end] is not ('\'' or '"' or ')')) ? null : taken;
+            // A quote before it can hold words of its own, which stand here as several.
+            return (firstQuote >= 0 && firstQuote < at - 1) || raw.AsSpan(0, end).IndexOfAny(PutTogether) >= 0 || (end < raw.Length && !char.IsWhiteSpace(raw[end]) && raw[end] is not ('\'' or '"' or ')')) ? null : taken;
         }
 
         return null;
