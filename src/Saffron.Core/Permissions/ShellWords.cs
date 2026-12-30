@@ -12,12 +12,17 @@ internal sealed record ShellWord(string Text, bool HasGlob, bool Quoted);
 /// Saffron's reader for the few shell forms a thread allowance can cover (feature 0031, "Structure allowed"; ADR 0072, point
 /// 4): simple commands joined by <c>|</c>, <c>;</c>, <c>&amp;&amp;</c> and <c>||</c>; words unquoted, single-quoted, or
 /// double-quoted with nothing that expands inside; the redirects <c>2&gt;&amp;1</c>, <c>2&gt;/dev/null</c>,
-/// <c>&gt;/dev/null</c> and <c>&amp;&gt;/dev/null</c>. Anything else, or anything it cannot read, is null: it fails closed.
+/// <c>&gt;/dev/null</c> and <c>&amp;&gt;/dev/null</c>, the second and third also with blanks before the target (feature 0054). Anything else, or anything it cannot read, is null: it fails closed.
 /// </summary>
 internal static class ShellWords
 {
     /// <summary>The redirects a part may carry, each a word of its own: each discards output or joins standard error to standard output.</summary>
     private static readonly string[] Redirects = ["2>&1", "2>/dev/null", "&>/dev/null", ">/dev/null"];
+
+    /// <summary>What may have blanks between it and <see cref="Nowhere"/>.</summary>
+    private static readonly string[] BeforeBlanks = ["2>", ">"];
+
+    private const string Nowhere = "/dev/null";
 
     /// <summary>Outside quotes, any of these makes the command unreadable here: expansions, subshells, braces, other redirects, escapes.</summary>
     private const string Refused = "$`\\(){}<!";
@@ -80,9 +85,9 @@ internal static class ShellWords
                 return null;
             }
 
-            if (!inWord && RedirectAt(text, index) is string redirect)
+            if (!inWord && RedirectAt(text, index) is int redirect)
             {
-                index += redirect.Length;
+                index += redirect;
                 continue;
             }
 
@@ -172,24 +177,41 @@ internal static class ShellWords
     /// <summary>Inside single quotes nothing expands; only an unreadable character is refused.</summary>
     private const string RefusedInSingleQuotes = "";
 
-    /// <summary>The listed redirect that starts at <paramref name="index"/> as a word of its own, or null.</summary>
-    private static string? RedirectAt(string text, int index)
+    /// <summary>The length of the listed redirect that starts at <paramref name="index"/>, its target ending there as a word does, or null.</summary>
+    private static int? RedirectAt(string text, int index)
     {
         foreach (string redirect in Redirects)
         {
-            if (string.CompareOrdinal(text, index, redirect, 0, redirect.Length) != 0)
+            if (EndsAWordAt(text, index, redirect) is int after)
+            {
+                return after - index;
+            }
+        }
+
+        foreach (string before in BeforeBlanks)
+        {
+            if (string.CompareOrdinal(text, index, before, 0, before.Length) != 0)
             {
                 continue;
             }
 
-            int after = index + redirect.Length;
-            if (after == text.Length || text[after] is ' ' or '\t' or '|' or ';' or '&')
+            int target = index + before.Length;
+            while (target < text.Length && text[target] is ' ' or '\t')
             {
-                return redirect;
+                target++;
             }
+
+            return EndsAWordAt(text, target, Nowhere) is int after ? after - index : null;
         }
 
         return null;
+    }
+
+    /// <summary>Where <paramref name="written"/> ends when it stands at <paramref name="index"/> and nothing more of a word follows it; null otherwise.</summary>
+    private static int? EndsAWordAt(string text, int index, string written)
+    {
+        int after = index + written.Length;
+        return string.CompareOrdinal(text, index, written, 0, written.Length) == 0 && (after == text.Length || text[after] is ' ' or '\t' or '|' or ';' or '&') ? after : null;
     }
 
     private static bool QuotedTextIsReadable(ReadOnlySpan<char> quoted, string refused)

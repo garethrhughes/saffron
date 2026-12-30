@@ -50,7 +50,8 @@ The guard is not the lock; the sandbox is (ADR 0081). What it calls plain must s
 - Freed of `GitGuardTests`' refused forms, by name in `FreedInAList`: `echo git`; `grep -rn "git push" docs/`; `cd x && git log -p`; `cd sub && git status`; `cat .git/config; git status`; `ls x/.git && git log`; `{ git status; }`.
 - A `cd` is also refused beside git when a link takes it out of the working folder as it stands when the command is judged.
 - The pin is laid where every command starts (`CommandRunner`). The version is that of the git Saffron found, and counts only when that is `/usr/bin/git` or `/bin/git` and nothing comes before it on the sandbox's search path. Otherwise git counts as older than 2.32.
-- Still refused, though harmless: `> /dev/null` with a blank after the `>` in a list (`>/dev/null` is read); a line break between the parts; a mention in git's own arguments (`git log --grep git`, `git diff -- src/hub`); `git remote` and `git reflog` in a list.
+- Added to the tables on record, 2026-12-30: `git branch --show-current`, alone; `-w`, `--ignore-space-at-eol` and `--ignore-blank-lines` for diffs; `git grep` `-c`, `-o`, and `-A`, `-B`, `-C` with a number in digits; `git ls-files` `-c`, `-d`, `-t`. `git blame -S` stays out. `ShellWords` reads `> /dev/null` and `2> /dev/null` as without the blank, for thread allowances too (feature 0031).
+- Still refused, though harmless: a line break between the parts; a mention in git's own arguments (`git log --grep git`, `git diff -- src/hub`); `git remote` and `git reflog` in a list.
 - The words of the refusals are provisional, for the designer.
 
 ## 3. The tool home and the runtime folder (piece 3)

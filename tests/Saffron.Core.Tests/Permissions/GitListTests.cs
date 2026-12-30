@@ -37,6 +37,7 @@ public sealed class GitListTests : IDisposable
         { "{ git diff --name-only HEAD; git ls-files --others --exclude-standard; } > /tmp/saffron-git-list-test/f", ["diff", "ls-files"] },
         { "{ git status --short && git log --oneline; }", ["status", "log"] },
         { "{ git status 2>/dev/null; }", ["status"] },
+        { "cd sub; git status > /dev/null 2>&1 && git diff 2> /dev/null | head -5; git branch --show-current", ["status", "diff", "branch"] },
     };
 
     /// <summary>What stays refused beside git, or with a mention of it.</summary>
@@ -65,7 +66,7 @@ public sealed class GitListTests : IDisposable
 
         // Beside git: what changes the shell, a program that isn't known, a name that steers git.
         "A=1; cd sub; git status", "cd sub; export A=1; git status", "cd sub; unset HOME; git status", "f() { ls; }; cd sub; git status", "cd $(pwd); git status", "cd sub; git log $(echo x)", "cd `pwd`; git status",
-        "cd sub; ./build.sh; git status", "cd sub; cp x y; git status", "cd sub; touch x && git status", "cd sub; git status > x", "cd sub; git status >> /dev/null", "cd sub; source x; git status",
+        "cd sub; ./build.sh; git status", "cd sub; cp x y; git status", "cd sub; touch x && git status", "cd sub; git status > x", "cd sub; git status >> /dev/null", "cd sub; git status > /dev/null/../x", "cd sub; git status > \"/dev/null\"", "cd sub; source x; git status",
         "dotnet build .git/x; git status", "cp x .gitattributes; git status", "cat x > .gitattributes; git status", "tee .gitattributes; git status", "cp cfg ~/.gitconfig; git status", "cd sub; git diff .gitattributes",
         "cd sub; git log -- .gitmodules", "mkdir -p .config/git; git status",
 

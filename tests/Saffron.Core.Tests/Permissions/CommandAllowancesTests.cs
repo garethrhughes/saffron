@@ -605,7 +605,7 @@ public sealed class CommandAllowancesTests
         "uniq", "cut", "tr", "diff", "which", "cd", "dotnet", "cargo", "go", "npm", "pytest", "python", "python3",
     };
 
-    private static readonly string[] Allowed = ["2>&1", "2>/dev/null", "&>/dev/null", ">/dev/null"];
+    private static readonly string[] Allowed = ["2>&1", "2>/dev/null", "2> /dev/null", "&>/dev/null", ">/dev/null", "> /dev/null"];
 
     /// <summary>Whether a piece not on the program's list stands as an option, not as the argument of the option before it (grep's <c>-m</c>, <c>-f</c>).</summary>
     private static bool UnlistedStands(string[] words, int first, string[] unlisted)
