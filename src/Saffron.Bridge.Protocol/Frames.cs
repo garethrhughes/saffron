@@ -39,6 +39,10 @@ public sealed record WelcomeFrame([property: JsonPropertyName("v")] int V) : Fra
 /// </summary>
 public sealed record ToolsFrame([property: JsonPropertyName("tools")] IReadOnlyList<ToolDefinition> Tools) : Frame
 {
+    /// <summary>The run's agent has a file tool that writes, so the bridge's own command tool sends it there to change files (feature 0054, AC-3).</summary>
+    [JsonPropertyName("changes_files"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ChangesFiles { get; init; }
+
     protected override bool PrintMembers(StringBuilder builder)
     {
         builder.Append("Tools = ").Append(Tools.Count);

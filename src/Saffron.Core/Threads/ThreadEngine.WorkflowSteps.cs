@@ -21,7 +21,7 @@ namespace Saffron.Core.Threads;
 internal sealed partial class ThreadEngine
 {
     /// <summary>Core's command tool, as an agent's command call names it (feature 0006, section 3.3): a run step is asked for under the same name.</summary>
-    private const string CommandTool = "Bash";
+    private const string CommandTool = ScratchpadPolicy.CommandTool;
 
     /// <summary>The error event's code when a run step's command is denied (feature 0016, section 6).</summary>
     private const string RunDeniedCode = "run_denied";

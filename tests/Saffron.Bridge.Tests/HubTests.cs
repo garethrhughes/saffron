@@ -99,6 +99,20 @@ public sealed class HubTests : IAsyncLifetime
         _log.All.ShouldNotContain("notes__");
     }
 
+    /// <summary>Feature 0054, AC-3: the bridge's own text goes by what the run's agent may do.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_runs_bridge_is_told_whether_its_agent_may_change_files(bool changes)
+    {
+        _handler.ChangesFiles = changes;
+        using BridgeRun run = OpenRun();
+        await using TestBridgeConnection bridge = await HelloAsync(run.FormatCapability());
+
+        (await bridge.ReadAsync()).ShouldBeOfType<WelcomeFrame>();
+        (await bridge.ReadAsync()).ShouldBeOfType<ToolsFrame>().ChangesFiles.ShouldBe(changes);
+    }
+
     /// <summary>Core offers no such schema; if one came, the bridge must not go on without the turn's tools.</summary>
     [Fact]
     public async Task A_run_whose_tools_cannot_be_written_is_lost()

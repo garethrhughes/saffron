@@ -12,6 +12,9 @@ public interface IHubLink
     /// <summary>The run's connection tools, whole before the runtime is answered at all (feature 0039). None when the hub was not reached.</summary>
     IReadOnlyList<ToolDefinition> Tools => [];
 
+    /// <summary>The run's agent has a file tool that writes, as the hub said beside <see cref="Tools"/> (feature 0054, AC-3).</summary>
+    bool ChangesFiles => false;
+
     /// <summary>
     /// Forwards a call's arguments as the runtime sent them and waits for the hub's answer, however long that takes.
     /// Throws <see cref="HubUnavailableException"/> when the hub is gone or was never reached; cancelling

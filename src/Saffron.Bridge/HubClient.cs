@@ -26,15 +26,18 @@ public sealed class HubClient : IHubLink, IAsyncDisposable
     private readonly Task _reading;
     private long _nextId;
 
-    private HubClient(Socket socket, NetworkStream stream, IReadOnlyList<ToolDefinition> tools)
+    private HubClient(Socket socket, NetworkStream stream, ToolsFrame offered)
     {
-        Tools = tools;
+        Tools = offered.Tools;
+        ChangesFiles = offered.ChangesFiles;
         _socket = socket;
         _stream = stream;
         _reading = ReadAsync();
     }
 
     public IReadOnlyList<ToolDefinition> Tools { get; }
+
+    public bool ChangesFiles { get; }
 
     /// <summary>Completes when the hub's connection has ended, for whatever reason, after which every call fails <c>hub_lost</c>.</summary>
     public Task Gone => _gone.Task;
@@ -69,7 +72,7 @@ public sealed class HubClient : IHubLink, IAsyncDisposable
             if (reply is WelcomeFrame { V: FrameCodec.Version }
                 && await FrameCodec.ReadAsync(stream, FrameCodec.MaxFrameBytes, timeout.Token).ConfigureAwait(false) is ToolsFrame { Tools: not null } offered)
             {
-                return new HubConnection(new HubClient(socket, stream, offered.Tools), null);
+                return new HubConnection(new HubClient(socket, stream, offered), null);
             }
         }
         catch (Exception problem) when (problem is IOException or SocketException or BridgeProtocolException or OperationCanceledException)

@@ -7,7 +7,13 @@ namespace Saffron.Core.Providers;
 /// </summary>
 public static class ScratchpadPolicy
 {
-    public static IReadOnlyList<string> Tools { get; } = ["Read", "Grep", "Glob", "Edit", "Write", "Bash"];
+    public static IReadOnlyList<string> Tools { get; } = ["Read", "Grep", "Glob", "Edit", "Write", CommandTool];
+
+    /// <summary>Core's name for the command tool.</summary>
+    public const string CommandTool = "Bash";
+
+    /// <summary>Whether an agent granted <paramref name="tools"/> has a file tool that writes.</summary>
+    public static bool ChangesFiles(IReadOnlyList<string> tools) => tools.Any(tool => Definitions.AgentParser.WritingTools.Contains(tool, StringComparer.Ordinal));
 
     /// <summary>
     /// Core's name for the check of one of Saffron's own files (feature 0038, ADR 0082 point 5), as its row shows it. Not one of

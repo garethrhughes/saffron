@@ -42,6 +42,24 @@ public sealed class BridgeHostTests
         reply["result"]!["content"]![0]!["text"]!.GetValue<string>().ShouldBe("""{"behavior":"allow"}""");
     }
 
+    /// <summary>Feature 0054, AC-3.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_run_tools_text_speaks_of_changing_files_only_when_the_hub_says_the_agent_may(bool changes)
+    {
+        await using FakeHubSocket hub = new();
+        await using HostSession bridge = new(hub.Endpoint, Capability, new RecordingWatchdog(ownsSessionGroup: true));
+        await hub.AcceptAsync();
+        await hub.ReadAsync();
+        await hub.WriteAsync(new WelcomeFrame(FrameCodec.Version));
+        await hub.WriteAsync(new ToolsFrame([]) { ChangesFiles = changes });
+
+        await bridge.SendAsync("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
+
+        (await bridge.ReceiveAsync())["result"]!["tools"]![1]!["description"]!.GetValue<string>().Contains("Write and Edit", StringComparison.Ordinal).ShouldBe(changes);
+    }
+
     [Fact]
     public async Task A_hub_error_answer_becomes_the_calls_error()
     {

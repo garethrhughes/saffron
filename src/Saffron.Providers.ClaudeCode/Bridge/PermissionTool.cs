@@ -23,6 +23,8 @@ namespace Saffron.Providers.ClaudeCode.Bridge;
 /// </summary>
 public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, TurnClock clock, ILogger logger, CancellationToken turn) : IBridgeHandler
 {
+    public bool ChangesFiles { get; } = ScratchpadPolicy.ChangesFiles(request.GrantedTools);
+
     /// <summary>What the agent is told when the arguments cannot be read: nothing is asked, and nothing runs.</summary>
     public const string UnreadableMessage = "Saffron could not read this permission request.";
 

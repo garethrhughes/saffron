@@ -97,6 +97,27 @@ public sealed class McpResultTests
             "- There is no network unless you pass network: true, with the reason in description; the user approves each such run, and may run it without the network.\n");
     }
 
+    /// <summary>Feature 0054, AC-3.</summary>
+    [Fact]
+    public void The_run_tool_sends_an_agent_that_has_the_file_tools_to_them_to_change_files()
+    {
+        RunSays(changesFiles: true).ShouldContain(
+            "To read or search files, prefer the Read, Grep and Glob tools. Make and change files with Write and Edit, never with a command: no here-document, `sed -i` or script "
+            + "that writes them.\n\nQuote paths");
+    }
+
+    [Fact]
+    public void The_run_tool_tells_an_agent_without_them_nothing_of_changing_files()
+    {
+        string told = RunSays(changesFiles: false);
+
+        told.ShouldContain("To read or search files, prefer the Read, Grep and Glob tools.\n\nQuote paths");
+        (told.Contains("Edit", StringComparison.Ordinal), told.Contains("Write", StringComparison.Ordinal), told.Contains("sed", StringComparison.Ordinal)).ShouldBe((false, false, false));
+    }
+
+    private static string RunSays(bool changesFiles) =>
+        McpResults.ToolsList(Server, [], changesFiles).Tools.Single(tool => tool.Name == McpResults.RunTool).Description;
+
     [Fact]
     public void The_run_tool_says_the_runtimes_empty_placeholders_are_not_the_projects()
     {
