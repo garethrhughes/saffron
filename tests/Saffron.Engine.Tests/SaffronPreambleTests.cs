@@ -2,6 +2,7 @@ using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Commands.Registry;
+using Saffron.Core.Permissions;
 using Saffron.Core.Providers;
 using Saffron.Core.Threads;
 using Saffron.Engine.Testing;
@@ -232,8 +233,8 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
 
     // --- how to run commands and change files (feature 0054, AC-1 to AC-3)
 
-    private const string Folders = "Use paths from the project's top folder, not cd: a cd stays in effect for the turn, as the result says. "
-        + "When one command needs another folder, give it the path (ls web); keep brackets, (cd web && ...), for programs that take no path.";
+    private const string Folders = "Use paths from the top folder, not cd: a cd stays in effect for the turn, as the result says. "
+        + "When one command needs another folder, give it the path (`ls web`), or `cd web` first in a command of its own.";
 
     private const string GitAlone = " Run git alone, or in a list of plain commands, without variables, functions, $(...) or here-documents.";
 
@@ -259,11 +260,26 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
     [InlineData(true)]
     public void One_that_runs_no_command_is_told_nothing_of_how(bool changes) => Paragraphs(runs: false, changes).ShouldBe(Paragraphs(runs: false, changes: false));
 
+    /// <summary>Code review of piece 1: an agent does as it is shown, so what is shown must lead to no card and no refusal that plain words would not. Every command form stands between backticks.</summary>
+    [Fact]
+    public void Every_command_the_preamble_shows_is_one_an_allowance_reads_or_the_git_guard_calls_plain()
+    {
+        PreambleContext everything = new([new("check", "make")], CheckFailedBefore: "tests") { RunsCommands = true, ChangesFiles = true, KeepsRepositories = true, CheckerAnswers = true, Sites = RegistryHosts.Defaults };
+        string told = SaffronPreamble.For(new PreambleStep(1, 2, ShownAtGate: true), everything) + SaffronPreamble.PartCommandsRunExactly;
+
+        string[] shown = [.. System.Text.RegularExpressions.Regex.Matches(told, "(?<!`)`([^`\\n]+)`(?!`)").Select(found => found.Groups[1].Value)];
+
+        shown.ShouldBe(["ls web", "cd web"]);
+        shown.Where(command => CommandAllowances.Classify(command) is null && GitGuard.Check(command) != GitGuardVerdict.Plain).ShouldBeEmpty();
+        told.ShouldNotContain("&&");
+        told.ShouldNotContain("(cd");
+    }
+
     /// <summary>The preamble goes with every turn, so what it says of this stays short.</summary>
     [Fact]
-    public void What_it_says_of_how_to_run_commands_is_at_most_93_words() =>
+    public void What_it_says_of_how_to_run_commands_is_at_most_90_words() =>
         (SaffronPreamble.For(null, new PreambleContext([], null) { RunsCommands = true, ChangesFiles = true }).Split(' ').Length - SaffronPreamble.For(null, new PreambleContext([], null)).Split(' ').Length)
-            .ShouldBeInRange(1, 93);
+            .ShouldBeInRange(1, 90);
 
     [Theory]
     [InlineData("[Read, Grep, Glob, Edit, Write, Bash]", true, true)]

@@ -14,8 +14,8 @@ namespace Saffron.Engine.Tests;
 /// </summary>
 public sealed class NextFolderTests : IAsyncDisposable
 {
-    private const string AtTheTop = "The next command you ask for in this turn starts in the project's top folder.\n";
-    private const string Elsewhere = "The next command you ask for in this turn starts in another folder, not in the project's top folder.\n";
+    private const string AtTheTop = "The next command you ask for in this turn starts in the top folder.\n";
+    private const string Elsewhere = "The next command you ask for in this turn starts in another folder, not in the top folder.\n";
 
     private readonly EngineFixture _fixture = new();
 
@@ -136,7 +136,7 @@ public sealed class NextFolderTests : IAsyncDisposable
         EngineFixture.FilesContaining(_fixture.LogDirectory, "logcanary").ShouldBeEmpty();
     }
 
-    private static string In(string folder) => $"The next command you ask for in this turn starts in `{folder}/`, not in the project's top folder.\n";
+    private static string In(string folder) => $"The next command you ask for in this turn starts in `{folder}/`, not in the top folder.\n";
 
     /// <summary>What the agent is told of each command, one after the other in one turn.</summary>
     private Task<string[]> RunAsync(params string[] commands) => RunAsync(together: false, commands);

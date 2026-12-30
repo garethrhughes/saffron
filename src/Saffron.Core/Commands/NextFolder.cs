@@ -9,13 +9,13 @@ namespace Saffron.Core.Commands;
 /// </summary>
 internal static class NextFolder
 {
-    public const string Top = "The next command you ask for in this turn starts in the project's top folder.";
+    public const string Top = "The next command you ask for in this turn starts in the top folder.";
 
     /// <summary>The longest name that is said.</summary>
     private const int MostNameCharacters = 200;
 
     private const string Lead = "The next command you ask for in this turn starts in ";
-    private const string NotTheTop = ", not in the project's top folder.";
+    private const string NotTheTop = ", not in the top folder.";
     private const string Another = "another folder";
 
     /// <summary>The folder a command asked to start in <paramref name="folder"/> starts in: that one, or <paramref name="top"/>, the working folder resolved, when it is outside it.</summary>

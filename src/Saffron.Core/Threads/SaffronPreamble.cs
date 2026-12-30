@@ -129,12 +129,13 @@ public static class SaffronPreamble
     private const string SandboxOutput = " Command output is already cut to fit, so do not pipe it through tail or head.";
 
     /// <summary>
-    /// An agent that runs commands (feature 0054, AC-1; ADR 0091, point 8). Brackets are the last choice: a line in them, or after a cd in the same line, matches no allowance and no
-    /// rule of the thread, so a project's command has words of its own (<see cref="PartCommandsRunExactly"/>).
+    /// An agent that runs commands (feature 0054, AC-1; ADR 0091, point 8). No brackets and no cd in the same line are shown: such a line matches no allowance and no rule of the thread, and
+    /// the git guard refuses git in brackets. A command shown stands between backticks, and each is one an allowance reads or the guard calls plain. "The top folder" is also true in the
+    /// Scratchpad, which has no project.
     /// </summary>
     private const string TopFolderPaths =
-        "Use paths from the project's top folder, not cd: a cd stays in effect for the turn, as the result says. "
-        + "When one command needs another folder, give it the path (ls web); keep brackets, (cd web && ...), for programs that take no path.";
+        "Use paths from the top folder, not cd: a cd stays in effect for the turn, as the result says. "
+        + "When one command needs another folder, give it the path (`ls web`), or `cd web` first in a command of its own.";
 
     /// <summary>The same (AC-2): what stands beside git is what the git guard can't read.</summary>
     private const string GitAlone = " Run git alone, or in a list of plain commands, without variables, functions, $(...) or here-documents.";
