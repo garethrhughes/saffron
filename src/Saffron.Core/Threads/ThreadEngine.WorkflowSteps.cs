@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Threads;
+using Saffron.Core.Changes;
 using Saffron.Core.Commands;
 using Saffron.Core.Definitions;
 using Saffron.Core.Git;
@@ -507,7 +508,7 @@ internal sealed partial class ThreadEngine
         await entry.SnapshotGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (PairOf(entry, start) is not (SnapshotRecord first, SnapshotRecord last))
+            if (PairOf(entry, start) is not SnapshotPair(SnapshotRecord first, SnapshotRecord last))
             {
                 ThreadDiffNotRead(logger, StartSnapshotMissing);
                 return DiffUnreadable;
@@ -576,10 +577,10 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
-    /// The thread's first snapshot and the one that is its folder as <paramref name="start"/>'s step begins; null when either is missing. Written: the newest row is this step's own.
-    /// Not needed: the newest row is the tree as this step began. A first row that is not the baseline (it failed) misses what changed before it.
+    /// <see cref="SnapshotPairs.AtStart"/> of <paramref name="start"/>'s step; null too when its own snapshot failed or was skipped. Written: the newest row is this step's own. Not
+    /// needed: the newest row is the tree as this step began.
     /// </summary>
-    private static (SnapshotRecord First, SnapshotRecord Last)? PairOf(ThreadEntry entry, StepStart start)
+    private static SnapshotPair? PairOf(ThreadEntry entry, StepStart start)
     {
         if (start.Snapshot is not (SnapshotResult.Written or SnapshotResult.NotNeeded))
         {
@@ -588,10 +589,7 @@ internal sealed partial class ThreadEngine
 
         lock (entry.Gate)
         {
-            SnapshotRecord? first = entry.Snapshots.MinBy(row => row.N);
-            SnapshotRecord? last = entry.Snapshots.MaxBy(row => row.N);
-            bool fromThisStart = start.Snapshot == SnapshotResult.NotNeeded || last?.StepExecutionId == start.StepExecutionId;
-            return first is null || last is null || !fromThisStart || first.Kind != SnapshotKinds.Baseline ? null : (first, last);
+            return SnapshotPairs.AtStart(entry.Snapshots, start.Snapshot == SnapshotResult.Written ? start.StepExecutionId : null);
         }
     }
 
@@ -610,7 +608,7 @@ internal sealed partial class ThreadEngine
         await entry.SnapshotGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (PairOf(entry, start) is not (SnapshotRecord first, SnapshotRecord last))
+            if (PairOf(entry, start) is not SnapshotPair(SnapshotRecord first, SnapshotRecord last))
             {
                 ChangesNotTold(logger, StartSnapshotMissing);
                 return null;

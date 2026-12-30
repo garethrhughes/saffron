@@ -1495,7 +1495,7 @@ internal sealed partial class ThreadEngine
     /// What a move of the cursor changes in a workflow's memory, as it was before, to put back when the store refuses the
     /// command that moves it (review of 4a, item 5; review of feature 0016's stream A, Major 1): the cursor, the step that ran
     /// last, the latest header and where it began, the outputs and their rounds, the skips, the sessions, why a loop ended, and the
-    /// user's notes for its next round.
+    /// user's notes for its next round. Not <see cref="ThreadWorkflow.CheckTree"/>: the files may have changed by the next walk, which with none has the check run (feature 0051, AC-15).
     /// </summary>
     private sealed class WorkflowMemory(ThreadWorkflow workflow)
     {
@@ -1515,7 +1515,6 @@ internal sealed partial class ThreadEngine
         private readonly Dictionary<string, IReadOnlyList<int>> _outputRounds = new(workflow.OutputRounds, StringComparer.Ordinal);
         private readonly CheckHistory _checks = workflow.Checks;
         private readonly bool _checkAgain = workflow.CheckAgain;
-        private readonly string? _checkTree = workflow.CheckTree;
         private readonly bool _blockedRoundRan = workflow.BlockedRoundRan;
         private readonly bool _blockedRoundMet = workflow.BlockedRoundMet;
         private readonly bool _blockedRoundChanged = workflow.BlockedRoundChanged;
@@ -1530,7 +1529,6 @@ internal sealed partial class ThreadEngine
             workflow.RoundDiff = _roundDiff;
             workflow.PutBack(_checks);
             workflow.CheckAgain = _checkAgain;
-            workflow.CheckTree = _checkTree;
             Put(workflow.OutputRounds, _outputRounds);
             workflow.BlockedRoundRan = _blockedRoundRan;
             workflow.BlockedRoundMet = _blockedRoundMet;

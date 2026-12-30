@@ -53,6 +53,24 @@ public sealed class SnapshotPairsTests
         (round.From.Kind, round.To.Kind).ShouldBe((M, A));
     }
 
+    /// <summary>Feature 0051, AC-14: what a step's check takes the thread to have changed.</summary>
+    [Fact]
+    public void A_step_starts_from_its_own_snapshot_or_the_newest_when_it_needed_none()
+    {
+        SnapshotRecord baseline = Row(0, B);
+        SnapshotRecord own = Row(1, M) with { StepExecutionId = "check" };
+        SnapshotRecord later = Row(2, A) with { StepExecutionId = "other" };
+
+        SnapshotPairs.AtStart([baseline, own], "check").ShouldBe(new SnapshotPair(baseline, own));
+        SnapshotPairs.AtStart([baseline, own, later], null).ShouldBe(new SnapshotPair(baseline, later));
+        SnapshotPairs.AtStart([baseline], null).ShouldBe(new SnapshotPair(baseline, baseline));
+
+        SnapshotPairs.AtStart([baseline, own, later], "check").ShouldBeNull("the newest isn't this step's");
+        SnapshotPairs.AtStart([baseline, Row(1, M)], "check").ShouldBeNull("the newest says no step");
+        SnapshotPairs.AtStart([Row(0, L), own], "check").ShouldBeNull("what changed before a late baseline isn't known");
+        SnapshotPairs.AtStart([], null).ShouldBeNull();
+    }
+
     private static SnapshotRecord Row(int n, string kind) => new(
         "t1", n, kind, new string((char)('a' + n), 40), new string((char)('k' + n), 40), null, null, n + 1, Gap: false, SnapshotSkips.None,
         DateTimeOffset.FromUnixTimeSeconds(1_800_000_000 + n));

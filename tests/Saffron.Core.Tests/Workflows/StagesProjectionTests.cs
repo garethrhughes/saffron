@@ -1415,6 +1415,29 @@ public sealed class StagesProjectionTests
             [("developer", 1, null), ("check", 1, null), ("tidy", 1, null), ("check", 1, StagesFold.CheckAgainNote), ("closer", null, null)]);
     }
 
+    /// <summary>Review of ce897a38: the first check never came to its end, so the second is the round's own check, not the one before the loop ends.</summary>
+    [Theory]
+    [InlineData("stopped")]
+    [InlineData("failed")]
+    public void A_check_that_starts_after_one_that_did_not_end_never_says_that_it_ran_again(string outcome)
+    {
+        CursorFrame[] at = [new(0, Round: 1), new(1)];
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "developer", [new(0, Round: 1), new(0)], begins: true, round: 1);
+        log.End("e1", "developer", Developer, DeveloperTypes);
+        log.Step("e2", "check", at, begins: null, round: 1, agent: string.Empty);
+        log.End("e2", "check", output: null, types: null, outcome: outcome);
+
+        // The step before it answered a message in between, so the check's row doesn't go on.
+        log.Step("e3", "developer", [new(0, Round: 1), new(0)], begins: null, round: 1);
+        log.End("e3", "developer", Developer, DeveloperTypes);
+        log.Step("e4", "check", at, begins: null, round: 1, agent: string.Empty);
+
+        StagesProjection.Build(log.Events, Parse(CheckedLoop)).Sections.SelectMany(section => section.Rows).Where(row => row.Step == "check").ShouldAllBe(row => row.Note != StagesFold.CheckAgainNote);
+        StagesProjection.Build(log.Events, Parse(CheckedLoop)).Sections.SelectMany(section => section.Rows).Count(row => row.Step == "check").ShouldBe(2);
+    }
+
     [Fact]
     public void What_happened_after_it_says_that_the_loop_was_about_to_end()
     {

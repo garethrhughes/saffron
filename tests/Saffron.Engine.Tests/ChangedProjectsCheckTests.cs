@@ -1,9 +1,13 @@
+using System.Text.Json;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Git;
 using Saffron.Core.Projects;
 using Saffron.Core.Providers;
+using Saffron.Core.Secrets;
+using Saffron.Core.Storage;
+using Saffron.Core.Threads;
 using Saffron.Core.Workflows;
 using Saffron.Engine.Testing;
 using Shouldly;
@@ -55,12 +59,15 @@ public sealed class ChangedProjectsCheckTests : IAsyncDisposable
     private readonly List<ProjectPart> _parts = [];
     private readonly List<ProjectCommandLine> _lines = [];
     private readonly List<string> _leftOut = [];
+    private (string From, string To)? _handOffRefused;
+    private InterceptingStore? _store;
     private ThreadId _thread;
     private long _lastCard;
 
     public ChangedProjectsCheckTests()
     {
         Fixture.HomeDirectory = Path.Combine(Fixture.Root, "home");
+        Fixture.WrapStore = store => _store = new InterceptingStore(store);
         Fixture.Signals.CommandsDetected = () => _detected.TrySetResult();
         Directory.CreateDirectory(Project);
         WorkflowFiles.Agent(HomeRoot, "developer", "  summary: { type: text }\n");
@@ -579,6 +586,97 @@ public sealed class ChangedProjectsCheckTests : IAsyncDisposable
         rows.Select(row => (row.Mark, row.Note)).ShouldBe([(StageMark.Done, null), (StageMark.Done, StagesFold.CheckAgainNote)]);
     }
 
+    // --- Review of ce897a38: the files a pass was made on, and what is put back when the store refuses a write
+
+    /// <summary>The inner loop's end read the files as they were. The user changes one before the answer, and the outer loop's own check passed on none like it.</summary>
+    [Fact]
+    public async Task A_file_the_user_changed_before_accepting_an_inner_loop_makes_the_outer_loops_check_run_again()
+    {
+        Parts("api", "web");
+        Flow("""
+            steps:
+              - loop:
+                  until: tests.exit_code == 0
+                  max_rounds: 1
+                  steps:
+                    - agent: developer
+                    - id: tests
+                      run: project.commands.check
+                    - loop:
+                        until: fix.summary == "Never."
+                        max_rounds: 1
+                        steps:
+                          - agent: developer
+                            id: fix
+              - agent: developer
+                id: last
+
+            """);
+        await using ThreadView view = await StartAsync(() => { }, () => { });
+        await view.WaitWhileAtWorkAsync(seen => seen.Rounds is not null);
+        Order().ShouldBe(["api", "web", "api", "web"]);
+
+        Write("web/page.js", "by the user");
+        (await Threads.AnswerRoundsAsync(_thread, view.Rounds!.RequestSeq, RoundsAnswer.Accept, note: null, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        Order().ShouldBe(["api", "web", "api", "web", "api", "web"]);
+    }
+
+    /// <summary>The sign-in was gone as the first answer came, so nothing moved; by the second, the files that answer read are no longer the ones there.</summary>
+    [Fact]
+    public async Task A_file_changed_between_two_answers_to_a_loops_last_gate_makes_its_check_run_again()
+    {
+        Parts("api", "web");
+        Flow("""
+            steps:
+              - loop:
+                  until: tests.exit_code == 0
+                  steps:
+                    - agent: developer
+                    - id: tests
+                      run: project.commands.check
+                    - id: fine
+                      gate:
+                        show: [developer.summary]
+              - agent: developer
+                id: last
+
+            """);
+        await using ThreadView view = await StartAsync(() => { });
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
+        GateAnswer accept = new(GateAnswers.Accept);
+        await Fixture.Secrets.DeleteAsync(Fixture.Provider.CredentialKind.Key, SecretPrompt.Never, Token);
+        (await Threads.AnswerGateAsync(_thread, view.Gate!.RequestSeq, accept, Token)).ShouldBe(SendBlock.CredentialMissing);
+
+        Write("web/page.js", "by the user");
+        Fixture.Secrets.Put(Fixture.Provider.CredentialKind.Key, EngineFixture.SeededToken);
+        (await Threads.AnswerGateAsync(_thread, view.Gate!.RequestSeq, accept, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        Order().ShouldBe(["api", "web", "api", "web", "api", "web"]);
+    }
+
+    /// <summary>The move to the check before the loop's end, or from it to the step after the loop, isn't stored: the step it came from runs again, as what it was.</summary>
+    [Theory]
+    [InlineData("review", "tests", new[] { "api" }, 4)]
+    [InlineData("tests", "last", new[] { "api", "api" }, 3)]
+    public async Task A_move_the_store_refused_leaves_the_step_as_it_was_for_a_Retry(string from, string to, string[] afterTheRound, int requests)
+    {
+        Parts("api", "web");
+        Flow(Reviewed);
+        _handOffRefused = (from, to);
+
+        await using ThreadView view = await StartAsync(() => Write("web/page.js"), () => { }, () => { });
+        await view.WaitForStateAsync(ThreadState.Failed);
+        view.Failure.ShouldNotBeNull().Kind.ShouldBe(RunErrorKind.StorageFailed);
+        (await Threads.RetryAsync(_thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        Order().ShouldBe(["api", "web", "web", .. afterTheRound]);
+        Fixture.Provider.Requests.Count.ShouldBe(requests);
+    }
+
     [Fact]
     public async Task One_more_round_after_it_failed_checks_what_changed_and_what_failed_there()
     {
@@ -686,6 +784,12 @@ public sealed class ChangedProjectsCheckTests : IAsyncDisposable
         await Fixture.StartAsync();
         string projectId = ((ProjectAdded)await Fixture.Engine.Workspace.AddProjectAsync(Project, Token)).ProjectId;
         await _detected.Task.WaitAsync(Token);
+        if (_handOffRefused is (string from, string to))
+        {
+            string refused = JsonSerializer.Serialize(new HandoffPayload(from, to), EventJson.Default.HandoffPayload);
+            _store!.FailWrite = command => command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Handoff && op.Event.PayloadJson == refused);
+        }
+
         foreach (string folder in _leftOut)
         {
             (await Fixture.Engine.ProjectSettings.SetPartLeftOutAsync(projectId, folder, leftOut: true, Token)).ShouldNotBeNull();
