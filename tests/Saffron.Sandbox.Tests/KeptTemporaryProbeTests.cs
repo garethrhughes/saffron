@@ -36,10 +36,13 @@ public sealed class KeptTemporaryProbeTests : IDisposable
         new CommandRunner(sandbox, NullLogger.Instance).RunAsync(
             _rig.Policy with { Temporary = kept, Network = network }, command, _rig.Work, TimeSpan.FromSeconds(60), live, stop ?? Stop);
 
-    private async Task<string> KeptAsync(ICommandSandbox sandbox, ThreadTemporary? kept, string command, bool network = false)
+    private async Task<string> KeptAsync(ICommandSandbox sandbox, ThreadTemporary? kept, string command, bool network = false) =>
+        Ran(await RunAsync(sandbox, kept, command, network));
+
+    /// <summary>What a command that ran and ended with 0 gave; else the test says why it did not: the refusal, with what the user's row says of it, or the exit and the output.</summary>
+    private static string Ran(CommandResult result)
     {
-        CommandResult result = await RunAsync(sandbox, kept, command, network);
-        result.SandboxFailure.ShouldBeNull();
+        (result.SandboxFailure, result.TimedOut, result.ExitCode).ShouldBe((null, false, 0), result.ForUserOnly ?? result.ForModel);
         return result.Kept;
     }
 
@@ -124,7 +127,7 @@ public sealed class KeptTemporaryProbeTests : IDisposable
         TemporaryNote? why = kept.TakeReplaced();
         string next = await KeptAsync(sandbox, kept, "ls -A --quoting-style=shell-escape /tmp; find /tmp -perm /6000; stat -c %a /tmp; echo ran > /tmp/after; cat /tmp/after");
 
-        (left.SandboxFailure, left.Kept.EndsWith("left\n", StringComparison.Ordinal)).ShouldBe((null, true));
+        Ran(left).ShouldEndWith("left\n");
         (next, why, kept.TakeReplaced()).ShouldBe((stays + "700\nran\n", replaced, null));
         await sandbox.Temporaries.Deleted;
         Directory.GetFileSystemEntries(_root).ShouldBe([_folder]);
@@ -189,8 +192,8 @@ public sealed class KeptTemporaryProbeTests : IDisposable
 
             inside.IsThere.ShouldBeTrue();
             LinuxCommandSandbox next = sandbox;
-            (await RunAsync(next, kept, Look + "; echo new > /tmp/note")).Kept.ShouldBe("end\n");
-            (await RunAsync(next, null, Look)).Kept.ShouldBe("end\n");
+            (await KeptAsync(next, kept, Look + "; echo new > /tmp/note")).ShouldBe("end\n");
+            (await KeptAsync(next, null, Look)).ShouldBe("end\n");
             kept.TakeReplaced().ShouldBe(TemporaryNote.ReplacedNotEnded);
         }
 
@@ -476,16 +479,18 @@ public sealed class KeptTemporaryProbeTests : IDisposable
         Directory.CreateDirectory(project);
         try
         {
-            LinuxCommandSandbox sandbox = Sandbox();
+            // A folder in /tmp shows its file system, so a socket elsewhere in the computer's /tmp whose name is gone refuses the command (R-077): another
+            // "dotnet test" of a solution holds one until it ends. This test isn't about those, so only a socket in the project is listed.
+            LinuxCommandSandbox sandbox = new(_log, TestRunner.Only(project, TestRunner.Sources(HostSocketSources.System)));
             ThreadTemporary kept = sandbox.NewTemporary(_folder);
             string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             SandboxPolicy policy = CommandPolicy.For(project, [], home, _rig.Data, gitDirectory: null, gitWorkTree: null) with { Temporary = kept };
             CommandRunner runner = new(sandbox, NullLogger.Instance);
 
-            await runner.RunAsync(policy, "touch /tmp/note here", project, TimeSpan.FromSeconds(60), live: null, Stop);
+            Ran(await runner.RunAsync(policy, "touch /tmp/note here", project, TimeSpan.FromSeconds(60), live: null, Stop));
             CommandResult next = await runner.RunAsync(policy, "ls -A /tmp .", project, TimeSpan.FromSeconds(60), live: null, Stop);
 
-            next.Kept.ShouldBe($".:\nhere\n\n/tmp:\n{Path.GetFileName(project)}\n");
+            Ran(next).ShouldBe($".:\nhere\n\n/tmp:\n{Path.GetFileName(project)}\n");
             (kept.Without, kept.TakeReplaced(), Directory.Exists(_folder)).ShouldBe((TemporaryNote.InTheWay, null, false));
         }
         finally
@@ -530,7 +535,7 @@ public sealed class KeptTemporaryProbeTests : IDisposable
         CommandResult other = await new CommandRunner(sandbox, NullLogger.Instance).RunAsync(
             _rig.Policy with { WorkingDirectory = elsewhere, Temporary = kept }, "echo ran", elsewhere, TimeSpan.FromSeconds(60), live: null, Stop);
 
-        (other.SandboxFailure, other.Kept).ShouldBe((null, "ran\n"));
+        Ran(other).ShouldBe("ran\n");
         await stop.CancelAsync();
         await Should.ThrowAsync<OperationCanceledException>(() => held);
     }
