@@ -10,14 +10,19 @@ name can't be reached. It ends once the kernel says that it has no children.
 
 It stops everything when the command ends, when it is told to (SIGTERM, SIGINT, SIGHUP), and when the owner, the script
 that asked for the run, is gone, however it went (SIGKILL too). With a caller, the process that started that script, it
-does so when the caller is gone as well, unless the script was detached from it (watched_caller). It has a session of its own, so what stops the owner's
-process group doesn't stop it. SIGKILL of this process itself is not covered: what it kept then goes on.
+does so when the caller is gone as well, unless the script was detached from it (watched_caller), and says so. It has a
+session of its own, so what stops the owner's process group doesn't stop it. SIGKILL of this process itself is not
+covered: what it kept then goes on.
 
-What Saffron leaks would be stopped here before a check could look for it. So with a file, everything of the run that is
-left when the command has ended is written there first, whatever its session (write_left). Its exit status is the command's, 128 and the signal's number for one a signal ended.
+What Saffron leaks would be stopped here before a check could look for it. So with a file, everything of the run that was
+left when the command had ended is listed there, whatever its session, with what those programs started while they were
+being stopped. The file is written once nothing is left, and not at all for a run that was stopped.
+
+Its exit status is the command's, 128 and the signal's number for one a signal ended, and never 0 for a run that was
+stopped.
 """
-import ctypes
 import collections
+import ctypes
 import os
 import select
 import signal
@@ -27,7 +32,7 @@ import time
 PR_SET_CHILD_SUBREAPER = 36
 GRACE_SECONDS = 5  # for a program that takes no notice of SIGTERM; then SIGKILL
 STOPS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
-
+STOPPED = 128 + signal.SIGTERM  # the status of a run that was stopped, whatever its command says
 
 LEFT_FIRST = "left when the command ended"  # own-session.sh reads a list only between these two lines
 LEFT_LAST = "end"
@@ -69,11 +74,8 @@ def descendants():
     return found
 
 
-def write_left(path):
-    """One line for each process of the run that still runs: its id, session, folder and command, with tabs between them.
-
-    Only for the one who asked, as a command line can hold a path or a value. It gets its name when it is whole.
-    """
+def still_running():
+    """A line for each process of the run that still runs: its id, session, folder and command, with tabs between them."""
     def field(raw):
         return "".join(letter if letter.isprintable() else " " for letter in raw.decode("utf-8", "replace")).strip()
 
@@ -81,8 +83,8 @@ def write_left(path):
     # Again until nothing new is found: a process can pass to another parent while the others are read.
     while new := set(descendants()) - seen:
         seen |= new
-    lines = [LEFT_FIRST]
-    for pid in sorted(seen):
+    lines = {}
+    for pid in seen:
         stat = stat_of(pid)
         if stat is None or stat.state in "ZX":
             continue
@@ -95,12 +97,16 @@ def write_left(path):
             folder = field(os.readlink(os.fsencode(f"/proc/{pid}/cwd")))
         except OSError:
             folder = "?"  # a program that hides it (a keyring's)
-        lines.append(f"{pid}\t{stat.session}\t{folder}\t{command}")
-    lines.append(LEFT_LAST)
+        lines[pid] = f"{pid}\t{stat.session}\t{folder}\t{command}"
+    return lines
+
+
+def write_list(path, lines):
+    """Only for the one who asked, as a command line can hold a path or a value. It gets its name when it is whole."""
     part = f"{path}.part"
     try:
         with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
-            file.write("\n".join(lines) + "\n")
+            file.write("\n".join([LEFT_FIRST, *(lines[pid] for pid in sorted(lines)), LEFT_LAST]) + "\n")
         os.rename(part, path)
     except OSError as error:
         print(f"own-session: no list of what was left: {error.strerror}", file=sys.stderr, flush=True)
@@ -129,16 +135,26 @@ def watched_caller(owner, caller):
 
 
 def watch(owner, caller):
-    """Descriptors that poll says are ready once their process has ended. None if one has ended already."""
-    try:
-        watched = [os.pidfd_open(owner)]
-        if caller:
-            watched.append(os.pidfd_open(caller))
-    except ProcessLookupError:
-        return None
+    """The descriptors that poll says are ready once the owner, and once the caller, has ended. None for one that has ended
+    already; without a caller, only the owner's."""
+    def opened(pid):
+        try:
+            return os.pidfd_open(pid)
+        except ProcessLookupError:
+            return None
+
+    if not caller:
+        return [opened(owner)]
+    descriptors = [opened(owner), opened(caller)]
     stat = stat_of(owner)
     # The owner's parent is another one by now if the caller has ended, whoever has its id.
-    return None if stat is None or (caller and stat.parent != caller) else watched
+    if stat is not None and stat.parent != caller:
+        descriptors[1] = None
+    return descriptors
+
+
+def say_caller_gone():
+    print("own-session: stopped: the process that started this run is gone; use nohup or setsid to detach", file=sys.stderr, flush=True)
 
 
 def reap(statuses):
@@ -170,7 +186,7 @@ def start(command):
 
 
 def main():
-    owner, caller, left, command = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3], sys.argv[4:]
+    owner, caller, list_path, command = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3], sys.argv[4:]
     if ctypes.CDLL(None, use_errno=True).prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0:
         sys.exit("own-session: this system can't keep a run's processes together")
 
@@ -186,30 +202,38 @@ def main():
     poll = select.poll()
     poll.register(wake_read, select.POLLIN)
     watched = watch(owner, watched_caller(owner, caller))
-    if watched is None:
-        return 1  # gone before anything was started
+    if None in watched:  # gone before anything was started
+        if watched[0] is not None:
+            say_caller_gone()
+        return STOPPED
     for descriptor in watched:
         poll.register(descriptor, select.POLLIN)
 
     signal.pthread_sigmask(signal.SIG_BLOCK, STOPS)
     if asked:
-        return 128 + signal.SIGTERM  # stopped before anything was started
+        return STOPPED  # before anything was started
     main_pid = start(command)
     signal.pthread_sigmask(signal.SIG_UNBLOCK, STOPS)
     statuses = {}
-    written = left == "-"
+    left = None  # what still ran when the command ended; none for a run that was stopped before that
+    stopped = False
     told = set()
     deadline = None
     while reap(statuses):
-        if main_pid in statuses and not asked and not written:
-            written = True
-            write_left(left)
-        if deadline is None and (asked or main_pid in statuses):
+        ended = main_pid in statuses
+        if deadline is None and (asked or ended):
+            stopped = not ended
             deadline = time.monotonic() + GRACE_SECONDS
         wait = None
         if deadline is not None:
-            left = deadline - time.monotonic()
-            kill = left <= 0
+            if not stopped and list_path != "-":
+                if left is None:
+                    first = left = still_running()
+                else:
+                    # Started since, by what was told to end. Its last command line counts: it may have been about to run another.
+                    left = {**left, **still_running(), **first}
+            seconds = deadline - time.monotonic()
+            kill = seconds <= 0
             found = children()
             refused = 0
             for pid in found:
@@ -223,15 +247,19 @@ def main():
                 print(f"own-session: left running, as another user: {found}", file=sys.stderr, flush=True)
                 break
             # A child that ends leaves its own children to this process, and its end wakes the wait below.
-            wait = None if kill else max(1, int(left * 1000))
+            wait = None if kill else max(1, int(seconds * 1000))
         for descriptor, _ in poll.poll(wait):
             if descriptor in watched:
                 poll.unregister(descriptor)
+                if deadline is None and descriptor != watched[0]:
+                    say_caller_gone()
                 asked.append(True)
             else:
                 os.read(wake_read, 4096)
-    if not asked and not written:
-        write_left(left)  # nothing was left: a list all the same, as no list is not the same as none
+    if stopped:
+        return STOPPED
+    if list_path != "-":
+        write_list(list_path, left or {})  # a list also when nothing was left: no list is not the same as none
     code = statuses.get(main_pid, 1)
     return code if code >= 0 else 128 - code
 

@@ -54,7 +54,10 @@ if [ "${SAFFRON_FIDELITY_INNER:-}" != "1" ]; then
   in_own_session --with-caller --left "$OUT/left" env -u WAYLAND_DISPLAY SAFFRON_FIDELITY_INNER=1 \
     xvfb-run -a -s "-screen 0 ${SCREEN_W:-1440}x${SCREEN_H:-900}x24 -dpi 96 -nolisten tcp -extension GLX" \
     dbus-run-session --config-file="$HERE/private-bus.conf" -- "$0" "$OUT" "$@" 2> "$OUT/session.log" < /dev/null
-  exit
+  STATUS=$?
+  # Why the run was stopped, if it was: not only in the log.
+  grep -a '^own-session: ' "$OUT/session.log" >&2
+  exit "$STATUS"
 fi
 
 APP="${SAFFRON_APP:-$REPO/src/Saffron.App.Linux/bin/Debug/net11.0/Saffron}"

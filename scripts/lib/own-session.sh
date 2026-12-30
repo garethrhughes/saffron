@@ -6,14 +6,15 @@
 # Runs the command in a session of its own and returns its status, once nothing the command started is left: also not a
 # program the private bus started, which outlives the bus. The same holds when the script that called is stopped, by
 # SIGKILL too (own_session.py, which does the stopping and says how it can reach nothing else). Input and output are the
-# caller's. SIGKILL of the Python process that does this is not covered: what it kept then goes on. Stopped by SIGTERM, SIGINT or SIGHUP, it waits until everything is gone and then ends the script by that signal.
+# caller's. SIGKILL of the Python process that does this is not covered: what it kept then goes on. Stopped by SIGTERM,
+# SIGINT or SIGHUP, it waits until everything is gone and then ends the script by that signal.
 #
 # With --with-caller the run also stops when the process that started the script is gone, such as a check that starts
 # run-headless.sh. A script that is to outlive its caller is started with nohup or setsid, or as a job of an interactive
-# shell; "&" alone in a script doesn't detach it.
+# shell; "&" alone in a script doesn't detach it, and the run then says on its error output that it was stopped, and fails.
 #
-# With --left, what still runs when the command has ended is listed in the file before it is stopped: everything of the
-# run, also what left its session, the bus's own helpers included. A run that was stopped writes no list. left_count says
+# With --left, the file lists what still ran when the command had ended: everything of the run, also what left its session,
+# the bus's own helpers included, and what those programs started when they were told to end. A run that was stopped writes no list. left_count says
 # how many of the listed processes have a working folder, or a command line, that grep finds; "unknown", which no check may
 # take for none, when there is no whole list or grep refuses. A command line can hold a path or a value: print the count,
 # never the lines.

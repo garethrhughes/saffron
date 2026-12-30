@@ -130,6 +130,7 @@ async function withRun(script, use, wrap = null) {
       left: () => inTheRun(tag),
       file,
       output: () => output,
+      errors: () => errors,
     });
     assert.equal(bystander.exitCode ?? bystander.signalCode, null, 'a program outside the run was stopped');
   } finally {
@@ -172,6 +173,32 @@ test('run-headless.sh: a run that fails says so with its status', async () => {
     assert.deepEqual(await run.end(), { code: 1, signal: null });
     assert.deepEqual(run.left(), []);
   });
+});
+
+const CALLER_GONE = 'own-session: stopped: the process that started this run is gone; use nohup or setsid to detach';
+
+test('a run whose caller is gone before it starts says so, and starts nothing', () => {
+  const asked = spawnSync('bash', ['-c', 'true & CALLER=$!; wait; python3 "$1" $$ $CALLER - echo ran; exit', 'ask', path.join(path.dirname(OWN_SESSION), 'own_session.py')], { encoding: 'utf8' });
+  assert.deepEqual([asked.status, asked.stdout, asked.stderr], [143, '', `${CALLER_GONE}\n`]);
+});
+
+test('what a leftover starts when it is told to end is on the list too', () => {
+  const folder = mkdtempSync(path.join(os.tmpdir(), 'saffron-own-'));
+  const file = (name) => path.join(folder, name);
+  try {
+    assert.equal(spawnSync('mkfifo', [file('up')]).status, 0);
+    assert.equal(spawnSync('mkfifo', [file('never')]).status, 0);
+    executable(file('late'), `echo up > "${file('up')}"\nread -r _ <> "${file('never')}"`);
+    // It ends only once what it started is up, so that is there to be found.
+    executable(file('leftover'), `trap 'setsid "${file('late')}" & read -r _ < "${file('up')}"; exit' TERM\necho up > "${file('up')}"\nread -r _ <> "${file('never')}"`);
+    const asked = spawnSync('bash', ['-c', `. "$1"; in_own_session --left "$2" bash -c 'setsid "$1" & read -r _ < "$2"' run "$3" "$4"`, 'ask', OWN_SESSION, file('left'), file('leftover'), file('up')],
+      { encoding: 'utf8', timeout: HANG_MS });
+    assert.equal(asked.status, 0, asked.stderr);
+    assert.equal(leftCount(file('left'), 'command', '/leftover$'), '1');
+    assert.equal(leftCount(file('left'), 'command', '/late$'), '1');
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 // What own-session.sh's left_count says, as the check scripts ask it.
@@ -228,6 +255,7 @@ test('run-headless.sh: it stops when the script that called it is gone', async (
     run.stop('SIGKILL');
     assert.deepEqual(await run.end(), { code: null, signal: 'SIGKILL' });
     assert.deepEqual(run.left(), []);
+    assert.ok(run.errors().split('\n').includes(CALLER_GONE), run.errors());
   }, '"$@"; echo went on');
 });
 
