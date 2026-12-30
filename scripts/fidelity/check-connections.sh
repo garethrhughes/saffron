@@ -25,6 +25,7 @@ export SERVER="$REPO/tests/Saffron.Mcp.Tests/Servers/server.py"
 export SECRET="keyb0ard-typed-secret"
 CHANNEL="${CHANNEL:-saffron-dev}"
 export SAFFRON_FOLDER=".$CHANNEL"
+. "$REPO/scripts/lib/own-session.sh" # left_count: run-headless.sh stops what a run left, and lists it first
 STATUS=0
 
 bad() { echo "FAIL $1"; STATUS=1; }
@@ -61,6 +62,8 @@ for SIZE in ${SIZES:-1440x900 960x640}; do
       STATUS=1
     fi
     grep '^FAIL ' "$AT/$SCENARIO.log"
+    LEFT="$(left_count "$AT/$SCENARIO/left" command -F -e "$SIGNALS")"
+    if [ "$LEFT" = 0 ]; then echo "ok   $SIZE $SCENARIO: no server is left running"; else bad "$SIZE $SCENARIO: servers left running: $LEFT"; fi
     if [ -n "$WEB" ]; then
       kill "$WEB"
       wait "$WEB" 2> /dev/null
@@ -70,6 +73,5 @@ for SIZE in ${SIZES:-1440x900 960x640}; do
   [ -n "$(ls -A "$LOGS" 2> /dev/null)" ] || bad "$SIZE: there is no log to look in"
   if grep -r -a -q "$SECRET" "$DATA" "$AT"/*/home; then bad "$SIZE: the typed value is in a file"; else echo "ok   $SIZE: the typed value is in no file"; fi
   if grep -r -q -e "server.py" -e '"notes' -e orchard -e "$SIGNALS" -e 127.0.0.1 -e X-Notes-Key -e mcp.json "$LOGS"; then bad "$SIZE: a log names the connection, its command, its folder or its project"; else echo "ok   $SIZE: no log names the connection, its command, its folder or its project"; fi
-  if pgrep -f "$SIGNALS" > /dev/null; then bad "$SIZE: a server is left running"; else echo "ok   $SIZE: no server is left running"; fi
 done
 exit "$STATUS"

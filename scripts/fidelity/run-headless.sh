@@ -17,8 +17,9 @@
 #   BEFORE_APP        a command started before the app and left running for the run; the app starts once it has printed a line
 #   AFTER_READY       a command run once the window is up, before the capture (the input and AT-SPI driver)
 #
-# Writes into <out-dir>: geometry.json, ready, screen.png, app.log, session.log, and data/ (the app's own
-# data folder for this run, so the real one is never touched).
+# Writes into <out-dir>: geometry.json, ready, screen.png, app.log, session.log, left (what was still running at the end,
+# for left_count of scripts/lib/own-session.sh; no list if the run was stopped), and data/ (the app's own data folder for
+# this run, so the real one is never touched).
 set -u
 
 fail() { echo "run-headless: $*" >&2; exit 1; }
@@ -30,22 +31,8 @@ mkdir -p "$1" || fail "cannot create $1"
 OUT="$(readlink -f "$1")"
 shift
 
-# Everything the run started lives in one session of its own (setsid). Whatever is still in it afterwards
-# (a service the private bus activated outlives the bus) is this run's and nobody else's, and is stopped by
-# that session id.
-stop_leftovers() {
-  local sid pid
-  sid="$(tr -d ' ' < "$OUT/session.sid" 2> /dev/null)"
-  case "$sid" in ''|*[!0-9]*) return 0 ;; esac
-  if [ "$sid" = "$(ps -o sid= -p $$ | tr -d ' ')" ]; then return 0; fi
-  for pid in $(pgrep -s "$sid"); do
-    kill "$pid" 2> /dev/null
-  done
-  return 0
-}
-
 if [ "${SAFFRON_FIDELITY_INNER:-}" != "1" ]; then
-  for tool in xvfb-run dbus-run-session xwd ffmpeg; do
+  for tool in xvfb-run dbus-run-session xwd ffmpeg python3; do
     command -v "$tool" > /dev/null || fail "$tool is not installed"
   done
   # A stale result must never be read as this run's: the directory has to be free of one.
@@ -61,15 +48,17 @@ if [ "${SAFFRON_FIDELITY_INNER:-}" != "1" ]; then
   # No GLX: the app draws with cairo, and with no GPU device (in a sandbox) Xvfb crashes loading a vendor's GL driver.
   # The bus has a config of its own (private-bus.conf): the session config with AppArmor mediation off, which a
   # read-only /sys (in a sandbox) makes fail at start. It is a throwaway bus for this run only.
-  SAFFRON_FIDELITY_INNER=1 setsid --wait env -u WAYLAND_DISPLAY \
+  # Nothing of the run is left when this returns, or when this script is stopped or the check that called it is gone; what was
+  # left when the app had ended is listed first (own-session.sh, which also says how to detach a run).
+  . "$REPO/scripts/lib/own-session.sh"
+  in_own_session --with-caller --left "$OUT/left" env -u WAYLAND_DISPLAY SAFFRON_FIDELITY_INNER=1 \
     xvfb-run -a -s "-screen 0 ${SCREEN_W:-1440}x${SCREEN_H:-900}x24 -dpi 96 -nolisten tcp -extension GLX" \
     dbus-run-session --config-file="$HERE/private-bus.conf" -- "$0" "$OUT" "$@" 2> "$OUT/session.log" < /dev/null
   STATUS=$?
-  stop_leftovers
+  # Why the run was stopped, if it was: not only in the log.
+  grep -a '^own-session: ' "$OUT/session.log" >&2
   exit "$STATUS"
 fi
-
-ps -o sid= -p $$ > "$OUT/session.sid"
 
 APP="${SAFFRON_APP:-$REPO/src/Saffron.App.Linux/bin/Debug/net11.0/Saffron}"
 [ -x "$APP" ] || fail "$APP is not built"

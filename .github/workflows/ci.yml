@@ -49,7 +49,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
             libgtk-4-1 libwebkitgtk-6.0-4 xvfb xauth dbus-daemon x11-apps ffmpeg \
-            clang zlib1g-dev bubblewrap libseccomp2 fish
+            clang zlib1g-dev bubblewrap libseccomp2 fish dbus-bin
 
       # What the command sandbox has to work with here (feature 0006, section 4, C-4). Information only.
       - name: Sandbox host
@@ -111,6 +111,10 @@ jobs:
 
       - name: Privacy guard
         run: node --test scripts/__tests__/privacy-screening.test.mjs
+
+      # Starts and stops the scripts that make a private bus and a display; it needs no build of the app.
+      - name: A stopped screen test leaves nothing running
+        run: node --test scripts/__tests__/own-session.test.mjs
 
       - name: Vulnerable packages
         shell: bash
