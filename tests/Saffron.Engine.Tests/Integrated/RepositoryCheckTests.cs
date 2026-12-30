@@ -73,6 +73,9 @@ public sealed class RepositoryCheckTests : IAsyncDisposable
         // Before the change, and in each of the two rounds.
         string[] all = ["dotnet", .. Nodes];
         File.ReadAllLines(_starts).ShouldBe([.. all, .. all, .. all]);
+
+        // AC-33, test 1: every one of them had the thread's own folder as its policy's, wherever it began.
+        Fixture.CommandSandbox.Started.Select(policy => policy.WorkingDirectory).Where(folder => !folder.EndsWith("sandbox-check", StringComparison.Ordinal)).Distinct().ShouldBe([_world.WorkingDirectory(thread)]);
         Fixture.Column("SELECT count(*) FROM event WHERE kind = 'request' AND json_array_length(payload_json, '$.lines') = 7").ShouldBe(["1"]);
         Fixture.Column("SELECT count(*) FROM event WHERE kind = 'request' AND json_extract(payload_json, '$.lines') IS NOT NULL").ShouldBe(["1"]);
         string[] summaries = [.. Fixture.Column("SELECT json_extract(payload_json, '$.output.summary') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'tests' ORDER BY seq")];
