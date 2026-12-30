@@ -29,7 +29,25 @@ public sealed partial class ReadersBesideBashTests : IDisposable
     /// <summary>What starts a new command.</summary>
     private static readonly string[] Lines = [";", "\n"];
 
-    private static readonly string[] Pieces = [Change, Git, "a", Home, "'", "\"", "$", "(", ")", "{", "}", "<", ">", "&", "-", "#", "\\", "`", ";", "\n"];
+    /// <summary>Longer pieces, each of which opens or closes what holds the marks after it.</summary>
+    private static readonly string[] Openers = [" ", "${x-", "case a in a)", "esac", "<<a"];
+
+    private static readonly string[] Pieces = [Change, Git, "a", Home, "'", "\"", "$", "(", ")", "{", "}", "<", ">", "&", "-", "#", "\\", "`", ";", "\n", .. Openers];
+
+    /// <summary>Forms infosec found by reading, too long to be drawn. Each of them ends in the folder its <c>cd</c> names.</summary>
+    private static readonly string[] Found =
+    [
+        "ls \"${x#\"'\"}\"; cd x # '",
+        "ls ${x- # }; cd x",
+        "ls ${x-<<E}\ncd x\nE}",
+        "ls `cat <<E\nE`; cd x; ls\nE\ncase x in x) ;; esac",
+        "ls $(cat <<E\nE); cd x; ls\nE\ncase x in x) ;; esac",
+        "ls \"$(case x in x) echo \"'\" ;; esac)\"; cd x # '",
+        "echo $[1<<E]\ncd x\nE]",
+        "a[1<<E]=1\ncd x\nE]=1",
+        "a=([1<<E]=1\n); cd x; (\nE]=1\n)",
+        "ls $\\\n{x- # }; cd x",
+    ];
 
     private const int MostPieces = 14;
 
@@ -79,20 +97,18 @@ public sealed partial class ReadersBesideBashTests : IDisposable
     [GeneratedRegex(@"\((?:\s|\\\n)*\)")]
     private static partial Regex MayDefineFunction();
 
+    /// <summary>A change that an expansion makes the name of, or holds: the folder check doesn't follow what a name may expand to (R-075).</summary>
+    [GeneratedRegex(@"\$\{x-\s*(\}cd x|cd x\s*\})")]
+    private static partial Regex HidesTheChange();
+
     /// <summary>
     /// The texts, each once, that <paramref name="letsThrough"/>, of one shape: a change for bash to see with marks before it, and last <paramref name="end"/>. Every one with up to
-    /// <see cref="AllMarks"/> marks and nothing else, then <see cref="Texts"/> with pieces drawn at random before and after the change.
+    /// <see cref="AllMarks"/> marks, or fewer with <see cref="Openers"/> among them, and nothing else, then <see cref="Texts"/> with pieces drawn at random before and after the change.
     /// </summary>
     private static List<string> Made(string[] changes, string[] end, Func<string, bool> letsThrough)
     {
-        string[] marks = [.. Pieces.Except([Change, Git, Home, "a"])];
-        IEnumerable<string> before = [""];
-        IEnumerable<string> every = before;
-        for (int count = 0; count < AllMarks; count++)
-        {
-            before = [.. before.SelectMany(text => marks.Select(mark => mark + text))];
-            every = every.Concat(before);
-        }
+        string[] marks = [.. Pieces.Except([Change, Git, Home, "a", .. Openers])];
+        IEnumerable<string> every = [.. UpTo(AllMarks, marks), .. UpTo(AllMarks - 1, [.. marks, .. Openers])];
 
         HashSet<string> seen = new(StringComparer.Ordinal);
         List<string> made = [];
@@ -118,6 +134,9 @@ public sealed partial class ReadersBesideBashTests : IDisposable
                 made.Add(text);
             }
         }
+
+        static IEnumerable<string> UpTo(int count, string[] marks) =>
+            count == 0 ? [""] : UpTo(count - 1, marks).SelectMany(text => marks.Select(mark => mark + text)).Append("");
 
         string[] Drawn(int least, int most) => [.. Enumerable.Range(0, random.Next(least, most + 1)).Select(_ => Pieces[random.Next(Pieces.Length)])];
     }
@@ -163,6 +182,15 @@ public sealed partial class ReadersBesideBashTests : IDisposable
     }
 
     [Fact]
+    public async Task Real_bash_runs_the_change_in_each_form_that_was_found()
+    {
+        List<string> differing = await DifferingAsync("folder", Found);
+
+        differing.ShouldBe(Found);
+        Found.ShouldAllBe(text => FolderCheck.Leaves(text.Replace(Change, "cd /", StringComparison.Ordinal), "/w", "/w"));
+    }
+
+    [Fact]
     public async Task A_git_the_guard_calls_plain_has_the_folder_and_environment_it_would_have_alone()
     {
         // A cd the guard sees and may allow is none of these.
@@ -184,7 +212,7 @@ public sealed partial class ReadersBesideBashTests : IDisposable
         List<string> texts = Made(
             [Change],
             [],
-            text => !FolderCheck.Leaves(text.Replace(Change, "cd /", StringComparison.Ordinal), "/w", "/w"));
+            text => !HidesTheChange().IsMatch(text) && !FolderCheck.Leaves(text.Replace(Change, "cd /", StringComparison.Ordinal), "/w", "/w"));
 
         List<string> differing = await DifferingAsync("folder", texts);
 

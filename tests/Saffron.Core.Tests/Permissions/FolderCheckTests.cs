@@ -73,6 +73,23 @@ public sealed class FolderCheckTests
     [InlineData("echo `ls")]
     [InlineData("echo `)`")]
     [InlineData("(echo `)`; cd /)")]
+    [InlineData("ls \"${x#\"'\"}\"; cd / # '")]
+    [InlineData("ls ${x- # }; cd /")]
+    [InlineData("ls ${x-<<E}\ncd /\nE}")]
+    [InlineData("ls `cat <<E\nE`; cd /; ls\nE\ncase x in x) ;; esac")]
+    [InlineData("ls $(cat <<E\nE); cd /; ls\nE\ncase x in x) ;; esac")]
+    [InlineData("ls \"$(case x in x) echo \"'\" ;; esac)\"; cd / # '")]
+    [InlineData("echo $[1<<E]\ncd /\nE]")]
+    [InlineData("a[1<<E]=1\ncd /\nE]=1")]
+    [InlineData("a=([1<<E]=1\n); cd /; (\nE]=1\n)")]
+    [InlineData("ls $\\\n{x- # }; cd /")]
+    [InlineData("ls `cat <<EO\nE\\\nO`; cd /; ls\nEO\ncase x in x) ;; esac")]
+    [InlineData("ls \"$(if ls; then case x in x) echo \"'\" ;; esac; fi)\"; cd / # '")]
+    [InlineData("cat <<E; ls ${x-\n}\ncd /\nE")]
+    [InlineData("ls \"${x:-$(cd /)}\"")]
+    [InlineData("ls ${x:-$(cd ..)}")]
+    [InlineData("a[1 ]=1; ls")]
+    [InlineData("a=($(b=(c); ls) [1<<E]=1\n); cd /; (\nE]=1\n)")]
     public void A_text_that_bash_may_end_elsewhere_is_refused(string command) =>
         FolderCheck.Leaves(command, Working, Working).ShouldBeTrue();
 
@@ -91,8 +108,35 @@ public sealed class FolderCheckTests
     [InlineData("a=`dirname \"$0\"`; echo \"`date '+%d (%a)'`\" `echo \\`ls\\``; ls")]
     [InlineData("echo \"a$\" $\"b\"; ls `cd src && ls`")]
     [InlineData("echo \"${branch//\\//-}\" ${x:-a}")]
+    [InlineData("echo \"${x:-$(pwd)}\" ${1:-$(git rev-parse HEAD)}")]
+    [InlineData("echo \"$(basename \"${x:-$(pwd)}\")\"")]
+    [InlineData("a[0]=1; a[$i]=2; echo ${a[0]} \"${a[@]}\" ${#a[@]}")]
+    [InlineData("files=(a.txt \"b c\" [d]*); ls \"${files[@]}\"")]
+    [InlineData("a=([0]=x [1]=y); ls file[0-9].txt [a-c]*")]
+    [InlineData("if [ -f \"${x}\" ] && [ \"$(ls | wc -l)\" -gt 1 ]; then ls; fi")]
+    [InlineData("[[ $x =~ ^[a-z]+$ ]] && ls; x=$([ -f a ] && echo b)")]
+    [InlineData("echo \"${x:-no value} (${y#a/}) it's\"")]
+    [InlineData("echo ${x:=a} ${x:1:2} ${x^^} ${!x} ${x/a/b} ${x##*/}")]
+    [InlineData("echo ${x:-${y:-z}}/a \"${PWD}/b\"")]
+    [InlineData("case $x in a) ls ;; *) echo no ;; esac; ls")]
+    [InlineData("echo $(grep case a.txt | head -1); (ls case)")]
+    [InlineData("cat <<E\nEnd ${x} it's $(a)\nE\nls")]
+    [InlineData("git log --format=\"$(cat <<'E'\n%h ${x\nE\n)\"; ls")]
+    [InlineData("cat <<<\"$x\" >> a.txt 2>&1; ls &>> b.txt")]
     public void What_ends_where_it_looks_is_not_refused(string command) =>
         FolderCheck.Leaves(command, Working, Working).ShouldBeFalse();
+
+    /// <summary>However long a run of redirections is, no more of it is looked at than the longest operator needs.</summary>
+    [Theory]
+    [InlineData("<<<", 3)]
+    [InlineData(">>&|a", 4)]
+    [InlineData("<<<<<", 5)]
+    public void A_run_of_redirections_is_looked_at_only_so_far(string run, int looks)
+    {
+        FolderCheck.RedirectionRun(run, 0).ShouldBe(looks);
+        FolderCheck.RedirectionRun(new string('<', 10_000), 0).ShouldBe(5);
+        FolderCheck.Leaves(new string('<', 10_000) + "a", Working, Working).ShouldBeTrue();
+    }
 
     [Theory]
     [InlineData("cd")]

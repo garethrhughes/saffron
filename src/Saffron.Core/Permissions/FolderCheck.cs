@@ -200,20 +200,49 @@ public static partial class FolderCheck
     /// <param name="Depth">How many substitutions and subshells it stands in.</param>
     private sealed record Heredoc(string Word, bool StripsTabs, bool Expands, int Depth);
 
+    /// <summary>The longest run of redirection marks any operator has, with one to spare.</summary>
+    private const int LongestRedirection = 4;
+
     /// <summary>
     /// Feature 0055 (infosec, L-2): from a redirection's first character, one whose end bash sees elsewhere than it looks. A line continuation parts or follows the
     /// operator, or a <c>-</c> that closes a stream has a word right after it, which starts the next one.
     /// </summary>
-    [GeneratedRegex(@"\G(?:[<>](?:\\\n|[<>&|]+-?\\\n)|[<>]&(?:[ \t]|\\\n)*-[^ \t\n;&|<>()])")]
+    [GeneratedRegex(@"\G(?:[<>](?:\\\n|[<>&|]{1,3}-?\\\n)|[<>]&(?:[ \t]|\\\n)*-[^ \t\n;&|<>()])")]
     private static partial Regex UncertainRedirection();
 
-    /// <summary>From a dollar, a <c>${</c> or <c>$[</c> whose end, or that of a substitution around it, bash may see elsewhere: it holds a bracket, a quote or an escaped one.</summary>
-    [GeneratedRegex(@"\G\$(?:\{(?!(?:[^{}'""\\`()]|\\[^{}'""\\`()\n]|\$\{[^{}'""\\`()]*\})*\})|\[(?![^\[\]'""\\`()]*\]))")]
-    private static partial Regex UncertainExpansion();
+    /// <summary>
+    /// How many marks of redirections stand from <paramref name="index"/> on, counted no further than one more than <see cref="LongestRedirection"/>: a long run must not be
+    /// read again at each of its marks.
+    /// </summary>
+    internal static int RedirectionRun(string command, int index)
+    {
+        int length = 0;
+        while (length <= LongestRedirection && index + length < command.Length && command[index + length] is '<' or '>' or '&' or '|')
+        {
+            length++;
+        }
 
-    /// <summary>A <c>$$</c> right before what a dollar opens.</summary>
-    [GeneratedRegex(@"\G\$\$(?:\\\n)*[({[]")]
+        return length;
+    }
+
+    /// <summary>A <c>${ }</c> whose end bash sees where it looks: no quote, bracket or <c>$[</c> in it but one more such, and no escape of one.</summary>
+    [GeneratedRegex(@"\G\$\{(?:(?!\$\[)[^{}'""\\`()]|\\[^{}'""\\`()\n]|\$\{(?:(?!\$\[)[^{}'""\\`()])*\})*\}")]
+    private static partial Regex PlainBraces();
+
+    /// <summary>A <c>${name:-$(…)}</c> of plain words, which is read on, so that a <c>cd</c> in it is seen.</summary>
+    [GeneratedRegex(@"\G\$\{[A-Za-z0-9_]+:-\$\([A-Za-z0-9_./ -]*\)\}")]
+    private static partial Regex BracesAroundCommand();
+
+    /// <summary>A <c>$[</c>; a <c>$$</c> right before what a dollar opens; and a dollar that a line continuation joins to what follows.</summary>
+    [GeneratedRegex(@"\G\$(?:\[|\\\n|\$(?:\\\n)*[({[])")]
     private static partial Regex UncertainDollars();
+
+    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]*\z")]
+    private static partial Regex VariableName();
+
+    /// <summary>From its <c>[</c>, a subscript that holds what would end a word elsewhere: bash reads it whole.</summary>
+    [GeneratedRegex(@"\G\[[^\]\s'""\\`#<>;&|()\[{}]*[\s'""\\`#<>;&|()\[{}]")]
+    private static partial Regex UncertainSubscript();
 
     /// <summary>From the start of <c>$'…'</c>, one with an escaped quote: only some shells read on after it.</summary>
     [GeneratedRegex(@"\G\$'[^']*(?<!\\)(?:\\\\)*\\'")]
@@ -239,15 +268,30 @@ public static partial class FolderCheck
         List<Heredoc> heredocs = [];
         int backquoteEnd = -1;
         int backquoteDepth = 0;
+        Stack<int> arrays = new();
 
         void EndWord()
         {
             if (inWord)
             {
+                // In a substitution, a bracket of a case's own pattern closes nothing.
+                failed |= quotes.Count > 0 && text.Equals("case") && StartsCommand();
                 pieces.Add(new WordPiece(new Word(text.ToString(), unknown, tilde, brace)));
             }
 
             Clear();
+        }
+
+        // Whether the next word stands where the shell looks for a reserved word.
+        bool StartsCommand()
+        {
+            int before = pieces.Count - 1;
+            while (before >= 0 && pieces[before] is WordPiece { Word.Text: var word } && (KeepCommandPosition.Contains(word) || word is "-p" or "--" or "coproc"))
+            {
+                before--;
+            }
+
+            return before < 0 || pieces[before] is Boundary or Open or Close;
         }
 
         void Clear()
@@ -262,6 +306,11 @@ public static partial class FolderCheck
         for (int index = 0; index < command.Length; index++)
         {
             char character = command[index];
+            if (failed)
+            {
+                return null;
+            }
+
             if (character == '\n' && quote != '\0' && heredocs.Count > 0)
             {
                 // A heredoc's body starts after a line's end; which one isn't certain when a quote holds one.
@@ -304,10 +353,32 @@ public static partial class FolderCheck
                 continue;
             }
 
-            if (character == '$' && ((quotes.Count > 0 && UncertainExpansion().IsMatch(command, index)) || UncertainDollars().IsMatch(command, index)
-                || (quote == '\0' && EscapedQuote().IsMatch(command, index))))
+            if (character == '$' && (UncertainDollars().IsMatch(command, index) || (quote == '\0' && EscapedQuote().IsMatch(command, index))))
             {
                 return null;
+            }
+
+            if (character == '$' && index + 1 < command.Length && command[index + 1] == '{')
+            {
+                // Infosec over f046b86b: bash reads it whole, so nothing in it is a comment, a redirection or a word of its own.
+                if (PlainBraces().Match(command, index) is { Success: true } braces)
+                {
+                    if (heredocs.Count > 0 && braces.ValueSpan.Contains('\n'))
+                    {
+                        return null;
+                    }
+
+                    unknown = true;
+                    inWord = true;
+                    text.Append(braces.ValueSpan);
+                    index += braces.Length - 1;
+                    continue;
+                }
+
+                if (!BracesAroundCommand().IsMatch(command, index))
+                {
+                    return null;
+                }
             }
 
             if (character == '$' && index + 1 < command.Length && command[index + 1] == '$')
@@ -483,12 +554,23 @@ public static partial class FolderCheck
                     index = end;
                     break;
                 case '(':
+                    bool array = inWord && text.Length > 0 && text[^1] == '=';
                     EndWord();
                     quotes.Push('\0');
+                    if (array)
+                    {
+                        arrays.Push(quotes.Count);
+                    }
+
                     pieces.Add(new Open());
                     break;
                 case ')':
                     EndWord();
+                    if (arrays.TryPeek(out int innermost) && quotes.Count == innermost)
+                    {
+                        _ = arrays.Pop();
+                    }
+
                     if (quotes.TryPop(out char outer))
                     {
                         quote = outer;
@@ -500,6 +582,9 @@ public static partial class FolderCheck
                     }
 
                     break;
+                case '[' when UncertainSubscript().IsMatch(command, index) && (inWord ? VariableName().IsMatch(text.ToString()) : arrays.TryPeek(out int depth) && quotes.Count == depth):
+                    // a[ … ]=, or [ … ]= in an array's own brackets.
+                    return null;
                 case '*' or '?' or '[':
                     unknown = true;
                     inWord = true;
@@ -523,7 +608,7 @@ public static partial class FolderCheck
         }
 
         EndWord();
-        return quote != '\0' || quotes.Count > 0 || heredocs.Count > 0 ? null : pieces;
+        return failed || quote != '\0' || quotes.Count > 0 || heredocs.Count > 0 ? null : pieces;
 
         // The word so far ends where a substitution starts, and the whole word cannot be known.
         void EndWordKeepingUnknown()
@@ -535,7 +620,7 @@ public static partial class FolderCheck
         // < > >> >& <& >| <> and a number before them; << starts a heredoc, <<< takes a word.
         int ReadRedirection(int index)
         {
-            if (UncertainRedirection().IsMatch(command, index))
+            if (RedirectionRun(command, index) > LongestRedirection || UncertainRedirection().IsMatch(command, index))
             {
                 failed = true;
                 return index;
@@ -681,7 +766,11 @@ public static partial class FolderCheck
                     ended = line == heredoc.Word;
 
                     // Lines a backslash joins are one line to bash: refused where that makes the word, or takes it apart.
-                    failed |= before.Length > 0 && (ended || before[1..] + line == heredoc.Word);
+                    string whole = before.Length > 0 ? before[1..] + line : line;
+                    failed |= before.Length > 0 && (ended || whole == heredoc.Word);
+
+                    // In a substitution bash may end it at a line that only starts with the word.
+                    failed |= quotes.Count > 0 && !ended && whole.StartsWith(heredoc.Word, StringComparison.Ordinal);
                     bool joins = heredoc.Expands && (line.Length - line.AsSpan().TrimEnd('\\').Length) % 2 == 1;
                     before = !joins ? string.Empty : line.Length + before.Length > heredoc.Word.Length + 2 ? Longer : (before.Length > 0 ? before : ">") + line[..^1];
                 }
