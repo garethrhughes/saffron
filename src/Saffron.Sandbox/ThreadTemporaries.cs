@@ -182,28 +182,34 @@ internal sealed partial class ThreadTemporaries(ILogger logger)
     /// <summary>Deletes each entry of <paramref name="root"/> that <paramref name="chosen"/> picks; how many are left.</summary>
     private int DeleteWhere(string root, Func<byte[], bool> chosen)
     {
+        if (Posix.Lstat(root) is not EntryStat found)
+        {
+            return 0;
+        }
+
+        using Posix.FolderEntries? entries = found.IsDirectory ? Posix.FolderEntries.Open(Posix.FromRoot, Encoding.UTF8.GetBytes(root)) : null;
+        if (entries is null)
+        {
+            return 1;
+        }
+
+        List<byte[]> names = [];
+        while (entries.Next() is byte[] name)
+        {
+            if (chosen(name))
+            {
+                names.Add(name);
+            }
+        }
+
+        if (names.Count == 0)
+        {
+            // Nothing to wait for another deletion for.
+            return 0;
+        }
+
         lock (_deleting)
         {
-            if (Posix.Lstat(root) is not EntryStat found)
-            {
-                return 0;
-            }
-
-            using Posix.FolderEntries? entries = found.IsDirectory ? Posix.FolderEntries.Open(Posix.FromRoot, Encoding.UTF8.GetBytes(root)) : null;
-            if (entries is null)
-            {
-                return 1;
-            }
-
-            List<byte[]> names = [];
-            while (entries.Next() is byte[] name)
-            {
-                if (chosen(name))
-                {
-                    names.Add(name);
-                }
-            }
-
             return names.Count(name => !DeleteTree(entries.Descriptor, name, Stopwatch.GetTimestamp()));
         }
     }
