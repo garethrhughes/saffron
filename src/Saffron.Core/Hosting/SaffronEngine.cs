@@ -92,6 +92,9 @@ public sealed record EngineOptions(IAppPaths Paths, string LogDirectory)
     /// </summary>
     public TimeSpan RunStepTimeout { get; init; } = Commands.CommandRunner.LongestTimeout;
 
+    /// <summary>How long a check may look for a repository's projects in the thread's folder, to say what it doesn't cover (feature 0051, AC-20). The heads keep the default.</summary>
+    public TimeSpan CheckLookTimeout { get; init; } = Projects.ProjectService.StartLimit;
+
     /// <summary>
     /// Feature 0025, AC-2: the private folder each command run's registry proxy socket is made in, the hub's own (0700, never shown
     /// to a command). Given by the head; null: no command can reach a registry.
@@ -269,8 +272,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         _settings.Checker = _checkerModels = new CheckerModels(provider, store, _settings, time);
         BlobStore blobs = new(options.Paths, loggers.CreateLogger<BlobStore>());
         IFileIdentityReader files = options.Files ?? new NoFileIdentityReader();
+        Projects.IProjectCommandDetector detector = options.CommandDetector ?? new Projects.ProjectCommandDetector(files, _git);
         _projects = new Projects.ProjectService(
-            store, options.Paths, files, _git, catalog, options.HomeDirectory, options.RuntimeFolders, time, options.CommandDetector ?? new Projects.ProjectCommandDetector(files, _git),
+            store, options.Paths, files, _git, catalog, options.HomeDirectory, options.RuntimeFolders, time, detector,
             loggers.CreateLogger<Projects.ProjectService>())
         {
             Signals = options.Signals,
@@ -334,6 +338,8 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             CheckerModels = _checkerModels,
             Files = files,
             RunStepTimeout = options.RunStepTimeout,
+            CheckLookTimeout = options.CheckLookTimeout,
+            CommandDetector = detector,
             Toolchains = _toolchains,
             Registries = _registries,
             SaffronRoot = options.SaffronRoot,

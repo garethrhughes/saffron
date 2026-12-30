@@ -882,6 +882,11 @@ internal sealed partial class ThreadEngine(
         // Feature 0034, AC-4 (feature 0023, infosec L-3): the thread takes the project's commands now, with their sources, and keeps them.
         (Projects.ProjectCommandSet commandSet, LoadedCommands? commandsFile) = await CommandSetAtStartAsync(projectId, made.Workflow, CancellationToken.None).ConfigureAwait(false);
 
+        if (workspace is not null)
+        {
+            commandSet = await WithAbsentAsync(commandSet, workspace.WorkingDirectory, CancellationToken.None).ConfigureAwait(false);
+        }
+
         // Feature 0034, AC-7: commands not yet accepted are asked about first; nothing is sent and no step begins until answered.
         bool asks = projectId is not null && AsksToAccept(commandSet, made.Workflow);
         ThreadEntry entry = new(id, TitleOf(text), now, Slots)
@@ -2170,7 +2175,7 @@ internal sealed partial class ThreadEngine(
             cutOff = ran is null && entry.RunningCommands.GetValueOrDefault(result.CallId) is { Began: true } began ? began : null;
             stopped = WasStopped(entry);
 
-            folder = entry.RunningCommands.GetValueOrDefault(result.CallId)?.Folder;
+            folder = entry.RunningCommands.GetValueOrDefault(result.CallId)?.RanIn;
 
             // Its thread is being deleted, whatever stopped the turn first: what the command had printed isn't written on the way out (infosec over feature 0044, L-1).
             dropped = (ran is not null || cutOff is not null) && entry.Deleted;
@@ -2244,6 +2249,8 @@ internal sealed partial class ThreadEngine(
             Folder = folder,
             Why = says?.Lines is WhyLines why ? why.Second is null ? [why.First] : [why.First, why.Second] : null,
             Note = ran?.Note,
+            Covered = ran?.Covered?.Lines is { } covered ? [.. covered] : null,
+            NotCovered = ran?.Covered?.NotLines is { } notCovered ? [.. notCovered] : null,
         };
         ValueTask written;
         using (entry.Enter())
@@ -2251,7 +2258,7 @@ internal sealed partial class ThreadEngine(
             if (ran is null && cutOff is null && CommandRuns.AtClose(kept: null, entry.RunningCommands.GetValueOrDefault(result.CallId), entry.CommandResults.GetValueOrDefault(result.CallId), stopped) is KeptCommand late)
             {
                 // It began, or ended too, while its result was on its way here.
-                payload = payload with { Ended = CommandRuns.NameOf(late.State), ExitCode = late.ExitCode, Folder = entry.RunningCommands.GetValueOrDefault(result.CallId)?.Folder, OutputTruncated = payload.OutputTruncated || late.Truncated };
+                payload = payload with { Ended = CommandRuns.NameOf(late.State), ExitCode = late.ExitCode, Folder = entry.RunningCommands.GetValueOrDefault(result.CallId)?.RanIn, OutputTruncated = payload.OutputTruncated || late.Truncated };
             }
 
             StoredEvent stored = NewEvent(entry, EventKinds.ToolResult, JsonSerializer.Serialize(payload, EventJson.Default.ToolResultPayload), stepExecutionId, blob?.Hash, open.Seq);
@@ -2260,7 +2267,7 @@ internal sealed partial class ThreadEngine(
             entry.CommandResults.Remove(result.CallId);
             entry.FinishedCalls++;
             open = open with { Run = open.Run is CommandRun run ? CommandRuns.Ended(run, payload) : null };
-            Post(entry, new ItemReplaced(open.Row(EventProjection.StatusOf(outcome), tail, decision, network, registries) with { FileCheck = check, Why = says?.Lines, Note = ran?.Note, Checker = EventProjection.NoteOf(answered, open.Run), CanRunAgain = open.Run is not null && CommandRuns.RanIn(payload) is not null }));
+            Post(entry, new ItemReplaced(open.Row(EventProjection.StatusOf(outcome), tail, decision, network, registries) with { FileCheck = check, Why = says?.Lines, Note = ran?.Note, Covered = ran?.Covered, Checker = EventProjection.NoteOf(answered, open.Run), CanRunAgain = open.Run is not null && CommandRuns.RanIn(payload) is not null }));
             List<WriteOp> ops = [new AppendEvent(stored)];
             if (made is not null)
             {
@@ -2312,7 +2319,7 @@ internal sealed partial class ThreadEngine(
             {
                 Name = open.CommandName,
                 Ended = open.Run is null ? null : CommandRuns.NameOf(kept?.State ?? CommandState.NotStarted),
-                Folder = entry.RunningCommands.GetValueOrDefault(open.CallId)?.Folder,
+                Folder = entry.RunningCommands.GetValueOrDefault(open.CallId)?.RanIn,
                 Checker = answered,
             };
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.ToolResult, JsonSerializer.Serialize(payload, EventJson.Default.ToolResultPayload), stepExecutionId, kept?.BlobHash, open.Seq)));

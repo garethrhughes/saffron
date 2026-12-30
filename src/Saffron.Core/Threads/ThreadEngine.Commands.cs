@@ -132,7 +132,7 @@ internal sealed partial class ThreadEngine
         }
 
         KeepResult(entry, turn, request.CallId, result);
-        result = await WithToolNoteAsync(policy!, request.Command!, running, result, either.Token).ConfigureAwait(false);
+        result = await WithToolNoteAsync(policy!, request.Command!, running.Folder, result, either.Token).ConfigureAwait(false);
         string told = ranWithout ? CommandRunner.RanWithoutNetworkNote + "\n" + result.ForModel : result.ForModel;
         lock (entry.Gate)
         {
@@ -161,7 +161,7 @@ internal sealed partial class ThreadEngine
     /// project's files are read only then. Its code, its output and what the agent is told stay as they are. It never throws: a look that fails, or that a Stop ends, leaves
     /// <paramref name="result"/> as it is.
     /// </summary>
-    private async Task<CommandResult> WithToolNoteAsync(SandboxPolicy policy, string line, RunningCommand running, CommandResult result, CancellationToken cancellationToken)
+    private async Task<CommandResult> WithToolNoteAsync(SandboxPolicy policy, string line, string? folder, CommandResult result, CancellationToken cancellationToken)
     {
         if (Projects.MissingTool.ProgramOf(line, result.ExitCode, CleanedEnd(result.Kept)) is not { } program)
         {
@@ -172,7 +172,7 @@ internal sealed partial class ThreadEngine
         {
             // A Stop doesn't wait for a file that is slow to read.
             Projects.NamedVersions named = await Task.Run(
-                () => new Projects.ToolVersionFinder(Files).Find(policy.WorkingDirectory, running.Folder ?? string.Empty, program.Program, cancellationToken), cancellationToken)
+                () => new Projects.ToolVersionFinder(Files).Find(policy.WorkingDirectory, folder ?? string.Empty, program.Program, cancellationToken), cancellationToken)
                 .WaitAsync(cancellationToken).ConfigureAwait(false);
             return result with { Note = Projects.MissingTool.Note(program, named.Versions, named.HasToolVersions) };
         }
@@ -257,9 +257,9 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>A command let through, whose output is kept until its call closes. One of a turn that has ended is followed by nobody.</summary>
-    private static RunningCommand BeginCommand(ThreadEntry entry, ActiveTurn turn, string callId)
+    private static RunningCommand BeginCommand(ThreadEntry entry, ActiveTurn turn, string callId, bool isOfSeveral = false)
     {
-        RunningCommand running = new();
+        RunningCommand running = new() { IsOfSeveral = isOfSeveral };
         lock (entry.Gate)
         {
             if (ReferenceEquals(entry.Turn, turn) && entry.OpenCalls.ContainsKey(callId))

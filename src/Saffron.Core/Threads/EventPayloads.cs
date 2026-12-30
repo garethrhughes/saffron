@@ -271,6 +271,22 @@ public sealed record ToolResultPayload(
     /// other. It can hold a program, a version and a CI file's name of the project's (confidential).
     /// </summary>
     public string? Note { get; init; }
+
+    /// <summary>
+    /// Feature 0051, AC-20: for a check of a repository with more than one project, what it covered and what it didn't (<see cref="CheckCovered"/>), with folders' names in them (confidential);
+    /// left out for any other.
+    /// </summary>
+    public string[]? Covered { get; init; }
+
+    /// <summary>With <see cref="Covered"/>.</summary>
+    public string[]? NotCovered { get; init; }
+}
+
+/// <summary>One folder and the line that runs in it, as a check of several projects asks (feature 0051, AC-13). Confidential: never logged.</summary>
+/// <param name="Allowed">The thread's rules allowed it before, so the user isn't asked about it.</param>
+public sealed record CheckLinePayload(string Folder, string Kind, string Line, bool Allowed)
+{
+    public override string ToString() => nameof(CheckLinePayload);
 }
 
 /// <summary>What the checker answered for a command (feature 0046).</summary>
@@ -316,6 +332,9 @@ public sealed record RequestPayload(
     /// accepts what was shown. Null on every other request.
     /// </summary>
     public IReadOnlyList<AskedCommandPayload>? Commands { get; init; }
+
+    /// <summary>Feature 0051, AC-13: for a check of several projects, every folder and line that would run: the user's answer counts only for these. Null on every other request.</summary>
+    public IReadOnlyList<CheckLinePayload>? Lines { get; init; }
 
     /// <summary>What the card asked, read back from its request; null when it is not the card's or its lines cannot be read.</summary>
     public Projects.CommandsAsked? AskedCommands()
@@ -436,6 +455,9 @@ public sealed record DecisionPayload(string? CallId, long? RequestSeq, string Ou
     /// for the user's own answer to a command's card; left out for any other.
     /// </summary>
     public string? CommandKey { get; init; }
+
+    /// <summary>As <see cref="CommandKey"/>, for the user's answer to a check of several projects: one for each folder and line they were asked about (feature 0051, AC-13).</summary>
+    public IReadOnlyList<string>? CommandKeys { get; init; }
 }
 
 /// <summary>What a workflow's own decision answers, and its answers' words (feature 0016, section 4).</summary>

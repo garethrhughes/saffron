@@ -57,6 +57,16 @@ public sealed class CheckCoverageTests
     }
 
     [Fact]
+    public void A_check_of_a_folder_with_no_project_that_Saffron_knows_counts_and_leaves_the_others_said()
+    {
+        // command-finder names one for the top folder, though only web/ has a project's files.
+        ProjectCommandSet set = new([Check("", ProjectCommandSource.Agent), Check("web", ProjectCommandSource.Detected)], null, new ThreadProjectParts([Web], ProjectPartsLook.Whole));
+
+        CheckCoverage.CountOf(set).ShouldBe(2);
+        Of(set, [Ran("", 0), Ran("web", 1)]).Covered.ShouldBe(["Covered: the top folder.", "Ran for: web/."]);
+    }
+
+    [Fact]
     public void A_project_that_is_there_now_and_not_among_the_threads_is_named()
     {
         ProjectLook look = new(PartsLookState.Whole) { Parts = [Top, new("tools", "node")] };

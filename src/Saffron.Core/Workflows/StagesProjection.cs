@@ -74,7 +74,7 @@ internal sealed class StageExecution(string key, string step, WorkflowBlock? blo
     /// <remarks>Feature 0035, AC-3: set too when a step Saffron began ends passed over (its <c>step_finished</c> says why).</remarks>
     public bool IsSkip { get; set; }
 
-    /// <summary>A skip's line when no condition made it (ADR 0064): "No check command; no tests ran."; null otherwise.</summary>
+    /// <summary>A skip's line when no condition made it (ADR 0064): "No check ran, so no tests ran."; null otherwise.</summary>
     public string? SkipLine { get; set; }
 
     /// <summary>A skip's reason as a code (<see cref="SkipReasons"/>); null for a branch not taken.</summary>

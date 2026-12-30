@@ -100,7 +100,7 @@ internal sealed partial class ThreadEngine
     /// AC-6: a run step's project command, when the thread lists it (<see cref="ProjectCommandSet.IsListed"/>): only that one can
     /// be offered Allow for this thread. Null for a command written in the workflow, or one not listed.
     /// </summary>
-    private static ProjectCommand? ListedByName(ThreadEntry entry, string? name)
+    private static ProjectCommand? ListedByName(ThreadEntry entry, string? name, string folder)
     {
         if (name is null)
         {
@@ -109,7 +109,7 @@ internal sealed partial class ThreadEngine
 
         lock (entry.Gate)
         {
-            return entry.CommandSet.Find(name) is ProjectCommand command && ProjectCommandSet.IsListed(command) ? command : null;
+            return (folder.Length == 0 ? entry.CommandSet.Find(name) : entry.CommandSet.All.FirstOrDefault(listed => listed.Name == name && listed.Folder == folder)) is ProjectCommand command && ProjectCommandSet.IsListed(command) ? command : null;
         }
     }
 }

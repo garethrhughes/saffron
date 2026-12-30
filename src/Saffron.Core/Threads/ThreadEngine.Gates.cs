@@ -299,7 +299,7 @@ internal sealed partial class ThreadEngine
         ops.Add(new AppendEvent(request));
         entry.GateExecution = execution;
         entry.QuestionUnsaved = true;
-        entry.GateCard = GateCardOf(workflow, gate, request.Seq, CheckOf(entry));
+        entry.GateCard = GateCardOf(workflow, gate, request.Seq, ChecksOf(entry));
     }
 
     /// <summary>
@@ -320,29 +320,32 @@ internal sealed partial class ThreadEngine
         }
 
         entry.GateExecution = asked[0].StepExecutionId;
-        entry.GateCard = GateCardOf(workflow, gate, asked[0].Seq, CheckOf(entry));
+        entry.GateCard = GateCardOf(workflow, gate, asked[0].Seq, ChecksOf(entry));
         return true;
     }
 
-    /// <summary>Feature 0034, AC-9: the thread's starting check, in its own copy. Under the thread's lock or before it is shared.</summary>
-    private static Projects.ProjectCommand? CheckOf(ThreadEntry entry) => entry.CommandSet.Find(StartingCheck.Command);
+    /// <summary>Feature 0034, AC-9: the thread's starting check, in its own copy; feature 0051: or each project's. Under the thread's lock or before it is shared.</summary>
+    private static IReadOnlyList<Projects.ProjectCommand> ChecksOf(ThreadEntry entry) => [.. entry.CommandSet.ChecksHere];
 
     /// <summary>The sign-off card (section 5; DQ-10): each shown field as the returned block draws it, read from the outputs now.</summary>
     /// <remarks>Its hint names the agent Request changes goes to, and the loop's round and cap (ThreadCards).</remarks>
-    /// <param name="check">For Saffron's own gate: the check it ran, for its line and where that came from (feature 0034, AC-9; DQ-229).</param>
-    private static GateCard GateCardOf(ThreadWorkflow workflow, GateBlock gate, long requestSeq, Projects.ProjectCommand? check)
+    /// <param name="checks">For Saffron's own gate: the check it ran, or each project's, for its line and where that came from (feature 0034, AC-9; DQ-229).</param>
+    private static GateCard GateCardOf(ThreadWorkflow workflow, GateBlock gate, long requestSeq, IReadOnlyList<Projects.ProjectCommand> checks)
     {
         if (gate.Own)
         {
             // Feature 0023, AC-9: the check's last lines, Carry on and Stop; feature 0034, AC-9: and where the check came from.
             bool hasRun = workflow.Outputs.TryGetValue(StartingCheck.StepId, out JsonElement ran);
-            string output = hasRun ? StartingCheck.OutputOf(ran) : string.Empty;
+            string output = hasRun ? SaffronPreamble.CheckLinesOf(ran) : string.Empty;
             JsonElement lines = JsonSerializer.SerializeToElement(SaffronPreamble.LastLines(output), EventJson.Default.String);
             return new GateCard(requestSeq, gate.StepId, [EventProjection.ShownField(RunStepOutput.OutputField, "text", lines) with { MayHoldCodes = true }], gate.Answers)
             {
                 Kind = GateCardKind.CheckFailsBefore,
-                CheckOrigin = check is null ? ProjectCommandOrigin.Repository : Projects.ProjectCommandSets.OriginOf(check.Source),
-                CheckLine = check is null ? null : Permissions.CommandRules.ForDisplay(check.Line),
+                CheckOrigin = checks.Select(check => check.Source).Distinct().Count() > 1 ? null : checks.Count == 0 ? ProjectCommandOrigin.Repository : Projects.ProjectCommandSets.OriginOf(checks[0].Source),
+                CheckLine = checks is [var only] ? Permissions.CommandRules.ForDisplay(only.Line) : null,
+
+                // Feature 0051, AC-22.
+                CheckFailsIn = hasRun ? CheckOutput.FailedProjects(ran) : null,
 
                 // Feature 0051, AC-28.
                 CheckNote = hasRun ? StartingCheck.NoteOf(ran) : null,

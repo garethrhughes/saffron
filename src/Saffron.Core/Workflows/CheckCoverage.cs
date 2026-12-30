@@ -34,7 +34,10 @@ public sealed record CheckCoverage(IReadOnlyList<string> Covered, IReadOnlyList<
     public static int CountOf(ProjectCommandSet set)
     {
         ArgumentNullException.ThrowIfNull(set);
-        return set.Parts.Parts.Count(part => !part.PastCap) + OverOf(set);
+        HashSet<string> folders = [.. set.Parts.Parts.Select(part => part.Folder)];
+        // One whose check an agent named, though it holds no project's files that Saffron knows.
+        int others = folders.Count == 0 ? 0 : set.Checks.Where(check => check.Source == ProjectCommandSource.Agent).Select(check => check.Folder).Distinct().Count(folder => !folders.Contains(folder));
+        return set.Parts.Parts.Count(part => !part.PastCap) + others + OverOf(set);
     }
 
     private static int OverOf(ProjectCommandSet set) => Math.Max(set.Parts.Look?.Over ?? 0, set.Parts.Parts.Count(part => part.PastCap));

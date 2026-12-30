@@ -246,7 +246,7 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     /// is told. Null when the workflow has no check before the change, it has not run, or it passed. Confidential: never logged.
     /// </summary>
     public string? CheckFailedBefore() =>
-        HasBaseline && Outputs.TryGetValue(StartingCheck.StepId, out JsonElement output) && StartingCheck.Failed(output) ? StartingCheck.OutputOf(output) : null;
+        HasBaseline && Outputs.TryGetValue(StartingCheck.StepId, out JsonElement output) && StartingCheck.Failed(output) ? SaffronPreamble.CheckLinesOf(output) : null;
 
     /// <summary>
     /// Where the turn's step is, for Saffron's preamble (feature 0016, AC-14): the running step, null when none runs,

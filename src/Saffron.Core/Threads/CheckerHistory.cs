@@ -120,7 +120,8 @@ internal sealed class CheckerHistory
             UserAnswered(allowed);
             bool withoutNetwork = decision.Network == false;
             _networkDenied |= withoutNetwork;
-            if (decision.CommandKey is string answered)
+            IReadOnlyList<string> keys = decision.CommandKey is string one ? [one] : decision.CommandKeys ?? [];
+            foreach (string answered in keys)
             {
                 // Run without network is a no to the command as it was asked.
                 _ = allowed && !withoutNetwork ? _deniedKeys.Remove(answered) : _deniedKeys.Add(answered);
@@ -134,9 +135,9 @@ internal sealed class CheckerHistory
                 }
             }
 
-            if (allowed && decision.CommandKey is string yes)
+            if (allowed)
             {
-                _allowedByUser.Add(yes);
+                _allowedByUser.UnionWith(keys);
             }
         }
         else if (decision is { By: PermissionBy.Checker, Checker: CheckedPayload answer })

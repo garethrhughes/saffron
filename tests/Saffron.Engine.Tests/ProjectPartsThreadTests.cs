@@ -140,24 +140,27 @@ public sealed class ProjectPartsThreadTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_run_by_name_is_the_top_folders_command_and_never_another_parts()
+    public async Task A_run_by_name_of_any_other_command_is_the_top_folders_and_never_another_parts()
     {
-        Found("fp-1", ("backend", "check", "exit 9"));
+        // AC-11: only the check is every project's.
+        WorkflowFiles.Write(Path.Combine(_fixture.HomeDirectory!, AppIdentity.GlobalFolderName, "workflows", "flow.yml"), "name: Checked\nsteps:\n  - agent: developer\n  - id: tests\n    run: project.commands.test\n    optional: true\n");
+        Found("fp-1", ("backend", "test", "exit 9"));
         await StartAndAddAsync();
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
 
         await RunWorkflowAsync();
 
-        // The check is optional and the top folder has none, so nothing ran for it.
+        // The step is optional and the top folder has none, so nothing ran for it.
         _fixture.CommandSandbox.Started.ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task The_check_is_not_run_when_the_top_folder_was_left_out()
+    public async Task The_check_is_not_run_when_every_folder_that_has_one_was_left_out()
     {
-        Found("fp-1", ("", "check", "exit 0"), ("backend", "check", "exit 0"));
+        Found("fp-1", ("", "check", "exit 0"), ("backend", "check", "exit 0"), ("web", "test", "exit 0"));
         await StartAndAddAsync();
-        await _fixture.Store.WriteAsync(new WriteCommand([new SetProjectPartLeftOut(_projectId, "", LeftOut: true)], Flush: true), Token);
+        await _fixture.Store.WriteAsync(
+            new WriteCommand([new SetProjectPartLeftOut(_projectId, "", LeftOut: true), new SetProjectPartLeftOut(_projectId, "backend", LeftOut: true)], Flush: true), Token);
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
 
         await RunWorkflowAsync();

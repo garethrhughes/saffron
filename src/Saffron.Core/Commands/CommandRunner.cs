@@ -50,6 +50,9 @@ public sealed record CommandResult(string ForModel, string Kept, bool KeptTrunca
 
     /// <summary>Feature 0051, AC-26: what Saffron's row and a run step's summary say of a program that seems not to have started; never in <see cref="ForModel"/>.</summary>
     public string? Note { get; init; }
+
+    /// <summary>Feature 0051, AC-20: for a check of a repository's projects, what it covered and what it didn't, for its row; never in <see cref="ForModel"/>.</summary>
+    public Contracts.Threads.CheckCovered? Covered { get; init; }
 }
 
 /// <summary>What follows one command while it runs (feature 0044).</summary>

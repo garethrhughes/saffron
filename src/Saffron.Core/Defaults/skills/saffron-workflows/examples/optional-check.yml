@@ -27,4 +27,4 @@ steps:
               with:
                 diff: thread.diff
                 check: check.summary
-                check_note: '"When check is (none), there is no check command for the top folder, or it is left out, and no tests ran."'
+                check_note: '"When check is (none), no check ran, so no tests ran."'

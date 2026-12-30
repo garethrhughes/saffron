@@ -246,7 +246,7 @@ public sealed class StagesProjectionTests
         StagesView view = StagesProjection.Build(NoCheckCommand().Events, Parse(OptionalCheck));
 
         StageRow check = view.Sections.SelectMany(section => section.Rows).Single(row => row.Step == "check");
-        (check.Kind, check.Mark, check.RightLabel, check.Note).ShouldBe((StageKind.Skipped, StageMark.Skipped, "skipped, no command", "No check command; no tests ran."));
+        (check.Kind, check.Mark, check.RightLabel, check.Note).ShouldBe((StageKind.Skipped, StageMark.Skipped, "skipped, no command", "No check ran, so no tests ran."));
         view.Pills.Single(pill => pill.Step == "check").Mark.ShouldBe(StageMark.Skipped);
         view.Sections.SelectMany(section => section.Rows).Single(row => row.Step == "reviewer").Mark.ShouldBe(StageMark.Done);
     }
@@ -310,7 +310,7 @@ public sealed class StagesProjectionTests
 
         // DQ-209: every pill that is skipped says why; a reason this build doesn't know is not said to be a condition.
         StripPill unknown = StagesProjection.Build(NoCheckCommand(reason: "of_a_later_build").Events, Parse(OptionalCheck)).Pills.Single(pill => pill.Step == "check");
-        (skipped.Note, branch.Note, unknown.Note).ShouldBe(("Skipped: no check command, so no tests ran.", "Skipped: its branch wasn't taken.", "Skipped."));
+        (skipped.Note, branch.Note, unknown.Note).ShouldBe(("Skipped: no check to run, so no tests ran.", "Skipped: its branch wasn't taken.", "Skipped."));
     }
 
     [Theory]

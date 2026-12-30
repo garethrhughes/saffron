@@ -157,6 +157,9 @@ public static class PermissionRules
     /// <summary>Feature 0023, AC-11: a workflow's run of the project's named command, which can be allowed for the thread.</summary>
     public const string ProjectCommand = "ask:project_command";
 
+    /// <summary>Feature 0051, AC-13: an answer to a check of several projects whose stored folders and lines aren't those of its card any more: nothing runs.</summary>
+    public const string LinesChanged = "fixed:lines_changed";
+
     /// <summary>DQ-230: the card's rule line for <see cref="ProjectCommand"/>.</summary>
     public const string ProjectCommandSentence = "The project's own command. Allowed for this thread, it runs again here while it reads the same.";
 

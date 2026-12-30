@@ -21,7 +21,7 @@ public enum CheckPartEnd
 /// <summary>One project's part of a check, as it ended. Its folder and its output are the user's (confidential): never logged.</summary>
 public sealed record CheckPart(string Folder, string Kind, CheckPartEnd End, int? ExitCode)
 {
-    /// <summary>The end of what it printed, whole lines, cleaned; empty for a lost one.</summary>
+    /// <summary>The end of what it printed, whole lines; empty for a lost one.</summary>
     public string Output { get; init; } = string.Empty;
 
     /// <summary><see cref="Output"/> is the end of a longer one.</summary>
@@ -85,17 +85,17 @@ public static class CheckOutput
         ArgumentNullException.ThrowIfNull(coverage);
         (string output, (int At, int Length)[] places) = Joined(parts, mostCharacters);
         TestFailures[] failures = [.. parts.Select(part => TestFailures.Of(part.End == CheckPartEnd.Exited ? part.ExitCode : null, part.Output, part.Cut))];
-        string[] notes = [.. parts.Where(part => part.Note is not null).Select(part => $"{NameOf(part.Folder)}: {part.Note}")];
+        string? note = NoteOf(parts);
         return RunStepOutput.Written(writer =>
         {
-            RunStepOutput.WriteExit(writer, RunStepOutput.ExitCode, CodeOf(parts, part => part.ExitCode));
-            writer.WriteString(RunStepOutput.SummaryField, string.Join(' ', [Ran(parts, found), .. notes, .. coverage.Sentences]));
+            RunStepOutput.WriteExit(writer, RunStepOutput.ExitCode, CodeOf(parts));
+            writer.WriteString(RunStepOutput.SummaryField, string.Join(' ', [Ran(parts, found), .. note is null ? (string[])[] : [note], .. coverage.Sentences]));
             writer.WriteString(RunStepOutput.OutputField, output);
             RunStepOutput.WriteNames(writer, RunStepOutput.Failures, parts.SelectMany((part, index) => failures[index].Names.Select(name => Named(part.Folder, name))));
             writer.WriteBoolean(RunStepOutput.FailuresKnown, parts.Count > 0 && parts.All(part => part.End != CheckPartEnd.Lost) && failures.All(each => each.Known));
-            if (notes.Length > 0)
+            if (note is not null)
             {
-                writer.WriteString(RunStepOutput.NoteField, string.Join(' ', notes));
+                writer.WriteString(RunStepOutput.NoteField, note);
             }
 
             writer.WriteStartArray(Projects);
@@ -109,6 +109,10 @@ public static class CheckOutput
             coverage.Write(writer, Coverage);
         });
     }
+
+    /// <summary>What Saffron adds of the parts that seem not to have started, each after its folder; null when there is none.</summary>
+    internal static string? NoteOf(IReadOnlyList<CheckPart> parts) =>
+        string.Join(' ', parts.Where(part => part.Note is not null).Select(part => $"{NameOf(part.Folder)}: {part.Note}")) is { Length: > 0 } notes ? notes : null;
 
     private static void WritePart(Utf8JsonWriter writer, CheckPart part, TestFailures failures, (int At, int Length) place)
     {
@@ -251,10 +255,11 @@ public static class CheckOutput
         })) + ".";
     }
 
-    private static int? CodeOf(IReadOnlyList<CheckPart> parts, Func<CheckPart, int?> codeOf) =>
+    /// <summary>AC-16: 0 only when a part ran, each that ran ended with 0 and none was lost; null when one ran past its time; else the first other code.</summary>
+    internal static int? CodeOf(IReadOnlyList<CheckPart> parts) =>
         parts.Count == 0 || parts.Any(part => part.End == CheckPartEnd.Lost) ? 1
         : parts.Any(part => part.End == CheckPartEnd.TimedOut) ? null
-        : parts.Select(codeOf).FirstOrDefault(code => code != 0, 0);
+        : parts.Select(part => part.ExitCode).FirstOrDefault(code => code != 0, 0);
 
     /// <summary>The parts' texts under their folders, the failed ones last, the characters shared among the failed ones first.</summary>
     private static (string Output, (int At, int Length)[] Places) Joined(IReadOnlyList<CheckPart> parts, int most)

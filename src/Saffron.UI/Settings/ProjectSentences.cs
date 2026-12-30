@@ -47,14 +47,10 @@ public static class ProjectSentences
     /// <summary>The same by the top folder while the user's own check, or the one in the project's file, runs all the same (AC-11).</summary>
     public const string DetectedLeftOut = "Only the detected check is left out";
 
-    /// <summary>
-    /// Under a project's commands while it has more than one folder with project files. Until the check runs each of them (feature 0051, piece 2, which takes these away), they
-    /// are what is true.
-    /// </summary>
-    public const string OwnCheckOnly = "For now, a workflow's check runs this project's own check only.";
-    public const string TopFolderOnly = "For now, a workflow's check runs the top folder's only.";
-    public const string TopFolderLeftOut = TopFolderOnly + " That is left out, so no check runs.";
-    public const string TopFolderHasNone = TopFolderOnly + " It has none, so no check runs.";
+    /// <summary>Which check runs, under a project's commands while it has more than one folder with project files (feature 0051; not the designer's words yet).</summary>
+    public const string OwnCheckOnly = "A workflow's check runs this project's own check only.";
+    public const string EachFoldersCheck = "A workflow's check runs the check of each folder that has one and isn't left out.";
+    public const string OnlyLeftOutHaveCheck = "Only folders that are left out have a check, so no check runs.";
 
     /// <summary>In place of the sentences above when no folder has a check: Saffron's own step may look for one then (AC-8).</summary>
     public const string NoFolderHasCheck = "No folder has a check. When a workflow needs one, Saffron may ask an agent to look for one first.";
@@ -76,7 +72,7 @@ public static class ProjectSentences
 
     public static string Threads(int count) => count == 1 ? " · 1 thread" : $" · {count} threads";
 
-    /// <summary>A screen reader's name for a folder's switch: what it does, and how it stands. Not that the folder is checked: for now only the top one's check may run.</summary>
+    /// <summary>A screen reader's name for a folder's switch: what it does, and how it stands. Not that the folder is checked: it may have no check.</summary>
     public static string LeaveOutName(string folder, bool isLeftOut) => $"Leave {folder} out of the check: {(isLeftOut ? "yes" : "no")}";
 
     public static string LeaveDetectedOutName(bool isLeftOut) => $"Leave the top folder's detected check out: {(isLeftOut ? "yes" : "no")}";
@@ -150,14 +146,13 @@ public static class ProjectSentences
         }
     }
 
-    /// <summary>Feature 0051, AC-11, for as long as only one check runs.</summary>
+    /// <summary>Feature 0051, AC-11 and AC-14: which of the checks run.</summary>
     private static string WhatCheckRuns(ProjectSettings settings) =>
         settings.Parts.All(part => part.IsLeftOut) ? NoneLeft
             : OwnCheckRuns(settings) ? OwnCheckOnly
-            : settings.Parts.Any(part => part.Folder.Length == 0 && part.IsLeftOut) ? TopFolderLeftOut
             : !settings.Commands.Any(command => command.Name == CheckName) ? NoFolderHasCheck
-            : TopCheck(settings) is null ? TopFolderHasNone
-            : TopFolderOnly;
+            : settings.Commands.Any(command => command.Name == CheckName && !settings.Parts.Any(part => part.Folder == command.Folder && part.IsLeftOut)) ? EachFoldersCheck
+            : OnlyLeftOutHaveCheck;
 
     /// <summary>Whether the check that runs is the project's own: the user's for the top folder or the repository's file's, unless every folder is left out.</summary>
     internal static bool OwnCheckRuns(ProjectSettings settings) =>

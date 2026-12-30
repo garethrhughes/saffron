@@ -277,6 +277,9 @@ public static class SaffronPreamble
         return For(step, context) + Separator + message;
     }
 
+    /// <summary>The lines of a failed check that are shown and told: of several projects, those of the ones that failed first, each under its folder (feature 0051, AC-16).</summary>
+    public static string CheckLinesOf(System.Text.Json.JsonElement output) => Workflows.CheckOutput.LastLines(output, MostCheckLines) ?? Workflows.StartingCheck.OutputOf(output);
+
     /// <summary>
     /// The last <see cref="MostCheckLines"/> lines of <paramref name="output"/>, without a final line break: cleaned as finished
     /// output is (<see cref="Saffron.Core.Commands.OutputText.Clean"/>: no terminal control sequence, each hidden character drawn), and each

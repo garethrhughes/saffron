@@ -451,7 +451,7 @@ public sealed class SaffronRootTests : IAsyncDisposable
 
         AgentChoice choice = (await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token)).Single(listed => listed.Key == key);
 
-        (choice.CanChoose, choice.Note).ShouldBe((true, "No check command; no tests will run."), choice.Unavailable);
+        (choice.CanChoose, choice.Note).ShouldBe((true, "No check will run, so no tests will."), choice.Unavailable);
     }
 
     [Theory]
@@ -875,12 +875,12 @@ public sealed class SaffronRootTests : IAsyncDisposable
         _fixture.Column("SELECT json_extract(payload_json, '$.step') || ':' || json_extract(payload_json, '$.reason') FROM event WHERE kind = 'skipped'").ShouldBe(["check:no_command"]);
         string report = _fixture.Column("SELECT json_extract(payload_json, '$.path') FROM event WHERE kind = 'report_written'").Single();
         string written = await File.ReadAllTextAsync(Path.Combine(_fixture.Paths.ReportDirectory(thread.Value), report), Token);
-        written.ShouldStartWith("No check command; no tests ran.\n\n# Build with review\n");
-        written.ShouldContain("## 2. check (round 1)\n\nrun, skipped\n\nNo check command; no tests ran.\n");
+        written.ShouldStartWith("No check ran, so no tests ran.\n\n# Build with review\n");
+        written.ShouldContain("## 2. check (round 1)\n\nrun, skipped\n\nNo check ran, so no tests ran.\n");
         await using IAsyncEnumerator<StagesView> views = _fixture.Engine.Stages.ObserveStagesAsync(thread, Token).GetAsyncEnumerator(Token);
         (await views.MoveNextAsync()).ShouldBeTrue();
         StageRow check = views.Current.Sections.SelectMany(section => section.Rows).Single(row => row.Step == "check");
-        (check.Mark, check.Note).ShouldBe((StageMark.Skipped, "No check command; no tests ran."));
+        (check.Mark, check.Note).ShouldBe((StageMark.Skipped, "No check ran, so no tests ran."));
 
         // Feature 0035, AC-3 and AC-13: the folder is no repository, so there is nothing to publish and the step is passed over.
         StageRow publish = views.Current.Sections.SelectMany(section => section.Rows).Single(row => row.Step == "publish");
@@ -906,7 +906,7 @@ public sealed class SaffronRootTests : IAsyncDisposable
         string given = _fixture.Provider.Requests[1].AfterPreamble();
         given.ShouldSatisfyAllConditions(
             () => given.ShouldContain("### check\n```\n(none)\n```"),
-            () => given.ShouldContain("### check_note\n```\nWhen check is (none), there is no check command for the top folder, or it is left out, and no tests ran"));
+            () => given.ShouldContain("### check_note\n```\nWhen check is (none), no check ran, so no tests ran"));
     }
 
     private async Task<string> AddProjectAsync()

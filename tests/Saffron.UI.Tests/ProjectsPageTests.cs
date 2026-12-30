@@ -415,23 +415,25 @@ public sealed class ProjectsPageTests : IDisposable
 
     /// <summary>Infosec M-3: which check runs, and nothing that isn't so.</summary>
     [Theory]
-    [InlineData(ProjectCommandOrigin.User, false, "this project's own check only.")]
-    [InlineData(ProjectCommandOrigin.Repository, false, "this project's own check only.")]
-    [InlineData(ProjectCommandOrigin.User, true, "this project's own check only.")]
-    [InlineData(ProjectCommandOrigin.Detected, false, "the top folder's only.")]
-    [InlineData(ProjectCommandOrigin.Agent, false, "the top folder's only.")]
-    [InlineData(ProjectCommandOrigin.Detected, true, "the top folder's only. That is left out, so no check runs.")]
-    [InlineData(ProjectCommandOrigin.Agent, true, "the top folder's only. That is left out, so no check runs.")]
-    [InlineData(null, false, "the top folder's only. It has none, so no check runs.")]
-    public void Under_more_than_one_folder_it_says_what_a_check_runs(ProjectCommandOrigin? topCheck, bool topLeftOut, string runs)
+    [InlineData(ProjectCommandOrigin.User, false, false, Own)]
+    [InlineData(ProjectCommandOrigin.Repository, true, false, Own)]
+    [InlineData(ProjectCommandOrigin.Detected, false, false, Each)]
+    [InlineData(ProjectCommandOrigin.Agent, true, false, Each)]
+    [InlineData(ProjectCommandOrigin.Detected, false, true, Each)]
+    [InlineData(null, false, false, Each)]
+    [InlineData(null, false, true, "Only folders that are left out have a check, so no check runs.")]
+    public void Under_more_than_one_folder_it_says_what_a_check_runs(ProjectCommandOrigin? topCheck, bool topLeftOut, bool webLeftOut, string says)
     {
-        ProjectSettings settings = With(Part("", ".NET") with { IsLeftOut = topLeftOut }, Part("web", "Node")) with
+        ProjectSettings settings = With(Part("", ".NET") with { IsLeftOut = topLeftOut }, Part("web", "Node") with { IsLeftOut = webLeftOut }) with
         {
             Commands = [.. topCheck is ProjectCommandOrigin origin ? [Row("check", "make all", origin, "")] : (ProjectCommandRow[])[Row("test", "make test", ProjectCommandOrigin.User, "")], Row("check", "npm test", ProjectCommandOrigin.User, "web")],
         };
 
-        ProjectSentences.FolderNotes(settings).ShouldBe(["For now, a workflow's check runs " + runs, AtMostTwenty]);
+        ProjectSentences.FolderNotes(settings).ShouldBe([says, AtMostTwenty]);
     }
+
+    private const string Own = "A workflow's check runs this project's own check only.";
+    private const string Each = "A workflow's check runs the check of each folder that has one and isn't left out.";
 
     /// <summary>With no check in any folder, command-finder may look for one, so "no check runs" isn't so.</summary>
     [Fact]

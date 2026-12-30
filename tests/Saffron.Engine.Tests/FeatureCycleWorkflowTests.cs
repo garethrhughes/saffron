@@ -50,7 +50,7 @@ public sealed class FeatureCycleWorkflowTests : IAsyncDisposable
 
         AgentChoice choice = (await _fixture.Engine.Threads.ListAgentsAsync(new ProjectSource(_projectId), Token)).Single(listed => listed.Key == "workflow:feature-cycle");
 
-        (choice.Origin, choice.CanChoose, choice.Note).ShouldBe((AgentOrigin.EveryProject, true, "No check command; no tests will run."), choice.Unavailable);
+        (choice.Origin, choice.CanChoose, choice.Note).ShouldBe((AgentOrigin.EveryProject, true, "No check will run, so no tests will."), choice.Unavailable);
     }
 
     [Fact]
