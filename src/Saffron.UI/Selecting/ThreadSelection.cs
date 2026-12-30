@@ -134,6 +134,9 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     /// <summary>All of it goes on to what comes under it later too: the files of a panel are read as the user comes near them (feature 0050, AC-13f).</summary>
     internal bool AllGoesOn { get; init; }
 
+    /// <summary>The rows that Select all takes, of all there are to read; null: all of them. A panel's diff alone, a dialog's file alone (DQ-488, DQ-495); with none in it, all of them again.</summary>
+    internal Func<(int First, int Count)>? AllIs { get; init; }
+
     /// <summary>It begins where the thread does: what isn't loaded yet is wanted too.</summary>
     internal bool WantsAll => _isAll;
 
@@ -193,8 +196,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     /// <summary>Everything in the thread, with what isn't loaded yet: that comes in while the selection stands, above the rest of it.</summary>
     internal async Task SelectAllAsync()
     {
-        int first = NextWithText(0, 1);
-        int last = NextWithText(_rows.Count - 1, -1);
+        (int first, int last) = All();
         if (first < 0)
         {
             return;
@@ -204,6 +206,17 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         Select(new SelectionEnd(RowAt(first), TextPlace.Start), new SelectionEnd(RowAt(last), TextPlace.End));
         (_isAll, _isFromAll) = (true, true);
         await (Taking = SayAsync(takesPrimary: false)).ConfigureAwait(false);
+    }
+
+    // The first and the last row with text of what Select all takes; -1 for none.
+    private (int First, int Last) All()
+    {
+        if (AllIs?.Invoke() is ({ } from, > 0 and { } count) && NextWithText(from, 1) is >= 0 and int first && first < from + count)
+        {
+            return (first, NextWithText(from + count - 1, -1));
+        }
+
+        return (NextWithText(0, 1), NextWithText(_rows.Count - 1, -1));
     }
 
     /// <summary>What else in the window is selected isn't any more: there is one selection.</summary>
@@ -545,7 +558,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     {
         if (Exists && AllGoesOn && _isAll && _moving is { } end && end.Place == TextPlace.End && index > IndexOf(end.Row))
         {
-            _moving = end with { Row = RowAt(NextWithText(_rows.Count - 1, -1)) };
+            _moving = end with { Row = RowAt(All().Last) };
             _areRowsChanged = true;
             SettleNow();
             return;
@@ -658,7 +671,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
 
     private void FollowRows()
     {
-        if (_isAll && NextWithText(0, 1) is >= 0 and int top)
+        if (_isAll && All().First is >= 0 and int top)
         {
             _anchor = new SelectionEnd(RowAt(top), TextPlace.Start);
         }
@@ -869,14 +882,14 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         PlainSelection? Made()
         {
             // A text that never changes is asked for here: a file has a hundred thousand of them.
-            SelectedRow[] rows = [.. gathered.Select(row => new SelectedRow(row.Text ?? row.Row.TextAt(width)!, row.Selection, row.FollowsTheLast) { Passed = row.Passed ?? [], Block = row.Block })];
+            SelectedRow[] rows = [.. gathered.Select(row => new SelectedRow(row.Text ?? row.Row.TextAt(width)!, row.Selection, row.FollowsTheLast) { Passed = row.Passed ?? [], Gaps = row.Gaps ?? [], Block = row.Block })];
             return markdown is null ? PlainText.Of(rows, MostCharacters) : MarkdownParts.Of(rows, markdown, MostCharacters);
         }
     }
 
     /// <summary>What is taken of a row on the UI thread.</summary>
     /// <param name="Text">What it draws now; null for one whose text never changes.</param>
-    private readonly record struct GatheredRow(TextRow Row, RowText? Text, RowSelection Selection, bool FollowsTheLast, List<ReplyBlock>? Passed, ReplyBlock? Block)
+    private readonly record struct GatheredRow(TextRow Row, RowText? Text, RowSelection Selection, bool FollowsTheLast, List<ReplyBlock>? Passed, ReplyBlock? Block, List<string>? Gaps)
     {
         public override string ToString() => nameof(GatheredRow);
     }
@@ -893,9 +906,15 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         {
             bool follows = true;
             List<ReplyBlock>? passed = null;
+            List<string>? gaps = null;
             for (; !ReferenceEquals(RowAt(index), row); index++)
             {
                 follows &= last < 0 || RowAt(index).DrawsNothing;
+                if (last >= 0 && RowAt(index).PassedAs is { } gap)
+                {
+                    (gaps ??= []).Add(gap);
+                }
+
                 if (last >= 0 && RowAt(index) is AgentBlockRow { Block: { } between } reply)
                 {
                     (passed ??= []).Add(new ReplyBlock(reply.Seq, between));
@@ -903,7 +922,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
             }
 
             last = index++;
-            rows.Add(new GatheredRow(row, _held.GetValueOrDefault(row) ?? (row.IsTextFixed ? null : row.TextAt(Width)!), selectionOf(row), follows, passed, row is AgentBlockRow { Block: { } block } drawn ? new ReplyBlock(drawn.Seq, block) : null));
+            rows.Add(new GatheredRow(row, _held.GetValueOrDefault(row) ?? (row.IsTextFixed ? null : row.TextAt(Width)!), selectionOf(row), follows, passed, row is AgentBlockRow { Block: { } block } drawn ? new ReplyBlock(drawn.Seq, block) : null, gaps));
         }
 
         return rows;

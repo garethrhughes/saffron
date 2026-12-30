@@ -67,36 +67,49 @@ internal static class CardTexts
     public const int ThreadGives = 20;
     public const int Source = 21;
     public const int Command = 22;
-    public const int StartFolder = 23;
-    public const int Lead = 24;
-    public const int Reason = 25;
-    public const int ReachesLead = 26;
+
+    /// <summary>
+    /// For a check of several projects (feature 0051, AC-13), from <see cref="Lines"/> on, <see cref="OfLine"/> each: the folder, its kind, its source and its line. Then how many
+    /// more run, and those, once they are shown.
+    /// </summary>
+    public const int Lines = 23;
+    public const int OfLine = 4;
+    private const int MostLines = 32;
+    public const int AllowedBefore = Lines + (MostLines * OfLine);
+    public const int LinesAllowedBefore = AllowedBefore + 1;
+    public const int AfterLines = LinesAllowedBefore + (MostLines * OfLine);
+
+    public const int StartFolder = AfterLines;
+    public const int CommitNote = AfterLines + 1;
+    public const int Lead = AfterLines + 2;
+    public const int Reason = AfterLines + 3;
+    public const int ReachesLead = AfterLines + 4;
 
     /// <summary>The first of what the network reaches, and the first place after them.</summary>
-    public const int Reaches = 27;
-    public const int ReachesEnd = 41;
-    public const int Rule = 42;
-    public const int Allowance = 43;
-    public const int SaidLabel = 44;
-    public const int Said = 45;
-    public const int Body = 46;
-    public const int CheckSource = 47;
-    public const int CheckLine = 48;
-    public const int LastLinesTitle = 49;
-    public const int LastLines = 50;
+    public const int Reaches = AfterLines + 5;
+    public const int ReachesEnd = AfterLines + 18;
+    public const int Rule = AfterLines + 19;
+    public const int Allowance = AfterLines + 20;
+    public const int SaidLabel = AfterLines + 21;
+    public const int Said = AfterLines + 22;
+    public const int Body = AfterLines + 23;
+    public const int CheckSource = AfterLines + 24;
+    public const int CheckLine = AfterLines + 25;
+    public const int LastLinesTitle = AfterLines + 26;
+    public const int LastLines = AfterLines + 27;
 
     /// <summary>Why the card is the user's where a model answers for them, its words, and what it refused: a command and its reason each, from <see cref="Refusals"/> (feature 0046).</summary>
-    public const int Answer = 51;
-    public const int AnswerReason = 52;
-    public const int RefusalsTitle = 53;
-    public const int Refusals = 54;
+    public const int Answer = AfterLines + 28;
+    public const int AnswerReason = AfterLines + 29;
+    public const int RefusalsTitle = AfterLines + 30;
+    public const int Refusals = AfterLines + 31;
     public const int RefusalsEnd = Refusals + (2 * AnswerSentences.MostRefused);
 
     /// <summary>The first of the shown fields' (<see cref="ReturnedTexts"/>), or of the commands to accept (<see cref="CommandTexts"/>); what is under them has its places after all there can be.</summary>
-    public const int Fields = 64;
+    public const int Fields = AfterLines + 41;
 
-    // The dot before each thing the network reaches, which is drawn as a shape.
-    private const string Point = "\u2022 ";
+    // For the dot before each thing the network reaches, which is drawn as a shape: what other programs read as a list (DQ-496).
+    private const string Point = "- ";
 
     private const int UnderFields = ReturnedTexts.Most;
     public const int Hint = UnderFields;
@@ -109,7 +122,7 @@ internal static class CardTexts
     public static RowText Of(ApprovalCardRow row)
     {
         // What changes, as it is now; the rest is of the request, which never does.
-        string? length = row.Length;
+        (string? length, bool showsAllowed) = (row.Length, row.ShowsAllowedBefore);
         return new RowText(RowShape.Block, () =>
         {
             SaidParts parts = new();
@@ -118,6 +131,16 @@ internal static class CardTexts
             {
                 AddConnection(parts, row);
             }
+            else if (row.HasLines)
+            {
+                parts.Add(Source, row.SourceSentence);
+                AddLines(parts, Lines, row, row.Card.Lines, comesAndGoes: false);
+                parts.Add(AllowedBefore, row.AllowedBeforeSentence);
+                if (showsAllowed)
+                {
+                    AddLines(parts, LinesAllowedBefore, row, row.Card.LinesAllowedBefore, comesAndGoes: true);
+                }
+            }
             else
             {
                 parts.AddFromOutside(Source, row.SourceSentence)
@@ -125,6 +148,7 @@ internal static class CardTexts
             }
 
             parts.AddFromOutside(StartFolder, row.StartFolderLine)
+                .Add(CommitNote, row.CommitNote)
                 .Add(Lead, row.Lead)
                 .AddFromOutside(Reason, row.Body)
                 .Add(ReachesLead, row.ReachesLead);
@@ -198,6 +222,19 @@ internal static class CardTexts
     /// <summary>The room for the box of a card's fields in a list so wide.</summary>
     private static double FieldsRoom(double width) => width <= 0 ? 0
         : width - (2 * (Metrics.Transcript.PaddingHorizontal + Metrics.ApprovalCard.Border + Metrics.ApprovalCard.Padding));
+
+    private static void AddLines(SaidParts parts, int first, ApprovalCardRow row, IReadOnlyList<CheckLine> lines, bool comesAndGoes)
+    {
+        for (int index = 0; index < Math.Min(lines.Count, MostLines); index++)
+        {
+            CheckLine line = lines[index];
+            int id = first + (index * OfLine);
+            parts.Add(new RowPart(id, ApprovalCardRow.FolderOf(line), "\n\n") { IsLiteral = line.Folder.Length > 0, IsOfLine = true, MayHoldCodes = line.MayHoldCodes, ComesAndGoes = comesAndGoes })
+                .Add(new RowPart(id + 1, line.Kind, SaidParts.Beside) { IsOfLine = true, ComesAndGoes = comesAndGoes })
+                .Add(new RowPart(id + 2, row.SourceOf(line), SaidParts.Beside) { IsOfLine = true, ComesAndGoes = comesAndGoes })
+                .Add(new RowPart(id + 3, line.Line, "\n") { IsLiteral = true, HasLines = true, IsCode = true, MayHoldCodes = line.MayHoldCodes, ComesAndGoes = comesAndGoes });
+        }
+    }
 
     private static void AddConnection(SaidParts parts, ApprovalCardRow row)
     {
@@ -395,6 +432,12 @@ internal static class DividerTexts
     private const double NamesLeast = 160;
 
     public static RowText Of(InterruptedRow row) => Line((Words, row.Text));
+
+    public static RowText Of(ModelLineRow row)
+    {
+        string family = row.Family;
+        return new RowText(RowShape.Block, () => [new RowPart(Words, family) { IsOfLine = true }, new RowPart(More, row.Model, " ") { IsOfLine = true, IsLiteral = true }]);
+    }
 
     public static RowText Of(AskedAgainRow row) => Line((Words, row.Text), (Time, row.Time));
 

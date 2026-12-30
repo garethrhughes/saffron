@@ -15,7 +15,7 @@ public interface IProjectList
 
     IAsyncRelayCommand OpenFolderCommand { get; }
 
-    /// <summary>Takes a project with no threads off the list, and leaves it if it is on screen. The folder isn't touched.</summary>
+    /// <summary>Asks once, naming what goes with it, then takes a project with no threads off the list, and leaves it if it is on screen. The folder isn't touched.</summary>
     Task RemoveProjectAsync(string projectId);
 
     /// <summary>The user chose where the project's new threads start: a new thread's form already open on it follows.</summary>

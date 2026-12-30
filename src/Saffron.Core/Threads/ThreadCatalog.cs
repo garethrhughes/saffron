@@ -22,6 +22,15 @@ internal sealed class PendingApproval(long requestSeq, long callSeq, string call
 
     public string CallId { get; } = callId;
 
+    /// <summary>The folder of the project command it runs (feature 0051, AC-13), as the thread's rule keeps it; empty for the top folder's.</summary>
+    public string ProjectFolder { get; init; } = string.Empty;
+
+    /// <summary>For a check of several projects, every folder and line its request's event holds (feature 0051, AC-13); null for any other.</summary>
+    public IReadOnlyList<CheckLinePayload>? Lines { get; init; }
+
+    /// <summary>With <see cref="Lines"/>, what the checker knows each one asked about by.</summary>
+    public IReadOnlyList<string>? LineKeys { get; init; }
+
     /// <summary>
     /// The card as it shows when this request is the oldest; MoreWaiting is set when it is posted. Its number is the request's, until
     /// <see cref="AskAnew"/>: an answer is to the card the user saw.
@@ -100,11 +109,12 @@ internal sealed class ConnectionCall(long seq, Storage.ConnectionToolKey key)
     public string? Problem { get; set; }
 }
 
-/// <summary>What Saffron says of a command in its row: all of it, which the opened row shows, and the lines drawn under the row.</summary>
-internal sealed record RowWords(string Whole, WhyLines Lines)
+/// <summary>What Saffron says of a command in its row: all of it, the lines drawn under the row, and what the opened row shows; null for one that opens to its output.</summary>
+internal sealed record RowWords(string Whole, WhyLines Lines, WhyOpened? Opened)
 {
     /// <summary>What refused it, with the detail only the user is told.</summary>
-    public static RowWords Of(string reason, Commands.RefusalDetail? detail) => new(Commands.SandboxMessages.For(reason, detail), Commands.RefusalLines.For(reason, detail));
+    public static RowWords Of(string reason, Commands.RefusalDetail? detail) => new(Commands.SandboxMessages.For(reason, detail), Commands.RefusalLines.For(reason, detail),
+        new WhyOpened(Commands.SandboxMessages.For(reason), Commands.RefusalLines.Apart(reason, detail)));
 
     /// <summary>Its name alone: a log or an exception must never hold a path.</summary>
     public override string ToString() => nameof(RowWords);
@@ -369,7 +379,19 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// The workflow the thread runs, from its copy (feature 0013, section 4.1): its steps, cursor, outputs and step sessions.
     /// <see cref="Agent"/> is then the agent of the step that runs, or after the end of the last step.
     /// </summary>
-    public ThreadWorkflow? Workflow { get; set; }
+    public ThreadWorkflow? Workflow
+    {
+        get;
+        set
+        {
+            field = value;
+            if (value is not null)
+            {
+                // Feature 0051, AC-15: the thread's copy as it is at each walk, since command-finder can add to it.
+                value.CheckFolders = () => ThreadEngine.FoldersToCheck(CommandSet);
+            }
+        }
+    }
 
     /// <summary>
     /// The thread's copy of its workflow when that copy can no longer be read (feature 0013, section 3; infosec, review 0001

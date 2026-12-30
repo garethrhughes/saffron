@@ -265,6 +265,34 @@ public sealed record ToolResultPayload(
     /// second can hold a path of the user's (confidential). Like <c>Tail</c> it is the user's only: nothing that builds a prompt reads either (D-S24).
     /// </summary>
     public string[]? Why { get; init; }
+
+    /// <summary>
+    /// Feature 0051, AC-26: for a command that seems not to have started for want of a tool's version, what Saffron says of it (<see cref="ToolCallItem.Note"/>); left out for any
+    /// other. It can hold a program, a version and a CI file's name of the project's (confidential).
+    /// </summary>
+    public string? Note { get; init; }
+
+    /// <summary>
+    /// Feature 0051, AC-20: for a check of a repository with more than one project, what it covered and what it didn't (<see cref="CheckCovered"/>), with folders' names in them (confidential);
+    /// left out for any other.
+    /// </summary>
+    public string[]? Covered { get; init; }
+
+    /// <summary>With <see cref="Covered"/>.</summary>
+    public string[]? NotCovered { get; init; }
+
+    /// <summary>Feature 0047, DQ-534: with <see cref="Why"/>, the text the agent was told; left out for a command that ran, and on every result written before it.</summary>
+    public string? Told { get; init; }
+
+    /// <summary>With <see cref="Told"/>, what the user alone is told: like <see cref="Why"/>, nothing that builds a prompt reads it.</summary>
+    public string? Apart { get; init; }
+}
+
+/// <summary>One folder and the line that runs in it, as a check of several projects asks (feature 0051, AC-13). Confidential: never logged.</summary>
+/// <param name="Allowed">The thread's rules allowed it before, so the user isn't asked about it.</param>
+public sealed record CheckLinePayload(string Folder, string Kind, string Line, bool Allowed)
+{
+    public override string ToString() => nameof(CheckLinePayload);
 }
 
 /// <summary>What the checker answered for a command (feature 0046).</summary>
@@ -310,6 +338,9 @@ public sealed record RequestPayload(
     /// accepts what was shown. Null on every other request.
     /// </summary>
     public IReadOnlyList<AskedCommandPayload>? Commands { get; init; }
+
+    /// <summary>Feature 0051, AC-13: for a check of several projects, every folder and line that would run: the user's answer counts only for these. Null on every other request.</summary>
+    public IReadOnlyList<CheckLinePayload>? Lines { get; init; }
 
     /// <summary>What the card asked, read back from its request; null when it is not the card's or its lines cannot be read.</summary>
     public Projects.CommandsAsked? AskedCommands()
@@ -430,6 +461,9 @@ public sealed record DecisionPayload(string? CallId, long? RequestSeq, string Ou
     /// for the user's own answer to a command's card; left out for any other.
     /// </summary>
     public string? CommandKey { get; init; }
+
+    /// <summary>As <see cref="CommandKey"/>, for the user's answer to a check of several projects: one for each folder and line they were asked about (feature 0051, AC-13).</summary>
+    public IReadOnlyList<string>? CommandKeys { get; init; }
 }
 
 /// <summary>What a workflow's own decision answers, and its answers' words (feature 0016, section 4).</summary>
@@ -628,11 +662,13 @@ public sealed record HandoffPayload(string From, string To);
 /// AC-8: <c>finder</c> when the frames count Saffron's <c>command-finder</c> step first, and with <c>baseline</c> the check
 /// before the change after it, skipped when it found none. Issue #36 (ADR 0069, amendment 5): <c>notes</c>, the seqs of the user's
 /// messages the next agent step to run is sent after what it is given, until that step completes, and <c>notes_given</c> once its
-/// session holds them. Never their text.
+/// session holds them. Never their text. Feature 0051, AC-15: <c>check_again</c> while the check at the cursor runs again before its
+/// loop ends, for the projects that haven't passed on the files as they are.
 /// </remarks>
 public sealed record WorkflowCursor(
     IReadOnlyList<int>? Path = null, IReadOnlyList<int>? Last = null, IReadOnlyList<CursorFrame>? Frames = null, IReadOnlyList<CursorFrame>? LastRan = null,
-    bool? Baseline = null, bool? Held = null, bool? Finder = null, IReadOnlyList<long>? Notes = null, bool? NotesGiven = null);
+    bool? Baseline = null, bool? Held = null, bool? Finder = null, IReadOnlyList<long>? Notes = null, bool? NotesGiven = null,
+    bool? CheckAgain = null);
 
 /// <summary>One frame of a cursor or a path as stored: <c>i</c>, and <c>round</c> or <c>branch</c> (<c>then</c>, <c>else</c>) when the cursor is inside the block.</summary>
 public sealed record CursorFrame(int I, int? Round = null, string? Branch = null);
@@ -647,6 +683,12 @@ public sealed record ConditionPayload(IReadOnlyList<CursorFrame> Path, string Ki
 
     /// <summary>Feature 0028: an <c>until</c> that ended its loop, why: <c>rounds</c>, <c>unchanged</c> or <c>blocked</c>; null when it went round again.</summary>
     public string? Ended { get; init; }
+
+    /// <summary>Feature 0051, AC-15: an <c>until</c> that was true, true when the loop's check runs again before the loop ends; null otherwise.</summary>
+    public bool? CheckAgain { get; init; }
+
+    /// <summary>Feature 0051, AC-15: an <c>until</c> that ended its loop with projects not checked as they are, the id of the check step the round passed over; null otherwise.</summary>
+    public string? CheckPassedOver { get; init; }
 }
 
 /// <summary>A <c>skipped</c> (feature 0016, section 3): the step passed over and its path.</summary>

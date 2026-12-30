@@ -393,8 +393,27 @@ public sealed record ToolCallItem(
     /// </summary>
     public WhyLines? Why { get; init; }
 
+    /// <summary>
+    /// Feature 0051, AC-26: what Saffron adds under a command's own <see cref="Tail"/> when it seems not to have started for want of a tool's version. Saffron's words, with
+    /// a program's name from the command, plain versions and plain file names in them. Null for any other call.
+    /// </summary>
+    public string? Note { get; init; }
+
+    /// <summary>With <see cref="Why"/>, what the opened row says; null for a row from before it was kept, whose <see cref="Tail"/> has it.</summary>
+    public WhyOpened? Opened { get; init; }
+
     /// <summary>Feature 0047, DQ-276: for a search with a filter, its two parts as they are drawn; null for any other call.</summary>
     public SearchShown? Search { get; init; }
+
+    /// <summary>Feature 0051, AC-20: for a check of a repository with more than one project, what it covered and what it didn't; null for any other call, and while it runs.</summary>
+    public CheckCovered? Covered { get; init; }
+}
+
+/// <summary>What a check covered and what it didn't (feature 0051, AC-20): Saffron's sentences, with the names of the project's folders in them.</summary>
+public sealed record CheckCovered(IReadOnlyList<string> Lines, IReadOnlyList<string> NotLines)
+{
+    /// <summary>Its counts alone: a log must never hold a folder's name.</summary>
+    public override string ToString() => $"{nameof(CheckCovered)} {Lines.Count}, {NotLines.Count}";
 }
 
 /// <summary>What the model that answers approvals for the user did with a command (feature 0046; ADR 0086).</summary>
@@ -492,6 +511,17 @@ public sealed record WhyLines(string First, string? Second = null)
 {
     /// <summary>Its name alone: a log or an exception must never hold a path.</summary>
     public override string ToString() => nameof(WhyLines);
+}
+
+/// <summary>
+/// What the opened row of a command Saffron didn't run says (DQ-534): the text the agent was told, whole, and apart from it what of <see cref="WhyLines"/> and of the
+/// refusal isn't in that text. The second is the user's only, as <see cref="WhyLines"/> are, and is never said to have been read by the agent.
+/// </summary>
+/// <param name="Apart">Null when the agent's text has every fact.</param>
+public sealed record WhyOpened(string Told, string? Apart = null)
+{
+    /// <summary>Its name alone: a log or an exception must never hold a path.</summary>
+    public override string ToString() => nameof(WhyOpened);
 }
 
 /// <summary>What Saffron puts before a server's own words in a call's tail; Saffron's own words are without it (features 0039 and 0047, DQ-297 to DQ-302).</summary>
@@ -612,6 +642,28 @@ public sealed record ApprovalCard(
     /// of its own, so that nothing is read out of a sentence (feature 0047, D-S22).
     /// </summary>
     public bool ReachesAbstractSockets { get; init; }
+
+    /// <summary>
+    /// Feature 0051, AC-13: for a check of several projects, each folder and the line that runs in it, those the user is asked about; <see cref="Input"/> then only says what they are.
+    /// Empty for any other card.
+    /// </summary>
+    public IReadOnlyList<CheckLine> Lines { get; init; } = [];
+
+    /// <summary>With <see cref="Lines"/>: what runs with them because the user allowed it for this thread before.</summary>
+    public IReadOnlyList<CheckLine> LinesAllowedBefore { get; init; } = [];
+}
+
+/// <summary>One project's check on a card (feature 0051, AC-13).</summary>
+/// <param name="Folder">The folder it starts in, whole and on one line, each hidden character, line end and tab as a code; empty for the project's own folder.</param>
+/// <param name="Kind">The project's kind as it is shown: ".NET", "Node".</param>
+/// <param name="Line">What runs there, drawn as <see cref="ApprovalCard.Input"/> is.</param>
+public sealed record CheckLine(string Folder, string Kind, string Line, ProjectCommandOrigin Origin)
+{
+    /// <summary>What looks like a code in <see cref="Folder"/> or <see cref="Line"/> may be Saffron's, for a character nobody sees.</summary>
+    public bool MayHoldCodes { get; init; }
+
+    /// <summary>Its kind alone: a log must never hold a folder's name or a line.</summary>
+    public override string ToString() => $"{nameof(CheckLine)} {Kind}";
 }
 
 /// <summary>
@@ -877,6 +929,12 @@ public sealed record GateCard(
 
     /// <summary>For <see cref="GateCardKind.CheckFailsBefore"/>, the check's line, drawn safe (DQ-229); null for any other card, and where the copy has none.</summary>
     public string? CheckLine { get; init; }
+
+    /// <summary>Feature 0051, AC-28: for <see cref="GateCardKind.CheckFailsBefore"/>, that the check seems not to have started, and why, as its row's <see cref="ToolCallItem.Note"/>; null for any other end.</summary>
+    public string? CheckNote { get; init; }
+
+    /// <summary>Feature 0051, AC-22: for <see cref="GateCardKind.CheckFailsBefore"/>, in which of several projects: "2 of 6 projects: infra/, mcp/."; null for any other card.</summary>
+    public string? CheckFailsIn { get; init; }
 
     /// <summary>Feature 0034, AC-7: for <see cref="GateCardKind.ProjectCommands"/>, the commands it asks the user to accept; empty otherwise.</summary>
     public IReadOnlyList<CommandToAccept> Commands { get; init; } = [];

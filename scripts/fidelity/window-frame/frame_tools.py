@@ -11,7 +11,7 @@ import socket
 import sys
 
 BACKDROP = "#ff00ff"
-CORNER = 10  # pixels inspected along each side of a corner; at least the window's corner radius
+CORNER = 10  # pixels inspected along each side of a corner; the window's corner radius (Metrics.Window.CornerRadius)
 
 
 def backdrop(seconds):
@@ -75,26 +75,37 @@ def corners(path, x0, y0, width, height):
     x1, y1 = x0 + width - 1, y0 + height - 1
     for name, cx, cy, sx, sy in (("top-left", x0, y0, 1, 1), ("top-right", x1, y0, -1, 1),
                                  ("bottom-left", x0, y1, 1, -1), ("bottom-right", x1, y1, -1, -1)):
-        # The app's colour just inside the corner: 12 px along the edge, 4 px in, clear of any control.
+        # The app's colour just inside the corner: 12 px along the edge, 4 px in, clear of any control. The window's own
+        # 1 px line is the outermost pixel there.
         app = pixels[cy + sy * 4, cx + sx * 12]
+        edge = pixels[cy, cx + sx * 12]
         ys = slice(min(cy, cy + sy * (CORNER - 1)), max(cy, cy + sy * (CORNER - 1)) + 1)
         xs = slice(min(cx, cx + sx * (CORNER - 1)), max(cx, cx + sx * (CORNER - 1)) + 1)
-        yield name, app, pixels[cy, cx], pixels[ys, xs]
+        # Turned so that the corner itself is always the first pixel.
+        yield name, app, edge, pixels[cy, cx], pixels[ys, xs][::sy, ::sx]
 
 
 def rounded(path, x0, y0, width, height):
-    """The backdrop is magenta: green 0. A corner pixel may only be the app's own colour, the backdrop (with or
-    without the window's shadow) or an antialiased blend of the two, so its green can never exceed the app
-    colour's green. A greener pixel has something else under it: a theme background showing through."""
+    """The backdrop is magenta: green 0. Outside the corner's arc only the backdrop may show (with or without the
+    window's shadow), and inside it only the app's own colour. On the arc lies the window's 1 px line, blended with
+    both, so there the green can be as high as that line's. A greener pixel has something else under it: a theme
+    background showing through."""
+    import numpy as np
+
     good = True
-    for name, app, corner, box in corners(path, x0, y0, width, height):
-        foreign = int((box[:, :, 1] > app[1] + 2).sum())
+    away = CORNER - (np.arange(CORNER) + 0.5)
+    distance = np.hypot(away[:, None], away[None, :])  # of each pixel's middle from the middle of the arc
+    outside = distance > CORNER + 0.75
+    on_line = ~outside & (distance > CORNER - 1.75)
+    for name, app, edge, corner, box in corners(path, x0, y0, width, height):
+        limit = np.where(outside, 0, np.where(on_line, max(app[1], edge[1]), app[1]))
+        foreign = int((box[:, :, 1] > limit + 2).sum())
         backdrop_pixels = int(((box[:, :, 1] <= 2) & (box[:, :, 0] > 100)).sum())
         exact = int((box == app).all(axis=2).sum())
         ok = backdrop_pixels > 0 and foreign == 0
         good = good and ok
-        print("  %-12s app colour %s, corner pixel %s; of %d pixels: %d app, %d backdrop, %d blends, %d foreign  %s" % (
-            name, tuple(int(v) for v in app), tuple(int(v) for v in corner), CORNER * CORNER, exact, backdrop_pixels,
+        print("  %-12s app colour %s, line %s, corner pixel %s; of %d pixels: %d app, %d backdrop, %d blends, %d foreign  %s" % (
+            name, tuple(int(v) for v in app), tuple(int(v) for v in edge), tuple(int(v) for v in corner), CORNER * CORNER, exact, backdrop_pixels,
             CORNER * CORNER - exact - backdrop_pixels - foreign, foreign, "ok" if ok else "FAIL"))
     return good
 
@@ -102,7 +113,7 @@ def rounded(path, x0, y0, width, height):
 def square(path, x0, y0, width, height):
     """Maximised or tiled: every pixel of each corner is exactly the app's colour there. No rounding, no seam."""
     good = True
-    for name, app, corner, box in corners(path, x0, y0, width, height):
+    for name, app, _, corner, box in corners(path, x0, y0, width, height):
         colours = sorted({tuple(int(v) for v in pixel) for pixel in box.reshape(-1, 3)})
         ok = colours == [tuple(int(v) for v in app)]
         good = good and ok

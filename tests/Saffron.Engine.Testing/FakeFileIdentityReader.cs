@@ -109,6 +109,22 @@ public sealed class FakeFileIdentityReader : IFileIdentityReader
         }
     }
 
+    /// <summary>The fake looks at each step, and then opens.</summary>
+    public FileOpening OpenWithoutLinks(string root, string relative)
+    {
+        string at = root;
+        foreach (string name in relative.Split('/'))
+        {
+            at = Path.Combine(at, name);
+            if (Read(at) is null or { IsLink: true })
+            {
+                return FileOpening.Refused(FileOpenRefusal.Missing);
+            }
+        }
+
+        return OpenRegularFile(root, relative);
+    }
+
     public FileLookup Lookup(string path)
     {
         Looking?.Invoke(path);

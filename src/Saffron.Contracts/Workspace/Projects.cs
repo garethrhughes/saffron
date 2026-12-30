@@ -21,6 +21,16 @@ public enum RemoveProjectResult
     RemovedValuesLeft,
 }
 
+/// <summary>What Saffron keeps for a project and deletes with it, each only as whether there is any.</summary>
+/// <param name="OwnCommands">Commands the user typed for it.</param>
+/// <param name="LeftOut">The user left a folder of it out of its check; also one that isn't there any more.</param>
+/// <param name="ReviewRule">A review rule the user set.</param>
+/// <param name="Accepted">The user accepted its commands file, an agent's commands or its connections file.</param>
+/// <param name="ConnectionValues">The keychain has a value or a sign-in of one of its connections, or may; also when its connections file is no longer accepted.</param>
+/// <param name="Choices">Where its new threads start, the answer about git hooks, or its push, pull request or draft switch was set.</param>
+/// <param name="Draft">A message for a new thread in it was typed and not sent.</param>
+public sealed record ProjectBelongings(bool OwnCommands, bool LeftOut, bool ReviewRule, bool Accepted, bool ConnectionValues, bool Choices, bool Draft);
+
 /// <summary>Why New worktree is not offered for a project (feature 0004, sections 3.4 and 4.3; DQ-53).</summary>
 public enum WorktreeUnavailable { NotARepository, GitMissing, GitRefused, RepositoryUnsupported, NoCommits, ProjectMissing }
 

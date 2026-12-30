@@ -14,6 +14,9 @@ internal readonly record struct SelectedRow(RowText Text, RowSelection Selection
     /// <summary>The reply's block that the row draws, once it has closed.</summary>
     public ReplyBlock? Block { get; init; }
 
+    /// <summary>What stands for the rows with no text between it and the row before, each on a line of its own: the gap in a diff (DQ-491).</summary>
+    public IReadOnlyList<string> Gaps { get; init; } = [];
+
     /// <summary>A reply's blocks with no text that are between it and the row before: rules.</summary>
     public IReadOnlyList<ReplyBlock> Passed { get; init; } = [];
 
@@ -56,11 +59,16 @@ internal static partial class PlainText
         RowShape? last = null;
         bool follows = true;
         bool holdsCodes = false;
-        foreach ((RowText row, RowSelection selection, bool followsTheLast) in rows)
+        foreach (SelectedRow one in rows)
         {
+            (RowText row, RowSelection selection, bool followsTheLast) = one;
             follows &= followsTheLast;
             int before = text.Length;
-            if (last is { } shape)
+            if (last is not null && one.Gaps.Count > 0)
+            {
+                text.Append('\n').AppendJoin('\n', one.Gaps).Append('\n');
+            }
+            else if (last is { } shape)
             {
                 text.Append(!follows || shape != row.Shape || shape == RowShape.Block || row.BeginsAnew ? BetweenBlocks : row.GoesOn ? string.Empty : BetweenRows);
             }
@@ -129,7 +137,7 @@ internal static partial class PlainText
                 text.Append(part.Before);
             }
 
-            ReadOnlySpan<char> own = part.Text.AsSpan(letters?.Start ?? 0, letters?.Length ?? 0);
+            ReadOnlySpan<char> own = part.CopiedAs is { } instead ? instead : part.Text.AsSpan(letters?.Start ?? 0, letters?.Length ?? 0);
             holdsCodes |= (part.HoldsCodes && own.Length > 0) || (part.MayHoldCodes && Code.IsMatch(own));
             string indent = rowIndent + (isIn ? part.Indent : string.Empty);
             if (!isFirst && indent.Length > 0 && part.Before.EndsWith('\n'))

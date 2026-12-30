@@ -56,7 +56,7 @@ public sealed class SnapshotsMigrationTests : IAsyncDisposable
         SqliteThreadStore store = await OpenWithThreadsAsync("t1", "t2");
         SnapshotRecord baseline = Snapshot("t1", 0, SnapshotKinds.Baseline);
         SnapshotRecord marker = Snapshot("t1", 1, SnapshotKinds.BeforeTurn) with { HeadCommit = new string('c', 40), StepExecutionId = "step-2" };
-        SnapshotRecord after = Snapshot("t1", 2, SnapshotKinds.AfterTurn) with { Gap = true, Skips = new SnapshotSkips(TooLarge: 2, Nested: 1, Other: 3) };
+        SnapshotRecord after = Snapshot("t1", 2, SnapshotKinds.AfterTurn) with { Gap = true, Skips = new SnapshotSkips(TooLarge: 2, Nested: 1, Other: 3), HoldsUnseen = false };
         SnapshotRecord other = Snapshot("t2", 0, SnapshotKinds.LateBaseline);
 
         await store.WriteAsync(new WriteCommand([new InsertSnapshot(after), new InsertSnapshot(other), new InsertSnapshot(baseline), new InsertSnapshot(marker)], Flush: true), Token);
@@ -100,6 +100,26 @@ public sealed class SnapshotsMigrationTests : IAsyncDisposable
 
         _fixture.Count("git_snapshot").ShouldBe(4);
         _fixture.Count("git_snapshot", "gap = 0 AND skipped_large = 0 AND skipped_nested = 0 AND skipped_other = 0 AND head_commit IS NULL AND step_execution_id IS NULL").ShouldBe(4);
+    }
+
+    /// <summary>Feature 0051, infosec of ce897a38, M-1: nobody looked, so it is never read as whole.</summary>
+    [Fact]
+    public async Task A_snapshot_from_before_it_was_looked_for_may_hold_what_no_snapshot_looks_into()
+    {
+        MigrationScripts.Embedded[21].Name.ShouldBe("0022_snapshot_unseen");
+        MigrationScripts.ShippedSha256[22].ShouldBe(MigrationScripts.Embedded[21].Sha256);
+        await using (SqliteThreadStore old = _fixture.Create([.. MigrationScripts.Embedded.Take(21)]))
+        {
+            (await old.OpenAsync(Token)).ShouldBe(StoreOpenOutcome.Ready);
+            _fixture.InsertOldThread("t1");
+            Execute($"INSERT INTO git_snapshot {Columns} VALUES ('t1', 0, 'baseline', 'c', 't', 1, 1)");
+        }
+
+        SqliteThreadStore store = _fixture.Create();
+        (await store.OpenAsync(Token)).ShouldBe(StoreOpenOutcome.Ready);
+
+        SnapshotRecord row = (await store.ReadSnapshotsAsync("t1", Token)).ShouldHaveSingleItem();
+        (row.HoldsUnseen, row.IsWhole, row.Skips).ShouldBe((true, false, SnapshotSkips.None));
     }
 
     [Fact]

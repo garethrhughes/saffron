@@ -74,11 +74,14 @@ internal sealed class StageExecution(string key, string step, WorkflowBlock? blo
     /// <remarks>Feature 0035, AC-3: set too when a step Saffron began ends passed over (its <c>step_finished</c> says why).</remarks>
     public bool IsSkip { get; set; }
 
-    /// <summary>A skip's line when no condition made it (ADR 0064): "No check command; no tests ran."; null otherwise.</summary>
+    /// <summary>A skip's line when no condition made it (ADR 0064): "No check ran, so no tests ran."; null otherwise.</summary>
     public string? SkipLine { get; set; }
 
     /// <summary>A skip's reason as a code (<see cref="SkipReasons"/>); null for a branch not taken.</summary>
     public string? SkipReason { get; set; }
+
+    /// <summary>Feature 0051, AC-15: a line of a check's row: why it ran a second time in its round, or that its loop ended without it; null for none.</summary>
+    public string? CheckNote { get; set; }
 
     /// <summary>The seq of its newest <c>step_started</c> (or of its <c>skipped</c>): the row the thread is at now has the largest.</summary>
     public long LastSeq { get; set; } = startSeq;
@@ -112,6 +115,12 @@ public sealed class StagesFold
     /// feature 0047), and RunView and StagesDetails say the same (DQ-480).
     /// </summary>
     public const string BranchNotTakenLabel = "skipped, branch not taken";
+
+    /// <summary>Feature 0051, AC-15: under the check's second row in a round. For the designer.</summary>
+    public const string CheckAgainNote = "Run again before the loop ended, for the projects that hadn't passed on these files.";
+
+    /// <summary>Feature 0051, AC-15: under a check that the loop's last round passed over. For the designer.</summary>
+    public const string CheckPassedOverNote = "The loop ended in a round that passed this check over, so not every project was checked.";
 
     /// <summary>A skip's right label for a reason this build does not know.</summary>
     public const string SkippedLabel = "skipped";
@@ -316,6 +325,11 @@ public sealed class StagesFold
                 break;
             case EventKinds.Condition when Read(stored.PayloadJson, EventJson.Default.ConditionPayload) is { } condition:
                 _conditions.Add((stored.Seq, stored.StepExecutionId, condition));
+                if (condition.CheckPassedOver is string check && _lastByStep.GetValueOrDefault(check) is StageExecution notRun)
+                {
+                    notRun.CheckNote = CheckPassedOverNote;
+                }
+
                 break;
             case EventKinds.Handoff when Read(stored.PayloadJson, EventJson.Default.HandoffPayload) is { } handoff:
                 _handoff = (stored.Seq, handoff.From, handoff.To);
@@ -387,7 +401,7 @@ public sealed class StagesFold
         int? number = execution.Block is WorkflowBlock block && _numbers.TryGetValue(block, out int found) ? found : null;
         StageMark mark = MarkOf(execution);
         return new StageRow(execution.Key, kind, execution.Step, NameOf(execution.Block, execution.Step, execution.Agent), number, RoundOf(execution.Frames), mark,
-            RightLabel(execution, kind, mark), Note: execution.SkipLine ?? OwnNote(execution));
+            RightLabel(execution, kind, mark), Note: execution.SkipLine ?? OwnNote(execution) ?? execution.CheckNote);
     }
 
     /// <summary>
@@ -636,7 +650,12 @@ public sealed class StagesFold
             : null;
         if (goesOn is null)
         {
-            goesOn = new StageExecution(id, step, BlockAt(frames, step), frames, seq) { Agent = agentStep ? started.Agent : null, Given = started.Given };
+            goesOn = new StageExecution(id, step, BlockAt(frames, step), frames, seq)
+            {
+                Agent = agentStep ? started.Agent : null,
+                Given = started.Given,
+                CheckNote = same is { Finished.Outcome: StepOutcomes.Completed, Block: WorkflowBlock check } && IsCheckAgain(check, same.Frames, frames) ? CheckAgainNote : null,
+            };
             _executions.Add(goesOn);
         }
         else
@@ -655,6 +674,14 @@ public sealed class StagesFold
         _lastRunByStep[step] = goesOn;
         _latest = goesOn;
     }
+
+    /// <summary>
+    /// Feature 0051, AC-15: a check that starts where it had already run to its end does so only as its loop is about to end. (After a failure or a stop it is the same execution that
+    /// goes on.)
+    /// </summary>
+    /// <param name="ranAt">Where it last ran to its end.</param>
+    internal static bool IsCheckAgain(WorkflowBlock step, IReadOnlyList<CursorFrame>? ranAt, IReadOnlyList<CursorFrame>? startsAt) =>
+        WorkflowWalker.IsCheck(step) && ranAt is not null && startsAt is not null && startsAt.Any(frame => frame.Round is not null) && ranAt.SequenceEqual(startsAt);
 
     private StageMark MarkOf(StageExecution execution)
     {

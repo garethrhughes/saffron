@@ -16,7 +16,7 @@ privacy: node --test scripts/__tests__/privacy-screening.test.mjs
 # baseline sees every failure. It uses `test`, not `[ ]` or `{ }`, which Saffron's git guard cannot read yet (issue #35).
 check: dotnet restore Saffron.slnx --locked-mode --disable-build-servers -m:1 -p:NuGetAudit=false && dotnet build Saffron.slnx --no-restore --disable-build-servers -m:1 && dotnet format whitespace . --folder --exclude spikes --verify-no-changes && f=0 && for p in tests/*.Tests; do dotnet "$p/bin/Debug/net11.0/${p#tests/}.dll" -noColor -trait- Category=Host || f=1; done && node --test scripts/__tests__/privacy-screening.test.mjs || f=1 && test "$f" = 0
 # `ui` is the headless geometry check (feature 0026), which runs in Saffron's sandbox: it needs a Debug build first
-# (`build`), Xvfb, xvfb-run, dbus-run-session, xwd and ffmpeg, and ~/.dotnet among the toolchain folders in Saffron's
+# (`build`), Xvfb, xvfb-run, dbus-run-session, xwd, ffmpeg and python3, and ~/.dotnet among the toolchain folders in Saffron's
 # settings. It writes into a new folder in the sandbox's own /tmp. FRAMES and THEMES, when exported, narrow the runs.
 # It is too slow for every round, so no workflow's `check` runs it.
 ui: d=$(mktemp -d) && scripts/fidelity/check-geometry.sh "$d"

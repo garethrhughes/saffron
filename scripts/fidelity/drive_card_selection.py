@@ -83,8 +83,8 @@ check("a right press on one with nothing selected opens nothing", not ask()["men
 
 COPIES = {
     "command": "The agent wants to run a command\n\nnpm install --save-dev msw\nnpm test\n\n",
-    "network": "The agent wants to run a command\n\nnpm install --save-dev msw\nnpm test\n\nStarts in src/app\n\nThis command asks for the network.\n\nThe agent says: ",
-    "connection": "developer wants to use notes\n\nTool  append\n\n{\n  \"note\": \"Shopping\"\n}\n\n",
+    "network": "The agent wants to run a command\n\nnpm install --save-dev msw\nnpm test\n\nIn src/app/\n\nThis line is not in the last commit's commands.yml.\n\nThis command asks for the network.\n\nThe agent says: ",
+    "connection": "developer wants to use notes\n\nTool  append\n\nInput\n{\n  \"note\": \"Shopping\"\n}\n\n",
 }
 for card in ("command", "network", "connection", "changed", "commands", "gate", "rounds"):
     ask("card:" + card)
@@ -182,7 +182,8 @@ if allow is not None:
     xinput.click(*middle(allow["box"]))
     time.sleep(0.6)
     told = still()
-    check("long: and a press on it shows what nobody has seen, and allows nothing", told["answers"] == 0, told["answers"])
-    picture("card-long-unread")
+    # The read check went with feature 0049 (R-102): the press answers, and once.
+    check("long: and a press on it answers, once", told["answers"] == 1, told["answers"])
+    picture("card-long-answered")
 
 drive.finish()

@@ -91,6 +91,12 @@ public sealed class FakeWorkspaceService : IWorkspaceService
     /// <summary>Called with each project id passed to <see cref="RemoveProjectAsync"/>, once it is recorded: the definite moment a test waits on (feature 0014).</summary>
     public Action<string>? OnRemoveProject { get; set; }
 
+    /// <summary>What there is to go with each project; nothing for one that isn't here.</summary>
+    public Dictionary<string, ProjectBelongings> Belongings { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>What goes with a project can't be read.</summary>
+    public bool BelongingsFail { get; set; }
+
     /// <summary>A project that is removed leaves a value of a connection in the keychain.</summary>
     public bool RemovalLeavesValues { get; set; }
 
@@ -228,6 +234,10 @@ public sealed class FakeWorkspaceService : IWorkspaceService
 
         return Task.FromResult(result);
     }
+
+    /// <summary>A draft saved here counts, as in the engine.</summary>
+    public Task<ProjectBelongings> ReadBelongingsAsync(string projectId, CancellationToken cancellationToken) =>
+        BelongingsFail ? Task.FromException<ProjectBelongings>(new IOException("disk")) : Task.FromResult(Belongings.GetValueOrDefault(projectId) ?? new ProjectBelongings(false, LeftOut: false, false, false, false, false, Drafts.LastOrDefault(draft => draft.Source == new ProjectSource(projectId)) is { Text.Length: > 0 }));
 
     public Task<RemoveProjectResult> RemoveProjectAsync(string projectId, CancellationToken cancellationToken)
     {

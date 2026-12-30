@@ -179,7 +179,7 @@ public sealed class ProjectCommandsTests : IAsyncDisposable
         ThreadId thread = await StartWorkflowAsync();
         await AnswerEveryApprovalAsync(thread, ApprovalAnswer.AllowOnce, ThreadState.Done);
 
-        _fixture.CommandDetector.Detections.ShouldBe(2);
+        (_fixture.CommandDetector.Detections, _fixture.CommandDetector.Looks).ShouldBe((2, 2), "as it was added and as the thread started, once each");
         OutputField("tests", "exit_code").ShouldBe("0");
         (await _fixture.Store.ReadProjectCommandsAsync(_projectId, Token)).State.Fingerprint.ShouldBe("fp-2");
     }

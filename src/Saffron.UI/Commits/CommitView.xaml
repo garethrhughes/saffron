@@ -182,7 +182,17 @@
                                                     c:ControlClasses.Class="{x:Static c:ControlClasses.CommitMessage}"
                                                     SemanticProperties.Description="{x:Static m:CommitSentences.PullRequestBodyLabel}" />
                                         </Border>
-                                        <Label d:DesignId.Id="span:pull request hint" Text="{Binding PullRequestHint}" Style="{StaticResource Text.CaptionLoose}" TextColor="{DynamicResource Color.TextSecondary}" />
+                                        <!-- DQ-533: with no message box over it, the held draft has a link of its own. -->
+                                        <HorizontalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.DraftOfferGap}" IsVisible="{Binding ShowsPullRequestDraftOffer}"
+                                                               d:DesignId.Id="div:pull request draft offer">
+                                            <Label Text="{x:Static m:CommitSentences.DraftWaits}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" />
+                                            <c:ContentButton Variant="Link" d:DesignId.Id="button:Draft it" Command="{Binding DraftPullRequestCommand}" VerticalOptions="Center"
+                                                             SemanticProperties.Description="{x:Static m:CommitSentences.DraftItName}">
+                                                <Label Text="{x:Static m:CommitSentences.DraftIt}" Style="{StaticResource Text.CaptionMedium}"
+                                                       TextColor="{DynamicResource Color.TitleInk}" TextDecorations="Underline" />
+                                            </c:ContentButton>
+                                        </HorizontalStackLayout>
+                                        <Label d:DesignId.Id="span:pull request hint" Text="{Binding PullRequestHint}" IsVisible="{Binding ShowsPullRequestHint}" Style="{StaticResource Text.CaptionLoose}" TextColor="{DynamicResource Color.TextSecondary}" />
                                         <Label d:DesignId.Id="span:pull request problem" Text="{Binding PullRequestProblem}" IsVisible="{Binding ShowsPullRequestProblem}"
                                                Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Danger}" />
                                     </VerticalStackLayout>

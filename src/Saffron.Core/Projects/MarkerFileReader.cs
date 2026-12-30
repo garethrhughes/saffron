@@ -8,8 +8,8 @@ namespace Saffron.Core.Projects;
 /// looks only at the root's own entries, the regular files directly in <c>.github/workflows/</c>, and the top of
 /// <c>tests/</c>. Only the named markers are kept, and only regular files that are not links: a linked file, a linked
 /// <c>.github</c>, <c>.github/workflows</c> or <c>tests</c> folder, a pipe or a device counts as absent. Each file is opened
-/// through <see cref="IFileIdentityReader.OpenRegularFile"/>, beneath the root, never following its last link or waiting on
-/// it. A file over <see cref="MaxFileBytes"/>, or one that cannot be read, is kept by name and size with no content. A file
+/// through <see cref="IFileIdentityReader.OpenWithoutLinks"/> from the project's root, so a folder on the way that is changed for a
+/// link meanwhile opens nothing (feature 0051, infosec L-6), and nothing is waited on. A file over <see cref="MaxFileBytes"/>, or one that cannot be read, is kept by name and size with no content. A file
 /// detection needs only by name (a lockfile, <c>Cargo.toml</c>, <c>go.mod</c>, <c>uv.lock</c>) is never read. Never throws
 /// for a file or folder it cannot read. <paramref name="files"/> is the app's reader; <c>projectRoot</c> is a real path.
 /// <para>
@@ -35,6 +35,7 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
     /// <summary>A folder with more entries than this is not looked into; its listing stops at the next entry.</summary>
     public const int MaxEntriesListed = 4096;
 
+    private const string TestsFolder = "tests";
     private const string WorkflowsFolder = ".github/workflows";
 
     /// <summary>Markers whose content detection reads.</summary>
@@ -53,15 +54,104 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
     private static readonly string[] ProjectExtensions = [".csproj", ".fsproj"];
     private static readonly string[] WorkflowExtensions = [".yml", ".yaml"];
 
+    /// <summary>
+    /// Whether a file of this name, directly in a folder, may make the folder a part (feature 0051, AC-1). A lockfile and
+    /// <c>global.json</c> only choose a line. A Makefile and a Python project's file make one only by what they hold.
+    /// </summary>
+    internal static bool IsMarkerName(string name) => name switch
+    {
+        "package.json" or "Cargo.toml" or "go.mod" or "pyproject.toml" or "setup.cfg" or "pytest.ini" or "tox.ini" or "GNUmakefile" or "makefile" or "Makefile" => true,
+        _ => SolutionExtensions.Any(extension => name.EndsWith(extension, StringComparison.Ordinal)) || ProjectExtensions.Any(extension => name.EndsWith(extension, StringComparison.Ordinal)),
+    };
+
     public Task<MarkerFiles> ReadAsync(string projectRoot, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(projectRoot);
         return Task.Run(() => Read(projectRoot, cancellationToken), cancellationToken);
     }
 
-    private MarkerFiles Read(string root, CancellationToken cancellationToken)
+    /// <summary>One small file below <paramref name="root"/>, by the marker files' rules; null when it isn't there or can't be read so.</summary>
+    internal string? ReadText(string root, string name, ReadBudget budget)
     {
         List<MarkerFile> found = [];
+        return AddIfRegular(found, (root, string.Empty), name, readContent: true, budget) ? MarkerFiles.TextOf(found[0]) : null;
+    }
+
+    /// <summary>
+    /// Whether the marker files a folder has are there and were read (feature 0051): what gives no command must not be taken for a folder whose files are gone or
+    /// couldn't be read. <paramref name="read"/> is what <see cref="Read"/> gave for it; null when only the way to it was looked at.
+    /// </summary>
+    /// <param name="markers">The names of the marker files it should have.</param>
+    internal FolderFiles FilesOf(string root, string folder, IEnumerable<string> markers, bool hasPythonTests, MarkerFiles? read)
+    {
+        string at = root;
+        foreach (string name in folder.Split('/'))
+        {
+            at = Path.Combine(at, name);
+            if (StateOf(at, isFolder: true) is not FolderFiles.There and FolderFiles state)
+            {
+                return state;
+            }
+        }
+
+        if (read is null)
+        {
+            return FolderFiles.There;
+        }
+
+        if (read.Overflowed.Contains(MarkerKind.Root))
+        {
+            return FolderFiles.Unread;
+        }
+
+        List<FolderFiles> states = [.. markers.Select(marker => StateOf(Path.Combine(at, marker), isFolder: false) is not FolderFiles.There and FolderFiles state ? state
+            : read.Files.FirstOrDefault(file => file.Path == marker) is not { } file || (file.Content is null && ReadByContent.Contains(marker)) ? FolderFiles.Unread
+            : FolderFiles.There)];
+        if (hasPythonTests && !read.HasPythonTests)
+        {
+            states.Add(read.Overflowed.Contains(MarkerKind.PythonTests) ? FolderFiles.Unread : TestsOf(Path.Combine(at, TestsFolder)));
+        }
+
+        return states.Contains(FolderFiles.Unread) ? FolderFiles.Unread : states.Contains(FolderFiles.Gone) ? FolderFiles.Gone : FolderFiles.There;
+    }
+
+    /// <summary>Why no Python test was found in a <c>tests/</c> folder: it or its tests are gone or links, or they couldn't be read.</summary>
+    private FolderFiles TestsOf(string tests)
+    {
+        if (StateOf(tests, isFolder: true) is not FolderFiles.There and FolderFiles state)
+        {
+            return state;
+        }
+
+        try
+        {
+            return Directory.EnumerateFileSystemEntries(tests).Take(MaxEntriesListed).Where(path => IsPythonTest(Path.GetFileName(path)))
+                .Any(path => StateOf(path, isFolder: false) == FolderFiles.Unread) ? FolderFiles.Unread : FolderFiles.Gone;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return FolderFiles.Unread;
+        }
+    }
+
+    private FolderFiles StateOf(string path, bool isFolder) => files.Lookup(path) switch
+    {
+        { Identity: { IsLink: false } identity } when (isFolder ? identity.IsDirectory : identity.IsRegularFile) => FolderFiles.There,
+        { Identity: null, IsAbsent: false } => FolderFiles.Unread,
+        _ => FolderFiles.Gone,
+    };
+
+    internal static bool IsPythonTest(string name) => name.StartsWith("test_", StringComparison.Ordinal) && name.EndsWith(".py", StringComparison.Ordinal);
+
+    internal bool IsRealFolder(string path) => files.Read(path) is { IsDirectory: true, IsLink: false };
+
+    /// <param name="budget">How many files may still be read (feature 0051, AC-3); null for the top folder alone, which has its own caps.</param>
+    /// <param name="part">The folder below <paramref name="projectRoot"/> to read, '/' between names; empty for the root itself. A file's <see cref="MarkerFile.Path"/> is below it.</param>
+    internal MarkerFiles Read(string projectRoot, CancellationToken cancellationToken, ReadBudget? budget = null, string part = "")
+    {
+        List<MarkerFile> found = [];
+        string root = part.Length == 0 ? projectRoot : Path.Combine(projectRoot, part);
+        (string, string) opened = (projectRoot, part.Length == 0 ? string.Empty : part + "/");
         if (!IsRealFolder(root))
         {
             return MarkerFiles.Empty;
@@ -76,36 +166,51 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
         foreach (string name in rootNames.Where(ReadByContent.Contains))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            AddIfRegular(found, root, name, readContent: true);
+            AddIfRegular(found, opened, name, readContent: true, budget);
         }
 
         foreach (string name in rootNames.Where(ReadByName.Contains))
         {
-            AddIfRegular(found, root, name, readContent: false);
+            AddIfRegular(found, opened, name, readContent: false, budget);
         }
 
-        AddKind(found, overflowed, MarkerKind.Solutions, (root, string.Empty), rootNames, SolutionExtensions, cancellationToken);
-        AddKind(found, overflowed, MarkerKind.Projects, (root, string.Empty), rootNames, ProjectExtensions, cancellationToken);
-        if (IsRealFolder(Path.Combine(root, ".github")) && IsRealFolder(Path.Combine(root, WorkflowsFolder)))
-        {
-            if (Names(Path.Combine(root, WorkflowsFolder), cancellationToken) is { } ciNames)
-            {
-                AddKind(found, overflowed, MarkerKind.Workflows, (root, WorkflowsFolder + "/"), ciNames, WorkflowExtensions, cancellationToken);
-            }
-            else
-            {
-                overflowed.Add(MarkerKind.Workflows);
-            }
-        }
-
+        AddKind(found, overflowed, MarkerKind.Solutions, (opened, string.Empty), rootNames, SolutionExtensions, budget, cancellationToken);
+        AddKind(found, overflowed, MarkerKind.Projects, (opened, string.Empty), rootNames, ProjectExtensions, budget, cancellationToken);
+        AddWorkflows(found, overflowed, opened, budget, cancellationToken);
         bool hasPythonTests = HasPythonTests(root, overflowed, cancellationToken);
         return new MarkerFiles(found, hasPythonTests, overflowed);
     }
 
+    /// <summary>The CI files alone, by the same rules (feature 0051, AC-27); none past their caps.</summary>
+    internal IReadOnlyList<MarkerFile> WorkflowFiles(string root, ReadBudget budget, CancellationToken cancellationToken)
+    {
+        List<MarkerFile> found = [];
+        AddWorkflows(found, [], (root, string.Empty), budget, cancellationToken);
+        return found;
+    }
+
+    private void AddWorkflows(List<MarkerFile> found, HashSet<MarkerKind> overflowed, (string Root, string Prefix) opened, ReadBudget? budget, CancellationToken cancellationToken)
+    {
+        string root = Path.Combine(opened.Root, opened.Prefix);
+        if (!IsRealFolder(Path.Combine(root, ".github")) || !IsRealFolder(Path.Combine(root, WorkflowsFolder)))
+        {
+            return;
+        }
+
+        if (Names(Path.Combine(root, WorkflowsFolder), cancellationToken) is { } names)
+        {
+            AddKind(found, overflowed, MarkerKind.Workflows, (opened, WorkflowsFolder + "/"), names, WorkflowExtensions, budget, cancellationToken);
+        }
+        else
+        {
+            overflowed.Add(MarkerKind.Workflows);
+        }
+    }
+
     /// <summary>Adds the kind's files, or, when more than <see cref="MaxFilesOpenedPerKind"/> names match, none and names it overflowed.</summary>
     private void AddKind(
-        List<MarkerFile> found, HashSet<MarkerKind> overflowed, MarkerKind kind, (string Root, string Prefix) folder, List<string> names, string[] extensions,
-        CancellationToken cancellationToken)
+        List<MarkerFile> found, HashSet<MarkerKind> overflowed, MarkerKind kind, ((string Root, string Prefix) Opened, string Prefix) folder, List<string> names, string[] extensions,
+        ReadBudget? budget, CancellationToken cancellationToken)
     {
         List<string> matching = [.. names.Where(name => extensions.Any(extension => name.EndsWith(extension, StringComparison.Ordinal)))];
         if (matching.Count > MaxFilesOpenedPerKind)
@@ -118,20 +223,21 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
         foreach (string name in matching)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (AddIfRegular(found, folder.Root, folder.Prefix + name, readContent: read < MaxFilesReadPerKind))
+            if (AddIfRegular(found, folder.Opened, folder.Prefix + name, readContent: read < MaxFilesReadPerKind, budget))
             {
                 read++;
             }
         }
     }
 
-    /// <summary>Adds the file when it opens as a regular file beneath the root; true when it was added.</summary>
-    private bool AddIfRegular(List<MarkerFile> found, string root, string relative, bool readContent)
+    /// <summary>Adds the file when it opens as a regular file with no link on its way from the project's root; true when it was added.</summary>
+    /// <param name="opened">The project's root, and the path from it to the folder being read, with its last '/'.</param>
+    private bool AddIfRegular(List<MarkerFile> found, (string Root, string Prefix) opened, string relative, bool readContent, ReadBudget? budget)
     {
         FileOpening opening;
         try
         {
-            opening = files.OpenRegularFile(root, relative);
+            opening = files.OpenWithoutLinks(opened.Root, opened.Prefix + relative);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
@@ -148,6 +254,11 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
             try
             {
                 long size = RandomAccess.GetLength(handle);
+                if (readContent && size <= MaxFileBytes && budget?.TryTake() == false)
+                {
+                    return false;
+                }
+
                 found.Add(new MarkerFile(relative, size, readContent && size <= MaxFileBytes ? ReadBounded(handle, size) : null));
                 return true;
             }
@@ -181,7 +292,7 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
     /// </summary>
     private bool HasPythonTests(string root, HashSet<MarkerKind> overflowed, CancellationToken cancellationToken)
     {
-        string tests = Path.Combine(root, "tests");
+        string tests = Path.Combine(root, TestsFolder);
         if (!IsRealFolder(tests))
         {
             return false;
@@ -193,7 +304,7 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
             return false;
         }
 
-        foreach (string name in names.Where(name => name.StartsWith("test_", StringComparison.Ordinal) && name.EndsWith(".py", StringComparison.Ordinal)))
+        foreach (string name in names.Where(IsPythonTest))
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (files.Read(Path.Combine(tests, name)) is { IsRegularFile: true, IsLink: false })
@@ -204,8 +315,6 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
 
         return false;
     }
-
-    private bool IsRealFolder(string path) => files.Read(path) is { IsDirectory: true, IsLink: false };
 
     /// <summary>
     /// The entry names directly in a folder, in ordinal order; none when it cannot be listed; null when it holds more than
@@ -237,5 +346,32 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
 
         names.Sort(StringComparer.Ordinal);
         return names;
+    }
+}
+
+/// <summary>How the files that make a folder a project were found on the disk.</summary>
+internal enum FolderFiles
+{
+    There,
+
+    /// <summary>Not there now, or a link stands in for one, or for a folder on the way.</summary>
+    Gone,
+
+    /// <summary>There, and not read: no permission, too many entries, or too large.</summary>
+    Unread,
+}
+
+/// <summary>How many marker files the look for a project's parts may still read, all parts together (feature 0051, AC-3). One thread uses it.</summary>
+internal sealed class ReadBudget(int most)
+{
+    private int _left = most;
+
+    /// <summary>A file was not read for it: what was being read is not whole.</summary>
+    public bool RanOut { get; private set; }
+
+    public bool TryTake()
+    {
+        RanOut |= _left == 0;
+        return !RanOut && _left-- > 0;
     }
 }

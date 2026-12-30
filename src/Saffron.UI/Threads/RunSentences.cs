@@ -213,6 +213,9 @@ public static class RunSentences
     /// <summary>Feature 0023, AC-9 (DQ-229, the owner's words; the look is the sign-off card's): the check failed on the starting code.</summary>
     public const string CheckFailsBefore = "The check fails before any change.";
 
+    /// <summary>The same of a check of several projects, with those it fails in: "… in 2 of 6 projects: infra/, mcp/." (feature 0051, AC-22).</summary>
+    public static string CheckFailsBeforeIn(string? projects) => projects is null ? CheckFailsBefore : $"{CheckFailsBefore.TrimEnd('.')} in {projects}";
+
     /// <summary>Under it: why Saffron asks (DQ-229).</summary>
     public const string CheckFailsBeforeBody = "Saffron ran it before the first step, so what fails here was already failing.";
 
@@ -485,7 +488,8 @@ public static class RunSentences
     public const string ApprovalTitle = "The agent wants to run a command";
 
     /// <summary>PLACEHOLDER (DQ-168, feature 0016, section 6): a workflow's run step's card names the workflow.</summary>
-    public static string WorkflowApprovalTitle(string workflow) => $"{workflow} wants to run a command";
+    public static string WorkflowApprovalTitle(string workflow, int commands = 1) =>
+        commands < 2 ? $"{workflow} wants to run a command" : string.Create(CultureInfo.InvariantCulture, $"{workflow} wants to run {commands:N0} commands");
 
     /// <summary>
     /// Infosec L-1 (feature 0016's final review; DQ-187): where a run step's command came from, on its own
@@ -637,6 +641,18 @@ public static class RunSentences
     /// <summary>Feature 0049, AC-13 (provisional words), as <see cref="LongInput"/>: over the buttons of a command's card that isn't all on screen at once.</summary>
     public static string LongCommand(int characters, int lines) => $"The command is {Length(characters, lines)}. Read all of it before you allow it.";
 
+    /// <summary>The same of a check of several projects, folders and lines together (feature 0051, AC-13).</summary>
+    public static string LongLines(int commands, int characters, int lines) => string.Create(
+        CultureInfo.InvariantCulture, $"The list is {commands:N0} {(commands == 1 ? "command" : "commands")}, {Length(characters, lines)}. Read all of it before you allow it.");
+
+    /// <summary>Under the lines a card asks about: how many run with them that were allowed before (feature 0051, AC-13; not the designer's words yet).</summary>
+    public static string RunsToo(int commands) => string.Create(CultureInfo.InvariantCulture, $"{commands:N0} more {(commands == 1 ? "runs" : "run")} with it, which you allowed for this thread before.");
+
+    public const string ShowThem = "Show";
+    public const string HideThem = "Hide";
+    public const string ShowAllowedBefore = "Show what you allowed before";
+    public const string HideAllowedBefore = "Hide what you allowed before";
+
     /// <inheritdoc cref="LongCommand"/>
     public static string LongList(int commands, int characters, int lines) => string.Create(
         CultureInfo.InvariantCulture, $"The list is {commands:N0} {(commands == 1 ? "command" : "commands")}, {Length(characters, lines)}. Read all of it before you accept it.");
@@ -721,6 +737,9 @@ public static class RunSentences
 
     /// <summary>Feature 0031, round 2 (infosec L-4; PLACEHOLDER, a designer question): the card's line naming where a command starts.</summary>
     public static string StartsIn(string folder) => "Starts in " + folder;
+
+    /// <summary>The network card's, before the folder in Geist Mono (DQ-513; RunAnswers): "In web/".</summary>
+    public const string In = "In ";
 
     /// <summary>Feature 0031, AC-6: the thread's allowances in one line, "Allowed for this thread: Reading · Builds and tests".</summary>
     public static string AllowanceSummary(IReadOnlyList<ThreadAllowance> allowances, IReadOnlyList<ConnectionAllowance> tools)

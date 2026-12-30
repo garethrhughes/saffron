@@ -375,7 +375,7 @@ internal sealed partial class ThreadEngine
         ValueTask written;
         using (entry.Enter())
         {
-            if (entry.Turn != turn || turn.Token.IsCancellationRequested || entry.Deleted || !IsForChecker(entry, request, folders))
+            if (entry.Turn != turn || turn.Token.IsCancellationRequested || entry.Deleted || runStep is { IsAlwaysTheUsers: true } || !IsForChecker(entry, request, folders))
             {
                 return null;
             }
@@ -539,8 +539,8 @@ internal sealed partial class ThreadEngine
     /// <summary>Where the command starts, relative to the working folder; null when that is outside it. Never an absolute path.</summary>
     private static string? StartOf(CommandFolders folders)
     {
-        string relative = Path.GetRelativePath(folders.Working, folders.Start);
-        return Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith("../", StringComparison.Ordinal) ? null : relative;
+        string? below = folders.Below;
+        return below?.Length == 0 ? "." : below;
     }
 
     private async Task<ApprovalRoute> RouteOfAsync(
@@ -552,7 +552,7 @@ internal sealed partial class ThreadEngine
         }
 
         string command = request.Command!;
-        ListedLine line = await ListedLineOfAsync(entry, command, cancellationToken).ConfigureAwait(false);
+        ListedLine line = await ListedLineOfAsync(entry, command, folders, cancellationToken).ConfigureAwait(false);
         bool namesSkill;
         lock (entry.Gate)
         {
@@ -565,16 +565,20 @@ internal sealed partial class ThreadEngine
                 AsksForNetwork = AsksForNetwork(request, asked),
                 Line = line,
                 RunOf = runStep?.Owner,
-                AllowedThisTextBefore = history.UserAllowed(command),
+                AllowedThisTextBefore = history.UserAllowed(KeyOf(request, folders)),
                 NamesAskingSkill = namesSkill,
+                StartFolderIsAltered = folders.Below is string below && !CommandRules.ShowsWhole(below),
                 StartsInWorkingFolder = string.Equals(folders.Start, folders.Working, StringComparison.Ordinal),
                 MessageCut = messageCut,
             },
             ProgramLookup.Resolves);
     }
 
-    /// <summary>What is known of a line that is a project command's, whoever asks to run it: it counts as accepted when one of that text is, and the last commit lists it where the repository's file does.</summary>
-    private async Task<ListedLine> ListedLineOfAsync(ThreadEntry entry, string command, CancellationToken cancellationToken)
+    /// <summary>
+    /// What is known of a line that is a project command's, whoever asks to run it: it counts as accepted when one of that text in the folder it
+    /// starts in is (feature 0051, AC-13), and the last commit lists it where the repository's file does. One that isn't accepted says so wherever it starts.
+    /// </summary>
+    private async Task<ListedLine> ListedLineOfAsync(ThreadEntry entry, string command, CommandFolders folders, CancellationToken cancellationToken)
     {
         Projects.ProjectCommand[] same;
         lock (entry.Gate)
@@ -582,13 +586,19 @@ internal sealed partial class ThreadEngine
             same = [.. entry.CommandSet.All.Where(listed => string.Equals(listed.Line, command, StringComparison.Ordinal))];
         }
 
-        ListedLine found = same.Length == 0 ? ListedLine.None : ListedLine.NotAccepted;
+        bool isHere = Array.Exists(same, listed => listed.Folder == folders.Below);
+        ListedLine found = isHere || !Array.TrueForAll(same, Projects.ProjectCommandSet.IsListed) ? ListedLine.NotAccepted : ListedLine.None;
         foreach (Projects.ProjectCommand listed in same.Where(Projects.ProjectCommandSet.IsListed))
         {
             if (listed.Source != Projects.ProjectCommandSource.Repository
                 || await LastCommitOfAsync(entry, listed.Name, command, cancellationToken).ConfigureAwait(false) == LastCommit.Lists)
             {
-                return ListedLine.Accepted;
+                if (listed.Folder == folders.Below)
+                {
+                    return ListedLine.Accepted;
+                }
+
+                continue;
             }
 
             found = ListedLine.NotInLastCommit;

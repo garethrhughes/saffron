@@ -73,13 +73,13 @@ public sealed partial class StepHeaderRow(StepHeaderItem item) : TranscriptRow(i
     public string OutcomeText => Found is not null ? OutcomeWord : WorkflowSentences.WithLoopEnd(OutcomeWord, LoopEnd);
 
     /// <summary>The outcome alone, in its colour.</summary>
-    public string OutcomeWord => Found is int found && HasOutcome ? WorkflowSentences.FoundCommands(found) : Said is { Text.Length: > 0 } said ? said.Text : WorkflowSentences.Outcome(Outcome);
+    public string OutcomeWord => Found is int found && HasOutcome ? FoundNoCheck ? WorkflowSentences.FoundNoCheck(found) : WorkflowSentences.FoundCommands(found) : Said is { Text.Length: > 0 } said ? said.Text : WorkflowSentences.Outcome(Outcome);
 
     /// <summary>
     /// The outcome's colour role: a search that found nothing is quiet, unless the workflow can't go on (DQ-239). An agent's word is in <c>ok</c> only when what it returned met
     /// its loop's condition (infosec H-S26): one that Saffron doesn't know is quiet, not an approval.
     /// </summary>
-    public string OutcomeColourRole => IsFailed ? "Color.Danger" : Said?.Meaning switch
+    public string OutcomeColourRole => FoundNoCheck ? "Color.Warn" : IsFailed ? "Color.Danger" : Said?.Meaning switch
     {
         null => Found == 0 ? "Color.TextSecondary" : "Color.Ok",
         StepWordMeaning.Danger => "Color.Danger",
@@ -87,6 +87,9 @@ public sealed partial class StepHeaderRow(StepHeaderItem item) : TranscriptRow(i
         StepWordMeaning.Met => "Color.Ok",
         _ => "Color.TextSecondary",
     };
+
+    // It found commands, and not the check that the workflow can't go on without (DQ-511).
+    private bool FoundNoCheck => IsFailed && Found > 0;
 
     /// <summary>
     /// The mark before the outcome, which goes with its colour (DQ-536): the check before <c>ok</c>, the cross before <c>danger</c>, the triangle before <c>warn</c>, none before
@@ -191,6 +194,9 @@ public static class WorkflowSentences
 
     /// <summary>What it found.</summary>
     public static string FoundCommands(int count) => count == 0 ? "Nothing found" : string.Create(CultureInfo.InvariantCulture, $"Found {count}");
+
+    /// <summary>It found commands, and none is the check that the workflow needs (DQ-511).</summary>
+    public static string FoundNoCheck(int count) => FoundCommands(count) + ", no check";
 
     /// <summary>It found none, and the workflow needs none.</summary>
     public const string NoCommandFound = "No build or test command was found. The workflow goes on without a check.";

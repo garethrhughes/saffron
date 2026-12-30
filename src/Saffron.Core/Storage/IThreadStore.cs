@@ -158,7 +158,19 @@ public sealed record DeleteProject(string ProjectId) : WriteOp;
 /// <paramref name="Fingerprint"/>. Agent and user rows are kept beside them; which wins is decided when a thread starts. Nothing
 /// is written for a project that is no longer there.
 /// </summary>
-public sealed record ReplaceDetectedProjectCommands(string ProjectId, IReadOnlyList<Projects.ProjectCommandLine> Commands, string Fingerprint, DateTimeOffset At) : WriteOp;
+public sealed record ReplaceDetectedProjectCommands(string ProjectId, IReadOnlyList<Projects.ProjectCommandLine> Commands, string Fingerprint, DateTimeOffset At) : WriteOp
+{
+    /// <summary>The parts found with them, in their order (feature 0051, AC-9). What the user left out stays so, also for one that isn't found now.</summary>
+    public IReadOnlyList<Projects.ProjectPart> Parts { get; init; } = [];
+
+    public Projects.ProjectPartsLook? Look { get; init; }
+}
+
+/// <summary>Feature 0051, AC-3 and AC-5: how the project's parts were looked for, when nothing else changed. The commands and parts are kept.</summary>
+public sealed record SetProjectPartsLook(string ProjectId, Projects.ProjectPartsLook Look) : WriteOp;
+
+/// <summary>Feature 0051, AC-24: the user's press on a part's switch in Settings. Nothing is written for a part that isn't found now.</summary>
+public sealed record SetProjectPartLeftOut(string ProjectId, string Folder, bool LeftOut) : WriteOp;
 
 /// <summary>
 /// Feature 0034, AC-8: the project's agent-named set is now exactly <paramref name="Commands"/>; detected and user rows are kept
@@ -167,13 +179,21 @@ public sealed record ReplaceDetectedProjectCommands(string ProjectId, IReadOnlyL
 public sealed record SetAgentProjectCommands(string ProjectId, IReadOnlyList<Projects.ProjectCommandLine> Commands) : WriteOp;
 
 /// <summary>Feature 0034 (ADR 0074 point 10): the user's own line for <paramref name="Name"/>, replacing the user's earlier one; other sources' rows are kept.</summary>
-public sealed record SetUserProjectCommand(string ProjectId, string Name, string Line) : WriteOp;
+public sealed record SetUserProjectCommand(string ProjectId, string Name, string Line) : WriteOp
+{
+    /// <summary>The part it is for (feature 0051, AC-10).</summary>
+    public string Folder { get; init; } = Projects.ProjectPart.Top;
+}
 
 /// <summary>
 /// Feature 0034 (ADR 0074 point 10): the user's override of <paramref name="Name"/> is gone; the agent's or detected line of
 /// that name, kept beside it, wins again.
 /// </summary>
-public sealed record ClearUserProjectCommand(string ProjectId, string Name) : WriteOp;
+public sealed record ClearUserProjectCommand(string ProjectId, string Name) : WriteOp
+{
+    /// <inheritdoc cref="SetUserProjectCommand.Folder"/>
+    public string Folder { get; init; } = Projects.ProjectPart.Top;
+}
 
 /// <summary>Feature 0034, AC-7: the user accepted this content of the project's <c>.saffron/commands.yml</c> (its SHA-256).</summary>
 public sealed record AcceptProjectCommandsFile(string ProjectId, string Sha256) : WriteOp;
@@ -199,11 +219,15 @@ public sealed record RecordCommandFinderRan(string ProjectId, string Fingerprint
 /// acceptance, in order. Written in the same command as the thread's <see cref="InsertThread"/>, for a project thread; goes
 /// with the thread. The repository's file itself is the <c>commands</c> copy (<see cref="InsertThreadCommands"/>).
 /// </summary>
-public sealed record InsertThreadProjectCommands(string ThreadId, IReadOnlyList<Projects.ProjectCommand> Commands) : WriteOp;
+public sealed record InsertThreadProjectCommands(string ThreadId, IReadOnlyList<Projects.ProjectCommand> Commands) : WriteOp
+{
+    /// <summary>The project's parts as the thread takes them (feature 0051, AC-9).</summary>
+    public Projects.ThreadProjectParts Parts { get; init; } = Projects.ThreadProjectParts.None;
+}
 
 /// <summary>
 /// Feature 0034, AC-7 and AC-8: a thread's copy of its project's commands, replaced whole: when the user accepts them on the
-/// card, or a step of Saffron's own names them mid-thread. Writes the copy's marker row when the thread had none.
+/// card, or a step of Saffron's own names them mid-thread. Its parts are kept. Writes the copy's marker row when the thread had none.
 /// </summary>
 public sealed record ReplaceThreadProjectCommands(string ThreadId, IReadOnlyList<Projects.ProjectCommand> Commands) : WriteOp;
 
@@ -261,7 +285,14 @@ public sealed record SetThreadPullRequest(PullRequestRecord PullRequest) : Write
 /// <param name="Gap">An attempt failed since the snapshot before this one.</param>
 public sealed record SnapshotRecord(
     string ThreadId, int N, string Kind, string CommitId, string TreeId, string? HeadCommit, string? StepExecutionId, long EventSeq,
-    bool Gap, SnapshotSkips Skips, DateTimeOffset CreatedAt);
+    bool Gap, SnapshotSkips Skips, DateTimeOffset CreatedAt)
+{
+    /// <summary>As <see cref="TreeCapture.HoldsUnseen"/>. True unless said: nobody looked for it in a row from before feature 0051's third piece.</summary>
+    public bool HoldsUnseen { get; init; } = true;
+
+    /// <summary>As <see cref="TreeCapture.IsWhole"/>.</summary>
+    public bool IsWhole => Skips == SnapshotSkips.None && !HoldsUnseen;
+}
 
 /// <summary>Written in the same flushed command as its <c>snapshot</c> event (section 6.3).</summary>
 public sealed record InsertSnapshot(SnapshotRecord Snapshot) : WriteOp;
@@ -520,6 +551,9 @@ public interface IThreadStore : IAsyncDisposable
 
     /// <summary>Feature 0034: a project's stored commands in order, and their state; <see cref="Projects.StoredProjectCommands.None"/> for none.</summary>
     Task<Projects.StoredProjectCommands> ReadProjectCommandsAsync(string projectId, CancellationToken cancellationToken);
+
+    /// <summary>The parts a thread took with its copy of its project's commands (feature 0051, AC-9); none for a thread from before, or with no copy.</summary>
+    Task<Projects.ThreadProjectParts> ReadThreadProjectPartsAsync(string threadId, CancellationToken cancellationToken);
 
     /// <summary>A workflow thread's copy, cursor and step sessions, or null for a thread without a workflow (feature 0013, section 4.5).</summary>
     Task<WorkflowThreadRecord?> ReadWorkflowThreadAsync(string threadId, CancellationToken cancellationToken);

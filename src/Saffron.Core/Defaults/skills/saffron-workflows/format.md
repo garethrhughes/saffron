@@ -226,7 +226,7 @@ steps:
   commands, from its `.saffron/commands.yml` or kept in Saffron (see commands.yml).
 - `optional`: `true` or `false`, the default. Only for `run: project.commands.<name>`; on a command written in full it
   is a problem. An optional step whose command the project does not have (see commands.yml) does
-  not run: it is skipped, as an `if` passes a step over, so `<id> is skipped` holds and its fields read none. Stages, the report and the event log say why, for `check` "No check command; no tests ran." and for another
+  not run: it is skipped, as an `if` passes a step over, so `<id> is skipped` holds and its fields read none. Stages, the report and the event log say why, for `check` "No check ran, so no tests ran." and for another
   name "No <name> command; it did not run.", and the report's headline adds ", no tests ran" (", no <name> command"
   for another name). A `commands.yml` that is there and cannot be used (a folder, a link, unreadable) is still a
   problem, and with no project at all (the Scratchpad) a project command cannot be used, optional or not.

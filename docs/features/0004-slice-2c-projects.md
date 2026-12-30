@@ -269,6 +269,9 @@ Section 9.1 has the drawing.
 
 ### 2.4 Removing a project (AC-1, O-8)
 
+> Since then it also deletes what Saffron keeps for the project, and always asks first: feature 0040 (AC-23) and
+> feature 0047, round I.
+
 `IWorkspaceService.RemoveProjectAsync(id)` deletes the `project` row and its draft (`draft.scope =
 'project:<id>'`) and nothing else: no file, no git call. **It is refused (`HasThreads`) while the project has
 threads**: the user deletes them first, each with its own worktree prompt (section 4.5). Where the action

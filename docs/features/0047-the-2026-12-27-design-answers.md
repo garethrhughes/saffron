@@ -15,7 +15,7 @@
 | F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of c892495e: see "As built" below |
 | G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Built 2026-12-28; code review BLOCK (two Majors) and infosec APPROVED WITH COMMENTS, both of aa692fbf, their points fixed; then code review PASS WITH COMMENTS and infosec APPROVED WITH COMMENTS, both of 1d61cb73: see "Round G: as built" below |
 | H, what building the answers brought up | [DELTA-2026-12-28-build-questions](../design/DELTA-2026-12-28-build-questions.md) | DQ-412 to DQ-485 | Built 2026-12-29 in two halves: reviewer and infosec passed both; the notification of DQ-438 is a commit of its own, merged once the owner accepted the addition to PIA 0006 (2026-12-29) |
-| I, selecting, commands, Markdown and the approving agent | [DELTA-2026-12-29](../design/DELTA-2026-12-29-first-run-and-approvals.md) | DQ-486 to DQ-540, and DQ-440 and DQ-441 again. DQ-484, DQ-536, DQ-537 and DQ-541 to DQ-545 are built in [feature 0050](0050-see-the-changes.md); DQ-526 to DQ-532 and DQ-548 with part 5 of [ADR 0088](../decisions/0088-the-fixes-from-the-first-real-run-come-before-slice-8.md), DQ-552 with part 3, DQ-546, DQ-547 and DQ-551 with part 6, DQ-549 and DQ-550 with part 7 | Queued, 2026-12-29: after feature 0050, as it changes the same screens. Infosec first on DQ-440, 441, 500, 506, 507, 515, 534 |
+| I, selecting, commands, Markdown and the approving agent | [DELTA-2026-12-29](../design/DELTA-2026-12-29-first-run-and-approvals.md) | DQ-486 to DQ-540, and DQ-440 and DQ-441 again. DQ-484, DQ-536, DQ-537 and DQ-541 to DQ-545 are built in [feature 0050](0050-see-the-changes.md); DQ-526 to DQ-532 and DQ-548 with part 5 of [ADR 0088](../decisions/0088-the-fixes-from-the-first-real-run-come-before-slice-8.md), DQ-552 with part 3, DQ-546, DQ-547 and DQ-551 with part 6, DQ-549 and DQ-550 with part 7 | Built 2026-12-30; code review BLOCK (one Major, the dialog that removes a project), fixed, then PASS WITH COMMENTS of 365b2505, its points fixed; infosec APPROVED WITH COMMENTS of 4559d202, its points fixed; PIA 0010's addition accepted by the owner, 2026-12-30: see "Round I: as built" below |
 | Tool rows | [DELTA-2026-12-27-tool-rows](../design/DELTA-2026-12-27-tool-rows.md) | none: a fault from the owner's screenshot | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, their points fixed: see "As built" below |
 
 ## For every round
@@ -246,7 +246,7 @@ Source: `src/Saffron.Core/Commands/ICommandSandbox.cs`:344-566 unless another fi
 | The same, network runs | First line confirmed. **Replace the second:** "Run it without the network, or try again 5 minutes after the last check." (:387) |
 | No program known | Confirmed only when there is no socket detail. A known socket with no visible holder keeps :483-484. |
 | `.git` in the way, with its path | Confirmed. With no path: "Saffron couldn't protect a git repository inside this thread's folder." / "A .git there is a link, can't be read, or has a name it can't use." |
-| Too many repositories, "about 500" | Confirmed (`src/Saffron.Sandbox/GitFolderSearch.cs`:16; a mount limit at :22 can stop it a little earlier) |
+| Too many repositories, "about 500" | "About 450" since 2026-12-30 (infosec, I-4). It was confirmed as 500 (`src/Saffron.Sandbox/GitFolderSearch.cs`:16; a mount limit at :22 can stop it a little earlier) |
 | Branches outside the git folder | Confirmed. "Its settings file: …" stays in the opened text. |
 | Request not saved / "Ask the agent to try again." | Confirmed |
 | Status unknown | Confirmed. That command **did run**, so it must not be drawn as one Saffron refused. |
@@ -885,7 +885,7 @@ Shown only when the line comes from the repository or an agent; a detected line 
 | Sandbox missing | Install it, then restart Saffron. The file tools still work. |
 | Sandbox too old | Update it, then restart Saffron. The file tools still work. |
 | libseccomp | Install or update it, then restart Saffron. The file tools still work. |
-| Protected path unsafe | See what changed: it must be a real folder. The file tools still work. |
+| Protected path unsafe | See what changed: it must be there, and not be a link. (Corrected by infosec, 2026-12-30; "The file tools still work." went, as both are over 74 characters: the opened row says it.) |
 
 - "Then try again" is right only if `MayPass` also takes those three reasons, with a test.
 - "Put it back" can be wrong: a hooks folder named in the settings may never have existed.
@@ -981,3 +981,64 @@ Criteria, all in Core:
 > 5. The run of all projects at the end (ADR 0088, point 6) must have covered every changed project before a workflow says that its checks passed.
 > 6. A baseline is compared project by project. A project with no baseline is not judged as passed (ADR 0069).
 > 7. Folder names are drawn with hidden characters replaced.
+
+### Round I: privacy screening
+
+Written with the as-built notes, 2026-12-29: the round began from infosec's design review, which had no table of its own.
+
+| # | Question | Answer | Why |
+|---|---|---|---|
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | A refused command's record keeps what the agent was told and what only the user is told as two values, `told` and `apart`. Both were in that record already, as one text. What a field would copy is asked as yes or no; its text is never read |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | What only the user is told stands apart in the opened row, and is in nothing the agent, the next step or the log gets |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | Yes, shorter | Removing a project takes its settings too: its review rule, its answer about hooks and its switches. They were left behind in the store before; those of a project removed earlier stay there |
+| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | An image's address is drawn, never fetched. "Draft it" starts the draft that any key or click in the window starts, with the same model |
+| 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is derived |
+
+**Result:** an addition to PIA [0010](../privacy/0010-your-own-commands-in-settings.md), accepted by the owner, 2026-12-30: data is kept for less long, and nothing else changes. The deletion is tested (`ProjectCommandSettingsTests`).
+
+### Round I: as built
+
+2026-12-29. In the round: DQ-440, 441, 486 to 525, 533 to 535 and 538 to 540. Nothing changed for DQ-441, 487, 489, 490, 493, 497 to 499, 504, 505, 508 to 510, 514, 520 to 525, 535, 538 and 540: they say "As built".
+
+| What | Where | Held by |
+|---|---|---|
+| The model line of a message is text (DQ-486) | `CallTexts`, `RowTexts` | `SaidTextTests`, `LongViewDrawnTests` |
+| Ctrl+A in Changes takes the diff, in a file's dialog the file (DQ-488, DQ-495) | `ThreadSelection.AllIs` | `ChangesSelectionTests`, `LongViewDrawnTests`, `DialogSelectionTests` |
+| "@@ line 214" for a gap in a copied diff (DQ-491), "- " for a copied point (DQ-496) | `DiffLineRow.PassedAs`, `RowPart.CopiedAs` | `ChangesSelectionTests`, `DialogSelectionTests`, `PlainTextTests` |
+| Ctrl+C in a dialog's field (DQ-492): the field's when something in it is selected, and always in a password field | `KeyboardFocus.FieldInPlatform`, `Saffron.Platform.Linux/Input/WhatAFieldWouldCopy.cs` | `DialogSelectionTests`; `WhatAFieldWouldCopyTests` on an X display |
+| The notice at the window's upper edge over a dialog (DQ-494); Tab from a dialog's text (DQ-539) | `DialogHost` | `DialogSelectionTests` |
+| Why the field is empty (DQ-500), no suggestion in Settings (DQ-501), text and no list for a folder that is no repository (DQ-502), what Remove… takes (DQ-503) | `ProjectSentences`, `ProjectsSettingsViewModel`, `ProjectSettingsService`, `ProjectService.RemoveAsync`, `ProjectBelongingsReader`, `RemovingProjects` | `ProjectsPageTests`, `ProjectsTests`, `CommitPanelTests`, `ProjectCommandSettingsTests`, `ProjectConnectionTurnTests` |
+| Two lines for each of Saffron's refusals (DQ-506, DQ-507) | `RefusalLines` | `RefusalLinesTests`; that the agent is told what it was, `CommandTests` |
+| An opened refusal says all of it once (DQ-534) | `ToolResultPayload.Told` and `Apart`, `ToolCallRow.OpenReason` and `OpenApart` | `RefusalLinesTests`, `CommandTests`, `RunStepTests`, `CommandAnswersRowTests`; the frame `RefusedOpened` |
+| "Found 3, no check" (DQ-511); a search cut at its pattern's end, a long path in its middle (DQ-512) | `StepHeaderRow`, `CallTexts.TargetAndWhere` | `CommandAnswersRowTests`, `DrawnTextTests` |
+| Where a network command starts, and the note on the last commit, under the command (DQ-513) | `ApprovalCardRow.StartFolderLine`, `CommitNote` | `NetworkCardTests`; the frame `NetworkFolder` |
+| An image's address stands after its link and isn't pressed (DQ-515); "Image: " before an image inside a link (DQ-516) | `InlineParser` | `ReplyInlineTests`, `LinkFactsTests`, `MarkdownWriterTests`, `ReplyBlockViewTests`; the frame `ReplySheet` |
+| A site under its link's last line (DQ-517), "Copied" beside its table (DQ-518), the address box's edge (DQ-519) | `Tooltip.Under`, `ReplyBlockView`, `DialogHost` | `ReplyLinkSiteTests`, `ReplyBlockViewTests`, `ReplyLinkDialogTests`, `SelectableLabelTests` of the Linux head |
+| "Draft it" beside "Not drafted yet." (DQ-533) | `CommitViewModel.ShowsPullRequestDraftOffer` | `PullRequestPanelTests`; the frame `HeldPullRequest` |
+| No way without hooks: the fact at 600, then two points (DQ-440) | `RefusalText.Strong` and `Points`, `CommitRefusals` | `CommitRefusalsTests`, `RefusalViewTests`; the frame `WsDoneNoWayOut` |
+
+**Decided on the way:**
+
+- **"Draft it" is there only with nothing to commit.** With changes, the pull request's text is drafted from the commit's message (feature 0036, AC-5), so it can't be started alone, and "Draft a message" starts both.
+- **What stands apart in an opened refusal can say a fact again.** The agent's text on a protected folder doesn't say that it may have moved; the user's line does, so all of that line stands apart (DQ-534's criterion: no fact is lost).
+- **A row from before this round** has neither value: opened, it shows its whole text, and under it whichever of its two lines isn't in it.
+- **The network card's note keeps its built words,** "This line is not in the last commit's commands.yml.". It can also be "This project has no commit to check this line against.". It speaks only when one of them is so; "In your last commit" would be a claim that nothing checks. The lead stays at 600 without a mark (M-1 of round D).
+- **A link with words and an image** has "Image: " before the whole link, and the address after all of it. An image without words gives the link its own address as its words.
+- **Removing a project now deletes its settings too:** the review rule, the answer about hooks and the switches, which removal used to leave in the store. It does so for the project being removed; nothing cleans up after projects removed earlier.
+- **The dialog names all that goes** (infosec, M-1), read at the press, and all of it when that can't be read: also "The values and sign-ins you gave its connections", whether or not their file is still accepted, "Its choices for new threads, git hooks, pushes and pull requests", and "The message you haven't sent" (infosec, L-3), also when it was typed too recently to be saved. Two things that go are not named: what is left of a sign-in after signing out, and the SHA-256 of a refused suggestion where no rule was set. It never reads a value: Saffron's own list says that there is one.
+- **"Remove from list" and "Remove project" in a new thread's form show the same dialog** (infosec, L-1). DQ-51 only names the button, and DQ-52 says that removing asks once.
+- **Tests let go of a thread on the UI's thread** (`Harness.End`). One whole run failed in `WholeWindowKeyboardTests` as a thread was let go of. That it was let go of on another thread is inferred, not proven: 25 runs without the change stayed green.
+- **Two of infosec's lines are corrected** (L-2, I-4): "See what changed: it must be there, and not be a link.", as a worktree's `.git` is a file; and "about 450" repositories, the limit that separate ones meet first. What the agent is told still says "about 500", and that a protected folder "needs a real folder" (D-S25), and the opened row shows it. Both of the agent's sentences change together later, with the text that `AgentIsToldTests` holds.
+- **Where git is missing, or a repository has no commit,** "New threads in" still has its list: only a folder that git says is no repository has the text.
+- **Frames.** `CommitMessages`, `CommandCards` and `ReplySheet` are older than `RunAnswers`, which wins. New guards after it, a sheet: `WsDoneNoWayOut`, `HeldPullRequest`, `NetworkFolder` and `RefusedOpened`, each at both sizes, and `ProjectRemoving`, the dialog that removes a project with all its points (six then; seven since feature 0051 added the folders left out of the check), whose buttons are in the window at 960 by 640. Four older guards moved with their answers: `ReplyCopiedMinimum` ("Copied" beside its table, DQ-518), and `ReplyLinkFull`, `ReplyLinkFailedMinimum` and `ReplyLinkWarningMinimum` (the dialog is 2 px higher from the address box's edge, DQ-519).
+- **The drives.** `check-text-selection.sh` still expected what round H (DQ-462, a connection card's "Input"), feature 0049 (no read check, R-102) and feature 0050 (a long file comes folded) had changed; it now expects what they built, and this round's.
+
+For the designer:
+
+- With the keyboard in the list of changed files, Ctrl+A takes the diff alone too. Keep?
+- A file's first part that doesn't begin at line 1 has no "@@ line" in a copy, as no divider is drawn there. Keep?
+- The dialog that removes a project has three points more, in infosec's words, for its connections' values and sign-ins, for its choices and for a message not sent. Are the words and their order right?
+- Where git is missing, or a repository has no commit, should "New threads in" say so in text, with the reason the new-thread form gives?
+- A suggested reviewer shows only after Change is pressed, and nothing hints at it before. Keep, or a small count beside Change?
+- The network card's note keeps its built words, and says nothing when the last commit lists the line. `RunAnswers` has "In your last commit" there. Is silence right?
+- "Draft it" stands only where there is nothing to commit. With changes, "Draft a message" starts both. Right?

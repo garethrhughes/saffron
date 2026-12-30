@@ -204,6 +204,8 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
 
     public Task<IReadOnlyList<Saffron.Core.Projects.ProjectCommand>?> ReadThreadProjectCommandsAsync(string threadId, CancellationToken cancellationToken) => inner.ReadThreadProjectCommandsAsync(threadId, cancellationToken);
 
+    public Task<Saffron.Core.Projects.ThreadProjectParts> ReadThreadProjectPartsAsync(string threadId, CancellationToken cancellationToken) => inner.ReadThreadProjectPartsAsync(threadId, cancellationToken);
+
     public Task<Saffron.Core.Projects.StoredProjectCommands> ReadProjectCommandsAsync(string projectId, CancellationToken cancellationToken)
     {
         ReadingProjectCommands?.Invoke();

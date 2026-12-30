@@ -1,0 +1,35 @@
+{
+ "frame": "An opened refusal (RunAnswers, a sheet)",
+ "title": "opened, the first row says what the agent read, whole, then what only the user is told, 8 under it; the rows after it keep their two lines.",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "div",
+   "label": "tool-reason",
+   "x": 408,
+   "y": 225,
+   "w": 980,
+   "h": 40
+  },
+  {
+   "tag": "div",
+   "label": "tool-reason-apart",
+   "x": 408,
+   "y": 273,
+   "w": 980,
+   "h": 20
+  },
+  {
+   "tag": "div",
+   "label": "tool-what-to-do",
+   "x": 395,
+   "y": 353,
+   "w": 1006,
+   "h": 19
+  }
+ ]
+}

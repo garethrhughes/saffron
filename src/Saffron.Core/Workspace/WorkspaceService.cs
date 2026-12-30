@@ -41,6 +41,7 @@ internal sealed partial class WorkspaceService : IWorkspaceService
     private readonly ThreadEngine _threads;
     private readonly ProjectService _projects;
     private readonly Func<string, Func<Task<RemoveProjectResult>>, CancellationToken, Task<RemoveProjectResult>> _removeWithConnections;
+    private readonly ProjectBelongingsReader _belongings;
     private readonly IGitTool _git;
     private readonly MachineNotices _notices;
     private readonly EngineLifecycle _lifecycle;
@@ -53,7 +54,7 @@ internal sealed partial class WorkspaceService : IWorkspaceService
     /// <param name="removeWithConnections">Removes a project, as given, with what is kept of its connections (feature 0040, AC-23).</param>
     public WorkspaceService(
         IThreadStore store, ThreadCatalog catalog, ProviderSettingsService settings, ThreadEngine threads, ProjectService projects,
-        Func<string, Func<Task<RemoveProjectResult>>, CancellationToken, Task<RemoveProjectResult>> removeWithConnections, IGitTool git, MachineNotices notices, EngineLifecycle lifecycle,
+        Func<string, Func<Task<RemoveProjectResult>>, CancellationToken, Task<RemoveProjectResult>> removeWithConnections, ProjectBelongingsReader belongings, IGitTool git, MachineNotices notices, EngineLifecycle lifecycle,
         TimeProvider time, ILogger<WorkspaceService> logger)
     {
         _store = store;
@@ -63,6 +64,7 @@ internal sealed partial class WorkspaceService : IWorkspaceService
         _threads = threads;
         _projects = projects;
         _removeWithConnections = removeWithConnections;
+        _belongings = belongings;
         _git = git;
         _notices = notices;
         _lifecycle = lifecycle;
@@ -136,7 +138,17 @@ internal sealed partial class WorkspaceService : IWorkspaceService
         return result;
     }
 
-    /// <summary>Feature 0004, section 2.4 (O-8): the row and its draft only; a project with threads is refused.</summary>
+    public Task<ProjectBelongings> ReadBelongingsAsync(string projectId, CancellationToken cancellationToken)
+    {
+        _lifecycle.EnsureReady();
+        ArgumentNullException.ThrowIfNull(projectId);
+        return _belongings.ReadAsync(projectId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Feature 0004, section 2.4 (O-8): a project with threads is refused. With the row go its draft, its commands and what was accepted, the settings kept by its id
+    /// (<see cref="ProjectService.RemoveAsync"/>), and its connections with their values and sign-ins (feature 0040, AC-23). No file of the project's, and no git.
+    /// </summary>
     public async Task<RemoveProjectResult> RemoveProjectAsync(string projectId, CancellationToken cancellationToken)
     {
         _lifecycle.EnsureReady();

@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Threads;
+using Saffron.Core.Changes;
 using Saffron.Core.Commands;
 using Saffron.Core.Definitions;
 using Saffron.Core.Git;
@@ -72,10 +73,10 @@ internal sealed partial class ThreadEngine
         _ => ReturnedJson.TypesOf(entry.Agent!.Returns),
     };
 
-    private Task<TurnEnd> RunOwnStepAsync(ThreadEntry entry, ActiveTurn turn, WorkflowBlock step, TurnFolder folder, string stepExecutionId) => step switch
+    private Task<TurnEnd> RunOwnStepAsync(ThreadEntry entry, ActiveTurn turn, WorkflowBlock step, TurnFolder folder, StepStart start) => step switch
     {
-        RunBlock run => RunCommandStepAsync(entry, turn, run, folder, stepExecutionId),
-        ReportBlock report => WriteReportStepAsync(entry, turn, report, folder, stepExecutionId),
+        RunBlock run => RunCommandStepAsync(entry, turn, run, folder, start),
+        ReportBlock report => WriteReportStepAsync(entry, turn, report, folder, start.StepExecutionId),
         PublishBlock => RunPublishStepAsync(entry, turn),
         _ => throw new InvalidOperationException("Only a run, report or publish step is run by Saffron."),
     };
@@ -86,10 +87,27 @@ internal sealed partial class ThreadEngine
     /// working folder with the longest time a command may have. A non-zero exit or a timeout is an outcome. A Stop or Pause
     /// cancels the turn, which kills the command.
     /// </summary>
-    private async Task<TurnEnd> RunCommandStepAsync(ThreadEntry entry, ActiveTurn turn, RunBlock run, TurnFolder folder, string stepExecutionId)
+    private async Task<TurnEnd> RunCommandStepAsync(ThreadEntry entry, ActiveTurn turn, RunBlock run, TurnFolder folder, StepStart start)
     {
+        string stepExecutionId = start.StepExecutionId;
         string command;
         RunStepAsk asked;
+        Projects.ProjectCommandSet set;
+        IReadOnlyList<PartToCheck>? parts;
+        lock (entry.Gate)
+        {
+            set = entry.CommandSet;
+            parts = run.ProjectCommand == StartingCheck.Command ? PartsToCheck(set) : null;
+        }
+
+        if (parts is not null)
+        {
+            return await CheckPartsAsync(entry, turn, run, folder, start, set, parts).ConfigureAwait(false);
+        }
+
+        // Feature 0051, AC-11 and AC-20: the project's own line, or its only part's. What it doesn't cover is said when there is anything to say.
+        bool isCheck = run.ProjectCommand == StartingCheck.Command && CheckCoverage.CountOf(set) > 0;
+        Projects.ProjectLook? look = isCheck && set.OwnCheck is null ? await LookForProjectsAsync(folder.WorkingDirectory, set, turn.Token).ConfigureAwait(false) : null;
         lock (entry.Gate)
         {
             // Infosec I-2 (review of streams A and B): a project's command is read only from the copy the thread took at its start.
@@ -98,31 +116,17 @@ internal sealed partial class ThreadEngine
             // Infosec L-1 and L-2 (final review): the card names the workflow cleaned of hidden characters, as other shown
             // names are, and where the command came from.
             // Feature 0034, AC-9: and, for the project's command, which source it came from.
-            asked = new RunStepAsk(
-                Text.HiddenCharacters.Replace(workflow.Definition.Name),
-                new RunCommandSource(run.ProjectCommand is string named ? Text.HiddenCharacters.Replace(named) : null, workflow.From)
-                {
-                    Origin = run.ProjectCommand is string sourced && entry.CommandSet.Find(sourced) is Projects.ProjectCommand copied
-                        ? Projects.ProjectCommandSets.OriginOf(copied.Source)
-                        : ProjectCommandOrigin.Repository,
-                },
-                workflow.From is AgentOrigin.EveryProject or AgentOrigin.BuiltIn or AgentOrigin.Saffron ? Permissions.WorkflowOwner.UserOrSaffron : Permissions.WorkflowOwner.Project);
+            asked = AskOf(
+                workflow, run.ProjectCommand,
+                run.ProjectCommand is string sourced && entry.CommandSet.Find(sourced) is Projects.ProjectCommand copied ? Projects.ProjectCommandSets.OriginOf(copied.Source) : ProjectCommandOrigin.Repository);
         }
 
-        SandboxPolicy? policy = CommandPolicyFor(entry, folder.WorkingDirectory, folder.Kind, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree, folder.CommonDirectory, folder.ReferencesElsewhere);
-        turn.CommandPolicy = policy;
-        SandboxCheck check = policy is null
-            ? new SandboxCheck(string.IsNullOrEmpty(homeDirectory) ? SandboxReasons.HomeUnknown : SandboxReasons.StartFailed)
-            : await SelfTestFor(policy).WaitAsync(turn.Token).ConfigureAwait(false);
+        (SandboxPolicy? policy, SandboxCheck check) = await StepPolicyAsync(entry, turn, folder).ConfigureAwait(false);
         string? unavailable = check.Reason;
-        if (unavailable is not null)
-        {
-            notices.SandboxRefused(unavailable);
-        }
 
         // The command is the request's own: the card shows it cleaned of hidden characters, and an always-allow rule matches
         // the command as it runs, never a project command's name (infosec I-2).
-        string callId = "run-" + Guid.CreateVersion7(time.GetUtcNow()).ToString("N");
+        string callId = NewRunCallId();
         if (unavailable is not null)
         {
             SayInRow(entry, callId, RowWords.Of(unavailable, check.Detail));
@@ -135,13 +139,7 @@ internal sealed partial class ThreadEngine
             FoldersOf(policy, remembered: null)).ConfigureAwait(false);
         if (decision is PermissionDenied denied)
         {
-            // A stop while it was asked for stops the step; the call is closed interrupted with the turn's end.
-            turn.Token.ThrowIfCancellationRequested();
-            await CloseToolCallAsync(entry, stepExecutionId, new ToolResult(callId, ToolOutcome.Denied, denied.Message, OmittedBlocks: 0)).ConfigureAwait(false);
-            RunStepEnded(logger, unavailable is null ? "denied" : "unavailable", exitCode: -1, outputChars: 0);
-            return unavailable is null
-                ? new Failed(RunErrorKind.RunDenied, Retryable: true, RetryAfter: null, RunDeniedCode)
-                : new Failed(RunErrorKind.RunFailed, Retryable: true, RetryAfter: null, unavailable);
+            return await DeniedStepAsync(entry, turn, stepExecutionId, callId, denied, unavailable).ConfigureAwait(false);
         }
 
         OutputTail tail = new(OutputTail.RunStepCharacters);
@@ -165,51 +163,118 @@ internal sealed partial class ThreadEngine
         TimeSpan took = time.GetElapsedTime(started);
         if (result.SandboxFailure is string reason)
         {
-            notices.SandboxRefused(reason);
-            SayInRow(entry, callId, RowWords.Of(reason, result.Detail));
-            await CloseToolCallAsync(entry, stepExecutionId, new ToolResult(callId, ToolOutcome.Failed, SandboxMessages.For(reason), OmittedBlocks: 0)).ConfigureAwait(false);
-            RunStepEnded(logger, "not_started", exitCode: -1, outputChars: 0);
-            return new Failed(RunErrorKind.RunFailed, Retryable: true, RetryAfter: null, reason);
+            return await SandboxFailedAsync(entry, stepExecutionId, callId, result, reason).ConfigureAwait(false);
         }
 
+        KeepResult(entry, turn, callId, result);
+        result = await WithToolNoteAsync(policy!, command, running.Folder, result, turn.Token).ConfigureAwait(false);
+
+        // Stopped meanwhile: the step ends as a stopped one does, and its call is closed with the result that was kept.
+        turn.Token.ThrowIfCancellationRequested();
+        if (result.StatusUnknown)
+        {
+            return await EndUnknownAsync(entry, stepExecutionId, callId, result).ConfigureAwait(false);
+        }
+
+        if (look is not null)
+        {
+            look = Later(look, await LookForProjectsAsync(folder.WorkingDirectory, set, turn.Token).ConfigureAwait(false));
+        }
+
+        // Feature 0051, AC-18: of a project of one part, the changed files only say which member of its workspace may not be covered.
+        CheckRound? round = look is { NotKnown.Count: > 0 } ? new CheckRound([], string.Empty, await ThreadChangesAsync(entry, start, [Projects.ProjectPart.Top], turn.Token).ConfigureAwait(false)) : null;
+        CheckPart[] ran = [new CheckPart(Projects.ProjectPart.Top, string.Empty, result.TimedOut ? CheckPartEnd.TimedOut : CheckPartEnd.Exited, result.ExitCode)];
+        CheckCoverage? told = isCheck ? CheckCoverage.Of(set, ran, look, forAgents: true, round) : null;
+        result = result with { Covered = isCheck ? CoveredOf(CheckCoverage.Of(set, ran, look, round: round)) : null };
         lock (entry.Gate)
         {
             // Recorded as it ran, whole, as an agent's command is (feature 0006, section 3.4).
             entry.CommandResults[callId] = result;
         }
 
-        if (result.StatusUnknown)
-        {
-            SayInRow(entry, callId, EndUnknown);
-        }
-
         await CloseToolCallAsync(entry, stepExecutionId, new ToolResult(callId, result.IsError ? ToolOutcome.Failed : ToolOutcome.Succeeded, result.ForModel, OmittedBlocks: 0, result.ExitCode))
             .ConfigureAwait(false);
         // Feature 0028, round 2: a cut tail's first line may be a part of one, and its failures are not all known.
         string output = tail.WholeLines();
-        if (result.StatusUnknown)
-        {
-            // ADR 0079: the step returns nothing, so no condition, baseline or label can read how it ended as anything.
-            RunStepEnded(logger, "status_unknown", exitCode: -1, output.Length);
-            return new Failed(RunErrorKind.RunStatusUnknown, Retryable: true, RetryAfter: null, CommandRunner.StatusUnknownCode);
-        }
-
         RunStepEnded(logger, result.TimedOut ? "timed_out" : "exited", result.ExitCode ?? -1, output.Length);
         // A timeout says the limit it ran into, not the moment the kill was seen.
-        JsonElement returned = RunStepOutput.Of(result.ExitCode, RunStepOutput.Summary(result.ExitCode, result.TimedOut ? RunStepTimeout : took), output, tail.WasCut);
-        if (run.Baseline is string baseline)
-        {
-            // Feature 0028, AC-3: judged against the baseline step's latest output; one passed over, or not run, is unknown.
-            JsonElement? before;
-            lock (entry.Gate)
-            {
-                before = entry.Workflow is ThreadWorkflow workflow && !workflow.IsSkipped(baseline) && workflow.Outputs.TryGetValue(baseline, out JsonElement kept) ? kept : null;
-            }
+        string summary = string.Join(' ', [RunStepOutput.Summary(result.ExitCode, result.TimedOut ? RunStepTimeout : took), .. told?.Sentences ?? []]);
+        JsonElement returned = RunStepOutput.Of(result.ExitCode, summary, output, tail.WasCut, result.Note);
 
-            returned = RunStepOutput.WithBaseline(returned, before, tail.WasCut);
+        // Stopped while its result was written: a stopped step doesn't go on to what comes after it, a gate included.
+        turn.Token.ThrowIfCancellationRequested();
+        return new Completed(Returned: AgainstBaseline(entry, run, returned, tail.WasCut));
+    }
+
+    /// <summary>Feature 0028, AC-3: judged against the baseline step's latest output; one passed over, or not run, is unknown.</summary>
+    private static JsonElement AgainstBaseline(ThreadEntry entry, RunBlock run, JsonElement returned, bool wasCut)
+    {
+        if (run.Baseline is not string baseline)
+        {
+            return returned;
         }
 
-        return new Completed(Returned: returned);
+        JsonElement? before;
+        lock (entry.Gate)
+        {
+            before = entry.Workflow is ThreadWorkflow workflow && !workflow.IsSkipped(baseline) && workflow.Outputs.TryGetValue(baseline, out JsonElement kept) ? kept : null;
+        }
+
+        return RunStepOutput.WithBaseline(returned, before, wasCut);
+    }
+
+    private string NewRunCallId() => "run-" + Guid.CreateVersion7(time.GetUtcNow()).ToString("N");
+
+    /// <summary>The sandbox's policy for a run step, and whether commands can run under it.</summary>
+    private async Task<(SandboxPolicy? Policy, SandboxCheck Check)> StepPolicyAsync(ThreadEntry entry, ActiveTurn turn, TurnFolder folder)
+    {
+        SandboxPolicy? policy = CommandPolicyFor(entry, folder.WorkingDirectory, folder.Kind, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree, folder.CommonDirectory, folder.ReferencesElsewhere);
+        turn.CommandPolicy = policy;
+        SandboxCheck check = policy is null
+            ? new SandboxCheck(string.IsNullOrEmpty(homeDirectory) ? SandboxReasons.HomeUnknown : SandboxReasons.StartFailed)
+            : await SelfTestFor(policy).WaitAsync(turn.Token).ConfigureAwait(false);
+        if (check.Reason is not null)
+        {
+            notices.SandboxRefused(check.Reason);
+        }
+
+        return (policy, check);
+    }
+
+    /// <param name="unavailable">Why commands can't run, when that is what denied it.</param>
+    private async Task<TurnEnd> DeniedStepAsync(ThreadEntry entry, ActiveTurn turn, string stepExecutionId, string callId, PermissionDenied denied, string? unavailable)
+    {
+        // A stop while it was asked for stops the step; the call is closed interrupted with the turn's end.
+        turn.Token.ThrowIfCancellationRequested();
+        await CloseToolCallAsync(entry, stepExecutionId, new ToolResult(callId, ToolOutcome.Denied, denied.Message, OmittedBlocks: 0)).ConfigureAwait(false);
+        RunStepEnded(logger, unavailable is null ? "denied" : "unavailable", exitCode: -1, outputChars: 0);
+        return unavailable is null
+            ? new Failed(RunErrorKind.RunDenied, Retryable: true, RetryAfter: null, RunDeniedCode)
+            : new Failed(RunErrorKind.RunFailed, Retryable: true, RetryAfter: null, unavailable);
+    }
+
+    private async Task<TurnEnd> SandboxFailedAsync(ThreadEntry entry, string stepExecutionId, string callId, CommandResult result, string reason)
+    {
+        notices.SandboxRefused(reason);
+        SayInRow(entry, callId, RowWords.Of(reason, result.Detail));
+        await CloseToolCallAsync(entry, stepExecutionId, new ToolResult(callId, ToolOutcome.Failed, SandboxMessages.For(reason), OmittedBlocks: 0)).ConfigureAwait(false);
+        RunStepEnded(logger, "not_started", exitCode: -1, outputChars: 0);
+        return new Failed(RunErrorKind.RunFailed, Retryable: true, RetryAfter: null, reason);
+    }
+
+    /// <summary>ADR 0079: the step returns nothing, so no condition, baseline or label can read how it ended as anything.</summary>
+    private async Task<TurnEnd> EndUnknownAsync(ThreadEntry entry, string stepExecutionId, string callId, CommandResult result)
+    {
+        lock (entry.Gate)
+        {
+            entry.CommandResults[callId] = result;
+        }
+
+        SayInRow(entry, callId, EndUnknown);
+        await CloseToolCallAsync(entry, stepExecutionId, new ToolResult(callId, ToolOutcome.Failed, result.ForModel, OmittedBlocks: 0, result.ExitCode)).ConfigureAwait(false);
+        int length = (int)Math.Min(result.TotalCharacters, int.MaxValue);
+        RunStepEnded(logger, "status_unknown", exitCode: -1, length);
+        return new Failed(RunErrorKind.RunStatusUnknown, Retryable: true, RetryAfter: null, CommandRunner.StatusUnknownCode);
     }
 
     /// <summary>What the event of the command keeps for its row: the command, all its lines, at most 200 characters. The row shows it on one line.</summary>
@@ -294,11 +359,15 @@ internal sealed partial class ThreadEngine
 
         List<(string Step, int? Round, string? Execution, string Outcome, JsonElement? Output, string? Note)> found = [];
         Dictionary<string, int> byExecution = new(StringComparer.Ordinal);
+
+        // Feature 0051, AC-15: where each step of Saffron's own last ran to its end, by its execution, to say why it ran there again.
+        Dictionary<string, IReadOnlyList<CursorFrame>?> startedAt = new(StringComparer.Ordinal);
+        Dictionary<string, IReadOnlyList<CursorFrame>?> completedAt = new(StringComparer.Ordinal);
         long after = 0;
         while (true)
         {
             IReadOnlyList<StoredEvent> page = await store.ReadEventsAfterAsync(
-                entry.Id, after, WorkflowEventPage, [EventKinds.StepStarted, EventKinds.StepFinished, EventKinds.Skipped], cancellationToken).ConfigureAwait(false);
+                entry.Id, after, WorkflowEventPage, [EventKinds.StepStarted, EventKinds.StepFinished, EventKinds.Skipped, EventKinds.Condition], cancellationToken).ConfigureAwait(false);
             foreach (StoredEvent stored in page)
             {
                 if (stored.StepExecutionId == reportExecution)
@@ -317,7 +386,9 @@ internal sealed partial class ThreadEngine
                         else
                         {
                             byExecution[id] = found.Count;
-                            found.Add((step, started.Round, id, "running", null, null));
+                            startedAt[id] = started.Frames;
+                            bool again = definition.AllBlocks().FirstOrDefault(block => block.Id == step) is WorkflowBlock check && StagesFold.IsCheckAgain(check, completedAt.GetValueOrDefault(step), started.Frames);
+                            found.Add((step, started.Round, id, "running", null, again ? StagesFold.CheckAgainNote : null));
                         }
 
                         break;
@@ -334,6 +405,15 @@ internal sealed partial class ThreadEngine
                                 ? StartingCheck.FailedNote
                                 : found[at].Note,
                         };
+                        if (finished.Outcome == StepOutcomes.Completed)
+                        {
+                            completedAt[found[at].Step] = startedAt.GetValueOrDefault(id);
+                        }
+
+                        break;
+                    case EventKinds.Condition when ReadPayload(stored.PayloadJson, EventJson.Default.ConditionPayload)?.CheckPassedOver is string passed
+                        && found.FindLastIndex(execution => execution.Step == passed) is int over and >= 0:
+                        found[over] = found[over] with { Note = found[over].Note ?? StagesFold.CheckPassedOverNote };
                         break;
                     case EventKinds.Skipped when ReadPayload(stored.PayloadJson, EventJson.Default.SkippedPayload) is { } skipped:
                         // ADR 0064: a skip no condition made says why, as Stages does.
@@ -353,7 +433,7 @@ internal sealed partial class ThreadEngine
             after = page[^1].Seq;
         }
 
-        return [.. found.Select(execution => new ReportExecution(execution.Step, DoerOf(execution.Step), execution.Round, execution.Outcome, execution.Output, execution.Note))];
+        return [.. found.Select(execution => new ReportExecution(execution.Step, DoerOf(execution.Step), execution.Round, execution.Outcome, execution.Output, execution.Note) { IsSaidFirst = execution.Note != StagesFold.CheckAgainNote })];
     }
 
     /// <summary>
@@ -425,35 +505,16 @@ internal sealed partial class ThreadEngine
             return null;
         }
 
-        if (start.Snapshot is not (SnapshotResult.Written or SnapshotResult.NotNeeded))
-        {
-            ThreadDiffNotRead(logger, StartSnapshotMissing);
-            return DiffUnreadable;
-        }
-
         await entry.SnapshotGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            SnapshotRecord? first;
-            SnapshotRecord? last;
-            int rows;
-            lock (entry.Gate)
-            {
-                rows = entry.Snapshots.Count;
-                first = entry.Snapshots.MinBy(row => row.N);
-                last = entry.Snapshots.MaxBy(row => row.N);
-            }
-
-            // Written: the newest row is this step's own. Not needed: the newest row is the tree as this step began. A first row
-            // that is not the baseline (it failed) misses what changed before it.
-            bool fromThisStart = start.Snapshot == SnapshotResult.NotNeeded || last?.StepExecutionId == start.StepExecutionId;
-            if (first is null || last is null || !fromThisStart || first.Kind != SnapshotKinds.Baseline)
+            if (PairOf(entry, start) is not SnapshotPair(SnapshotRecord first, SnapshotRecord last))
             {
                 ThreadDiffNotRead(logger, StartSnapshotMissing);
                 return DiffUnreadable;
             }
 
-            if (rows < 2 || first.TreeId == last.TreeId)
+            if (first.TreeId == last.TreeId)
             {
                 // The one row is the baseline, and the tree at this step's start is the same: nothing changed.
                 return null;
@@ -508,6 +569,71 @@ internal sealed partial class ThreadEngine
         {
             ThreadDiffNotRead(logger, failure.Code);
             return DiffUnreadable;
+        }
+        finally
+        {
+            entry.SnapshotGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// <see cref="SnapshotPairs.AtStart"/> of <paramref name="start"/>'s step; null too when its own snapshot failed or was skipped. Written: the newest row is this step's own. Not
+    /// needed: the newest row is the tree as this step began.
+    /// </summary>
+    private static SnapshotPair? PairOf(ThreadEntry entry, StepStart start)
+    {
+        if (start.Snapshot is not (SnapshotResult.Written or SnapshotResult.NotNeeded))
+        {
+            return null;
+        }
+
+        lock (entry.Gate)
+        {
+            return SnapshotPairs.AtStart(entry.Snapshots, start.Snapshot == SnapshotResult.Written ? start.StepExecutionId : null);
+        }
+    }
+
+    /// <summary>
+    /// Feature 0051, AC-14: what the thread has changed as this step begins, from its snapshots alone. Null when that can't be told: no snapshot of either end, one that left something
+    /// out or doesn't look into something the folder holds, a list that was cut, or git failed.
+    /// </summary>
+    /// <param name="projects">Every project's folder, which each file is given to.</param>
+    private async Task<CheckChanges?> ThreadChangesAsync(ThreadEntry entry, StepStart start, IEnumerable<string> projects, CancellationToken cancellationToken)
+    {
+        if (PlaceOf(entry) is not SnapshotPlace place)
+        {
+            return null;
+        }
+
+        await entry.SnapshotGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (PairOf(entry, start) is not SnapshotPair(SnapshotRecord first, SnapshotRecord last))
+            {
+                ChangesNotTold(logger, StartSnapshotMissing);
+                return null;
+            }
+
+            if (!first.IsWhole || !last.IsWhole)
+            {
+                ChangesNotTold(logger, "left_out");
+                return null;
+            }
+
+            ChangeList list = first.TreeId == last.TreeId ? new ChangeList([], 0, TooLargeToList: false)
+                : await git.ListChangesAsync(place, first.CommitId, last.CommitId, changes.MostFiles, cancellationToken).ConfigureAwait(false);
+            if (list.TooLargeToList || list.Total > list.Entries.Count)
+            {
+                ChangesNotTold(logger, "cut");
+                return null;
+            }
+
+            return CheckChanges.Of(list.Entries, place.Scope, projects);
+        }
+        catch (GitOperationException failure)
+        {
+            ChangesNotTold(logger, failure.Code);
+            return null;
         }
         finally
         {
@@ -588,4 +714,7 @@ internal sealed partial class ThreadEngine
 
     [LoggerMessage(EventId = 1124, Level = LogLevel.Warning, Message = "A workflow step's thread diff could not be read: {Code}")]
     private static partial void ThreadDiffNotRead(ILogger logger, string code);
+
+    [LoggerMessage(EventId = 1147, Level = LogLevel.Warning, Message = "What the thread changed could not be told for its check: {Code}")]
+    private static partial void ChangesNotTold(ILogger logger, string code);
 }

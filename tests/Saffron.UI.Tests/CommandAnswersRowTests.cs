@@ -16,6 +16,7 @@ namespace Saffron.UI.Tests;
 public sealed class CommandAnswersRowTests
 {
     private const string Whole = "Saffron didn't run this command: the check of its sandbox keeps running out of time. The file tools still work.";
+    private const string Apart = "It is held by a program which calls itself 'python3' (process 4242).\nClose process 4242, then try again.";
     private static readonly WhyLines Lines = new("The check of its sandbox keeps running out of time.", "Commands can run again 5 minutes after the last check.");
 
     private static ToolCallRow Refused(WhyLines? why = null, ToolCallStatus status = ToolCallStatus.Failed, ToolCallDecision decision = ToolCallDecision.None, ToolOutputReader? read = null) =>
@@ -66,6 +67,51 @@ public sealed class CommandAnswersRowTests
         Find<Label>(view, TranscriptRowTemplate.ToolWhatToDoId).IsVisible.ShouldBeFalse();
     }
 
+    /// <summary>Feature 0051, AC-26: the note stands under the command's own last lines and status, which stay as they are; a recycled view drops it.</summary>
+    [Fact]
+    public void A_command_that_seems_not_to_have_started_has_a_note_beside_its_own_output()
+    {
+        const string Note = "npm may not have started: its output says no version of it is set.";
+        ToolCallItem item = new(1, "run", ToolKind.Command, "npm test", ToolCallStatus.Failed, "No version is set for command npm") { Run = Ran(CommandState.Exited) };
+        ToolCallRow plain = new(item, GroupPosition.Only, null);
+        ToolCallRow row = new(item, GroupPosition.Only, null);
+
+        row.Update(item with { Note = Note }).ShouldBeTrue("the row is higher by its note");
+
+        (row.StatusText, row.StatusColourRole, row.TailText).ShouldBe((plain.StatusText, plain.StatusColourRole, "No version is set for command npm"));
+        (row.IsMeasured, plain.IsMeasured).ShouldBe((true, false));
+        row.AccessibleName.ShouldContain(", " + Note);
+        row.TextAt(700)!.Find(CallTexts.Note)!.Text.ShouldBe(Note);
+        View view = Bound(row);
+        SelectableText(view, TranscriptRowTemplate.ToolNoteId).ShouldBe((Note, true));
+        view.BindingContext = plain;
+        Find<Label>(view, TranscriptRowTemplate.ToolNoteId).IsVisible.ShouldBeFalse();
+    }
+
+    /// <summary>Feature 0051, AC-20: what a check covered and what it didn't stand under the row, which stays done; the second in warn. A recycled view drops them.</summary>
+    [Fact]
+    public void A_check_of_several_projects_says_what_it_covered_and_what_it_did_not()
+    {
+        ToolCallItem item = new(1, "run", ToolKind.Command, "check in 2 projects", ToolCallStatus.Succeeded, "2 passed") { Run = Ran(CommandState.Exited) };
+        ToolCallRow plain = new(item, GroupPosition.Only, null);
+        ToolCallRow row = new(item, GroupPosition.Only, null);
+
+        row.Update(item with { Covered = new CheckCovered(["Covered: api/.", "Ran for: web/."], ["Not covered: infra/ (Make), which has no check."]) }).ShouldBeTrue("the row is higher by them");
+
+        (row.StatusText, row.StatusColourRole).ShouldBe((plain.StatusText, plain.StatusColourRole));
+        (row.IsMeasured, plain.IsMeasured).ShouldBe((true, false));
+        row.AccessibleName.ShouldEndWith(", Covered: api/. Ran for: web/. Not covered: infra/ (Make), which has no check.");
+        row.TextAt(700)!.Find(CallTexts.Covered)!.Text.ShouldBe("Covered: api/.\nRan for: web/.");
+        row.TextAt(700)!.Find(CallTexts.NotCovered)!.Text.ShouldBe("Not covered: infra/ (Make), which has no check.");
+        View view = Bound(row);
+        SelectableText(view, TranscriptRowTemplate.ToolCoveredId).ShouldBe(("Covered: api/.\nRan for: web/.", true));
+        SelectableText(view, TranscriptRowTemplate.ToolNotCoveredId).ShouldBe(("Not covered: infra/ (Make), which has no check.", true));
+        Find<Label>(view, TranscriptRowTemplate.ToolNoteId).IsVisible.ShouldBeFalse();
+        view.BindingContext = plain;
+        Find<Label>(view, TranscriptRowTemplate.ToolCoveredId).IsVisible.ShouldBeFalse();
+        Find<Label>(view, TranscriptRowTemplate.ToolNotCoveredId).IsVisible.ShouldBeFalse();
+    }
+
     /// <summary>D-S27: the whole text opens under the row, whatever its length, and is never the kept output, which is the agent's words alone.</summary>
     [Fact]
     public void Opened_it_shows_the_whole_text_the_agent_read()
@@ -82,6 +128,56 @@ public sealed class CommandAnswersRowTests
         Find<Border>(view, TranscriptRowTemplate.ToolOutputFootId).IsVisible.ShouldBeFalse();
         (row.OutputHeight, read).ShouldBe((0d, false));
         row.AccessibleName.ShouldEndWith(", reason shown");
+    }
+
+    /// <summary>DQ-534: the two lines go, and the box has the agent's text and, apart, what only the user is told.</summary>
+    [Fact]
+    public void Opened_the_two_lines_go_and_what_only_the_user_is_told_stands_apart()
+    {
+        ToolCallRow row = new(
+            new ToolCallItem(1, "run", ToolKind.Command, "npm test", ToolCallStatus.Failed, "the whole record") { Why = Lines, Opened = new WhyOpened(Whole, Apart), Run = Ran(CommandState.NotStarted) },
+            GroupPosition.Only);
+        View view = Bound(row);
+        double closed = row.Height;
+
+        row.ToggleCommand.Execute(null);
+
+        SelectableText(view, TranscriptRowTemplate.ToolReasonId).ShouldBe((Whole, true));
+        SelectableText(view, TranscriptRowTemplate.ToolReasonApartId).ShouldBe((Apart, true));
+        ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<Label>().Single(label => DesignId.GetId(label) == TranscriptRowTemplate.ToolWhyId).Parent.ShouldBeOfType<VerticalStackLayout>().IsVisible.ShouldBeFalse();
+        row.TextAt(700)!.Parts.Select(part => part.Text).ShouldBe(["run", "npm test", "refused", Whole, Apart]);
+        row.AccessibleName.ShouldBe("run npm test, refused, reason shown");
+        row.Height.ShouldBeLessThan(closed);
+
+        row.ToggleCommand.Execute(null);
+
+        SelectableText(view, TranscriptRowTemplate.ToolWhyId).ShouldBe((Lines.First, true));
+        row.Height.ShouldBe(closed);
+    }
+
+    /// <summary>A record from before that was kept has its whole text, and what of its lines that doesn't have, word for word.</summary>
+    [Fact]
+    public void An_older_refusal_loses_nothing_as_it_opens()
+    {
+        ToolCallRow row = Refused(new WhyLines("The check of its sandbox keeps running out of time.", "The file tools still work."));
+
+        row.ToggleCommand.Execute(null);
+
+        (row.OpenReason, row.OpenApart).ShouldBe((Whole, "The check of its sandbox keeps running out of time."));
+    }
+
+    /// <summary>Infosec's criterion: what a model refused for the user says so while the row is open too.</summary>
+    [Fact]
+    public void Refused_for_you_stays_in_view_while_the_row_is_open()
+    {
+        ToolCallRow row = new(
+            new ToolCallItem(1, "run", ToolKind.Command, "npm test", ToolCallStatus.Refused, "one\ntwo\nthree") { Checker = new CheckerNote(CheckerDecision.Refused, "It deletes files.") }, GroupPosition.Only);
+        View view = Bound(row);
+
+        row.ToggleCommand.Execute(null);
+
+        row.IsOpen.ShouldBeTrue();
+        SelectableText(view, TranscriptRowTemplate.ToolAnswerId).ShouldBe(("Refused for you: It deletes files.", true));
     }
 
     /// <summary>D-S24: a path in the second line is cut by its characters, never in a drawn code, so the view and a copy have the same; all of it is in the opened row.</summary>
@@ -185,6 +281,43 @@ public sealed class CommandAnswersRowTests
         row.TextAt(900)!.Find(CallTexts.Target)!.Text.ShouldBe(shown);
     }
 
+    private static ToolCallRow Searching(string pattern, string filter, bool leaves) =>
+        new(new ToolCallItem(1, "Grep", ToolKind.File, pattern + filter, ToolCallStatus.Succeeded, null) { Search = new SearchShown(pattern, filter, leaves) }, GroupPosition.Only);
+
+    /// <summary>DQ-512: the pattern gives way at its end, and where it looked stays whole, in the second ink.</summary>
+    [Fact]
+    public void A_long_pattern_is_cut_at_its_end_and_where_it_looked_stays_whole()
+    {
+        ToolCallRow row = Searching("begins" + new string('p', 300), " in *.cs", leaves: true);
+        View view = Bound(row);
+        view.Measure(700, double.PositiveInfinity);
+        view.Arrange(new Microsoft.Maui.Graphics.Rect(0, 0, 700, row.Height));
+
+        string shown = row.TextAt(700)!.Find(CallTexts.Target)!.Text;
+        shown.ShouldStartWith("beginspp");
+        shown.ShouldEndWith("p… in *.cs · not in .git");
+        shown.Length.ShouldBe(ToolTargets.CharactersThatFit(Math.Floor(CallTexts.TargetRoom(row, 700)), Metrics.ToolBox.TargetFontSize));
+        Target(view).FormattedText!.Spans.Select(span => span.Text).ShouldBe([shown[..^" in *.cs · not in .git".Length], " in *.cs · not in .git"]);
+    }
+
+    /// <summary>DQ-512: a path that has no room is cut in its middle, and what was looked for keeps some.</summary>
+    [Fact]
+    public void A_long_path_in_where_it_looked_is_cut_in_its_middle()
+    {
+        ToolCallRow row = Searching("a long enough pattern", " in src/" + new string('d', 300) + "/*.cs", leaves: true);
+
+        string shown = row.TextAt(700)!.Find(CallTexts.Target)!.Text;
+
+        shown.ShouldStartWith("a long … in src/d");
+        shown.ShouldEndWith("d/*.cs · not in .git");
+        shown.Count(letter => letter == '…').ShouldBe(2);
+        shown.Length.ShouldBeLessThanOrEqualTo(ToolTargets.CharactersThatFit(Math.Floor(CallTexts.TargetRoom(row, 700)), Metrics.ToolBox.TargetFontSize));
+    }
+
+    [Fact]
+    public void A_long_pattern_with_no_filter_is_cut_at_its_end() =>
+        Searching("src/begins/" + new string('p', 300) + "/end", string.Empty, leaves: false).TextAt(700)!.Find(CallTexts.Target)!.Text.ShouldMatch("^src/begins/p+…$");
+
     /// <summary>D-1, DQ-233: "Refused:" in warn and its names not; what was reached in one ink.</summary>
     [Fact]
     public void Only_the_word_refused_is_in_warn()
@@ -201,9 +334,10 @@ public sealed class CommandAnswersRowTests
     public void A_projects_command_allowed_for_the_thread_says_so_as_any_other_does() =>
         RunSentences.ToolStatus(ToolCallStatus.Succeeded, ToolCallDecision.AllowedForThread).ShouldBe("allowed for this thread · done");
 
-    /// <summary>D-7, DQ-239: no number; what it found, quiet when the workflow can go on without, in danger when it can't.</summary>
+    /// <summary>D-7, DQ-239: no number; what it found, quiet when the workflow can go on without, in danger when it can't; in warn when it found others and no check (DQ-511).</summary>
     [Theory]
     [InlineData(3, StepOutcome.HandedOff, "Found 3", "Color.Ok", "")]
+    [InlineData(3, StepOutcome.Failed, "Found 3, no check", "Color.Warn", "This workflow needs a check, and none was found. Add one in Settings › Projects, then start a new thread.")]
     [InlineData(0, StepOutcome.HandedOff, "Nothing found", "Color.TextSecondary", "No build or test command was found. The workflow goes on without a check.")]
     [InlineData(0, StepOutcome.Failed, "Nothing found", "Color.Danger", "This workflow needs a check, and none was found. Add one in Settings › Projects, then start a new thread.")]
     public void The_search_for_the_projects_commands_says_what_it_found(int found, StepOutcome outcome, string word, string colour, string note)

@@ -1,4 +1,5 @@
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
 
 namespace Saffron.UI.Controls;
 
@@ -20,6 +21,9 @@ public static class Tooltip
     /// <summary>The name is a literal, a link's site: it is drawn in Geist Mono (feature 0047, DQ-369).</summary>
     public static readonly BindableProperty IsLiteralProperty = BindableProperty.CreateAttached(
         "IsLiteral", typeof(bool), typeof(Tooltip), false);
+
+    /// <summary>What of the control the tooltip stands under, in the control's own space: a link that wraps has its stop on its first line, and its site under its last (DQ-517). Null: all of it.</summary>
+    public static readonly BindableProperty UnderProperty = BindableProperty.CreateAttached("Under", typeof(Rect?), typeof(Tooltip), null);
 
     private static readonly BindableProperty IsWatchedProperty = BindableProperty.CreateAttached(
         "IsWatched", typeof(bool), typeof(Tooltip), false);
@@ -52,6 +56,10 @@ public static class Tooltip
     public static bool GetIsLiteral(BindableObject element) => (bool)element.GetValue(IsLiteralProperty);
 
     public static void SetIsLiteral(BindableObject element, bool value) => element.SetValue(IsLiteralProperty, value);
+
+    public static Rect? GetUnder(BindableObject element) => (Rect?)element.GetValue(UnderProperty);
+
+    public static void SetUnder(BindableObject element, Rect? value) => element.SetValue(UnderProperty, value);
 
     // The handlers ask for the presenter when the pointer or focus moves, so it may be set after the control is built.
     private static void Watch(VisualElement element)

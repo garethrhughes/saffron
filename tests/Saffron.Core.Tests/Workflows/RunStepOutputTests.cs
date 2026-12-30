@@ -337,4 +337,30 @@ public sealed class RunStepOutputTests
         RunStepOutput.ForAgent(Lines(1, 200) + "tail").ShouldBe("(1 earlier lines left out)\n" + Lines(2, 200) + "tail");
 
     private static string Lines(int first, int last) => string.Concat(Enumerable.Range(first, last - first + 1).Select(line => "line " + line + "\n"));
+
+    [Theory]
+    [InlineData(126)]
+    [InlineData(127)]
+    public void A_check_that_seems_not_to_have_started_is_never_judged_as_passed_and_keeps_its_note(int code)
+    {
+        // Feature 0051, AC-26: the note is Saffron's own words in the summary; the judgement is the one every such code gets.
+        const string Note = "npm may not have started: its output says no version of it is set.";
+        JsonElement before = RunStepOutput.Of(1, "Exited 1.", FailB);
+
+        JsonElement output = RunStepOutput.WithBaseline(RunStepOutput.Of(code, $"Exited {code}.", FailB, note: Note), before);
+
+        output.GetProperty("new_exit_code").GetInt32().ShouldBe(code);
+        output.GetProperty("summary").GetString().ShouldBe($"Exited {code}. {Note} Not judged against the baseline: the run may have been cut short.");
+        StartingCheck.NoteOf(output).ShouldBe(Note);
+    }
+
+    [Fact]
+    public void Words_of_a_note_in_a_summary_or_an_output_are_no_note()
+    {
+        // Infosec M-2: it has its own field, and is never found by its text.
+        const string Words = "x. npm may not have started: its output says no version of it is set.";
+
+        StartingCheck.NoteOf(RunStepOutput.Of(126, Words, Words)).ShouldBeNull();
+        RunStepOutput.Of(126, "Exited 126.", "x").TryGetProperty(RunStepOutput.NoteField, out _).ShouldBeFalse();
+    }
 }

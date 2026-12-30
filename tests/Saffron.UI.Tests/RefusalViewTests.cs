@@ -48,6 +48,23 @@ public sealed class RefusalViewTests
         SemanticProperties.GetDescription(view.Do).ShouldBe("They would go to lfs.example.org.");
     }
 
+    /// <summary>DQ-440: the fact at 600 after the sentence, then its points, all in view; the next refusal has none of them.</summary>
+    [Fact]
+    public void A_refusal_with_points_draws_the_fact_strong_and_every_point_in_view()
+    {
+        RefusalView view = Shown(new RefusalText("Nothing was committed.") { Strong = "You can't.", Points = ["One.", "Two."] });
+
+        view.What.FormattedText.Spans.Select(span => (span.Text, span.FontFamily == Fonts.Geist600)).ShouldBe([("Nothing was committed.", false), (" You can't.", true)]);
+        SemanticProperties.GetDescription(view.What).ShouldBe("Nothing was committed. You can't.");
+        view.Points.IsVisible.ShouldBeTrue();
+        view.Points.Children.Cast<Grid>().Select(point => point.Children.Cast<Label>().Select(label => label.Text)).ShouldBe([["\u2022", "One."], ["\u2022", "Two."]]);
+        view.WhyButton.IsVisible.ShouldBeFalse();
+        view.Refusal!.Line.ShouldBe("Nothing was committed. You can't. One. Two.");
+
+        view.Refusal = new RefusalText("Two.");
+        (view.What.Text, view.Points.IsVisible, view.Points.Children.Count).ShouldBe(("Two.", false, 0));
+    }
+
     [Fact]
     public void Another_refusal_folds_why_again()
     {

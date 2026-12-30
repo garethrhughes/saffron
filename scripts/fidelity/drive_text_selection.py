@@ -276,7 +276,8 @@ end = at(told, "The last words", "The last words of it.", 21)
 x, y, w, h = told["list"]
 
 
-opened = WHOLE.replace("\n  line-60", "\n  line-60" + "".join(f"\n  line-{n}" for n in range(1, 61)))
+# While a call is open its row gives no lines of its own (DQ-462).
+opened = WHOLE.replace("\n  line-60", "".join(f"\n  line-{n}" for n in range(1, 61)))
 drag(end, (end[0], y + 40), (x + 30, y - 60), held=until(lambda t: t["scroll"] <= 60 and any("Question 0001?" in one["text"] for one in t["texts"])))
 got = copied()
 same("a drag up over every row, loading the older ones, through the opened output", got, opened[opened.index("Question 0001?"):] if got and got.startswith("Q") else opened)

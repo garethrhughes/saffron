@@ -181,7 +181,7 @@ public static class StageSentences
     }
 
     /// <summary>
-    /// A row that returned nothing: a skip's own line when it has one ("No check command; no tests ran.", ADR 0064); its label
+    /// A row that returned nothing: a skip's own line when it has one ("No check ran, so no tests ran.", ADR 0064); its label
     /// as a sentence ("Skipped, branch not taken."); else, while its step runs, <see cref="NothingReturnedYet"/>, and after,
     /// <see cref="NothingReturned"/> (DQ-197).
     /// </summary>

@@ -35,6 +35,22 @@ public sealed class CommandDetectionTests
     private static IEnumerable<(string Name, string Line)> Lines(CommandDetectionResult result) =>
         result.Commands.Select(command => (command.Name, command.Line));
 
+    /// <summary>Text that is JSON, and that no .NET string can hold: half of a surrogate pair, as a value or a name.</summary>
+    [Theory]
+    [InlineData("""{ "scripts": { "test": "\ud800" } }""")]
+    [InlineData("""{ "scripts": { "\ud800": "x", "test": "jest" } }""")]
+    public void A_package_json_that_cannot_be_read_names_no_script_and_throws_nothing(string package) =>
+        CommandDetection.Detect(Files(("package.json", package))).Commands.ShouldNotContain(command => command.Name == "test" || command.Name == CommandDetection.Check);
+
+    [Fact]
+    public void A_global_json_whose_runner_cannot_be_read_is_not_the_testing_platform()
+    {
+        CommandDetectionResult result = CommandDetection.Detect(Files(("App.slnx", SlnWithTests), ("global.json", """{ "test": { "runner": "\ud800" } }""")));
+
+        result.Commands.ShouldNotBeEmpty();
+        result.Commands.ShouldAllBe(command => !command.Line.Contains("--solution"));
+    }
+
     // .NET
 
     [Fact]
@@ -727,6 +743,16 @@ public sealed class CommandDetectionTests
         string after = CommandDetection.Fingerprint(new MarkerFiles([new MarkerFile("package-lock.json", 11, null)], false));
 
         after.ShouldNotBe(before);
+    }
+
+    [Fact]
+    public void A_part_that_moves_to_another_folder_changes_the_projects_fingerprint()
+    {
+        // Its files are the same, so only the folder says that its commands start elsewhere now.
+        string there = CommandDetection.Fingerprint("top", [("web", "same")]);
+
+        CommandDetection.Fingerprint("top", [("site", "same")]).ShouldNotBe(there);
+        CommandDetection.Fingerprint("top", [("web", "same")]).ShouldBe(there);
     }
 
     [Fact]

@@ -247,6 +247,12 @@ public static class EventProjection
 
         foreach (JsonProperty property in output.EnumerateObject().Where(property => !types.ContainsKey(property.Name)))
         {
+            if (runStep && Workflows.CheckOutput.IsOwnField(property.Name))
+            {
+                // Feature 0051: its summary says it already.
+                continue;
+            }
+
             fields.Add(FieldOf(property.Name, type: null, property.Value, types));
         }
 
@@ -581,6 +587,9 @@ public static class EventProjection
                 Run = call.Run is CommandRun run ? CommandRuns.Ended(run, payload) : null,
                 CanRunAgain = call.Kind == ToolKind.Command && CommandRuns.RanIn(payload) is not null,
                 Why = payload.Why switch { [var first] => new WhyLines(first), [var first, var second, ..] => new WhyLines(first, second), _ => null },
+                Note = call.Kind == ToolKind.Command ? payload.Note : null,
+                Covered = call.Kind == ToolKind.Command && (payload.Covered ?? payload.NotCovered) is not null ? new CheckCovered(payload.Covered ?? [], payload.NotCovered ?? []) : null,
+                Opened = payload.Told is string told ? new WhyOpened(Commands.OutputText.Clean(told, complete: true), payload.Apart is string apart ? Commands.OutputText.Clean(apart, complete: true) : null) : null,
                 CallEnd = call.Kind == ToolKind.Connection ? ThreadEngine.CallEndOf(tail) : ConnectionCallEnd.None,
                 Checker = NoteOf(payload.Checker, call.Run),
                 FileCheck = payload.Check switch { LoadsName => FileCheckResult.Loads, DoesNotLoadName => FileCheckResult.DoesNotLoad, _ => FileCheckResult.None },

@@ -24,6 +24,9 @@ public abstract class TextRow : ObservableObject
     /// <summary>A copy that goes over it doesn't have all that it stands for: a file whose lines are folded, or not read yet. Its text says so, and so does the notice.</summary>
     internal virtual bool LeavesOut => false;
 
+    /// <summary>What a copy that goes over it has in its place, on a line of its own; null for nothing. For one with no text to select: the gap between two parts of a diff (DQ-491).</summary>
+    internal virtual string? PassedAs => null;
+
     /// <summary>What it draws in a place so wide, as it is now; null when there is no text in it.</summary>
     internal virtual RowText? TextAt(double width) => null;
 

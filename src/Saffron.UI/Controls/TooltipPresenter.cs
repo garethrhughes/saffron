@@ -280,7 +280,8 @@ public sealed class TooltipPresenter(TimeProvider time, IUiDispatcher ui, IKeybo
         _movedFrom = anchor;
     }
 
-    private static bool IsMove(string? property) => property is nameof(ScrollView.ScrollX) or nameof(ScrollView.ScrollY) or nameof(VisualElement.X) or nameof(VisualElement.Y);
+    private static bool IsMove(string? property) => property is nameof(ScrollView.ScrollX) or nameof(ScrollView.ScrollY) or nameof(VisualElement.X) or nameof(VisualElement.Y)
+        || property == Tooltip.UnderProperty.PropertyName;
 
     private void CancelPending()
     {

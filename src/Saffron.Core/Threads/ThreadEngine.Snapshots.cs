@@ -401,7 +401,7 @@ internal sealed partial class ThreadEngine
                 taken.Kind, SnapshotOutcomes.Written, taken.N, taken.Commit, taken.Changed, Code: null, taken.Gap ? true : null,
                 Count(skips.TooLarge), Count(skips.Nested), Count(skips.Other), hooks);
             StoredEvent stored = NewEvent(entry, EventKinds.Snapshot, JsonSerializer.Serialize(payload, EventJson.Default.SnapshotPayload), stepExecutionId);
-            row = new SnapshotRecord(entry.Id, taken.N, taken.Kind, taken.Commit, taken.Capture.Tree, taken.Capture.Head, stepExecutionId, stored.Seq, taken.Gap, skips, taken.At);
+            row = new SnapshotRecord(entry.Id, taken.N, taken.Kind, taken.Commit, taken.Capture.Tree, taken.Capture.Head, stepExecutionId, stored.Seq, taken.Gap, skips, taken.At) { HoldsUnseen = taken.Capture.HoldsUnseen };
             entry.Snapshots.Add(row);
             written = Queue(new WriteCommand([new AppendEvent(stored), new InsertSnapshot(row)], Flush: true));
         }

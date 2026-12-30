@@ -49,7 +49,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
             libgtk-4-1 libwebkitgtk-6.0-4 xvfb xauth dbus-daemon x11-apps ffmpeg \
-            clang zlib1g-dev bubblewrap libseccomp2 fish
+            clang zlib1g-dev bubblewrap libseccomp2 fish dbus-bin
 
       # What the command sandbox has to work with here (feature 0006, section 4, C-4). Information only.
       - name: Sandbox host
@@ -112,6 +112,10 @@ jobs:
       - name: Privacy guard
         run: node --test scripts/__tests__/privacy-screening.test.mjs
 
+      # Starts and stops the scripts that make a private bus and a display; it needs no build of the app.
+      - name: A stopped screen test leaves nothing running
+        run: node --test scripts/__tests__/own-session.test.mjs
+
       - name: Vulnerable packages
         shell: bash
         run: |
@@ -157,13 +161,13 @@ jobs:
       - name: Build (warnings are errors)
         run: dotnet build Saffron.slnx --no-restore --configuration Debug
 
-      # What a real GTK label shows and how high its lines are, when a real window has painted (feature 0041), and what a shell's frame is drawn with (feature 0045: GTK 4.14 makes no nodes without a display). And what a selection that a label is told of looks like, and the display's primary selection (feature 0048). And that another program, a second connection to the X server, reads a large text that the app copied. The Linux job has no display and skips these; here none may be.
+      # What a real GTK label shows and how high its lines are, when a real window has painted (feature 0041), and what a shell's frame is drawn with (feature 0045: GTK 4.14 makes no nodes without a display). And what a selection that a label is told of looks like, and the display's primary selection (feature 0048). And that another program, a second connection to the X server, reads a large text that the app copied. And what the field with the keyboard would copy (feature 0047, round I). The Linux job has no display and skips these; here none may be.
       - name: The tests on a real GTK label and on a shell's render nodes
         shell: bash
         run: |
           SAFFRON_PRIVATE_DISPLAY=1 xvfb-run --auto-servernum dotnet test --project tests/Saffron.Platform.Linux.Tests --no-build --configuration Debug \
             --filter-class Saffron.Platform.Linux.Tests.SelectableLabelTests Saffron.Platform.Linux.Tests.PaintedFramesWindowTests Saffron.Platform.Linux.Tests.FocusStaysWithWhatIsGoneTests \
-              Saffron.Platform.Linux.Tests.SelectedLabelTests Saffron.Platform.Linux.Tests.TabFromAPressTests Saffron.Platform.Linux.Tests.PrimarySelectionTests Saffron.Platform.Linux.Tests.ClipboardWritingTests Saffron.Platform.Linux.Tests.Terminal.TerminalPainterTests | tee real-label.txt
+              Saffron.Platform.Linux.Tests.SelectedLabelTests Saffron.Platform.Linux.Tests.TabFromAPressTests Saffron.Platform.Linux.Tests.PrimarySelectionTests Saffron.Platform.Linux.Tests.ClipboardWritingTests Saffron.Platform.Linux.Tests.WhatAFieldWouldCopyTests Saffron.Platform.Linux.Tests.Terminal.TerminalPainterTests | tee real-label.txt
           grep -Eq "succeeded: [1-9]" real-label.txt && grep -q "skipped: 0" real-label.txt
 
       # The desktop's notifications from the real head, on a private session bus (feature 0049, AC-4). It has no way to skip: what can't run fails.

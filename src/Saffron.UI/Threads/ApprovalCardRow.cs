@@ -34,7 +34,7 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     {
         _guard = new CardPointerGuard(time ?? TimeProvider.System, presses);
         Card = card;
-        Title = card.Connection is { } ask ? RunSentences.ConnectionApprovalTitle(ask) : card.Workflow is string workflow ? RunSentences.WorkflowApprovalTitle(workflow) : RunSentences.ApprovalTitle;
+        Title = card.Connection is { } ask ? RunSentences.ConnectionApprovalTitle(ask) : card.Workflow is string workflow ? RunSentences.WorkflowApprovalTitle(workflow, card.Lines.Count) : RunSentences.ApprovalTitle;
         _answer = answer;
         AllowOnceCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.AllowOnce), () => IsPending);
         AlwaysAllowCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.AlwaysAllow), () => IsPending && (OffersAlwaysAllow || OffersAcceptTool));
@@ -43,7 +43,26 @@ public sealed partial class ApprovalCardRow : TranscriptRow
         AllowForThreadCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.AllowForThread), () => IsPending && (OffersAllowance || OffersToolInThread));
         IsPending = true;
         Presses = presses;
+        ToggleAllowedBeforeCommand = new RelayCommand(() => ShowsAllowedBefore = !ShowsAllowedBefore, () => Card.LinesAllowedBefore.Count > 0);
     }
+
+    /// <summary>A check of several projects: it shows its lines by their folders, and no command of its own (feature 0051, AC-13).</summary>
+    public bool HasLines => Card.Lines.Count > 0;
+
+    /// <summary>What runs with them because it was allowed before; empty when nothing does.</summary>
+    public string AllowedBeforeSentence => Card.LinesAllowedBefore.Count > 0 ? RunSentences.RunsToo(Card.LinesAllowedBefore.Count) : string.Empty;
+
+    /// <summary>What was allowed before is shown too.</summary>
+    [ObservableProperty]
+    public partial bool ShowsAllowedBefore { get; private set; }
+
+    public IRelayCommand ToggleAllowedBeforeCommand { get; }
+
+    /// <summary>A folder as the card heads its line.</summary>
+    internal static string FolderOf(CheckLine line) => line.Folder.Length == 0 ? Settings.ProjectSentences.TopFolder : line.Folder;
+
+    /// <summary>Where a line came from, when they don't all come from one place, which <see cref="SourceSentence"/> says.</summary>
+    internal string SourceOf(CheckLine line) => HasSource ? string.Empty : RunSentences.CommandSource(line.Origin);
 
     /// <summary>Where the user last saw the card's buttons (feature 0044, L-4): the thread's own for the request, so that it outlives this row.</summary>
     public CardSight Sight { get; init; } = new();
@@ -52,6 +71,7 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     internal static string ContentOf(ApprovalCard card) => string.Join(
         '\0', card.Input, card.Reason, card.StartFolder, card.Offer, card.ReachesAbstractSockets, card.Allowance, card.Source, card.Connection?.Agent, card.Connection?.Connection, card.Connection?.Project,
         card.Connection?.Tool, card.Connection?.Description, card.Connection?.Takes,
+        string.Join('\0', card.Lines.Concat(card.LinesAllowedBefore).Select(line => line.Folder + '\0' + line.Kind + '\0' + line.Line + '\0' + line.Origin)), card.Lines.Count,
         card.Checker?.Why, card.Checker?.Reason, string.Join('\0', card.Checker?.Refused.Select(refused => refused.Command + '\0' + refused.Reason) ?? []));
 
     internal IPressTiming Presses { get; }
@@ -116,12 +136,17 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     public bool HasLead => Lead.Length > 0;
 
     /// <summary>For a workflow's run step: where its command came from, on its own line (infosec L-1; DQ-187). Empty otherwise.</summary>
-    public string SourceSentence => Card.Source is RunCommandSource source ? RunSentences.RunSource(source) : string.Empty;
+    public string SourceSentence => Card.Source is RunCommandSource source && !HasLinesOfSeveralOrigins ? RunSentences.RunSource(source) : string.Empty;
 
-    public bool HasSource => Card.Source is not null;
+    private bool HasLinesOfSeveralOrigins => Card.Lines.Concat(Card.LinesAllowedBefore).Select(line => line.Origin).Distinct().Count() > 1;
+
+    public bool HasSource => SourceSentence.Length > 0;
 
     /// <summary>Which rule caught the call, on its own 12px line with the shield (DQ-36); empty for a connection's tool, which says why it asks in lines of its own.</summary>
-    public string RuleSentence => Card.Connection is null ? Card.RuleSentence : string.Empty;
+    public string RuleSentence => Card.Connection is null && !OffersNetwork ? Card.RuleSentence : string.Empty;
+
+    /// <summary>On a network card, which has no rule to name: what its line has to say, that the last commit doesn't list it, in the line under the command (DQ-513).</summary>
+    public string CommitNote => OffersNetwork ? Card.RuleSentence : string.Empty;
 
     /// <summary>Feature 0046: why this wasn't answered for the user in a thread where a model answers; empty for any other.</summary>
     public string AnswerSentence => Card.Checker is { } note ? AnswerSentences.CardSentence(note) : string.Empty;
@@ -151,7 +176,9 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     [NotifyPropertyChangedFor(nameof(Length))]
     internal partial bool MayNotFit { get; set; } = true;
 
-    internal string LengthOfText => Card.Connection is null
+    internal string LengthOfText => HasLines
+        ? RunSentences.LongLines(Card.Lines.Count, Card.Lines.Sum(line => line.Folder.Length + line.Line.Length), Card.Lines.Sum(line => Lines(line.Line)))
+        : Card.Connection is null
         ? RunSentences.LongCommand(Card.Input.Length, Lines(Card.Input))
         : RunSentences.LongInput(Card.Input.Length, Lines(Card.Input));
 
@@ -183,7 +210,7 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     public bool OffersAllowance => Card.Allowance is not null;
 
     /// <summary>Feature 0031, round 2 (infosec L-4): the folder the command starts in, when it is not the working folder; empty otherwise.</summary>
-    public string StartFolderLine => Card.StartFolder is string folder ? RunSentences.StartsIn(folder) : string.Empty;
+    public string StartFolderLine => Card.StartFolder is not string folder ? string.Empty : OffersNetwork ? RunSentences.In + folder.TrimEnd('/') + "/" : RunSentences.StartsIn(folder);
 
     /// <summary>Feature 0031, AC-3: which allowance "Allow for this thread" gives, as a sentence; empty when none is offered.</summary>
     public string AllowanceSentence => Card.Allowance is ThreadAllowance allowance ? RunSentences.AllowanceGives(allowance) : string.Empty;
@@ -281,6 +308,7 @@ public sealed partial class ApprovalCardRow : TranscriptRow
         {
             _guard = previous._guard;
             MayNotFit = previous.MayNotFit;
+            ShowsAllowedBefore = previous.ShowsAllowedBefore;
         }
     }
 

@@ -3,6 +3,20 @@ using Microsoft.Maui.Controls;
 
 namespace Saffron.UI.Controls;
 
+/// <summary>What a field that has the keyboard would copy (DQ-492).</summary>
+public enum FieldWithKeys
+{
+    /// <summary>No field has it.</summary>
+    None,
+
+    NothingSelected,
+
+    Selected,
+
+    /// <summary>It doesn't show what is typed, and copies nothing: neither that nor anything else while the user is in it.</summary>
+    Password,
+}
+
 /// <summary>Where the keyboard is, for a view about to take away what may have it.</summary>
 public static class KeyboardFocus
 {
@@ -20,6 +34,9 @@ public static class KeyboardFocus
 
     /// <summary>Whether what has the keyboard is a text the user can select in by itself: a field, or a label. Set once by a head; without it none is.</summary>
     public static Func<bool>? IsInTextInPlatform { get; set; }
+
+    /// <summary>The field that has the keyboard, as far as a copy goes. Set once by a head; without it a dialog's field keeps Ctrl+C for itself.</summary>
+    public static Func<FieldWithKeys>? FieldInPlatform { get; set; }
 
     /// <summary>Takes the keyboard from what has it and gives it to nothing, so that a key goes to the window. Set once by a head.</summary>
     public static Action? LeaveInPlatform { get; set; }

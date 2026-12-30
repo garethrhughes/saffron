@@ -37,6 +37,8 @@ public sealed partial class TranscriptRowTemplate
 
     /// <summary>Feature 0031, round 2 (infosec L-4): the line naming the folder the command starts in.</summary>
     public const string CardStartFolderId = "span:card-start-folder";
+    public const string CardUnderCommandId = "div:card-under-command";
+    public const string CardCommitNoteId = "span:card-commit-note";
 
     /// <summary>
     /// A primary button whose face is one label on the primary fill: Retry (ThreadCards) and Allow once
@@ -162,6 +164,10 @@ public sealed partial class TranscriptRowTemplate
         private readonly ContentView _connectionPlace = new() { IsVisible = false };
         private readonly Grid _ruleLine;
 
+        // Where the command starts and, on a network card, the note on the last commit (DQ-513).
+        private readonly SelectableLabel _startFolder;
+        private readonly WrapRow _underCommand;
+
         // Allow once beside anything to read first: never filled (review 0003, answer 2). Made for the first card that has it.
         private readonly ActivityIndicator _unfilledSpinner = Spinner();
         private ContentButton? _unfilledAllowOnce;
@@ -184,6 +190,8 @@ public sealed partial class TranscriptRowTemplate
         private readonly BoxView _saidRule = new() { InputTransparent = true, IsVisible = false };
         private readonly ContentView _reachPlace = new() { IsVisible = false };
         private NetworkReachPart? _reach;
+        private readonly ContentView _linesPlace = new() { IsVisible = false };
+        private CheckLinesPart? _checkLines;
         private readonly ContentView _answerPlace = new() { IsVisible = false };
         private AnswerPart? _answer;
         private readonly List<ContentButton> _allowing;
@@ -252,15 +260,19 @@ public sealed partial class TranscriptRowTemplate
             DesignId.SetId(allowanceNote, CardAllowanceId);
 
             // Feature 0031, round 2 (infosec L-4; PLACEHOLDER placement): where the command starts, under the command, when not the working folder.
-            SelectableLabel startFolder = Part(CardTexts.StartFolder, Said(TextStyles.Mono12Wrap, "Color.TextSecondary"));
-            DesignId.SetId(startFolder, CardStartFolderId);
+            _startFolder = Drawn(CardTexts.StartFolder, Said(TextStyles.CaptionWrap, "Color.TextSecondary"));
+            DesignId.SetId(_startFolder, CardStartFolderId);
+            SelectableLabel commitNote = Part(CardTexts.CommitNote, Said(TextStyles.CaptionWrap, "Color.TextSecondary"));
+            DesignId.SetId(commitNote, CardCommitNoteId);
+            _underCommand = new WrapRow { Spacing = Metrics.ApprovalCard.UnderCommandGap, Children = { _startFolder, commitNote } };
+            DesignId.SetId(_underCommand, CardUnderCommandId);
             _acceptTool = RaisedButton(RunSentences.AllowToolFromNowOn, _acceptToolSpinner);
             _toolInThread = RaisedButton(RunSentences.AllowToolInThread, _toolInThreadSpinner);
             SemanticProperties.SetHint(_acceptTool, $"{RunSentences.AllowToolFromNowOn} {RunSentences.ToolFromNowOnGives}");
             SemanticProperties.SetHint(_toolInThread, $"{RunSentences.AllowToolInThread} {RunSentences.ToolInThreadGives}");
 
             // Names and paths among them: a hyphen where one wraps would read as part of it.
-            allowanceNote.StyleClass = startFolder.StyleClass = [ControlClasses.NoHyphens, ControlClasses.NoStop];
+            allowanceNote.StyleClass = _startFolder.StyleClass = [ControlClasses.NoHyphens, ControlClasses.NoStop];
             _deny = RaisedButton(RunSentences.Deny, _denySpinner);
             _withNetwork = RaisedButton(RunSentences.AllowWithNetwork, _withNetworkSpinner);
             _withoutNetwork = RaisedButton(RunSentences.RunWithoutNetwork, _withoutNetworkSpinner);
@@ -286,7 +298,7 @@ public sealed partial class TranscriptRowTemplate
             _card.StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.Radius };
             _card.Padding = Metrics.ApprovalCard.Padding;
             VerticalStackLayout parts = new() { Spacing = Metrics.ApprovalCard.Gap };
-            foreach (View part in (View[])[heading, _connectionPlace, source, _commandBox, startFolder, lead, _said, _reachPlace, _ruleLine, allowanceNote, _answerPlace, _length, _buttons])
+            foreach (View part in (View[])[heading, _connectionPlace, source, _commandBox, _linesPlace, _underCommand, lead, _said, _reachPlace, _ruleLine, allowanceNote, _answerPlace, _length, _buttons])
             {
                 parts.Add(part);
             }
@@ -414,10 +426,21 @@ public sealed partial class TranscriptRowTemplate
             _answer?.Show(row);
             _answerPlace.IsVisible = row.AnswerSentence.Length > 0;
             _connectionPlace.IsVisible = row.Card.Connection is not null;
-            _commandBox.IsVisible = row.Card.Connection is null;
+            _commandBox.IsVisible = row.Card.Connection is null && !row.HasLines;
+            _linesPlace.IsVisible = row.HasLines;
+            _checkLines?.Show(row);
             SemanticProperties.SetDescription(_commandBox, row.CommandName);
             _body.SetDynamicResource(StyleProperty, row.OffersNetwork ? TextStyles.BodyWrap : TextStyles.ThreadText);
             ShowInTwoInks(_body, row.Body, row.OffersNetwork && row.HasBody ? RunSentences.AgentSays.TrimEnd().Length : 0, "Color.TextSecondary", null);
+            _startFolder.SetDynamicResource(StyleProperty, row.OffersNetwork ? TextStyles.CaptionWrap : TextStyles.Mono12Wrap);
+            ShowInTwoInks(_startFolder, row.StartFolderLine, row.OffersNetwork ? RunSentences.In.Length : 0, null, null);
+            if (row.OffersNetwork && _startFolder.FormattedText is { } starts)
+            {
+                starts.Spans[^1].FontFamily = Fonts.GeistMono400;
+            }
+
+            _startFolder.IsVisible = row.StartFolderLine.Length > 0;
+            _underCommand.IsVisible = row.StartFolderLine.Length > 0 || row.CommitNote.Length > 0;
             _saidRule.IsVisible = row.OffersNetwork;
             _said.IsVisible = row.HasBody;
             _reachPlace.IsVisible = row.OffersNetwork;
@@ -463,6 +486,11 @@ public sealed partial class TranscriptRowTemplate
                 _reachPlace.Content = _reach = new NetworkReachPart(Drawn, DrawnReaches);
                 _denyNetwork = BorderlessButton(RunSentences.Deny, _denyNetworkSpinner, ButtonVariant.CardGhost, "Color.TitleInk", fill: null);
                 _buttons.Insert(_buttons.IndexOf(_deny) + 1, _denyNetwork);
+            }
+
+            if (row.HasLines && _checkLines is null)
+            {
+                _linesPlace.Content = _checkLines = new CheckLinesPart(Drawn, DrawnLines);
             }
 
             if (row.AnswerSentence.Length > 0 && _answer is null)
@@ -517,6 +545,15 @@ public sealed partial class TranscriptRowTemplate
             if (_row is not null && args.PropertyName is nameof(ApprovalCardRow.IsPending) or nameof(ApprovalCardRow.Pressed))
             {
                 ShowPending(_row);
+            }
+            else if (_row is not null && args.PropertyName == nameof(ApprovalCardRow.ShowsAllowedBefore))
+            {
+                _checkLines?.Show(_row);
+                Say(_row);
+
+                // The buttons have moved: a press meant for what was there is not theirs.
+                _row.Restart();
+                _row.HeightChanged?.Invoke();
             }
         }
     }

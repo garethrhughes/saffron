@@ -220,6 +220,12 @@ public static class StageDetails
                 StageNextKind.WentRoundAgain, name, round);
         }
 
+        if (condition.CheckAgain == true)
+        {
+            // Feature 0051, AC-15: the loop hasn't ended: its check runs once more first.
+            return new StageNext(loop.UntilText, Result: true, "The loop is about to end. First its check runs again, for the projects that haven't passed on these files.", StageNextKind.LoopEnded, name);
+        }
+
         if (name is not null)
         {
             return new StageNext(loop.UntilText, Result: true, $"The loop ended. Next: {name}.", StageNextKind.LoopEnded, name);

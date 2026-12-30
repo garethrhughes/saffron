@@ -44,6 +44,7 @@ public sealed class DrawnTextTests : IDisposable
     private static Dictionary<string, Func<TranscriptRow>> Makers { get; } = new()
     {
         ["message"] = () => new UserMessageRow(1, "Do\nit \u202Enow"),
+        ["model line"] = () => new ModelLineRow(1, "Claude", "claude-opus-4-1"),
         ["linked"] = () => new AgentBlockRow(1, 0, new TextBlock(TextBlockKind.Paragraph, [new TextSpan("see "), new TextSpan("this", SpanStyle.Strong, Link), new TextSpan(".")])),
         ["link that opens"] = () => new AgentBlockRow(1, 0, new TextBlock(TextBlockKind.Paragraph, [new TextSpan("see "), new TextSpan("this", Link: Link)])) { OpenLink = (_, _) => { } },
         ["item"] = () => Item(1, 0, "one"),
@@ -77,6 +78,24 @@ public sealed class DrawnTextTests : IDisposable
             Command(1, "curl https://example.test/a") with { Network = true, Tail = "one\ntwo", Checker = new CheckerNote(CheckerDecision.Allowed, string.Concat(Enumerable.Repeat("The user asked for this list. ", 9)), "example.test, other.test") }, GroupPosition.Only),
         ["refused for the user"] = () => new ToolCallRow(
             Command(1, "rm -rf out", ToolCallStatus.Denied) with { Tail = "Refused for you: It deletes files.", Checker = new CheckerNote(CheckerDecision.Refused, "It deletes files \\u{202E} git ignores.") }, GroupPosition.Only),
+        ["opened refusal"] = () =>
+        {
+            ToolCallRow row = new(
+                Command(1, "npm test", ToolCallStatus.Refused) with { Tail = "whole", Why = new WhyLines("One.", "Two."), Opened = new WhyOpened("What the agent was told.", "What it wasn't.\nIn two lines.") }, GroupPosition.Only);
+            row.ToggleCommand.Execute(null);
+            return row;
+        },
+        ["a check of several projects, opened"] = () =>
+        {
+            RegistryUse registries = new(["registry.npmjs.org"], 0, ["telemetry.example.com"], 0);
+            CheckCovered covered = new(["Covered: api/."], ["Not covered: web/ (Node), which has no check."]);
+            ToolCallItem call = Command(1, "npm test", ToolCallStatus.Failed) with { Tail = "one\ntwo", Network = true, Note = "npm may not have started.", Covered = covered, Registries = registries };
+            ToolCallRow row = new(
+                call with { CommandOrigin = ProjectCommandOrigin.Detected, CommandName = "check" }, GroupPosition.Only,
+                (_, show) => show(new OpenedOutput([new OutputLine("one"), new OutputLine("two")]) { IsCut = true }));
+            row.ToggleCommand.Execute(null);
+            return row;
+        },
         ["deciding for the user"] = () => new ToolCallRow(Command(1, "npm install", ToolCallStatus.Running) with { Checker = new CheckerNote(CheckerDecision.Deciding) }, GroupPosition.Only),
         ["output with its end cut"] = () =>
         {
@@ -105,6 +124,10 @@ public sealed class DrawnTextTests : IDisposable
         RowText text = row.TextAt(width)!;
 
         labels.Select(label => label.Part).ShouldBe(text.Parts.Select(part => part.Id));
+
+        // A part is found by a search that halves, and a selection's ends are compared by it.
+        text.Parts.Select(part => part.Id).ShouldBeInOrder(SortDirection.Ascending);
+        text.Parts.Select(part => part.Id).ShouldBeUnique();
         labels.Select(TextOf).ShouldBe(text.Parts.Select(part => part.Text));
         labels.Select(label => label.Length).ShouldBe(text.Parts.Select(part => part.Text.Length));
         labels.ShouldAllBe(label => label.Label.IsPartOfSelection);
@@ -166,6 +189,8 @@ public sealed class DrawnTextTests : IDisposable
     [InlineData("call")]
     [InlineData("opened")]
     [InlineData("refused, opened")]
+    [InlineData("opened refusal")]
+    [InlineData("a check of several projects, opened")]
     [InlineData("output with its end cut")]
     [InlineData("linked")]
     public void A_view_draws_what_its_row_is_told_and_nothing_once_it_has_another(string kind)

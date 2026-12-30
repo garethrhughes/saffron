@@ -222,12 +222,20 @@ public sealed partial class ProjectSettingsItem : ObservableObject
 
     public string PlaceName => $"New threads in {Name}: {PlaceText}";
 
+    /// <summary>False for a folder that is no git repository: its new threads run in the checkout, which is said as text (DQ-502).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasOnePlace))]
+    [NotifyCanExecuteChangedFor(nameof(ChoosePlaceCommand))]
+    public partial bool HasPlaces { get; private set; } = true;
+
+    public bool HasOnePlace => !HasPlaces;
+
     public string RemoveName => $"Remove {Name} from Saffron";
 
     [RelayCommand]
     private Task ToggleAsync() => _page.ToggleAsync(this);
 
-    private bool CanChoosePlace => !IsMissing;
+    private bool CanChoosePlace => !IsMissing && HasPlaces;
 
     [RelayCommand(CanExecute = nameof(CanChoosePlace))]
     private void ChoosePlace() => _page.OpenPlaceMenu(this);
@@ -235,17 +243,13 @@ public sealed partial class ProjectSettingsItem : ObservableObject
     [RelayCommand(CanExecute = nameof(CanRemove))]
     private async Task RemoveAsync()
     {
-        int answer = await _services.Dialogs.ShowAsync(ProjectSentences.RemoveDialog(Name)).ConfigureAwait(false);
-        if (answer == 1)
+        try
         {
-            try
-            {
-                await _services.Projects.RemoveProjectAsync(Id).ConfigureAwait(false);
-            }
-            catch (Exception failure) when (failure is not OperationCanceledException)
-            {
-                _services.Ui.Post(() => Problem = ProjectSentences.CouldNotRemove);
-            }
+            await _services.Projects.RemoveProjectAsync(Id).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            _services.Ui.Post(() => Problem = ProjectSentences.CouldNotRemove);
         }
     }
 
@@ -347,6 +351,7 @@ public sealed partial class ProjectSettingsItem : ObservableObject
             }
 
             NewThreadsIn = answer.NewThreadsIn;
+            HasPlaces = answer.IsRepository;
             Parts.FirstOrDefault()?.Take(answer);
         });
         return answer;
@@ -356,17 +361,13 @@ public sealed partial class ProjectSettingsItem : ObservableObject
 /// <summary>What the open project shows: its review rule and its commands.</summary>
 public sealed partial class OpenedProject : ObservableObject
 {
-    // Each shown even when nothing sets it, in this order; any other name of the project comes after them.
-    private static readonly string[] Always = ["build", "test", "lint", "install", CheckName];
-
-    private const string CheckName = "check";
-
     private readonly ProjectsServices _services;
 
     internal OpenedProject(ProjectSettingsItem project, ProjectsServices services)
     {
         Project = project;
         _services = services;
+        Folders = [new ProjectFolderItem(project, string.Empty)];
     }
 
     public ProjectSettingsItem Project { get; }
@@ -393,7 +394,18 @@ public sealed partial class OpenedProject : ObservableObject
 
     public bool ShowsRule => RuleEditor is null;
 
-    public ObservableCollection<ProjectCommandItem> Commands { get; } = [];
+    /// <summary>The project's folders with their commands (feature 0051, AC-24): the top folder first, always there.</summary>
+    public ObservableCollection<ProjectFolderItem> Folders { get; }
+
+    /// <summary>The top folder's commands.</summary>
+    public ObservableCollection<ProjectCommandItem> Commands => Folders[0].Commands;
+
+    /// <summary>What Saffron didn't take when it looked for the project's folders, a sentence each; empty for nothing.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasFolderNotes))]
+    public partial string FolderNotes { get; private set; } = string.Empty;
+
+    public bool HasFolderNotes => FolderNotes.Length > 0;
 
     /// <summary>Why the project's commands file can't be used (D-S8); empty for nothing.</summary>
     [ObservableProperty]
@@ -486,19 +498,119 @@ public sealed partial class OpenedProject : ObservableObject
     {
         FileProblem = settings.FileProblem ?? string.Empty;
         HasAcceptance = settings.HasAcceptance;
-        string[] names = [.. Always, .. settings.Commands.Select(command => command.Name).Where(name => !Always.Contains(name, StringComparer.Ordinal))];
+        FolderNotes = string.Join(' ', ProjectSentences.FolderNotes(settings));
+        ProjectPartRow top = settings.Parts.FirstOrDefault(part => part.Folder.Length == 0) ?? new ProjectPartRow(string.Empty, string.Empty, string.Empty, IsLeftOut: false);
+        ProjectPartRow[] folders = [top, .. settings.Parts.Where(part => part.Folder.Length > 0)];
+        foreach (ProjectFolderItem gone in Folders.Where(item => folders.All(part => part.Folder != item.Folder)).ToArray())
+        {
+            Folders.Remove(gone);
+        }
+
+        for (int index = 0; index < folders.Length; index++)
+        {
+            ProjectFolderItem? item = Folders.FirstOrDefault(shown => shown.Folder == folders[index].Folder);
+            if (item is null)
+            {
+                item = new ProjectFolderItem(Project, folders[index].Folder);
+                Folders.Insert(index, item);
+            }
+            else if (Folders.IndexOf(item) != index)
+            {
+                Folders.Move(Folders.IndexOf(item), index);
+            }
+
+            item.Take(folders[index], settings, isHeaded: folders.Length > 1);
+        }
+    }
+}
+
+/// <summary>A folder of the project with project files of its own (feature 0051, AC-24; DQ-552): its heading, and its commands under it.</summary>
+public sealed partial class ProjectFolderItem : ObservableObject
+{
+    // Each shown even when nothing sets it, in this order; any other name of the project comes after them.
+    private static readonly string[] Always = ["build", "test", "lint", "install", ProjectSentences.CheckName];
+
+    private readonly ProjectSettingsItem _project;
+
+    internal ProjectFolderItem(ProjectSettingsItem project, string folder)
+    {
+        _project = project;
+        Folder = folder;
+    }
+
+    /// <summary>Which folder it is, for the engine: never drawn. Empty for the top folder.</summary>
+    internal string Folder { get; }
+
+    public bool IsTop => Folder.Length == 0;
+
+    public bool IsBelow => !IsTop;
+
+    /// <summary>With one folder there is no heading.</summary>
+    [ObservableProperty]
+    public partial bool IsHeaded { get; private set; }
+
+    /// <summary>The folder as it is drawn, with a code for each character that can't be seen.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HeadingName), nameof(SwitchName))]
+    public partial string Shown { get; private set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string Kind { get; private set; } = string.Empty;
+
+    /// <summary>The top folder of a project that has project files only below it can't be left out: nothing of it is checked.</summary>
+    [ObservableProperty]
+    public partial bool HasSwitch { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsLeftOut), nameof(SwitchName))]
+    public partial bool IsInCheck { get; private set; } = true;
+
+    public bool IsLeftOut => !IsInCheck;
+
+    public string HeadingName => IsTop ? ProjectSentences.TopFolder : Shown;
+
+    public string SwitchName => _leavesDetectedOut ? ProjectSentences.LeaveDetectedOutName(IsLeftOut) : ProjectSentences.LeaveOutName(IsTop ? "the top folder" : Shown, IsLeftOut);
+
+    /// <summary>Beside the switch while it is off.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SwitchName))]
+    public partial string LeftOutText { get; private set; } = ProjectSentences.LeftOut;
+
+    /// <summary>The top folder's, while a check of the project's own runs whatever the switch says.</summary>
+    private bool _leavesDetectedOut;
+
+    public ObservableCollection<ProjectCommandItem> Commands { get; } = [];
+
+    [RelayCommand]
+    private Task<ProjectSettings?> ToggleAsync()
+    {
+        bool leaveOut = IsInCheck;
+        return _project.AskAsync(settings => settings.SetPartLeftOutAsync(_project.Id, Folder, leaveOut, CancellationToken.None), ProjectSentences.CouldNotSave);
+    }
+
+    internal void Take(ProjectPartRow part, ProjectSettings settings, bool isHeaded)
+    {
+        IsHeaded = isHeaded;
+        Shown = part.Shown;
+        Kind = part.Kind;
+        HasSwitch = isHeaded && settings.Parts.Any(row => row.Folder == Folder);
+        _leavesDetectedOut = IsTop && ProjectSentences.OwnCheckRuns(settings);
+        LeftOutText = _leavesDetectedOut ? ProjectSentences.DetectedLeftOut : ProjectSentences.LeftOut;
+        IsInCheck = !part.IsLeftOut;
+        ProjectCommandRow[] commands = [.. settings.Commands.Where(command => command.Folder == Folder)];
+        string[] names = [.. Always, .. commands.Select(command => command.Name).Where(name => !Always.Contains(name, StringComparer.Ordinal))];
         foreach (ProjectCommandItem gone in Commands.Where(item => !names.Contains(item.Name, StringComparer.Ordinal)).ToArray())
         {
             Commands.Remove(gone);
         }
 
-        bool hasOwn = settings.Commands.Any(command => command.Origin == ProjectCommandOrigin.User && command.Name != CheckName);
+        bool hasOwn = commands.Any(command => command.Origin == ProjectCommandOrigin.User && command.Name != ProjectSentences.CheckName);
         for (int index = 0; index < names.Length; index++)
         {
             ProjectCommandItem? item = Commands.FirstOrDefault(shown => shown.Name == names[index]);
             if (item is null)
             {
-                item = new ProjectCommandItem(Project, names[index]);
+                item = new ProjectCommandItem(_project, this, names[index]);
                 Commands.Insert(index, item);
             }
             else if (Commands.IndexOf(item) != index)
@@ -506,8 +618,9 @@ public sealed partial class OpenedProject : ObservableObject
                 Commands.Move(Commands.IndexOf(item), index);
             }
 
-            ProjectCommandRow? command = settings.Commands.FirstOrDefault(row => row.Name == item.Name);
-            item.Take(command, item.Name == CheckName && hasOwn && command?.Origin == ProjectCommandOrigin.Detected);
+            ProjectCommandRow? command = commands.FirstOrDefault(row => row.Name == item.Name);
+            bool isCheck = item.Name == ProjectSentences.CheckName;
+            item.Take(command, isCheck && hasOwn && command?.Origin == ProjectCommandOrigin.Detected, isCheck && IsTop && isHeaded ? ProjectSentences.OwnCheck(settings.Parts.Count) : string.Empty);
         }
     }
 }
@@ -516,12 +629,17 @@ public sealed partial class OpenedProject : ObservableObject
 public sealed partial class ProjectCommandItem : ObservableObject
 {
     private readonly ProjectSettingsItem _project;
+    private readonly ProjectFolderItem _folder;
 
-    internal ProjectCommandItem(ProjectSettingsItem project, string name)
+    internal ProjectCommandItem(ProjectSettingsItem project, ProjectFolderItem folder, string name)
     {
         _project = project;
+        _folder = folder;
         Name = name;
     }
+
+    // Two folders can have a command of one name, so a control's name says which it is for.
+    private string Command => _folder.IsTop ? $"{Name} command" : $"{Name} command for {_folder.Shown}";
 
     public string Name { get; }
 
@@ -530,7 +648,7 @@ public sealed partial class ProjectCommandItem : ObservableObject
     public partial string Line { get; private set; } = string.Empty;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasLine), nameof(IsOwn), nameof(SourceText), nameof(EditText), nameof(EditName), nameof(ShowsClear))]
+    [NotifyPropertyChangedFor(nameof(HasLine), nameof(IsOwn), nameof(SourceText), nameof(EditText), nameof(EditName), nameof(ShowsClear), nameof(IsOwnCheck))]
     public partial ProjectCommandOrigin? Origin { get; private set; }
 
     /// <summary>A file's or an agent's command waits for the user's answer at a thread's start: said in the warning's ink.</summary>
@@ -540,6 +658,16 @@ public sealed partial class ProjectCommandItem : ObservableObject
     /// <summary>This is the joined check of Saffron's own detection, and the user has a command of another name, which isn't in it.</summary>
     [ObservableProperty]
     public partial bool ShowsCheckNote { get; private set; }
+
+    /// <summary>For the top folder's check of a project with other folders (feature 0051, AC-11): what a check of the user's own there means; otherwise empty.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasOwnCheckNote), nameof(IsOwnCheck))]
+    public partial string OwnCheckNote { get; private set; } = string.Empty;
+
+    public bool HasOwnCheckNote => OwnCheckNote.Length > 0;
+
+    /// <summary>The line is the user's or the repository's file's, so it is the only check that runs.</summary>
+    public bool IsOwnCheck => HasOwnCheckNote && Origin is (ProjectCommandOrigin.User or ProjectCommandOrigin.Repository);
 
     public bool HasLine => Origin is not null;
 
@@ -556,24 +684,28 @@ public sealed partial class ProjectCommandItem : ObservableObject
 
     public string EditName => Origin switch
     {
-        null => $"Set your own {Name} command",
-        ProjectCommandOrigin.User => $"Change your own {Name} command",
-        _ => $"Use my own {Name} command",
+        null => $"Set your own {Command}",
+        ProjectCommandOrigin.User => $"Change your own {Command}",
+        _ => $"Use my own {Command}",
     };
 
-    public string ClearName => $"Clear your own {Name} command";
+    public string ClearName => $"Clear your own {Command}";
 
-    public string SaveName => $"Save your own {Name} command";
+    public string SaveName => $"Save your own {Command}";
 
-    public string CancelName => $"Cancel your own {Name} command";
+    public string CancelName => $"Cancel your own {Command}";
 
-    public string FieldName => $"Your own {Name} command";
+    public string FieldName => $"Your own {Command}";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsLine), nameof(ShowsClear))]
     public partial bool IsEditing { get; private set; }
 
     public bool ShowsLine => !IsEditing;
+
+    /// <summary>The field was opened empty over a line that isn't the user's (DQ-500).</summary>
+    [ObservableProperty]
+    public partial bool SaysWhyEmpty { get; private set; }
 
     public bool ShowsClear => IsOwn && !IsEditing;
 
@@ -587,12 +719,13 @@ public sealed partial class ProjectCommandItem : ObservableObject
 
     public bool HasProblem => Problem.Length > 0;
 
-    internal void Take(ProjectCommandRow? command, bool checkNote)
+    internal void Take(ProjectCommandRow? command, bool checkNote, string ownCheckNote)
     {
         Line = command?.Line ?? string.Empty;
         Origin = command?.Origin;
         WaitsForAcceptance = command is { IsAccepted: false };
         ShowsCheckNote = checkNote;
+        OwnCheckNote = ownCheckNote;
     }
 
     /// <summary>
@@ -602,7 +735,8 @@ public sealed partial class ProjectCommandItem : ObservableObject
     [RelayCommand]
     private void Edit()
     {
-        Text = Origin is ProjectCommandOrigin.User or ProjectCommandOrigin.Detected ? Line : string.Empty;
+        SaysWhyEmpty = Origin is ProjectCommandOrigin.Repository or ProjectCommandOrigin.Agent;
+        Text = SaysWhyEmpty ? string.Empty : Line;
         Problem = string.Empty;
         IsEditing = true;
     }
@@ -620,9 +754,9 @@ public sealed partial class ProjectCommandItem : ObservableObject
     {
         string line = Text;
         return _project.AskAsync(
-            settings => settings.SetCommandAsync(_project.Id, Name, line, CancellationToken.None), ProjectSentences.CouldNotSave, problem => Problem = problem, Cancel);
+            settings => settings.SetCommandAsync(_project.Id, _folder.Folder, Name, line, CancellationToken.None), ProjectSentences.CouldNotSave, problem => Problem = problem, Cancel);
     }
 
     [RelayCommand]
-    private Task<ProjectSettings?> ClearAsync() => _project.AskAsync(settings => settings.ClearCommandAsync(_project.Id, Name, CancellationToken.None), ProjectSentences.CouldNotSave);
+    private Task<ProjectSettings?> ClearAsync() => _project.AskAsync(settings => settings.ClearCommandAsync(_project.Id, _folder.Folder, Name, CancellationToken.None), ProjectSentences.CouldNotSave);
 }

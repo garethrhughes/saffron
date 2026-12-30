@@ -104,6 +104,24 @@ public sealed class ThreadFileViewOnRealFilesTests : IDisposable
         RandomAccess.Read(handle, read, 0).ShouldBe(7);
     }
 
+    /// <summary>Feature 0051, infosec L-6: where openat2 is missing a link on the way is still refused, by a look at each step.</summary>
+    [Fact]
+    public void Without_openat2_a_link_on_the_way_is_refused_by_a_look()
+    {
+        const int NoSuchSystemCall = 38;
+        Directory.CreateDirectory(Path.Combine(_root, "real"));
+        File.WriteAllText(Path.Combine(_root, "real", "marker"), "x");
+        Directory.CreateSymbolicLink(Path.Combine(_root, "way"), "real");
+        StatxFileIdentityReader reader = new(Open, Failing(NoSuchSystemCall));
+
+        using (reader.OpenWithoutLinks(_root, "real/marker").Handle.ShouldNotBeNull())
+        {
+        }
+
+        reader.OpenWithoutLinks(_root, "way/marker").Handle.ShouldBeNull();
+        reader.OpenWithoutLinks(_root, "real/../plan.md").Handle.ShouldBeNull();
+    }
+
     /// <summary>Feature 0040: a file with a second name says so, opened by either, and with that one gone it has one again.</summary>
     [Fact]
     public void An_open_file_says_how_many_names_it_has()

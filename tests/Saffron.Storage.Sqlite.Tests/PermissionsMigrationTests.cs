@@ -46,12 +46,12 @@ public sealed class PermissionsMigrationTests : IAsyncDisposable
     public async Task A_prefix_rule_holds_words_and_no_text_and_an_exact_rule_the_reverse()
     {
         await OpenWithThreadAsync();
-        Execute("INSERT INTO permission_rule VALUES ('r1', 't1', 'Bash', 'prefix', '[\"npm\",\"install\"]', NULL, 1, 5)");
-        Execute("INSERT INTO permission_rule VALUES ('r2', 't1', 'Bash', 'exact', NULL, 'ls; touch x', 1, 6)");
+        Execute("INSERT INTO permission_rule (id, thread_id, tool, match_kind, words_json, exact_text, created_at, decision_seq) VALUES ('r1', 't1', 'Bash', 'prefix', '[\"npm\",\"install\"]', NULL, 1, 5)");
+        Execute("INSERT INTO permission_rule (id, thread_id, tool, match_kind, words_json, exact_text, created_at, decision_seq) VALUES ('r2', 't1', 'Bash', 'exact', NULL, 'ls; touch x', 1, 6)");
 
-        Should.Throw<SqliteException>(() => Execute("INSERT INTO permission_rule VALUES ('r3', 't1', 'Bash', 'prefix', NULL, 'ls', 1, 7)"));
-        Should.Throw<SqliteException>(() => Execute("INSERT INTO permission_rule VALUES ('r4', 't1', 'Bash', 'exact', '[\"ls\"]', NULL, 1, 8)"));
-        Should.Throw<SqliteException>(() => Execute("INSERT INTO permission_rule VALUES ('r5', 't1', 'Bash', 'glob', '[\"ls\"]', NULL, 1, 9)"));
+        Should.Throw<SqliteException>(() => Execute("INSERT INTO permission_rule (id, thread_id, tool, match_kind, words_json, exact_text, created_at, decision_seq) VALUES ('r3', 't1', 'Bash', 'prefix', NULL, 'ls', 1, 7)"));
+        Should.Throw<SqliteException>(() => Execute("INSERT INTO permission_rule (id, thread_id, tool, match_kind, words_json, exact_text, created_at, decision_seq) VALUES ('r4', 't1', 'Bash', 'exact', '[\"ls\"]', NULL, 1, 8)"));
+        Should.Throw<SqliteException>(() => Execute("INSERT INTO permission_rule (id, thread_id, tool, match_kind, words_json, exact_text, created_at, decision_seq) VALUES ('r5', 't1', 'Bash', 'glob', '[\"ls\"]', NULL, 1, 9)"));
         _fixture.Count("permission_rule").ShouldBe(2);
     }
 

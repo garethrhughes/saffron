@@ -316,18 +316,18 @@ public sealed class GateCardRow : QuestionCardRow
 
     public override string Title => Card.Kind switch
     {
-        GateCardKind.CheckFailsBefore => RunSentences.CheckFailsBefore,
+        GateCardKind.CheckFailsBefore => RunSentences.CheckFailsBeforeIn(Card.CheckFailsIn),
         GateCardKind.ProjectCommands => RunSentences.AcceptCommandsTitle,
         _ => RunSentences.GateTitle(Card.Step),
     };
 
     /// <summary>
-    /// The acceptance card's sentence (DQ-237); why Saffron asks about its own check (DQ-229); none on a sign-off.
+    /// The acceptance card's sentence (DQ-237); why Saffron asks about its own check (DQ-229), or that it seems not to have started (feature 0051, AC-28); none on a sign-off.
     /// </summary>
     public override string Body => Card.Kind switch
     {
         GateCardKind.ProjectCommands => RunSentences.AcceptCommandsBody,
-        GateCardKind.CheckFailsBefore => RunSentences.CheckFailsBeforeBody,
+        GateCardKind.CheckFailsBefore => Card.CheckNote ?? RunSentences.CheckFailsBeforeBody,
         _ => string.Empty,
     };
 

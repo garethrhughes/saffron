@@ -539,6 +539,24 @@ public static class SandboxMessages
     public static string For(string reason, RefusalDetail? detail) =>
         reason == SandboxReasons.HostSocketUnsafe && detail?.Socket is HostSocketAtFault socket ? ForSocket(socket) : For(reason, detail?.HeldBy);
 
+    /// <summary>
+    /// What <see cref="For(string, RefusalDetail?)"/> says that <see cref="For(string)"/> doesn't: a socket and who holds it, or where a git folder is. Null when there is
+    /// nothing. Without the first sentence of a socket's, which the agent is told too.
+    /// </summary>
+    public static string? ForUserAlone(string reason, RefusalDetail? detail)
+    {
+        if (reason == SandboxReasons.HostSocketUnsafe && detail?.Socket is HostSocketAtFault socket)
+        {
+            string whole = ForSocket(socket);
+            string first = socket.TooMany is null && !socket.NameUnusable ? HostSocketAtFaultText : whole[..whole.IndexOf('\n', StringComparison.Ordinal)];
+            return whole[(first.Length + 1)..];
+        }
+
+        string told = For(reason);
+        string said = For(reason, detail);
+        return said.Length > told.Length ? said[(told.Length + 1)..] : null;
+    }
+
     public static string For(string reason) => reason switch
     {
         SandboxReasons.ProtectedPathUnsafe =>

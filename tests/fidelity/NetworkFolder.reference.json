@@ -1,0 +1,43 @@
+{
+ "frame": "Where a network command starts (RunAnswers, a sheet)",
+ "title": "the folder and the note on the last commit are one line under the command, before Saffron's lead. Every y is judged from the lead's top, as the transcript above sets the card's own.",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "span",
+   "label": "card-lead",
+   "x": 343,
+   "y": 414.3,
+   "w": 1058,
+   "h": 19
+  },
+  {
+   "tag": "div",
+   "label": "card-under-command",
+   "x": 343,
+   "y": 386.3,
+   "w": 1058,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "card-commit-note",
+   "x": 400,
+   "y": 386.3,
+   "w": 276,
+   "h": 18
+  },
+  {
+   "tag": "button",
+   "label": "Run without network",
+   "x": 343,
+   "y": 612.3,
+   "w": 154,
+   "h": 32
+  }
+ ]
+}

@@ -33,7 +33,11 @@ internal sealed class InlineParser
     /// <summary>Where a link leads, whether or not it may be opened.</summary>
     /// <param name="Link">The link, when it may be opened.</param>
     /// <param name="Written">The address with its escapes and entities decoded.</param>
-    private sealed record Target(TextLink? Link, string Written, string? Title, bool IsImage);
+    private sealed record Target(TextLink? Link, string Written, string? Title, bool IsImage)
+    {
+        /// <summary>It is an image, or a link with one in it.</summary>
+        public bool HasImage { get; set; } = IsImage;
+    }
 
     private sealed class Piece(PieceKind kind, string text)
     {
@@ -649,7 +653,10 @@ internal sealed class InlineParser
 
         private readonly List<TextSpan> _spans = [];
         private readonly StringBuilder _run = new();
+
+        // What a link's text says, for the site it names: with the addresses of the images in it, which stand after it.
         private readonly List<char> _shown = [];
+        private readonly StringBuilder _images = new();
         private readonly Stack<(int Start, int Visible, int Spans)> _links = new();
         private SpanStyles _styles;
         private SpanStyle _runStyle;
@@ -680,8 +687,8 @@ internal sealed class InlineParser
                         _styles += piece.Opens;
                         break;
                     case PieceKind.LinkStart:
-                        // An image in a link is part of that link and has no word of its own (G-S4).
-                        if (_links.Count == 0 && piece.Target!.IsImage)
+                        // An image in a link is part of that link (G-S4), and the word is outside what is pressed (DQ-516).
+                        if (_links.Count == 0 && piece.Target!.HasImage)
                         {
                             Show(BeforeImage, _styles.Style | SpanStyle.Quiet, null);
                         }
@@ -712,32 +719,48 @@ internal sealed class InlineParser
                 }
                 else if (pieces[index].Kind == PieceKind.LinkStart)
                 {
-                    pieces[index].Target = open.Pop();
+                    Target target = pieces[index].Target = open.Pop();
+                    if (target.HasImage && open.TryPeek(out Target? around))
+                    {
+                        around.HasImage = true;
+                    }
                 }
             }
         }
 
-        /// <summary>The address is shown too when there is no other text, when the link can't be opened and so can't say it, and for an image (AC-3, AC-6).</summary>
+        /// <summary>
+        /// The address is shown too when there is no other text, when the link can't be opened and so can't say it, and for an image (AC-3, AC-6). An image's stands after its
+        /// link and is never pressed; after a link that has the image in it, it says whose it is (DQ-515).
+        /// </summary>
         private void EndLink(Target target)
         {
             (int start, int visible, int spans) = _links.Pop();
             string address = target.Link?.Address ?? HiddenCharacters.Replace(target.Written);
             string title = target.Title is null || (target.Link is not null && _links.Count == 0) ? string.Empty : $" \"{target.Title}\"";
-            if (_visible == visible)
+            if (_links.Count > 0)
+            {
+                string named = $" ({address})";
+                steps.Add(named.Length);
+                _shown.AddRange(named);
+                _images.Append(" (image: ").Append(address).Append(title).Append(')');
+                return;
+            }
+
+            bool isBare = _visible == visible;
+            if (isBare)
             {
                 Show(address + title, _styles.Style, _link);
             }
-            else if ((target.Link is null || target.IsImage) && (title.Length > 0 || !IsShown(address, start)))
+
+            NameOtherHost(start, spans);
+            _link = null;
+            if (!isBare && (target.Link is null || target.IsImage) && (title.Length > 0 || !IsShown(address, start)))
             {
-                // In a link it is pressed with the rest and drawn as the rest; beside a text that is no link it is quieter (DQ-368).
-                Show($" ({address}{title})", _link is null ? _styles.Style | SpanStyle.Quiet : _styles.Style, _link);
+                Show($" ({address}{title})", _styles.Style | SpanStyle.Quiet | (target.IsImage ? SpanStyle.Code : SpanStyle.None), null);
             }
 
-            if (_links.Count == 0)
-            {
-                NameOtherHost(start, spans);
-                _link = null;
-            }
+            Show(_images.ToString(), _styles.Style | SpanStyle.Quiet | SpanStyle.Code, null);
+            _images.Clear();
         }
 
         /// <summary>The link was made before its text was known. Its spans, one instance for them all, get the one that says what the text names (AC-12).</summary>

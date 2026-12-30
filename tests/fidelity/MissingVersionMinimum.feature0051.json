@@ -1,0 +1,153 @@
+{
+  "frame": "A command that seems not to have started at 960 by 640 (no frame)",
+  "note": "Feature 0051: a REGRESSION GUARD written from the build after its render was looked at, not a designer frame. What lies below the window's foot is in the list too, as the page scrolls.",
+  "elements": [
+    {
+      "id": "header:top-bar"
+    },
+    {
+      "id": "button:Toggle side panel"
+    },
+    {
+      "id": "svg:Saffron mark"
+    },
+    {
+      "id": "text:Saffron"
+    },
+    {
+      "id": "button:Search threads, agents and commands"
+    },
+    {
+      "id": "span:fixture-banner"
+    },
+    {
+      "id": "span:status-pill"
+    },
+    {
+      "id": "div:Window controls"
+    },
+    {
+      "id": "button:Minimise"
+    },
+    {
+      "id": "button:Maximise"
+    },
+    {
+      "id": "button:Close"
+    },
+    {
+      "id": "nav:Destinations"
+    },
+    {
+      "id": "button:New thread"
+    },
+    {
+      "id": "button:Workspace"
+    },
+    {
+      "id": "button:Workflows"
+    },
+    {
+      "id": "button:Agents and skills"
+    },
+    {
+      "id": "button:Run history"
+    },
+    {
+      "id": "button:Settings"
+    },
+    {
+      "id": "aside:Projects and threads"
+    },
+    {
+      "id": "p:Workspace"
+    },
+    {
+      "id": "span:Working"
+    },
+    {
+      "id": "button:Open folder"
+    },
+    {
+      "id": "button:Provider footer"
+    },
+    {
+      "id": "span:Connected"
+    },
+    {
+      "id": "header:thread"
+    },
+    {
+      "id": "h1:thread-title"
+    },
+    {
+      "id": "button:Changes"
+    },
+    {
+      "id": "button:Terminal"
+    },
+    {
+      "id": "button:More"
+    },
+    {
+      "id": "list:transcript"
+    },
+    {
+      "id": "span:question-needs-you"
+    },
+    {
+      "id": "span:question-title"
+    },
+    {
+      "id": "span:question-body"
+    },
+    {
+      "id": "span:check-source"
+    },
+    {
+      "id": "div:check-line"
+    },
+    {
+      "id": "div:check-output"
+    },
+    {
+      "id": "button:Carry on"
+    },
+    {
+      "id": "button:Stop"
+    },
+    {
+      "id": "div:tool-box"
+    },
+    {
+      "id": "div:tool-box-fill"
+    },
+    {
+      "id": "button:command-row"
+    },
+    {
+      "id": "box:tool-tail-rule"
+    },
+    {
+      "id": "div:tool-note"
+    },
+    {
+      "id": "span:tool-source"
+    },
+    {
+      "id": "input:#dr-msg"
+    },
+    {
+      "id": "button:developer"
+    },
+    {
+      "id": "button:sonnet"
+    },
+    {
+      "id": "button:Ask before edits"
+    },
+    {
+      "id": "button:Send"
+    }
+  ]
+}

@@ -39,7 +39,7 @@ public readonly record struct TextPart(int Start, int Length);
 public readonly record struct TextPartBox(double X, double Y, double Width, double Height);
 
 /// <summary>
-/// Asks a label's platform handler where parts of its text are drawn at a width: of each, what is on its first line. Sent with <c>IElementHandler.Invoke</c>, as
+/// Asks a label's platform handler where parts of its text are drawn at a width: of each, what is on its first line and what is on its last. Sent with <c>IElementHandler.Invoke</c>, as
 /// neither side sees the other's types; a handler that doesn't know it leaves <see cref="Boxes"/> null.
 /// </summary>
 public sealed class TextPartBoxesRequest(double width, IReadOnlyList<TextPart> parts)
@@ -51,4 +51,7 @@ public sealed class TextPartBoxesRequest(double width, IReadOnlyList<TextPart> p
     public IReadOnlyList<TextPart> Parts { get; } = parts;
 
     public IReadOnlyList<TextPartBox>? Boxes { get; set; }
+
+    /// <summary>With <see cref="Boxes"/>, what of each is on its last line: the same box for one on a single line.</summary>
+    public IReadOnlyList<TextPartBox>? Lasts { get; set; }
 }

@@ -229,6 +229,14 @@ public interface IGitTool
     Task<CommittedFile> ReadCommittedFileAsync(SnapshotPlace place, string path, int mostBytes, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Every file name of <paramref name="repository"/>'s last commit in the folder that was opened (feature 0051, AC-2 and AC-3), each
+    /// relative to that folder: one call that reads the commit's trees and never the index, in a partial clone with no fetch. At most
+    /// <paramref name="mostBytes"/> within <paramref name="limit"/>; a list that was cut, late or failed gives no name. Names are never
+    /// logged. Never throws for git's answer.
+    /// </summary>
+    Task<CommittedPaths> ListCommittedPathsAsync(RepositoryFacts repository, int mostBytes, TimeSpan limit, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Where the place's branch would be pushed (feature 0035, AC-5; ADR 0075, point 2), read locally with no network: the branch's
     /// upstream (<c>branch.&lt;b&gt;.remote</c> and <c>branch.&lt;b&gt;.merge</c>, when that remote is configured and the merge ref is a
     /// branch); otherwise the only remote; otherwise <c>origin</c>; each of these two to a branch of the same name. Otherwise

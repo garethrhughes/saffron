@@ -184,6 +184,12 @@ public static class GitCommands
     public static IReadOnlyList<string> Untracked(string store, string workTree, string scope) => Scoped(
         [NoPager, LiteralPathspecs, In, workTree, GitDir + store, WorkTree + workTree, "ls-files", "-z", "--others", "--exclude-standard"], scope);
 
+    /// <summary>
+    /// Command 6a (feature 0051): every entry of the private index with its mode, and a letter that says whether git was told not to look at its file. It reads the index alone.
+    /// </summary>
+    public static IReadOnlyList<string> Entries(string store, string workTree, string scope) => Scoped(
+        [NoPager, LiteralPathspecs, In, workTree, GitDir + store, WorkTree + workTree, "ls-files", "-z", "-v", "--stage"], scope);
+
     /// <summary>Command 7: every removal (Z2d-1). Paths on standard input, NUL-separated; the work tree is never looked at.</summary>
     public static IReadOnlyList<string> ForceRemove(string store, string workTree) =>
         [NoPager, In, workTree, GitDir + store, WorkTree + workTree, "update-index", "-z", "--force-remove", "--stdin"];
@@ -284,6 +290,13 @@ public static class GitCommands
     /// </summary>
     public static IReadOnlyList<string> CommittedFile(string gitDirectory, string path) =>
         [NoPager, GitDir + gitDirectory, "cat-file", "blob", EndOfOptions, "HEAD:" + path];
+
+    /// <summary>
+    /// Every file's name in the last commit below <paramref name="folder"/> (feature 0051, AC-2): the trees alone, no index and no pattern.
+    /// The names are relative to that folder.
+    /// </summary>
+    public static IReadOnlyList<string> CommittedPaths(string gitDirectory, string folder) =>
+        [NoPager, GitDir + gitDirectory, "ls-tree", "-r", "-z", "--name-only", "--full-tree", EndOfOptions, folder.Length == 0 ? "HEAD" : "HEAD:" + folder];
 
     /// <summary>Whether <c>HEAD</c> names a commit (feature 0026, round 4): asked only when a committed file could not be read.</summary>
     public static IReadOnlyList<string> HeadCommit(string gitDirectory) =>

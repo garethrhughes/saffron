@@ -209,6 +209,16 @@ public sealed class Harness : IDisposable
         return (isNew, isOld);
     });
 
+    /// <summary>
+    /// Lets go of a thread, then of the rest. On the UI's thread, as the app does it: something still to be posted there may draw rows of the lists this clears. That is inferred
+    /// from one failure of <see cref="WholeWindowKeyboardTests"/> in a whole run; it couldn't be made to happen again.
+    /// </summary>
+    public void End(ThreadViewModel thread)
+    {
+        Ui.Post(thread.Dispose);
+        Dispose();
+    }
+
     public void Dispose()
     {
         World.Stop();

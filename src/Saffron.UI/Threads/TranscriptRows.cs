@@ -181,6 +181,13 @@ public sealed partial class ModelLineRow(long seq, string family, string model) 
     public string ModelAlias { get; } = model;
 
     public string AccessibleName => $"{Family}, {ModelAlias}";
+
+    // It tells something the user may want to paste (DQ-486).
+    internal override bool HasText => true;
+
+    internal override bool IsTextFixed => false;
+
+    internal override RowText TextAt(double width) => DividerTexts.Of(this);
 }
 
 /// <summary>

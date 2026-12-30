@@ -81,13 +81,28 @@ public sealed class LinkFactsTests
         (link.Site, link.OtherHost).ShouldBe(("evil.example:8443", "github.com"));
     }
 
+    /// <summary>
+    /// DQ-515, ADR 0084 point 4 as amended: only the words are pressed. An image's address stands after its link, whole, and says that it is the image's; the link's dialog still
+    /// compares its site with that address, and warns.
+    /// </summary>
+    [Theory]
+    [InlineData("[![logo](https://good.com/x.png)](https://evil.com)", "logo")]
+    [InlineData("[![](https://good.com/x.png)](https://evil.com)", "https://evil.com")]
+    public void An_images_address_in_a_link_is_never_pressed_and_still_warns(string message, string pressed)
+    {
+        TextSpan[] spans = [.. BlockParser.ParseMessage(message).Single().Spans];
+
+        spans.Select(span => (span.Text, span.Link?.Address)).ShouldBe([("Image: ", null), (pressed, "https://evil.com"), (" (image: https://good.com/x.png)", null)]);
+        spans[1].Link.ShouldNotBeNull().OtherHost.ShouldBe("good.com");
+    }
+
     /// <summary>G-S1: the word and an image's own address are Saffron's: neither makes the text name another site.</summary>
     [Fact]
     public void The_word_before_an_image_is_no_part_of_its_link()
     {
         TextSpan[] spans = [.. BlockParser.ParseMessage("![Image](https://evil.example/i.png)").Single().Spans];
 
-        spans.Select(span => (span.Text, span.Link is null)).ShouldBe([("Image: ", true), ("Image (https://evil.example/i.png)", false)]);
+        spans.Select(span => (span.Text, span.Link is null)).ShouldBe([("Image: ", true), ("Image", false), (" (https://evil.example/i.png)", true)]);
         spans[1].Link.ShouldNotBeNull().OtherHost.ShouldBeNull();
     }
 
@@ -95,8 +110,9 @@ public sealed class LinkFactsTests
     [Fact]
     public void An_image_in_a_link_is_part_of_the_outer_link_and_has_its_site()
     {
-        TextLink[] links = [.. BlockParser.ParseMessage("[see ![b](https://img.example/i.svg)](https://outer.example/)").Single().Spans.Select(span => span.Link.ShouldNotBeNull())];
+        TextLink[] links = [.. BlockParser.ParseMessage("[see ![b](https://img.example/i.svg)](https://outer.example/)").Single().Spans.Select(span => span.Link).OfType<TextLink>()];
 
+        links.ShouldNotBeEmpty();
         links.ShouldAllBe(link => ReferenceEquals(link, links[0]));
         links[0].Site.ShouldBe("outer.example");
     }

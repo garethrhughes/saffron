@@ -254,7 +254,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
         connection =>
         {
             using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = "SELECT id, tool, match_kind, words_json, exact_text, created_at, decision_seq FROM permission_rule WHERE thread_id = $thread ORDER BY decision_seq, id";
+            command.CommandText = "SELECT id, tool, match_kind, words_json, exact_text, created_at, decision_seq, folder FROM permission_rule WHERE thread_id = $thread ORDER BY decision_seq, id";
             command.Parameters.AddWithValue("$thread", threadId);
             using SqliteDataReader reader = command.ExecuteReader();
             List<PermissionRuleRecord> rules = [];
@@ -263,7 +263,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 CommandRule rule = reader.GetString(2) == MatchPrefix
                     ? CommandRule.Prefix(reader.GetString(0), reader.GetString(1), ReadWords(reader.GetString(3)))
                     : CommandRule.Exact(reader.GetString(0), reader.GetString(1), reader.GetString(4));
-                rules.Add(new PermissionRuleRecord(threadId, rule, DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(5)), reader.GetInt64(6)));
+                rules.Add(new PermissionRuleRecord(threadId, rule with { Folder = reader.GetString(7) }, DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(5)), reader.GetInt64(6)));
             }
 
             return rules;
@@ -538,7 +538,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
             }
 
             using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = "SELECT name, command, source, accepted FROM thread_project_command WHERE thread_id = $thread ORDER BY position, name";
+            command.CommandText = "SELECT name, command, source, accepted, folder FROM thread_project_command WHERE thread_id = $thread ORDER BY position, name";
             command.Parameters.AddWithValue("$thread", threadId);
             using SqliteDataReader reader = command.ExecuteReader();
             List<ProjectCommand> commands = [];
@@ -547,7 +547,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 // Feature 0034: a row that breaks the line rules, or of a source this build does not know, is dropped, never trusted.
                 if (SourceOf(reader.GetString(2)) is ProjectCommandSource source && ProjectCommandSets.IsUsable(reader.GetString(0), reader.GetString(1)))
                 {
-                    commands.Add(new ProjectCommand(reader.GetString(0), reader.GetString(1), source, reader.GetInt64(3) == 1));
+                    commands.Add(new ProjectCommand(reader.GetString(0), reader.GetString(1), source, reader.GetInt64(3) == 1) { Folder = reader.GetString(4) });
                 }
             }
 
@@ -559,7 +559,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
         connection =>
         {
             using SqliteCommand rows = connection.CreateCommand();
-            rows.CommandText = "SELECT name, command, source FROM project_command WHERE project_id = $project ORDER BY position, name";
+            rows.CommandText = "SELECT name, command, source, folder FROM project_command WHERE project_id = $project ORDER BY position, name";
             rows.Parameters.AddWithValue("$project", projectId);
             List<StoredProjectCommand> commands = [];
             using (SqliteDataReader reader = rows.ExecuteReader())
@@ -568,13 +568,13 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 {
                     if (SourceOf(reader.GetString(2)) is ProjectCommandSource source and not ProjectCommandSource.Repository)
                     {
-                        commands.Add(new StoredProjectCommand(reader.GetString(0), reader.GetString(1), source));
+                        commands.Add(new StoredProjectCommand(reader.GetString(0), reader.GetString(1), source) { Folder = reader.GetString(3) });
                     }
                 }
             }
 
             using SqliteCommand state = connection.CreateCommand();
-            state.CommandText = "SELECT fingerprint, detected_at, accepted_file_sha256, accepted_agent_sha256, finder_fingerprint FROM project_commands_state WHERE project_id = $project";
+            state.CommandText = "SELECT fingerprint, detected_at, accepted_file_sha256, accepted_agent_sha256, finder_fingerprint, parts_look FROM project_commands_state WHERE project_id = $project";
             state.Parameters.AddWithValue("$project", projectId);
             using SqliteDataReader read = state.ExecuteReader();
             ProjectCommandsState found = read.Read()
@@ -582,11 +582,38 @@ public sealed partial class SqliteThreadStore : IThreadStore
                     NullableString(read, 0), read.IsDBNull(1) ? null : DateTimeOffset.FromUnixTimeMilliseconds(read.GetInt64(1)), NullableString(read, 2), NullableString(read, 3))
                 {
                     FinderFingerprint = NullableString(read, 4),
+                    Look = ProjectPartsLook.Read(NullableString(read, 5)),
                 }
                 : ProjectCommandsState.None;
-            return new StoredProjectCommands(commands, found);
+            return new StoredProjectCommands(commands, found)
+            {
+                Parts = ReadParts(connection, "SELECT folder, kind, left_out, past_cap FROM project_part WHERE project_id = $owner AND found = 1 ORDER BY position, folder", projectId),
+                HasLeftOut = Scalar(connection, "SELECT folder FROM project_part WHERE project_id = $key AND left_out = 1 LIMIT 1", projectId) is not null,
+            };
         },
         cancellationToken);
+
+    public Task<ThreadProjectParts> ReadThreadProjectPartsAsync(string threadId, CancellationToken cancellationToken) => Read(
+        connection => new ThreadProjectParts(
+            ReadParts(connection, "SELECT folder, kind, left_out, past_cap FROM thread_project_part WHERE thread_id = $owner ORDER BY position, folder", threadId),
+            ProjectPartsLook.Read(Scalar(connection, "SELECT parts_look FROM thread_project_commands WHERE thread_id = $key", threadId))),
+        cancellationToken);
+
+    /// <param name="query">One of the two above: a constant.</param>
+    private static List<ProjectPart> ReadParts(SqliteConnection connection, string query, string owner)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = query; // nosemgrep: csharp-sqli (a constant; the owner is a parameter)
+        command.Parameters.AddWithValue("$owner", owner);
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<ProjectPart> parts = [];
+        while (reader.Read())
+        {
+            parts.Add(new ProjectPart(reader.GetString(0), reader.GetString(1)) { LeftOut = reader.GetInt64(2) == 1, PastCap = reader.GetInt64(3) == 1 });
+        }
+
+        return parts;
+    }
 
     private static ProjectCommandSource? SourceOf(string name) => name switch
     {
@@ -605,8 +632,33 @@ public sealed partial class SqliteThreadStore : IThreadStore
         {
             ProjectCommand taken = commands[index];
             Execute(
-                transaction, "INSERT INTO thread_project_command (thread_id, name, command, source, accepted, position) VALUES ($a, $b, $c, $d, $e, $f)",
-                threadId, taken.Name, taken.Line, NameOf(taken.Source), taken.Accepted ? 1 : 0, index);
+                transaction, "INSERT INTO thread_project_command (thread_id, folder, name, command, source, accepted, position) VALUES ($a, $b, $c, $d, $e, $f, $g)",
+                threadId, taken.Folder, taken.Name, taken.Line, NameOf(taken.Source), taken.Accepted ? 1 : 0, index);
+        }
+    }
+
+    private void InsertThreadPartRows(SqliteTransaction transaction, string threadId, IReadOnlyList<ProjectPart> parts)
+    {
+        for (int index = 0; index < parts.Count; index++)
+        {
+            Execute(
+                transaction, "INSERT INTO thread_project_part (thread_id, folder, kind, position, left_out, past_cap) VALUES ($a, $b, $c, $d, $e, $f)",
+                threadId, parts[index].Folder, parts[index].Kind, index, parts[index].LeftOut ? 1 : 0, parts[index].PastCap ? 1 : 0);
+        }
+    }
+
+    /// <summary>Feature 0051, AC-9 and AC-24: the parts are now those found. One the user left out keeps its row when it isn't found, so that it stays left out if it comes back.</summary>
+    private void ReplaceParts(SqliteTransaction transaction, ReplaceDetectedProjectCommands detected)
+    {
+        Execute(transaction, "DELETE FROM project_part WHERE project_id = $a AND left_out = 0", detected.ProjectId);
+        Execute(transaction, "UPDATE project_part SET found = 0 WHERE project_id = $a", detected.ProjectId);
+        for (int index = 0; index < detected.Parts.Count; index++)
+        {
+            ProjectPart part = detected.Parts[index];
+            Execute(
+                transaction,
+                "INSERT INTO project_part (project_id, folder, kind, position, past_cap) SELECT $a, $b, $c, $d, $e WHERE " + ProjectIsThere + " ON CONFLICT (project_id, folder) DO UPDATE SET kind = excluded.kind, position = excluded.position, past_cap = excluded.past_cap, found = 1", // nosemgrep: csharp-sqli (a constant; every value is a parameter)
+                detected.ProjectId, part.Folder, part.Kind, index, part.PastCap ? 1 : 0);
         }
     }
 
@@ -1105,7 +1157,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
         connection =>
         {
             using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = "SELECT n, kind, commit_id, tree_id, head_commit, step_execution_id, event_seq, gap, skipped_large, skipped_nested, skipped_other, created_at FROM git_snapshot WHERE thread_id = $thread ORDER BY n";
+            command.CommandText = "SELECT n, kind, commit_id, tree_id, head_commit, step_execution_id, event_seq, gap, skipped_large, skipped_nested, skipped_other, created_at, holds_unseen FROM git_snapshot WHERE thread_id = $thread ORDER BY n";
             command.Parameters.AddWithValue("$thread", threadId);
             using SqliteDataReader reader = command.ExecuteReader();
             List<SnapshotRecord> snapshots = [];
@@ -1114,7 +1166,10 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 snapshots.Add(new SnapshotRecord(
                     threadId, reader.GetInt32(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), NullableString(reader, 4), NullableString(reader, 5),
                     reader.GetInt64(6), reader.GetInt64(7) != 0, new SnapshotSkips(reader.GetInt32(8), reader.GetInt32(9), reader.GetInt32(10)),
-                    DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(11))));
+                    DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(11)))
+                {
+                    HoldsUnseen = reader.GetInt64(12) != 0,
+                });
             }
 
             return snapshots;
@@ -1272,10 +1327,10 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 CommandRule rule = added.Rule;
                 Execute(
                     transaction,
-                    "INSERT INTO permission_rule (id, thread_id, tool, match_kind, words_json, exact_text, created_at, decision_seq) VALUES ($a, $b, $c, $d, $e, $f, $g, $h)",
+                    "INSERT INTO permission_rule (id, thread_id, tool, match_kind, words_json, exact_text, created_at, decision_seq, folder) VALUES ($a, $b, $c, $d, $e, $f, $g, $h, $i)",
                     rule.Id, added.ThreadId, rule.Tool, rule.Kind == CommandMatchKind.Prefix ? MatchPrefix : MatchExact,
                     rule.Kind == CommandMatchKind.Prefix ? JsonList(rule.Words ?? []) : null, rule.Kind == CommandMatchKind.Exact ? rule.ExactText : null,
-                    added.CreatedAt.ToUnixTimeMilliseconds(), added.DecisionSeq);
+                    added.CreatedAt.ToUnixTimeMilliseconds(), added.DecisionSeq, rule.Folder);
                 break;
             case GiveThreadAllowance given:
                 Execute(
@@ -1341,14 +1396,25 @@ public sealed partial class SqliteThreadStore : IThreadStore
                     // Kept beside an agent's or the user's command of the name; which wins is decided when a thread starts.
                     Execute(
                         transaction,
-                        "INSERT INTO project_command (project_id, name, command, source, position) SELECT $a, $b, $c, 'detected', $d WHERE " + ProjectIsThere + " ON CONFLICT (project_id, name, source) DO NOTHING", // nosemgrep: csharp-sqli (a constant; every value is bound)
-                        detected.ProjectId, detected.Commands[index].Name, detected.Commands[index].Line, index);
+                        "INSERT INTO project_command (project_id, folder, name, command, source, position) SELECT $a, $e, $b, $c, 'detected', $d WHERE " + ProjectIsThere + " ON CONFLICT (project_id, folder, name, source) DO NOTHING", // nosemgrep: csharp-sqli (a constant; every value is bound)
+                        detected.ProjectId, detected.Commands[index].Name, detected.Commands[index].Line, index, detected.Commands[index].Folder);
                 }
 
                 Execute(
                     transaction,
-                    "INSERT INTO project_commands_state (project_id, fingerprint, detected_at) SELECT $a, $b, $c WHERE " + ProjectIsThere + " ON CONFLICT (project_id) DO UPDATE SET fingerprint = excluded.fingerprint, detected_at = excluded.detected_at", // nosemgrep: csharp-sqli (a constant; every value is bound)
-                    detected.ProjectId, detected.Fingerprint, detected.At.ToUnixTimeMilliseconds());
+                    "INSERT INTO project_commands_state (project_id, fingerprint, detected_at, parts_look) SELECT $a, $b, $c, $d WHERE " + ProjectIsThere + " ON CONFLICT (project_id) DO UPDATE SET fingerprint = excluded.fingerprint, detected_at = excluded.detected_at, parts_look = excluded.parts_look", // nosemgrep: csharp-sqli (a constant; every value is bound)
+                    detected.ProjectId, detected.Fingerprint, detected.At.ToUnixTimeMilliseconds(), detected.Look?.Write());
+                ReplaceParts(transaction, detected);
+                break;
+            case SetProjectPartsLook looked:
+                Execute(
+                    transaction,
+                    "INSERT INTO project_commands_state (project_id, parts_look) SELECT $a, $b WHERE " + ProjectIsThere + " ON CONFLICT (project_id) DO UPDATE SET parts_look = excluded.parts_look", // nosemgrep: csharp-sqli (a constant; every value is a parameter)
+                    looked.ProjectId, looked.Look.Write());
+                break;
+            case SetProjectPartLeftOut part:
+                // One that wasn't found again keeps its row only for the choice, which can be taken back; the next look takes the row away.
+                Execute(transaction, "UPDATE project_part SET left_out = $c WHERE project_id = $a AND folder = $b AND (found = 1 OR $c = 0)", part.ProjectId, part.Folder, part.LeftOut ? 1 : 0);
                 break;
             case SetAgentProjectCommands agentSet:
                 Execute(transaction, "DELETE FROM project_command WHERE project_id = $a AND source = 'agent'", agentSet.ProjectId);
@@ -1356,7 +1422,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 {
                     Execute(
                         transaction,
-                        "INSERT INTO project_command (project_id, name, command, source, position) SELECT $a, $b, $c, 'agent', $d WHERE " + ProjectIsThere + " ON CONFLICT (project_id, name, source) DO NOTHING", // nosemgrep: csharp-sqli (a constant; every value is bound)
+                        "INSERT INTO project_command (project_id, folder, name, command, source, position) SELECT $a, '', $b, $c, 'agent', $d WHERE " + ProjectIsThere + " ON CONFLICT (project_id, folder, name, source) DO NOTHING", // nosemgrep: csharp-sqli (a constant; every value is bound)
                         agentSet.ProjectId, agentSet.Commands[index].Name, agentSet.Commands[index].Line, index);
                 }
 
@@ -1364,11 +1430,11 @@ public sealed partial class SqliteThreadStore : IThreadStore
             case SetUserProjectCommand user:
                 Execute(
                     transaction,
-                    "INSERT INTO project_command (project_id, name, command, source, position) SELECT $a, $b, $c, 'user', (SELECT COALESCE(MAX(position), -1) + 1 FROM project_command WHERE project_id = $a) WHERE " + ProjectIsThere + " ON CONFLICT (project_id, name, source) DO UPDATE SET command = excluded.command", // nosemgrep: csharp-sqli (a constant; every value is bound)
-                    user.ProjectId, user.Name, user.Line);
+                    "INSERT INTO project_command (project_id, folder, name, command, source, position) SELECT $a, $d, $b, $c, 'user', (SELECT COALESCE(MAX(position), -1) + 1 FROM project_command WHERE project_id = $a) WHERE " + ProjectIsThere + " ON CONFLICT (project_id, folder, name, source) DO UPDATE SET command = excluded.command", // nosemgrep: csharp-sqli (a constant; every value is bound)
+                    user.ProjectId, user.Name, user.Line, user.Folder);
                 break;
             case ClearUserProjectCommand cleared:
-                Execute(transaction, "DELETE FROM project_command WHERE project_id = $a AND name = $b AND source = 'user'", cleared.ProjectId, cleared.Name);
+                Execute(transaction, "DELETE FROM project_command WHERE project_id = $a AND name = $b AND folder = $c AND source = 'user'", cleared.ProjectId, cleared.Name, cleared.Folder);
                 break;
             case AcceptProjectCommandsFile acceptedFile:
                 Execute(
@@ -1392,8 +1458,9 @@ public sealed partial class SqliteThreadStore : IThreadStore
                     ran.ProjectId, ran.Fingerprint);
                 break;
             case InsertThreadProjectCommands threadCommands:
-                Execute(transaction, "INSERT INTO thread_project_commands (thread_id) VALUES ($a)", threadCommands.ThreadId);
+                Execute(transaction, "INSERT INTO thread_project_commands (thread_id, parts_look) VALUES ($a, $b)", threadCommands.ThreadId, threadCommands.Parts.Look?.Write());
                 InsertThreadCommandRows(transaction, threadCommands.ThreadId, threadCommands.Commands);
+                InsertThreadPartRows(transaction, threadCommands.ThreadId, threadCommands.Parts.Parts);
                 break;
             case ReplaceThreadProjectCommands replacedCommands:
                 Execute(transaction, "INSERT INTO thread_project_commands (thread_id) VALUES ($a) ON CONFLICT (thread_id) DO NOTHING", replacedCommands.ThreadId);
@@ -1418,9 +1485,10 @@ public sealed partial class SqliteThreadStore : IThreadStore
             case InsertSnapshot { Snapshot: var snapshot }:
                 Execute(
                     transaction,
-                    "INSERT INTO git_snapshot (thread_id, n, kind, commit_id, tree_id, head_commit, step_execution_id, event_seq, gap, skipped_large, skipped_nested, skipped_other, created_at) VALUES ($a, $b, $c, $d, $e, $f, $g, $h, $i, $j, $k, $l, $m)",
+                    "INSERT INTO git_snapshot (thread_id, n, kind, commit_id, tree_id, head_commit, step_execution_id, event_seq, gap, skipped_large, skipped_nested, skipped_other, created_at, holds_unseen) VALUES ($a, $b, $c, $d, $e, $f, $g, $h, $i, $j, $k, $l, $m, $n)",
                     snapshot.ThreadId, snapshot.N, snapshot.Kind, snapshot.CommitId, snapshot.TreeId, snapshot.HeadCommit, snapshot.StepExecutionId, snapshot.EventSeq,
-                    snapshot.Gap ? 1 : 0, snapshot.Skips.TooLarge, snapshot.Skips.Nested, snapshot.Skips.Other, snapshot.CreatedAt.ToUnixTimeMilliseconds());
+                    snapshot.Gap ? 1 : 0, snapshot.Skips.TooLarge, snapshot.Skips.Nested, snapshot.Skips.Other, snapshot.CreatedAt.ToUnixTimeMilliseconds(),
+                    snapshot.HoldsUnseen ? 1 : 0);
                 break;
             case SetImportOrigin { Origin: var origin }:
                 Execute(

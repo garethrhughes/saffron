@@ -142,6 +142,10 @@ public sealed class ReplyLinkDialogTests : IDisposable
         Texts().ShouldContain(link.Address);
         Texts().ShouldContain("2,048 characters");
         ScrollView area = _host.AddressArea.ShouldNotBeNull();
+        Border edge = area.Parent.ShouldBeOfType<Border>();
+        edge.StrokeThickness.ShouldBe(1);
+        edge.Resources = new ResourceDictionary { ["Color.BorderColor"] = Colors.Olive, ["Color.BorderLight"] = Colors.Red };
+        ((edge.Stroke as SolidColorBrush)?.Color).ShouldBe(Colors.Olive, "it is told from the dialog in every theme (DQ-519)");
         area.HeightRequest.ShouldBeGreaterThanOrEqualTo(Metrics.LinkDialog.AddressLeast);
         _host.Buttons[^1].Handler.ShouldNotBeNull();
         View box = ((IVisualTreeElement)_host).GetVisualTreeDescendants().OfType<Border>().First();

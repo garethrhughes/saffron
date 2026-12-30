@@ -1,6 +1,7 @@
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Shapes;
+using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Selecting;
@@ -19,6 +20,99 @@ public sealed partial class TranscriptRowTemplate
     public const string CheckSourceId = "span:check-source";
     public const string CheckLineId = "div:check-line";
     public const string CheckOutputId = "div:check-output";
+
+    /// <summary>For a check of several projects (feature 0051, AC-13): each folder, its kind, where its line came from and the line; then how many more run, and the link that shows them. A folder's heading and its box have its name after a space.</summary>
+    public const string CheckFolderId = "span:check-folder";
+    public const string CheckKindId = "span:check-kind";
+    public const string CheckLineSourceId = "span:check-line-source";
+    public const string CheckCommandId = "div:check-command";
+    public const string AllowedLinesId = "span:check-allowed-before";
+    public const string AllowedLinesToggleId = "button:check-allowed-before";
+
+    /// <summary>
+    /// Each project's folder and kind, headed as in Settings (RunAnswers, DQ-552), with the line that runs there in a box under it; no frame draws several on one card yet. The
+    /// folder and the line are text from outside, whole, their hidden characters as codes.
+    /// </summary>
+    private sealed class CheckLinesPart : VerticalStackLayout
+    {
+        private readonly VerticalStackLayout _asked = new() { Spacing = Metrics.ApprovalCard.Gap };
+        private readonly VerticalStackLayout _allowed = new() { Spacing = Metrics.ApprovalCard.Gap };
+        private readonly HorizontalStackLayout _before = new() { Spacing = Metrics.ApprovalCard.TitleGap };
+        private readonly LinkFace _toggleFace = new() { VerticalOptions = LayoutOptions.Center };
+        private readonly ContentButton _toggle;
+        private readonly Action<IReadOnlyList<SelectableLabel>, IReadOnlyList<SelectableLabel>> _drawn;
+
+        /// <param name="drawn">Takes a label that shows a part of the card's text, and hands it back.</param>
+        /// <param name="lines">Takes the labels of the lines asked about and of those allowed before, in the order of their parts.</param>
+        public CheckLinesPart(Func<int, SelectableLabel, SelectableLabel> drawn, Action<IReadOnlyList<SelectableLabel>, IReadOnlyList<SelectableLabel>> lines)
+        {
+            _drawn = lines;
+            Spacing = Metrics.ApprovalCard.Gap;
+            SelectableLabel before = drawn(CardTexts.AllowedBefore, Said(TextStyles.CaptionWrap, "Color.TextSecondary"));
+            before.VerticalOptions = LayoutOptions.Center;
+            DesignId.SetId(before, AllowedLinesId);
+            _toggle = new ContentButton { Variant = ButtonVariant.Link, VerticalOptions = LayoutOptions.Center, Content = _toggleFace };
+            DesignId.SetId(_toggle, AllowedLinesToggleId);
+            _before.Children.Add(before);
+            _before.Children.Add(_toggle);
+            Children.Add(_asked);
+            Children.Add(_before);
+            Children.Add(_allowed);
+        }
+
+        public void Show(ApprovalCardRow row)
+        {
+            bool hasBefore = row.HasLines && row.Card.LinesAllowedBefore.Count > 0;
+            foreach (View part in _before.Children.OfType<View>())
+            {
+                part.IsVisible = hasBefore;
+            }
+
+            _before.IsVisible = hasBefore;
+            _toggle.Command = row.ToggleAllowedBeforeCommand;
+            _toggleFace.Text = row.ShowsAllowedBefore ? RunSentences.HideThem : RunSentences.ShowThem;
+            SemanticProperties.SetDescription(_toggle, row.ShowsAllowedBefore ? RunSentences.HideAllowedBefore : RunSentences.ShowAllowedBefore);
+            _allowed.IsVisible = hasBefore && row.ShowsAllowedBefore;
+            _drawn(Fill(_asked, row, row.Card.Lines), Fill(_allowed, row, _allowed.IsVisible ? row.Card.LinesAllowedBefore : []));
+        }
+
+        private static List<SelectableLabel> Fill(VerticalStackLayout place, ApprovalCardRow row, IReadOnlyList<CheckLine> lines)
+        {
+            place.Children.Clear();
+            List<SelectableLabel> labels = [];
+            foreach (CheckLine line in lines)
+            {
+                SelectableLabel folder = Said(line.Folder.Length == 0 ? TextStyles.BodyMedium : TextStyles.OutsideText, "Color.TitleInk");
+                folder.LineBreakMode = LineBreakMode.CharacterWrap;
+                SelectableLabel kind = Said(TextStyles.Caption, "Color.TextSecondary");
+                SelectableLabel source = Said(TextStyles.Caption, "Color.TextSecondary");
+                source.IsVisible = row.SourceOf(line).Length > 0;
+                foreach ((SelectableLabel label, string id) in ((SelectableLabel, string)[])[(folder, $"{CheckFolderId} {ApprovalCardRow.FolderOf(line)}"), (kind, CheckKindId), (source, CheckLineSourceId)])
+                {
+                    label.StyleClass = [ControlClasses.NoHyphens, ControlClasses.NoStop];
+                    label.VerticalOptions = LayoutOptions.End;
+                    DesignId.SetId(label, id);
+                }
+
+                Grid heading = new()
+                {
+                    ColumnSpacing = Metrics.ApprovalCard.TitleGap,
+                    ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
+                };
+                heading.Add(folder, 0);
+                heading.Add(new HorizontalStackLayout { Spacing = Metrics.ApprovalCard.TitleGap, Children = { kind, source } }, 1);
+                SelectableLabel command = new() { LineBreakMode = LineBreakMode.CharacterWrap, StyleClass = [ControlClasses.NoHyphens] };
+                Border box = ApprovalCardView.OutsideText(command);
+                command.SetDynamicResource(StyleProperty, TextStyles.OutsideText);
+                SemanticProperties.SetDescription(box, $"{ApprovalCardRow.FolderOf(line)}, {line.Kind}: {RunSentences.CommandName(line.Line)}");
+                DesignId.SetId(box, $"{CheckCommandId} {ApprovalCardRow.FolderOf(line)}");
+                place.Children.Add(new VerticalStackLayout { Spacing = Metrics.ApprovalCard.AnswerGap, Children = { heading, box } });
+                labels.AddRange([folder, kind, source, command]);
+            }
+
+            return labels;
+        }
+    }
 
     /// <summary>What the network reaches, one thing a line, and that the hidden folders stay hidden (DQ-232): 13 px, the points 18 in, 3 apart.</summary>
     private sealed class NetworkReachPart : VerticalStackLayout

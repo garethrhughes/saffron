@@ -73,11 +73,13 @@ internal sealed partial class ThreadEngine
             return AnswerResult.NotPending;
         }
 
+        // Feature 0051, AC-13: an allow counts only for the folders and lines the request's event holds, as the card shows them.
+        bool changed = answer != ApprovalAnswer.Deny && pending.Lines is { } asked && !await LinesStandAsync(entry, pending, asked, cancellationToken).ConfigureAwait(false);
         PermissionDecision decision;
         string? notification;
         ThreadRow? row = null;
         ValueTask written;
-        CommandRule? added = null;
+        List<CommandRule> added = [];
         ThreadAllowance? given;
         PendingConnection? allowedTool;
         KeptConnectionDefinition? accepted;
@@ -90,28 +92,38 @@ internal sealed partial class ThreadEngine
                 return AnswerResult.NotPending;
             }
 
-            bool allowed = answer != ApprovalAnswer.Deny;
+            bool allowed = answer != ApprovalAnswer.Deny && !changed;
             string? kept = allowed || string.IsNullOrWhiteSpace(note) ? null : note;
-            if (answer == ApprovalAnswer.AlwaysAllow && pending.Offer.Kind == ApprovalOfferKind.Exact && pending.Command is string exact)
+            if (!allowed)
+            {
+                // Nothing is kept with a no.
+            }
+            else if (answer == ApprovalAnswer.AlwaysAllow && pending.Offer.Kind == ApprovalOfferKind.Exact && pending.Command is string exact)
             {
                 // Section 4.3 (second review round): Always allow stores the exact command, never a prefix.
-                added = CommandRule.Exact(Guid.CreateVersion7(time.GetUtcNow()).ToString("N"), pending.Card.Tool, exact);
+                added.Add(CommandRule.Exact(Guid.CreateVersion7(time.GetUtcNow()).ToString("N"), pending.Card.Tool, exact));
             }
             else if (answer == ApprovalAnswer.AlwaysAllow && pending.Offer.Kind == ApprovalOfferKind.ForThread
                 && pending.Card.Source?.ProjectCommand is string name && pending.Command is string text)
             {
-                // Feature 0023, AC-11: the project's command by name and exact text, for this thread only.
-                added = CommandRule.Exact(Guid.CreateVersion7(time.GetUtcNow()).ToString("N"), CommandRules.ProjectCommandTool(name), text);
+                // Feature 0023, AC-11: the project's command by name and exact text, for this thread only; feature 0051, AC-13: and by its folder.
+                added.Add(CommandRule.Exact(Guid.CreateVersion7(time.GetUtcNow()).ToString("N"), CommandRules.ProjectCommandTool(name), text) with { Folder = pending.ProjectFolder });
+            }
+            else if (answer == ApprovalAnswer.AlwaysAllow && pending.Offer.Kind == ApprovalOfferKind.ForThread && pending.Lines is { } pairs && pending.Card.Source?.ProjectCommand is string check)
+            {
+                // Feature 0051, AC-13: one rule for each folder and line they were asked about, all in the one write below.
+                added.AddRange(pairs.Where(line => !line.Allowed)
+                    .Select(line => CommandRule.Exact(Guid.CreateVersion7(time.GetUtcNow()).ToString("N"), CommandRules.ProjectCommandTool(check), line.Line) with { Folder = line.Folder }));
             }
 
             // Feature 0031, AC-4: "Allow for this thread" on a card that offers an allowance gives it to the thread; on any other
             // card it is Allow once.
-            given = answer == ApprovalAnswer.AllowForThread && added is null ? pending.Offer.Allowance : null;
+            given = answer == ApprovalAnswer.AllowForThread && added.Count == 0 ? pending.Offer.Allowance : null;
 
             // Feature 0039, AC-8 and AC-10: only what the card offered; any other allow on it is for this call alone.
             allowedTool = answer == ApprovalAnswer.AllowForThread && pending.Connection is { OffersThread: true } offered ? offered : null;
             accepted = answer == ApprovalAnswer.AlwaysAllow ? pending.Connection?.Accepts : null;
-            scope = !allowed ? string.Empty : added is not null || accepted is not null ? ScopeAlways : given is not null || allowedTool is not null ? ScopeThread : ScopeOnce;
+            scope = !allowed ? string.Empty : added.Count > 0 || accepted is not null ? ScopeAlways : given is not null || allowedTool is not null ? ScopeThread : ScopeOnce;
 
             // Feature 0024, AC-3: only "Allow with network" on a card that offers it gives that one run the network; any other
             // allow on it runs without (nothing is kept: no rule is made for a network card above). The decision says which.
@@ -121,15 +133,12 @@ internal sealed partial class ThreadEngine
             StoredEvent decided = NewEvent(
                 entry, EventKinds.Decision,
                 Decision(
-                    pending.CallId, pending.RequestSeq, allowed ? Allow : Deny, PermissionBy.User, added?.Id ?? (given is ThreadAllowance named ? PermissionRules.Allowance(named) : allowedTool is not null ? PermissionRules.ConnectionAllowance : accepted is not null ? PermissionRules.ConnectionAllowed : null),
-                    allowed ? scope : null, kept, asksNetwork ? network : null, isCommand: pending is { Command: not null, Connection: null }, pending.CommandKey),
+                    pending.CallId, pending.RequestSeq, allowed ? Allow : Deny, changed ? PermissionBy.Fixed : PermissionBy.User, changed ? PermissionRules.LinesChanged : added.Count > 0 ? string.Join(' ', added.Select(rule => rule.Id)) : (given is ThreadAllowance named ? PermissionRules.Allowance(named) : allowedTool is not null ? PermissionRules.ConnectionAllowance : accepted is not null ? PermissionRules.ConnectionAllowed : null),
+                    allowed ? scope : null, kept, asksNetwork ? network : null, isCommand: !changed && (pending is { Command: not null, Connection: null } || pending.Lines is not null), pending.CommandKey, pending.LineKeys),
                 stepExecutionId: null, refSeq: pending.CallSeq);
             ops.Add(new AppendEvent(decided));
-            if (added is not null)
-            {
-                // Infosec N3: the rule joins the thread's set only once its write has succeeded (below).
-                ops.Add(new AddPermissionRule(new PermissionRuleRecord(entry.Id, added, time.GetUtcNow(), decided.Seq)));
-            }
+            // Infosec N3: a rule joins the thread's set only once its write has succeeded (below).
+            ops.AddRange(added.Select(rule => new AddPermissionRule(new PermissionRuleRecord(entry.Id, rule, time.GetUtcNow(), decided.Seq))));
 
             if (given is ThreadAllowance giving)
             {
@@ -151,13 +160,13 @@ internal sealed partial class ThreadEngine
                 ops.AddRange(told.Select(seq => new ForgetConnectionCall(entry.Id, seq)));
             }
 
-            if (!allowed || (asksNetwork && !network))
+            if ((!allowed && !changed) || (asksNetwork && !network))
             {
                 // The checker's answer to another request, on its way now, was given without this no.
                 entry.UserDenials++;
             }
 
-            decision = allowed ? new PermissionAllowed { Network = network } : new PermissionDenied(PermissionMessages.UserDenied(kept));
+            decision = allowed ? new PermissionAllowed { Network = network } : new PermissionDenied(changed ? PermissionMessages.NotRecorded : PermissionMessages.UserDenied(kept));
             if (network)
             {
                 entry.Networked.Add(pending.CallId);
@@ -165,11 +174,11 @@ internal sealed partial class ThreadEngine
 
             if (!allowed)
             {
-                entry.DeniedTails[pending.CallId] = kept is null ? "Denied by you" : "Denied: " + Commands.OutputText.Plain(kept.Split('\n', 2)[0].TrimEnd('\r'));
+                entry.DeniedTails[pending.CallId] = changed ? PermissionMessages.NotRecorded : kept is null ? "Denied by you" : "Denied: " + Commands.OutputText.Plain(kept.Split('\n', 2)[0].TrimEnd('\r'));
             }
 
-            ToolCallDecision decidedBy = !allowed ? ToolCallDecision.DeniedByYou
-                : added is not null ? (pending.Offer.Kind == ApprovalOfferKind.ForThread ? ToolCallDecision.AllowedForThread : ToolCallDecision.AlwaysAllowed)
+            ToolCallDecision decidedBy = changed ? ToolCallDecision.None : !allowed ? ToolCallDecision.DeniedByYou
+                : added.Count > 0 ? (pending.Offer.Kind == ApprovalOfferKind.ForThread ? ToolCallDecision.AllowedForThread : ToolCallDecision.AlwaysAllowed)
                 : accepted is not null ? ToolCallDecision.AlwaysAllowed
                 : given is not null || allowedTool is not null ? ToolCallDecision.AllowedByThreadAllowance
                 : ToolCallDecision.AllowedOnce;
@@ -199,11 +208,11 @@ internal sealed partial class ThreadEngine
             throw;
         }
 
-        if (added is not null)
+        if (added.Count > 0)
         {
             using (entry.Enter())
             {
-                (entry.Rules ??= []).Add(added);
+                (entry.Rules ??= []).AddRange(added);
             }
         }
 
@@ -254,10 +263,10 @@ internal sealed partial class ThreadEngine
         Withdraw(entry, notification);
         long waited = (long)time.GetElapsedTime(pending.AskedAt).TotalMilliseconds;
         bool noted = !string.IsNullOrWhiteSpace(note) && answer == ApprovalAnswer.Deny;
-        PermissionAnswered(logger, decision is PermissionAllowed ? Allow : Deny, PermissionBy.User, scope, waited, noted);
-        if (added is not null)
+        PermissionAnswered(logger, decision is PermissionAllowed ? Allow : Deny, changed ? PermissionBy.Fixed : PermissionBy.User, scope, waited, noted);
+        foreach (CommandRule rule in added)
         {
-            RuleAdded(logger, added.Kind == CommandMatchKind.Prefix ? "prefix" : "exact", added.Words?.Count ?? 0);
+            RuleAdded(logger, rule.Kind == CommandMatchKind.Prefix ? "prefix" : "exact", rule.Words?.Count ?? 0);
         }
 
         pending.Answer.TrySetResult(decision);
@@ -433,9 +442,7 @@ internal sealed partial class ThreadEngine
             return null;
         }
 
-        string relative = Path.GetRelativePath(folders.Working, folders.Start);
-        bool inside = !Path.IsPathRooted(relative) && relative != ".." && !relative.StartsWith("../", StringComparison.Ordinal);
-        return CommandRules.ForDisplay(inside ? relative : folders.Start);
+        return CommandRules.FolderForDisplay(folders.Below ?? folders.Start);
     }
 
     private static string AllowanceEvent(ConnectionToolKey key) =>
@@ -465,6 +472,7 @@ internal sealed partial class ThreadEngine
         string? outcome = null;
         PendingApproval? pending = null;
         PermissionEvaluation evaluation;
+        IReadOnlyList<CheckLinePayload>? lines = null;
         OwedNotification owed = default;
         ThreadRow? row = null;
         bool moved = false;
@@ -500,16 +508,28 @@ internal sealed partial class ThreadEngine
                 }
             }
 
-            PermissionEvaluation Rules() => PermissionEngine.Evaluate(
+            PermissionEvaluation Rules()
+            {
+                if (runStep is { Parts: { Count: > 0 } parts })
+                {
+                    LinesEvaluation evaluated = EvaluateLines(entry, request, granted, parts, commandsUnavailable, folders);
+                    lines = evaluated.Lines;
+                    return evaluated.Whole;
+                }
+
+                return RulesOfOne();
+            }
+
+            PermissionEvaluation RulesOfOne() => PermissionEngine.Evaluate(
                 request, granted, entry.Rules ?? [], commandsUnavailable, AskFolders(entry), workflowRun: runStep is not null, folders, committed ? named!.Name : null,
-                allowances: [.. entry.Allowances], systemProgram: ProgramLookup.Resolves);
+                allowances: [.. entry.Allowances], systemProgram: ProgramLookup.Resolves, projectFolder: committed ? named!.Folder : Projects.ProjectPart.Top, keepsNothing: IsShownAltered(named));
 
             OpenToolCall Opened(List<WriteOp> ops)
             {
                 // Feature 0034, AC-9: a run step's row says where its project command came from; review round 2, suggestion 8: so does
                 // an agent's call of a listed line that is the project's command, as its card does.
                 ProjectCommandOrigin? origin = runStep is not null
-                    ? runStep.Source is { ProjectCommand: not null } from ? from.Origin : null
+                    ? runStep is { HasOneOrigin: true, Source: { ProjectCommand: not null } from } ? from.Origin : null
                     : committed ? Projects.ProjectCommandSets.OriginOf(named!.Source) : null;
                 string? commandName = origin is null ? null : runStep is not null ? runStep.Source?.ProjectCommand : Text.HiddenCharacters.Replace(named!.Name);
                 OpenToolCall call = entry.OpenCalls.TryGetValue(request.CallId, out OpenToolCall? open) ? open : OpenCallFromRequest(entry, stepExecutionId, request, blob, ops, origin, commandName);
@@ -556,22 +576,25 @@ internal sealed partial class ThreadEngine
                             {
                                 Allowance = evaluation.Offer.Allowance is ThreadAllowance offered ? PermissionRules.AllowanceName(offered) : null,
                                 Checker = outcome,
+                                Lines = lines,
                             },
                             EventJson.Default.RequestPayload),
                         stepExecutionId, refSeq: call.Seq);
                     string input = request.Command is string asks ? CommandRules.ForDisplay(asks) : Text.ServerText.OnOneLine(request.Target);
                     ApprovalCard card = new(
                         asked.Seq, call.Seq, request.Tool, call.Kind, input, CommandRules.ReasonForDisplay(request.Reason),
-                        CardSentence(evaluation, listedLine: runStep is null && committed, lastCommit),
+                        CardSentence(evaluation, listedLine: runStep is null && committed, IsShownAltered(named), lastCommit),
                         evaluation.Offer!.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, source, evaluation.Offer.Allowance, StartFolderOf(folders))
                     {
                         Checker = CardNoteOf(entry, outcome, checking),
 
                         // Drawn letter for letter, what looks like a code in it is the command's own.
                         InputMayHoldCodes = input != (request.Command ?? request.Target),
+                        Lines = lines is null ? [] : ShownLines(runStep!.Parts, lines, allowed: false),
+                        LinesAllowedBefore = lines is null ? [] : ShownLines(runStep!.Parts, lines, allowed: true),
                         ReachesAbstractSockets = evaluation.Rule == PermissionRules.Network && !commands.NetworkRunsScopeAbstractSockets,
                     };
-                    pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), request.Effect, folders is null ? null : KeyOf(request, folders));
+                    pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), request.Effect, folders is null || lines is not null ? null : KeyOf(request, folders)) { Lines = lines, LineKeys = lines is null ? null : KeysOf(lines, folders), ProjectFolder = committed ? named!.Folder : Projects.ProjectPart.Top };
                     (row, owed, moved) = AskUser(entry, pending, asked, ops);
                 }
                 else
@@ -591,9 +614,9 @@ internal sealed partial class ThreadEngine
                         {
                             // Its own lines, over any the sandbox's check left: that is not what refused it.
                             _ = entry.SaffronSays.Remove(request.CallId);
-                            if (Commands.RefusalLines.ForRule(evaluation.Rule) is WhyLines lines)
+                            if (Commands.RefusalLines.ForRule(evaluation.Rule) is WhyLines why)
                             {
-                                entry.SaffronSays[request.CallId] = new RowWords(evaluation.Message!, lines);
+                                entry.SaffronSays[request.CallId] = new RowWords(evaluation.Message!, why, new WhyOpened(evaluation.Message!, Commands.RefusalLines.ApartForRule(evaluation.Rule)));
                             }
                         }
 
@@ -685,9 +708,15 @@ internal sealed partial class ThreadEngine
         // from the project's file only while the last commit lists it too.
         // Review round 2, Minor 5: of the listed commands whose line an agent's call runs, the first that can be offered the
         // thread rule, or else the first.
+        if (runStep is { Parts.Count: > 0 })
+        {
+            // Feature 0051, AC-13: each of its lines is decided on its own (EvaluateLines).
+            return default;
+        }
+
         IReadOnlyList<Projects.ProjectCommand> candidates = runStep is null
             ? ListedCommandsOf(entry, request, folders)
-            : ListedByName(entry, runStep.Source.ProjectCommand) is Projects.ProjectCommand byName ? [byName] : [];
+            : ListedByName(entry, runStep.Source.ProjectCommand, runStep.Folder) is Projects.ProjectCommand byName ? [byName] : [];
         Projects.ProjectCommand? named = candidates.Count > 0 ? candidates[0] : null;
         LastCommit? lastCommit = null;
         bool committed = false;
@@ -741,8 +770,10 @@ internal sealed partial class ThreadEngine
     /// <summary>The command's row reads denied, and says that Saffron couldn't save its request. Under the thread's lock.</summary>
     private static void SayNotSaved(ThreadEntry entry, string callId, long callSeq)
     {
-        entry.SaffronSays[callId] = new RowWords(PermissionMessages.RequestNotSaved, Commands.RefusalLines.RequestNotSaved);
-        PostWaitingRow(entry, callSeq, ToolCallStatus.Denied, PermissionMessages.RequestNotSaved, why: Commands.RefusalLines.RequestNotSaved);
+        WhyLines lines = Commands.RefusalLines.RequestNotSaved;
+        RowWords words = new(PermissionMessages.RequestNotSaved, lines, new WhyOpened(PermissionMessages.RequestNotSaved, lines.Second));
+        entry.SaffronSays[callId] = words;
+        PostWaitingRow(entry, callSeq, ToolCallStatus.Denied, words.Whole, says: words);
     }
 
     /// <summary>
@@ -824,13 +855,13 @@ internal sealed partial class ThreadEngine
     /// <summary>
     /// Feature 0026, AC-4 (round 2, extending ADR 0067 point 6): the thread's listed project commands whose line an agent's
     /// run tool call runs byte for byte, in the copy's order (feature 0034: more than one name can hold a line). The line is
-    /// the thread's copy, not the agent's. None when none matches; when the call is not the run tool's (no <paramref name="folders"/>) or starts anywhere but the
-    /// working folder (round 3, infosec R2-2); and when its input is not plainly the run tool's (<see cref="IsPlainRunInput"/>).
+    /// the thread's copy, not the agent's. None when none matches; when the call is not the run tool's (no <paramref name="folders"/>) or starts anywhere but in the folder of
+    /// that command's part, resolved (round 3, infosec R2-2; feature 0051, AC-13); and when its input is not plainly the run tool's (<see cref="IsPlainRunInput"/>).
     /// </summary>
     private static IReadOnlyList<Projects.ProjectCommand> ListedCommandsOf(ThreadEntry entry, PermissionRequest request, CommandFolders? folders)
     {
         if (request.Effect != ToolEffect.Runs || request.Command is not string command || folders is null || request.Flags.HasFlag(PermissionFlags.Network)
-            || !string.Equals(folders.Start, folders.Working, StringComparison.Ordinal) || !IsPlainRunInput(request.InputJson))
+            || folders.Below is not string folder || !IsPlainRunInput(request.InputJson))
         {
             return [];
         }
@@ -838,7 +869,7 @@ internal sealed partial class ThreadEngine
         // Feature 0034, AC-6: only a listed command's line (ADR 0074 point 7), whatever its source, in the copy's order.
         lock (entry.Gate)
         {
-            return [.. entry.CommandSet.All.Where(listed => Projects.ProjectCommandSet.IsListed(listed) && string.Equals(listed.Line, command, StringComparison.Ordinal))];
+            return [.. entry.CommandSet.All.Where(listed => Projects.ProjectCommandSet.IsListed(listed) && string.Equals(listed.Folder, folder, StringComparison.Ordinal) && string.Equals(listed.Line, command, StringComparison.Ordinal))];
         }
     }
 
@@ -950,14 +981,20 @@ internal sealed partial class ThreadEngine
 
         // Defence in depth (review round 2, Minor 5): every caller passes a listed command already.
         return Projects.ProjectCommandSet.IsListed(command)
+            && CommandRules.ShowsWhole(command.Folder)
             && OffersThreadRule(command.Name, command.Source == Projects.ProjectCommandSource.Repository ? lastCommit ?? LastCommit.None : LastCommit.Lists);
     }
 
+    /// <summary>A project's line whose folder is shown with codes: no rule or allowance is offered for it (feature 0051, AC-13).</summary>
+    private static bool IsShownAltered(Projects.ProjectCommand? named) => named is not null && !CommandRules.ShowsWhole(named.Folder);
+
     /// <summary>The card's rule line: an agent's listed line's own (infosec R2-3), and the note when the last commit does not list it.</summary>
-    private static string CardSentence(PermissionEvaluation evaluation, bool listedLine, LastCommit? lastCommit)
+    /// <param name="shownAltered">It offers nothing for its folder, not for the command: that is not said to be the command's doing.</param>
+    private static string CardSentence(PermissionEvaluation evaluation, bool listedLine, bool shownAltered, LastCommit? lastCommit)
     {
         string sentence = listedLine && evaluation.Rule == PermissionRules.ProjectCommand
             ? PermissionRules.ListedLineSentence
+            : shownAltered && evaluation.Rule == PermissionRules.EveryCommand ? PermissionRules.EveryCommandSentence
             : PermissionRules.SentenceFor(evaluation.Rule, evaluation.Offer!.Kind);
         string? note = lastCommit switch
         {
@@ -975,7 +1012,20 @@ internal sealed partial class ThreadEngine
     /// What a workflow's <c>run</c> step's card names (feature 0016, section 6): the workflow, cleaned of hidden characters
     /// (infosec L-2, final review), and where the command came from (L-1).
     /// </summary>
-    private sealed record RunStepAsk(string Workflow, RunCommandSource Source, WorkflowOwner Owner);
+    private sealed record RunStepAsk(string Workflow, RunCommandSource Source, WorkflowOwner Owner)
+    {
+        /// <summary>The folder of the project whose command it is (feature 0051); empty for the top folder's.</summary>
+        public string Folder { get; init; } = Projects.ProjectPart.Top;
+
+        /// <summary>For a check of several projects, each of them; the request then has no command of its own.</summary>
+        public IReadOnlyList<PartToCheck> Parts { get; init; } = [];
+
+        /// <summary>The approving agent is never asked: for a check of several projects, however many of them are left (infosec N-1), as an agent can delete a folder.</summary>
+        public bool IsAlwaysTheUsers { get; init; }
+
+        /// <summary>Its lines have one source, which the row can name.</summary>
+        public bool HasOneOrigin => Parts.Select(part => part.Command.Source).Distinct().Count() < 2;
+    }
 
     /// <summary>No timeout (AC-5): only the user, the runtime giving up, or the turn stopping ends the wait.</summary>
     private async Task<PermissionDecision> WaitForAnswerAsync(ThreadEntry entry, ActiveTurn turn, PendingApproval pending, string stepExecutionId, CancellationToken cancellationToken)
@@ -1139,19 +1189,19 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>The row of a waiting (or just answered) call. Called under the thread's lock.</summary>
-    private static void PostWaitingRow(ThreadEntry entry, long callSeq, ToolCallStatus status, string? tail, ToolCallDecision decision = ToolCallDecision.None, bool network = false, WhyLines? why = null)
+    private static void PostWaitingRow(ThreadEntry entry, long callSeq, ToolCallStatus status, string? tail, ToolCallDecision decision = ToolCallDecision.None, bool network = false, RowWords? says = null)
     {
         if (entry.OpenCalls.Values.FirstOrDefault(call => call.Seq == callSeq) is OpenToolCall open)
         {
-            PostOpenRow(entry, open, open.Row(status, tail, decision, network) with { Why = why });
+            PostOpenRow(entry, open, open.Row(status, tail, decision, network) with { Why = says?.Lines, Opened = says?.Opened });
         }
     }
 
     /// <param name="commandKey">With <paramref name="isCommand"/>, what the command is known by again.</param>
     /// <param name="isCommand">For the user's own answer to a command's card (feature 0046, AC-15).</param>
     /// <param name="network">For the user's answer to a network card (feature 0024, AC-6): whether they granted it; null otherwise.</param>
-    private static string Decision(string callId, long? requestSeq, string outcome, string by, string? rule, string? scope, string? note, bool? network = null, bool isCommand = false, string? commandKey = null) =>
-        JsonSerializer.Serialize(new DecisionPayload(callId, requestSeq, outcome, by, rule, scope, note?.Length ?? 0, note, Network: network) { Command = isCommand ? true : null, CommandKey = isCommand ? commandKey : null }, EventJson.Default.DecisionPayload);
+    private static string Decision(string callId, long? requestSeq, string outcome, string by, string? rule, string? scope, string? note, bool? network = null, bool isCommand = false, string? commandKey = null, IReadOnlyList<string>? commandKeys = null) =>
+        JsonSerializer.Serialize(new DecisionPayload(callId, requestSeq, outcome, by, rule, scope, note?.Length ?? 0, note, Network: network) { Command = isCommand ? true : null, CommandKey = isCommand ? commandKey : null, CommandKeys = isCommand ? commandKeys : null }, EventJson.Default.DecisionPayload);
 
     /// <summary>The turn's run on the hub (section 2.4); a hub that refuses throws, and the adapter fails the turn closed.</summary>
     private BridgeRun OpenBridge(RunId run, IBridgeHandler handler, IReadOnlyList<OfferedTool>? tools = null) => hub.Open(run, handler, tools);

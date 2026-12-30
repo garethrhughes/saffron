@@ -28,8 +28,8 @@ public sealed partial class RowWordsPlacementTests
             }
         }
 
-        // The row as it is read back, and the places that write it.
+        // The row as it is read back, and the places that write it (ThreadEngine.ProjectCheck.cs, feature 0051: a check the sandbox refused, as a run step's).
         found.Order(StringComparer.Ordinal).ShouldBe(
-            ["EventProjection.cs", "ThreadCatalog.cs", "ThreadEngine.Commands.cs", "ThreadEngine.Permissions.cs", "ThreadEngine.WorkflowSteps.cs", "ThreadEngine.Workflows.cs", "ThreadEngine.cs"]);
+            ["EventProjection.cs", "ThreadCatalog.cs", "ThreadEngine.Commands.cs", "ThreadEngine.Permissions.cs", "ThreadEngine.ProjectCheck.cs", "ThreadEngine.WorkflowSteps.cs", "ThreadEngine.Workflows.cs", "ThreadEngine.cs"]);
     }
 }

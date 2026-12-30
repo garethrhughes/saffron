@@ -452,6 +452,9 @@ public sealed class FakeFileIdentityReader : IFileIdentityReader
 
     public FileIdentity? Read(string path) => Lookup(path).Identity;
 
+    /// <summary>Nothing of this adapter's opens one.</summary>
+    public FileOpening OpenWithoutLinks(string root, string relative) => FileOpening.Refused(FileOpenRefusal.NotRegular);
+
     /// <summary>The fake looks and then opens: no test of it races the open (the Linux reader's tests do).</summary>
     public FileOpening OpenRegularFile(string root, string relative)
     {

@@ -64,6 +64,9 @@ public sealed class UnavailableGitTool : IGitTool
 
     public Task<CommittedFile> ReadCommittedFileAsync(SnapshotPlace place, string path, int mostBytes, CancellationToken cancellationToken) => Task.FromResult(CommittedFile.NoCommit);
 
+    public Task<CommittedPaths> ListCommittedPathsAsync(RepositoryFacts repository, int mostBytes, TimeSpan limit, CancellationToken cancellationToken) =>
+        Task.FromResult(CommittedPaths.None(CommittedPathsState.NoCommit));
+
     public Task<PushDestinationRead> ReadPushDestinationAsync(CommitPlace place, CancellationToken cancellationToken) =>
         Task.FromResult<PushDestinationRead>(new PushDestinationUnavailable(PushUnavailableCodes.GitUnavailable));
 

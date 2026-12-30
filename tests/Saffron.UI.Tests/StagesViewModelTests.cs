@@ -391,10 +391,10 @@ public sealed class StagesViewModelTests
     public void A_skipped_pill_says_why_in_its_tooltip_and_its_name()
     {
         // Infosec of 697f054, L-1: told apart from a branch not taken.
-        StripPillViewModel noCommand = new(new StripPill("check", StageKind.Skipped, "check", StageMark.Skipped, false, "skipped:9", Note: "Skipped: no check command, so no tests ran."), true, _ => { });
+        StripPillViewModel noCommand = new(new StripPill("check", StageKind.Skipped, "check", StageMark.Skipped, false, "skipped:9", Note: "Skipped: no check to run, so no tests ran."), true, _ => { });
         StripPillViewModel branch = new(new StripPill("check", StageKind.Skipped, "check", StageMark.Skipped, false, "skipped:9", Note: "Skipped: its branch wasn't taken."), true, _ => { });
 
-        (noCommand.Tooltip, noCommand.AccessibleName).ShouldBe(("Skipped: no check command, so no tests ran.", "check. Skipped: no check command, so no tests ran."));
+        (noCommand.Tooltip, noCommand.AccessibleName).ShouldBe(("Skipped: no check to run, so no tests ran.", "check. Skipped: no check to run, so no tests ran."));
 
         // DQ-209. The sentence says "skipped" itself, so the name doesn't say it twice.
         (branch.Tooltip, branch.AccessibleName).ShouldBe(("Skipped: its branch wasn't taken.", "check. Skipped: its branch wasn't taken."));
@@ -404,8 +404,8 @@ public sealed class StagesViewModelTests
     public void A_skip_with_a_line_says_its_line_as_what_it_returned()
     {
         // ADR 0064, point 2: an optional check skipped for want of a command says that no tests ran.
-        StageSentences.ResultNote(new StageRow("skipped:9", StageKind.Skipped, "check", "check", 2, 1, StageMark.Skipped, "skipped, no command", Note: "No check command; no tests ran."))
-            .ShouldBe("No check command; no tests ran.");
+        StageSentences.ResultNote(new StageRow("skipped:9", StageKind.Skipped, "check", "check", 2, 1, StageMark.Skipped, "skipped, no command", Note: "No check ran, so no tests ran."))
+            .ShouldBe("No check ran, so no tests ran.");
     }
 
     [Fact]

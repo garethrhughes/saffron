@@ -23,6 +23,9 @@ public static partial class Fixtures
     /// <summary>Settings, Projects with a project open (docs/design/SettingsProjectCommands.dc.html; feature 0047, round D).</summary>
     public const string SettingsProjectCommands = "SettingsProjectCommands";
 
+    /// <summary>The same with a project of three folders with project files (feature 0051, AC-31; the headings of docs/design/RunAnswers.dc.html, DQ-552).</summary>
+    public const string SettingsProjectParts = "SettingsProjectParts";
+
     /// <summary>Settings, Sandbox (docs/design/SettingsSandbox.dc.html; feature 0047, round D).</summary>
     public const string SettingsSandbox = "SettingsSandbox";
     public const string Agents = "Agents";
@@ -64,6 +67,9 @@ public static partial class Fixtures
     /// <summary>Feature 0024 (review round 1, m4): a command that had the network, then one that asks for it, waiting on its card.</summary>
     public const string WaitingNetwork = "waiting-network";
 
+    /// <summary>The network card of a command that starts in a folder and that the last commit doesn't list (DQ-513).</summary>
+    public const string NetworkFolder = "waiting-network-folder";
+
     /// <summary>Feature 0039: a call of a connection's tool that was cut off, then the card that asks about another.</summary>
     public const string WaitingConnection = "waiting-connection";
 
@@ -81,6 +87,13 @@ public static partial class Fixtures
 
     /// <summary>Feature 0034, AC-9 (DQ-238): a workflow's run of a detected project command, its source under its row.</summary>
     public const string RunRowSource = "run-row-source";
+
+    /// <summary>A check that seems not to have started for want of a tool's version: its row, and the question before the change (feature 0051, AC-26 to AC-28).</summary>
+    public const string MissingVersion = "missing-version";
+
+    /// <summary>The card for a check of six projects, with a line that was allowed before, and the row of one that ran, with what it covered and what it didn't (feature 0051, AC-13 and AC-20).</summary>
+    public const string CheckLines = "check-lines";
+    public const string CheckCovered = "check-covered";
 
     /// <summary>Issues #83 and #84: the Main and WsNew frames' message boxes, whose text the head sets from code once <see cref="SetTextTwice"/> is typed.</summary>
     public const string MessageBox = "message-box";
@@ -142,7 +155,7 @@ public static partial class Fixtures
         WsNew, Main, Providers, Agents, AgentsMarkdown, Skills, AgentsLongFile, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
         Streaming, ReplyForms, ReplyTables, ReplyNested, ReplyLinks, ReplySheet, ReplySite, ReplyCopied, ReplyLinkWarning, ReplyLinkFailed, ReplyLinkFull, ReplyLong, ReplySlow, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
         Tools, ToolRows, TextSelection, TextSelectionLong, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
-        WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork, WaitingConnection, WaitingConnectionLong, WaitingConnectionNumbered, ConnectionRows, RegistryRow, RunRowSource, CardAfterScroll, MessageBox, MessageBoxNewThread,
+        WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork, WaitingConnection, WaitingConnectionLong, WaitingConnectionNumbered, ConnectionRows, RegistryRow, RunRowSource, MissingVersion, CheckLines, CheckCovered, CardAfterScroll, MessageBox, MessageBoxNewThread,
         NewThreadProject, NewThreadNotARepo, ThreadInWorktree, ProjectMissing, DeleteWorktreeThread,
         ThreadWithChanges, ThreadMoreMenu, ChangesScratchpad, ChangesNothingYet, ChangesNoChanges, ChangesNotRecorded, ChangesBinary, ChangesCut, ChangesNotes, Changes20000Lines, MoreThanFits, ManyFiles, Fades, SkillsMoreThanFit,
         ThreadReturned, SecondMiss,
@@ -161,6 +174,10 @@ public static partial class Fixtures
         WsDonePullRequestToken,
         WsDoneRule,
         WsDoneHooks,
+        WsDoneNoWayOut,
+        HeldPullRequest,
+        RefusedOpened,
+        NetworkFolder,
         WsDonePullRequestFull,
         CommitRowLong,
         WsAll,
@@ -170,6 +187,8 @@ public static partial class Fixtures
         ThreadPaused,
         SettingsGeneral,
         SettingsProjectCommands,
+        SettingsProjectParts,
+        ProjectRemoving,
         SettingsSandbox,
         AnswersList, AnswersRows, AnswersCard, AnswersSetting, AnswersWarning, AnswersNewThread,
         ConnectionsServers, ConnectionsLeft, ConnectionsEmpty, ConnectionsValue, ConnectionsFailed, ConnectionsFolder, ConnectionsFileProblem, ConnectionsRemoving, ConnectionsAdding,
@@ -231,6 +250,9 @@ public static partial class Fixtures
             ConnectionRows => WithConnectionRows(time),
             RegistryRow => WithRegistryUse(time),
             RunRowSource => WithRunRowSource(time),
+            MissingVersion => WithMissingVersion(time),
+            CheckLines => WithCheckLines(time),
+            CheckCovered => WithCheckCovered(time),
             CardAfterScroll => WithCardToCome(time),
             MessageBox => ActiveThread(time),
             Terminal => WithTerminal(time),
@@ -260,6 +282,10 @@ public static partial class Fixtures
             WsDonePullRequestToken => DoneAskingForToken(time),
             WsDoneRule => DoneWithRuleOpen(time),
             WsDoneHooks => DoneWithHooksChanged(time),
+            WsDoneNoWayOut => DoneWithHooksChanged(time, offers: false),
+            HeldPullRequest => DoneWithHeldPullRequest(time),
+            RefusedOpened => WithRefusedRows(time),
+            NetworkFolder => Waiting(time, [new WaitingCommand("npm ci", ApprovalOfferKind.Network, StartFolder: "web", Note: "This line is not in the last commit's commands.yml.")]),
             WsDonePullRequestFull => DoneWithEverythingAndPullRequest(time),
             CommitRowLong => DoneWithLongCommitRow(time),
             ChangesScratchpad => ScratchpadChanges(time),
@@ -307,6 +333,8 @@ public static partial class Fixtures
             ThreadPaused => WithPausedThreadOpen(time),
             SettingsGeneral => Connected(time, FixtureScreen.General),
             SettingsProjectCommands => WithProjectCommands(time),
+            SettingsProjectParts => WithProjectParts(time),
+            ProjectRemoving => WithProjectToRemove(time),
             SettingsSandbox => WithSandboxLists(time),
             AnswersList or AnswersRows or AnswersCard or AnswersSetting or AnswersWarning or AnswersNewThread => WithAnswers(parts[0], time),
             FileViewLarge => WithFileView(time, new FileViewText(FileViewLargeText, IsMarkdown: false)),
@@ -687,6 +715,97 @@ public static partial class Fixtures
         return world;
     }
 
+    // No frame (feature 0051, AC-26 to AC-28): the note under a row's own last lines, over its source line, and the same words on the question before the change.
+    private static FakeWorld WithMissingVersion(TimeProvider? time)
+    {
+        FakeWorld world = Connected(time, FixtureScreen.Workspace);
+        const string title = "Add a search page";
+        const string line = "npm run lint && npm test";
+        const string said = "No version is set for command npm";
+        const string note = "npm may not have started: its output says no version of it is set. This project names Node 20.1 in .nvmrc and Node 22 in ci.yml. Add a .tool-versions file that says which one to use.";
+        GateCard check = new(3, "baseline-gate", [new ReturnedField("output", ReturnedValueKind.Text, [said])], [GateAnswers.Accept])
+        {
+            Kind = GateCardKind.CheckFailsBefore,
+            CheckOrigin = ProjectCommandOrigin.Detected,
+            CheckLine = line,
+            CheckNote = note,
+        };
+        world.Threads.AddThread(
+            new ThreadHeader(ScriptedThread, title, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.NeedsYou, ThreadStateReason.Gate, CanPause: false),
+            [
+                new UserMessageItem(1, "Add a page that searches the notes."),
+                new ToolCallItem(2, "run", ToolKind.Command, line, ToolCallStatus.Failed, said, ToolCallDecision.AllowedOnce) { CommandOrigin = ProjectCommandOrigin.Detected, CommandName = "check", Note = note },
+            ],
+            new ComposerState(SendBlock.AwaitingApproval, ReplyChips),
+            ExampleEvents,
+            gate: check);
+        world.Workspace.Publish(
+            new ThreadRowChanged(new ThreadRow(ScriptedThread, title, ThreadState.NeedsYou, ThreadStateReason.Gate), null, 0),
+            new SelectionChanged(new ThreadSelected(ScriptedThread)));
+        return world;
+    }
+
+    // No frame (feature 0051, AC-31): a card with six folders and their lines, one of them with a character nobody sees.
+    private static FakeWorld WithCheckLines(TimeProvider? time)
+    {
+        FakeWorld world = Connected(time, FixtureScreen.Workspace);
+        const string title = "Add a search page";
+        CheckLine Line(string folder, string kind, string line) => new(folder, kind, line, ProjectCommandOrigin.Detected);
+        world.Threads.AddThread(
+            new ThreadHeader(ScriptedThread, title, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.NeedsYou, ThreadStateReason.Approval, CanPause: false),
+            [new UserMessageItem(1, "Add a page that searches the notes."), ToolCall(2, "run", ToolKind.Command, "check in 7 projects", ToolCallStatus.WaitingForYou)],
+            new ComposerState(SendBlock.AwaitingApproval, ReplyChips),
+            ExampleEvents,
+            waiting:
+            [
+            new ApprovalCard(3, 2, "run", ToolKind.Command, "check in 7 projects", Reason: null, ProjectCommandAsks, ApprovalOfferKind.ForThread, OfferLabel: null, 0)
+            {
+                Workflow = "Build with review",
+                Source = new RunCommandSource("check", AgentOrigin.Saffron) { Origin = ProjectCommandOrigin.Detected },
+                Lines =
+                [
+                    Line("", ".NET", "dotnet build && dotnet test"),
+                    Line("frontend/", "Node", "npm run lint && npm run build && npm test"),
+                    Line("infra/", "Node", "npm test"),
+                    Line("mcp/", "Node", "npm run typecheck && npm test"),
+                    Line("services/a-folder-whose-name-is-long\\u{202E}/", "Go, Make", "go vet ./... && go test ./...") with { MayHoldCodes = true },
+                    Line("tools/release/", "Python", "ruff check . && pytest"),
+                ],
+                LinesAllowedBefore = [Line("backend/", "Node", "npm run lint && npm test")],
+            },
+            ]);
+        world.Workspace.Publish(
+            new ThreadRowChanged(new ThreadRow(ScriptedThread, title, ThreadState.NeedsYou, ThreadStateReason.Approval), null, 0),
+            new SelectionChanged(new ThreadSelected(ScriptedThread)));
+        return world;
+    }
+
+    // RunAnswers.dc.html, a sheet (DQ-552): the row of a check that covered some projects and not others.
+    private static FakeWorld WithCheckCovered(TimeProvider? time)
+    {
+        FakeWorld world = Connected(time, FixtureScreen.Workspace);
+        const string title = "Add a search page";
+        world.Threads.AddThread(
+            new ThreadHeader(ScriptedThread, title, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.Done, ThreadStateReason.None, CanPause: false),
+            [
+                new UserMessageItem(1, "Add a page that searches the notes."),
+                new ToolCallItem(2, "run", ToolKind.Command, "check in 3 projects", ToolCallStatus.Succeeded, "Test Files  4 passed (4)\nTests  31 passed (31)", ToolCallDecision.AllowedForThread)
+                {
+                    CommandOrigin = ProjectCommandOrigin.Detected,
+                    CommandName = "check",
+                    Covered = new CheckCovered(
+                        ["Covered: backend/, frontend/, mcp/."],
+                        ["Not covered: the top folder (.NET), infra/ (Make), which have no check.", "Not covered: tools/release/ (Python), left out in Settings."]),
+                },
+            ],
+            new ComposerState(SendBlock.None, ReplyChips),
+            ExampleEvents);
+        world.Workspace.Publish(
+            new ThreadRowChanged(new ThreadRow(ScriptedThread, title, ThreadState.Done, ThreadStateReason.None), null, 0),
+            new SelectionChanged(new ThreadSelected(ScriptedThread)));
+        return world;
+    }
+
     // No frame: calls outside the thread's folder are refused and shown, and the turn carries on (AC-13).
     private static FakeWorld WithDeniedTools(TimeProvider? time)
     {
@@ -713,10 +832,13 @@ public static partial class Fixtures
         return world;
     }
 
-    private sealed record WaitingCommand(string Command, ApprovalOfferKind Offer, string? Workflow = null, RunCommandSource? Source = null);
+    private sealed record WaitingCommand(string Command, ApprovalOfferKind Offer, string? Workflow = null, RunCommandSource? Source = null, string? StartFolder = null, string Note = "");
 
     /// <summary>Core's rule line for a workflow's run step (infosec L-3; PLACEHOLDER, DQ-187).</summary>
     private const string WorkflowCommandAsks = "A workflow's command asks every time it runs.";
+
+    /// <summary>Core's rule line for a command of the project's (feature 0034).</summary>
+    private const string ProjectCommandAsks = "The project's own command. Allowed for this thread, it runs again here while it reads the same.";
 
     /// <summary>Core's sentence for the one catching rule of slice 2b (feature 0003, section 4.4, DQ-36).</summary>
     private const string EveryCommandAsks = "Every command asks first in this thread.";
@@ -753,11 +875,12 @@ public static partial class Fixtures
                 RequestSeq: seq++, callSeq, "Bash", ToolKind.Command, command.Command,
                 command.Workflow is not null ? null : "It adds a dev dependency so the contract tests can fake a provider that stalls.",
                 command.Workflow is not null ? WorkflowCommandAsks
-                    : command.Offer == ApprovalOfferKind.Network ? string.Empty
+                    : command.Offer == ApprovalOfferKind.Network ? command.Note
                     : command.Offer == ApprovalOfferKind.None ? OnlyPlainCommands : EveryCommandAsks, command.Offer, OfferLabel: null, MoreWaiting: 0,
                 command.Workflow, command.Source)
             {
                 ReachesAbstractSockets = command.Offer == ApprovalOfferKind.Network,
+                StartFolder = command.StartFolder,
             });
         }
 

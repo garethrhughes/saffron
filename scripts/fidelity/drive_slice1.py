@@ -15,10 +15,13 @@ and "links-streaming" (a link's dialog while the reply streams on, on reply-slow
 address and a long file read to their end, each line looked for in the pixels). Writes <out-dir>/drive.json and
 captures beside it; exits non-zero when a check fails.
 """
+import contextlib
+import glob
 import json
 import os
 import re
 import signal
+import sqlite3
 import subprocess
 import sys
 import time
@@ -989,6 +992,7 @@ TOKEN = "sk-test-token-0123"
 # DQ-15: the first-run card's title and sentence; the words "Claude" and "Claude Code" come from the adapter.
 BLOCKED = "Connect Claude to start"
 FIRST_RUN_SENTENCE = "Saffron runs Claude Code with your Claude token. Add it on Providers."
+KEPT = os.path.join(os.environ.get("XDG_DATA_HOME", OUT), "drive-kept-reply")
 INTERRUPTED_ROW = "The run was interrupted. Send a message to continue."
 CANARY = "write the plan canary7391"
 
@@ -1049,6 +1053,60 @@ def signal_app(signal_number):
     return wait_for(lambda: not os.path.exists(f"/proc/{APP_PID}"), 15)
 
 
+# The long reply opens with this heading and repeats it. A reply is drawn as Markdown (feature 0041), so once its line has
+# ended the heading is one to a reader too, not a label.
+HEADING = "Provider interface"
+
+
+def streams():
+    """The reply is on the screen, drawn as what it is, while the turn runs on."""
+    return find("Pause") is not None and find(HEADING, ("heading",)) is not None
+
+
+def in_store(title):
+    """The agent's last text in the thread as the store has it, also while it is streaming, and whether it was interrupted."""
+    stores = glob.glob(os.path.join(os.environ["XDG_DATA_HOME"], "saffron-fixtures", "*", "saffron.db"))
+    with contextlib.closing(sqlite3.connect(f"file:{stores[0]}?mode=ro", uri=True, timeout=5)) as store:
+        going = store.execute("select text from message_in_flight join thread on id = thread_id where title = ?", (title,)).fetchone()
+        rows = store.execute("select payload_json from event join thread on id = thread_id where title = ? and kind = 'message' order by seq", (title,)).fetchall()
+    if going is not None:
+        return going[0], False
+    said = [message for message in (json.loads(row[0]) for row in rows) if message["role"] == "agent"]
+    # Of the paused thread's two replies the first is the long one.
+    said = next((message for message in said if message.get("interrupted")), said[-1] if said else {"text": ""})
+    return said["text"], bool(said.get("interrupted"))
+
+
+def bare(text):
+    """Letters and digits only: the marks of Markdown aren't on the screen, and a line is broken elsewhere there."""
+    return "".join(filter(str.isalnum, text))
+
+
+def shows_end_of(text):
+    """The last three lines of the text are on the screen, and one of the screen's texts ends where it ends."""
+    lines = [line for line in map(bare, text.splitlines()) if line][-3:]
+    shown = [bare(entry["name"]) for _, entry in nodes() if entry["role"] in ("label", "static", "text", "heading")]
+    return len(lines) == 3 and all(any(line in name for name in shown) for line in lines) and any(name.endswith(lines[-1]) for name in shown)
+
+
+def remember(title):
+    """What the store has of the thread's reply now, for the next launch to compare with: a file of this check's in the run's data folder."""
+    text, _ = in_store(title)
+    with open(KEPT, "w", encoding="utf-8") as file:
+        file.write(text)
+    return text
+
+
+def kept(title):
+    """The interrupted reply is in the store, no shorter than it was before the quit, and its end is on the screen."""
+    with open(KEPT, encoding="utf-8") as file:
+        before = file.read()
+    text, interrupted = in_store(title)
+    ok = interrupted and len(before) > 0 and text.startswith(before) and wait_for(lambda: find(HEADING, ("heading",)) is not None and shows_end_of(text), 5)
+    record.setdefault("kept", {})[title] = {"before": len(before), "after": len(text), "interrupted": interrupted, "ok": bool(ok)}
+    return ok
+
+
 def scenario_engine_a():
     """Real engine, first launch: no token, save one, start, stream, pause, follow up, events, the failure rows, quit."""
     time.sleep(1.0)
@@ -1063,11 +1121,12 @@ def scenario_engine_a():
     check("a thread can be started", new_thread(CANARY))
     check("the reply streams", wait_for(lambda: find("Pause") is not None, 5))
     check("the new thread is in the side panel", find(CANARY) is not None)
-    check("text arrives while the turn is still running", wait_for(lambda: has_label("Provider interface") and find("Pause") is not None, 5))
+    check("text arrives while the turn is still running", wait_for(streams, 5))
     shot("a3-streaming")
     check("Pause is pressed", click("Pause"))
     check("the paused message is marked interrupted", wait_for(lambda: has_label("Interrupted") and find("Pause") is None, 10))
-    check("the partial text is kept", has_label("Provider interface"))
+    remember(CANARY)
+    check("the partial text is kept", kept(CANARY))
     shot("a4-paused")
 
     check("the reply composer is reachable", tab_to("Message this thread") >= 0)
@@ -1111,10 +1170,12 @@ def scenario_engine_b():
     time.sleep(1.0)
     for title in (CANARY, "please reject this", "hit the limit", "broken stream", "differ at the end"):
         check(f"restored row: {title}", find(title) is not None)
-    check("the last opened thread is shown again with its text", has_label("Final text that differs."))
+    # Whichever thread was open, Saffron opens on All threads (ADR 0077).
+    check("it opens on All threads", has_label("All threads") or find("All threads", ("heading",)) is not None)
     shot("b1-relaunched")
+    check("the thread that was open last has its text", open_thread("differ at the end") and wait_for(lambda: has_label("Final text that differs."), 5))
     check("the first thread opens", open_thread(CANARY))
-    check("its interrupted reply is back", wait_for(lambda: has_label("Interrupted") and has_label("Provider interface"), 5))
+    check("its interrupted reply is back", wait_for(lambda: has_label("Interrupted"), 5) and kept(CANARY))
     check("its follow-up and reply are back", has_label("short reply please") and has_label("Done."))
     toggle_events()
     check("its event log is back", wait_for(lambda: has_label("usage") and has_label("step_finished"), 5))
@@ -1125,28 +1186,32 @@ def scenario_engine_b():
     record["tokenAfterRelaunch"] = "missing" if has_label("Not connected") else "present"
     check("a token can be saved again", save_token())
     check("a long thread can be started", new_thread("long one before sigterm"))
-    check("it streams", wait_for(lambda: find("Pause") is not None and has_label("Provider interface"), 6))
+    check("it streams", wait_for(streams, 6))
+    wait_for(lambda: in_store("long one before sigterm")[0] != "", 5)
+    remember("long one before sigterm")
     check("SIGTERM ends the app", signal_app(15))
 
 
 def scenario_engine_c():
     """Third launch: the thread SIGTERM caught is paused, not failed. Then SIGKILL in the middle of a reply."""
     time.sleep(1.0)
-    check("the thread SIGTERM caught is shown", find("long one before sigterm") is not None and has_label("Provider interface"))
+    check("the thread SIGTERM caught is shown", open_thread("long one before sigterm") and kept("long one before sigterm"))
     check("a clean quit pauses: the reply is marked interrupted", has_label("Interrupted"))
     check("a clean quit pauses: there is no error row", not has_label(INTERRUPTED_ROW))
     check("no thread is still working", find("Pause") is None)
     shot("c1-after-sigterm")
     check("a token can be saved again", save_token())
     check("another long thread can be started", new_thread("long two before sigkill"))
-    check("it streams", wait_for(lambda: find("Pause") is not None and has_label("Provider interface"), 6))
+    check("it streams", wait_for(streams, 6))
+    wait_for(lambda: in_store("long two before sigkill")[0] != "", 5)
+    remember("long two before sigkill")
     check("SIGKILL ends the app", signal_app(9))
 
 
 def scenario_engine_d():
     """Fourth launch: the thread SIGKILL caught failed and can be retried. Then delete a thread."""
     time.sleep(1.0)
-    check("the thread SIGKILL caught is shown with its partial text", find("long two before sigkill") is not None and has_label("Provider interface"))
+    check("the thread SIGKILL caught is shown with its partial text", open_thread("long two before sigkill") and kept("long two before sigkill"))
     check("a crash fails: the error row says it was interrupted", has_label(INTERRUPTED_ROW))
     check("no thread is still working", find("Pause") is None)
     shot("d1-after-sigkill")

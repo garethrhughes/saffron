@@ -72,7 +72,7 @@ internal static class CommandRuns
 
     /// <summary>How a command that ran to its end, timed out or lost its status ended.</summary>
     public static (CommandState State, int? ExitCode) EndOf(CommandResult result) =>
-        result.SandboxFailure is not null ? (CommandState.NotStarted, null)
+        result.SandboxFailure is not null || result.FolderGone ? (CommandState.NotStarted, null)
         : result.TimedOut ? (CommandState.TimedOut, null)
         : result.ExitCode is int code ? (CommandState.Exited, code)
         : (CommandState.Unknown, null);
@@ -167,6 +167,12 @@ internal sealed class RunningCommand
 
     /// <summary>Set as it begins: the folder it starts in, below the thread's; empty for that one itself.</summary>
     public string? Folder { get; set; }
+
+    /// <summary>It is a check of several projects (feature 0051): no one folder and no one line, so there is nothing to run again.</summary>
+    public bool IsOfSeveral { get; init; }
+
+    /// <summary><see cref="Folder"/> as the record keeps it.</summary>
+    public string? RanIn => IsOfSeveral ? null : Folder;
 
     /// <summary>The output its row was last given, for a view opened meanwhile.</summary>
     public ToolOutputChanged? Live { get; set; }

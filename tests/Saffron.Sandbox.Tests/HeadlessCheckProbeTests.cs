@@ -14,7 +14,7 @@ namespace Saffron.Sandbox.Tests;
 [HostOnly(HostNeed.BwrapAndNetwork)]
 public sealed class HeadlessCheckProbeTests : IDisposable
 {
-    private static readonly string[] Tools = ["Xvfb", "xvfb-run", "dbus-run-session", "xwd", "ffmpeg"];
+    private static readonly string[] Tools = ["Xvfb", "xvfb-run", "dbus-run-session", "xwd", "ffmpeg", "python3"];
 
     private readonly string _home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     private readonly string _data = Path.Combine("/var/tmp", "saffron-headless-" + Guid.NewGuid().ToString("N"));

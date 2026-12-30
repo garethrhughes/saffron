@@ -155,7 +155,7 @@ public static class GivenValues
         JsonElement given = value.ValueKind == JsonValueKind.String
             && reference.Fields is [RunStepOutput.OutputField]
             && definition.AllBlocks().OfType<RunBlock>().Any(run => run.Id == reference.Name)
-            ? JsonSerializer.SerializeToElement(RunStepOutput.ForAgent(value.GetString() ?? string.Empty), EventJson.Default.String)
+            ? JsonSerializer.SerializeToElement(RunStepOutput.ForAgent(whole), EventJson.Default.String)
             : value;
         return passedOver
             ? JsonSerializer.SerializeToElement(PassedOverMark(rounds, LoopsOf(definition, reference.Name)) + "\n" + StepMessage.Shown(given), EventJson.Default.String)

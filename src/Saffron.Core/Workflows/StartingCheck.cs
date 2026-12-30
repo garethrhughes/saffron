@@ -80,8 +80,13 @@ public static class StartingCheck
         && (!output.TryGetProperty(RunStepOutput.ExitCode, out JsonElement code) || code.ValueKind != JsonValueKind.Number || !code.TryGetInt32(out int exit) || exit != 0);
 
     /// <summary>The check's output text, or empty.</summary>
-    public static string OutputOf(JsonElement output) =>
-        output.ValueKind == JsonValueKind.Object && output.TryGetProperty(RunStepOutput.OutputField, out JsonElement text) && text.ValueKind == JsonValueKind.String
+    public static string OutputOf(JsonElement output) => TextOf(output, RunStepOutput.OutputField);
+
+    /// <summary>Feature 0051, AC-28: what Saffron adds of a check that seems not to have started; null when it has none.</summary>
+    public static string? NoteOf(JsonElement output) => TextOf(output, RunStepOutput.NoteField) is { Length: > 0 } note ? note : null;
+
+    private static string TextOf(JsonElement output, string field) =>
+        output.ValueKind == JsonValueKind.Object && output.TryGetProperty(field, out JsonElement text) && text.ValueKind == JsonValueKind.String
             ? text.GetString() ?? string.Empty
             : string.Empty;
 }

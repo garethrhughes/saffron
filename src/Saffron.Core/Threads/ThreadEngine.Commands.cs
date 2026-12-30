@@ -131,6 +131,8 @@ internal sealed partial class ThreadEngine
             return new CommandReply(SandboxMessages.For(reason), IsError: true, Allowed: true);
         }
 
+        KeepResult(entry, turn, request.CallId, result);
+        result = await WithToolNoteAsync(policy!, request.Command!, running.Folder, result, either.Token).ConfigureAwait(false);
         string told = ranWithout ? CommandRunner.RanWithoutNetworkNote + "\n" + result.ForModel : result.ForModel;
         lock (entry.Gate)
         {
@@ -154,8 +156,52 @@ internal sealed partial class ThreadEngine
         return new CommandReply(told, result.IsError, Allowed: true);
     }
 
+    /// <summary>
+    /// <paramref name="result"/> with what Saffron says of it when a program of the line seems not to have started for want of a tool's version (feature 0051, AC-26 and AC-27). The
+    /// project's files are read only then. Its code, its output and what the agent is told stay as they are. It never throws: a look that fails, or that a Stop ends, leaves
+    /// <paramref name="result"/> as it is.
+    /// </summary>
+    private async Task<CommandResult> WithToolNoteAsync(SandboxPolicy policy, string line, string? folder, CommandResult result, CancellationToken cancellationToken)
+    {
+        if (Projects.MissingTool.ProgramOf(line, result.ExitCode, CleanedEnd(result.Kept)) is not { } program)
+        {
+            return result;
+        }
+
+        try
+        {
+            // A Stop doesn't wait for a file that is slow to read.
+            Projects.NamedVersions named = await Task.Run(
+                () => new Projects.ToolVersionFinder(Files).Find(policy.WorkingDirectory, folder ?? string.Empty, program.Program, cancellationToken), cancellationToken)
+                .WaitAsync(cancellationToken).ConfigureAwait(false);
+            return result with { Note = Projects.MissingTool.Note(program, named.Versions, named.HasToolVersions) };
+        }
+#pragma warning disable CA1031 // Whatever ended the look, the command ran and ended: its own result stands (infosec M-1 of feature 0051).
+        catch (Exception failure)
+#pragma warning restore CA1031
+        {
+            ToolNoteLeftOut(logger, failure.GetType().Name);
+            return result;
+        }
+    }
+
+    /// <summary>What the command ended with is there for a call that a Stop closes while more is still found out about it.</summary>
+    private static void KeepResult(ThreadEntry entry, ActiveTurn turn, string callId, CommandResult result)
+    {
+        lock (entry.Gate)
+        {
+            if (ReferenceEquals(entry.Turn, turn))
+            {
+                entry.CommandResults[callId] = result;
+            }
+        }
+    }
+
+    [LoggerMessage(EventId = 1143, Level = LogLevel.Warning, Message = "The versions a project names were not looked for: {Reason}.")]
+    private static partial void ToolNoteLeftOut(ILogger logger, string reason);
+
     /// <summary>Its end was not read (ADR 0079): it ran, so its opened row shows its output, and its tail is what the agent is told of it.</summary>
-    private static RowWords EndUnknown { get; } = new(CommandRunner.StatusUnknownNote, RefusalLines.StatusUnknown);
+    private static RowWords EndUnknown { get; } = new(CommandRunner.StatusUnknownNote, RefusalLines.StatusUnknown, Opened: null);
 
     /// <summary>The command's row says <paramref name="words"/>, in place of its tail.</summary>
     private static void SayInRow(ThreadEntry entry, string callId, RowWords words)
@@ -211,9 +257,9 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>A command let through, whose output is kept until its call closes. One of a turn that has ended is followed by nobody.</summary>
-    private static RunningCommand BeginCommand(ThreadEntry entry, ActiveTurn turn, string callId)
+    private static RunningCommand BeginCommand(ThreadEntry entry, ActiveTurn turn, string callId, bool isOfSeveral = false)
     {
-        RunningCommand running = new();
+        RunningCommand running = new() { IsOfSeveral = isOfSeveral };
         lock (entry.Gate)
         {
             if (ReferenceEquals(entry.Turn, turn) && entry.OpenCalls.ContainsKey(callId))
