@@ -275,6 +275,24 @@ public sealed class ProjectPartsThreadTests : IAsyncDisposable
         (string.Join(' ', known.Folders), known.More, known.Of).ShouldBe(("p/a/ p/b/ p/c/", 6, ""));
     }
 
+    /// <summary>Infosec M-2, in Settings: no name reads as a list, as the top folder or as another's.</summary>
+    [Fact]
+    public async Task A_folder_a_note_names_is_quoted_as_a_check_names_it()
+    {
+        _fixture.CommandDetector.Set(Project, Detection("fp-1", [("", "check", "exit 0")]) with
+        {
+            Look = new ProjectPartsLook(PartsLookState.Whole, Over: 0, TooDeep: 0, Skipped: 0, NotText: 0)
+            {
+                Members = [new("p/a, p/b", "the top folder"), new("a\u202Eb", "the top folder"), new("p/c", "the top folder")],
+            },
+        });
+        await StartAndAddAsync();
+
+        NotKnownCovered known = (await Settings.ReadAsync(_projectId, Token))!.Notes.NotKnown.ShouldHaveSingleItem();
+
+        (string.Join(' ', known.Folders), known.Of).ShouldBe(("\"p/a, p/b/\" \"a\\u{202E}b/\" p/c/", "\"the top folder/\""));
+    }
+
     private IProjectSettings Settings => _fixture.Engine.ProjectSettings;
 
     private static ProjectCommandDetection Detection(string fingerprint, (string Folder, string Name, string Line)[] commands) =>

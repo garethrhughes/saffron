@@ -375,7 +375,7 @@ internal sealed partial class ThreadEngine
         ValueTask written;
         using (entry.Enter())
         {
-            if (entry.Turn != turn || turn.Token.IsCancellationRequested || entry.Deleted || !IsForChecker(entry, request, folders))
+            if (entry.Turn != turn || turn.Token.IsCancellationRequested || entry.Deleted || runStep is { IsAlwaysTheUsers: true } || !IsForChecker(entry, request, folders))
             {
                 return null;
             }

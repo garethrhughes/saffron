@@ -277,6 +277,23 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         (Fixture.Provider.CheckRequests.Count, card.Lines.Count, card.Checker).ShouldBe((0, 2, null));
     }
 
+    /// <summary>Infosec N-1: an agent that deletes all but one of the projects doesn't change who is asked.</summary>
+    [Fact]
+    public async Task The_one_project_an_agent_left_of_several_is_still_the_users_to_allow()
+    {
+        _world.Answers(CheckerWorld.Said("allow"));
+        Part("api", PartKinds.Node, "exit 0");
+        Part("web", PartKinds.Node, "exit 0");
+        LooksForLinks();
+        Flow("steps:\n  - agent: developer\n  - id: tests\n    run: project.commands.check\n");
+        await using ThreadView view = await StartAsync(
+            startsWithAgent: true, baseline: ApprovalAnswer.AllowOnce, checker: true, during: () => Directory.Delete(Path.Combine(Project, "web"), recursive: true));
+
+        ApprovalCard card = await CardAsync(view);
+
+        (Fixture.Provider.CheckRequests.Count, card.Input, card.StartFolder, card.Checker).ShouldBe((0, "exit 0", "api", null));
+    }
+
     [Fact]
     public async Task A_no_to_several_is_known_by_each_folder_and_line_so_the_approving_agent_isn_t_asked_for_one_of_them()
     {
@@ -716,11 +733,23 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         (Kept(), Output("output")).ShouldBe((shown, shown));
     }
 
-    [Fact]
-    public async Task A_stop_while_the_versions_are_looked_for_keeps_how_the_check_ended()
+    /// <summary>Infosec N-2: one after it that was lost before the question counts too, so the check is no pass.</summary>
+    [Theory]
+    [InlineData("exit 127", false, 127)]
+    [InlineData("exit 127", true, 1)]
+    public async Task A_stop_while_the_versions_are_looked_for_keeps_how_the_check_ended(string end, bool lostLast, int code)
     {
         Part("api", PartKinds.Node, "echo api-out");
-        Part("web", PartKinds.Node, "echo 'npm: command not found'; ./npm test");
+        Part("web", PartKinds.Node, "echo 'npm: command not found'; ./npm test; " + end);
+        if (lostLast)
+        {
+            Part("zoo", PartKinds.Node, "exit 0");
+
+            // There as the thread starts, and gone before the question.
+            int asked = 0;
+            Fixture.CommandDetector.IsThere = (_, command) => command.Folder != "zoo" || Interlocked.Increment(ref asked) == 1;
+        }
+
         TaskCompletionSource looking = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Fixture.Files.Looking = path =>
@@ -744,7 +773,7 @@ public sealed class ProjectCheckTests : IAsyncDisposable
             held.SetResult();
         }
 
-        (view.ToolCalls.Single().Run!.State, view.ToolCalls.Single().Run!.ExitCode).ShouldBe((CommandState.Exited, 127));
+        (view.ToolCalls.Single().Run!.State, view.ToolCalls.Single().Run!.ExitCode).ShouldBe((CommandState.Exited, code));
         Kept().ShouldContain("api-out");
     }
 

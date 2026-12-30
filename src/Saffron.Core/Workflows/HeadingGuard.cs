@@ -55,8 +55,8 @@ internal sealed class HeadingGuard
 
     private void Decide(StringBuilder shown)
     {
-        // As it is drawn, without the colours and titles that could stand before a heading.
-        string drawn = _lead[0] is not ('=' or < ' ') ? "x" : OutputText.Clean(_lead.ToString());
+        // As it is drawn, without the colours and titles that could stand before a heading, or what draws as nothing (infosec N-3).
+        string drawn = _lead[0] is not ('=' or < ' ' or > '~') ? "x" : OutputText.Clean(WithoutHidden(_lead.ToString()));
         bool isMarked = drawn.StartsWith(Mark, StringComparison.Ordinal);
         if (!isMarked && _lead.Length < MostHeld && Mark.StartsWith(drawn, StringComparison.Ordinal))
         {
@@ -66,6 +66,25 @@ internal sealed class HeadingGuard
         shown.Append(isMarked || _lead.Length >= MostHeld ? " " : string.Empty).Append(_lead);
         _lead.Clear();
         _isAtStart = false;
+    }
+
+    /// <summary>
+    /// <paramref name="text"/> without the characters that draw as nothing, which a card shows as codes and a model may not see at all. The controls stay: they are
+    /// <see cref="OutputText"/>'s. The first half of a surrogate pair at its end is left out too: nothing can be told of it until the other comes.
+    /// </summary>
+    private static string WithoutHidden(string text)
+    {
+        ReadOnlySpan<char> whole = char.IsHighSurrogate(text[^1]) ? text.AsSpan(0, text.Length - 1) : text;
+        StringBuilder seen = new(whole.Length);
+        foreach (Rune rune in whole.EnumerateRunes())
+        {
+            if (Rune.IsControl(rune) || !Text.HiddenCharacters.IsHidden(rune, hasBase: seen.Length > 0))
+            {
+                seen.Append(rune);
+            }
+        }
+
+        return seen.ToString();
     }
 
     /// <summary>What is drawn, or read by a model, as the start of a line: after a carriage return the line is written again.</summary>

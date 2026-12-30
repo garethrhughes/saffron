@@ -82,7 +82,7 @@ internal sealed partial class ThreadEngine
             SayInRow(entry, callId, RowWords.Of(check.Reason, check.Detail));
         }
 
-        RunStepAsk asked = AskOf(entry, run, here);
+        RunStepAsk asked = AskOf(entry, run, here) with { IsAlwaysTheUsers = parts.Count > 1 };
         PermissionRequest request = here is [var only]
             ? new(callId, CommandTool, ToolEffect.Runs, TargetOf(only.Line), CommandInput(only.Line), ToolVerdict.Allowed, only.Line, Reason: null, PermissionFlags.None)
             : new(callId, CommandTool, ToolEffect.Runs, string.Create(CultureInfo.InvariantCulture, $"check in {here.Count} projects"), LinesInput(here), ToolVerdict.Allowed, Command: null, Reason: null, PermissionFlags.None);
@@ -190,8 +190,12 @@ internal sealed partial class ThreadEngine
 
             if (part == here[^1])
             {
-                // Infosec L-3: the last has ended, so a Stop from here on finds how the check did. Stopped before that, it was stopped.
-                KeepCheck([.. ended, new CheckPart(part.Folder, part.Kind, result.TimedOut ? CheckPartEnd.TimedOut : CheckPartEnd.Exited, result.ExitCode)]);
+                // Infosec L-3: the last has ended, so a Stop from here on finds how the check did. Stopped before that, it was stopped. Those after it were lost before the question (N-2).
+                KeepCheck(
+                [
+                    .. ended, new CheckPart(part.Folder, part.Kind, result.TimedOut ? CheckPartEnd.TimedOut : CheckPartEnd.Exited, result.ExitCode),
+                    .. parts.SkipWhile(each => each != part).Skip(1).Select(LostPart),
+                ]);
             }
 
             result = await WithToolNoteAsync(policy, part.Line, part.Folder, result, turn.Token).ConfigureAwait(false);

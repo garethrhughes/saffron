@@ -1020,6 +1020,9 @@ internal sealed partial class ThreadEngine
         /// <summary>For a check of several projects, each of them; the request then has no command of its own.</summary>
         public IReadOnlyList<PartToCheck> Parts { get; init; } = [];
 
+        /// <summary>The approving agent is never asked: for a check of several projects, however many of them are left (infosec N-1), as an agent can delete a folder.</summary>
+        public bool IsAlwaysTheUsers { get; init; }
+
         /// <summary>Its lines have one source, which the row can name.</summary>
         public bool HasOneOrigin => Parts.Select(part => part.Command.Source).Distinct().Count() < 2;
     }

@@ -137,6 +137,9 @@ internal sealed class ProjectSettingsService(
 
     private static string Shown(string folder) => folder.Length == 0 ? string.Empty : CommandRules.FolderForDisplay(folder) + "/";
 
+    /// <summary>In a sentence, quoted as a check's sentences quote it (infosec M-2).</summary>
+    private static string Named(string folder) => folder.Length == 0 ? string.Empty : CheckCoverage.Quoted(CommandRules.FolderForDisplay(folder), "/");
+
     private static ProjectPartsNotes NotesOf(ProjectPartsLook? look)
     {
         if (look is null)
@@ -152,7 +155,7 @@ internal sealed class ProjectSettingsService(
             _ => PartsNotLookedFor.CouldNotList,
         };
         List<NotKnownCovered> notKnown = [.. look.Members.GroupBy(member => (member.IsBelowPytest, member.Of))
-            .Select(of => new NotKnownCovered([.. of.Take(MostNamed).Select(member => Shown(member.Folder))], Math.Max(0, of.Count() - MostNamed), Shown(of.Key.Of)) { IsBelowPytest = of.Key.IsBelowPytest })];
+            .Select(of => new NotKnownCovered([.. of.Take(MostNamed).Select(member => Named(member.Folder))], Math.Max(0, of.Count() - MostNamed), Named(of.Key.Of)) { IsBelowPytest = of.Key.IsBelowPytest })];
         if (look.MoreMembers > 0 && notKnown.Count > 0)
         {
             notKnown[^1] = notKnown[^1] with { More = notKnown[^1].More + look.MoreMembers };

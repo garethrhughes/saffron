@@ -92,9 +92,9 @@ public sealed record ProjectPartsNotes(PartsNotLookedFor NotLookedFor, int PastC
     public IReadOnlyList<NotKnownCovered> NotKnown { get; init; } = [];
 }
 
-/// <param name="Folders">To be drawn, as <see cref="ProjectPartRow.Shown"/>: the first few.</param>
+/// <param name="Folders">To be drawn in a sentence, as <see cref="ProjectPartRow.Shown"/> and in quotes where a name could be read as something else: the first few.</param>
 /// <param name="More">How many others there are.</param>
-/// <param name="Of">The part's <see cref="ProjectPartRow.Shown"/>; empty for the top folder.</param>
+/// <param name="Of">The part's, in the same way; empty for the top folder.</param>
 public sealed record NotKnownCovered(IReadOnlyList<string> Folders, int More, string Of)
 {
     /// <summary>They have Python tests below a part that runs pytest; otherwise they are members of the part's workspace.</summary>
