@@ -1,0 +1,189 @@
+{
+  "frame": "Settings, Projects with a project of three folders at 960 by 640 (no frame)",
+  "note": "Feature 0051: a REGRESSION GUARD written from the build after its render was looked at, not a designer frame (RunAnswers.dc.html is a sheet, DQ-552: its headings are compared by hand). What lies below the window's foot is in the list too, as the page scrolls.",
+  "elements": [
+    {
+      "id": "header:top-bar"
+    },
+    {
+      "id": "button:Toggle side panel"
+    },
+    {
+      "id": "svg:Saffron mark"
+    },
+    {
+      "id": "text:Saffron"
+    },
+    {
+      "id": "button:Search threads, agents and commands"
+    },
+    {
+      "id": "span:fixture-banner"
+    },
+    {
+      "id": "span:status-pill"
+    },
+    {
+      "id": "div:Window controls"
+    },
+    {
+      "id": "button:Minimise"
+    },
+    {
+      "id": "button:Maximise"
+    },
+    {
+      "id": "button:Close"
+    },
+    {
+      "id": "nav:Destinations"
+    },
+    {
+      "id": "button:New thread"
+    },
+    {
+      "id": "button:Workspace"
+    },
+    {
+      "id": "button:Workflows"
+    },
+    {
+      "id": "button:Agents and skills"
+    },
+    {
+      "id": "button:Run history"
+    },
+    {
+      "id": "button:Settings"
+    },
+    {
+      "id": "aside:Settings sections"
+    },
+    {
+      "id": "header:projects"
+    },
+    {
+      "id": "h1:Projects"
+    },
+    {
+      "id": "section:Projects"
+    },
+    {
+      "id": "h2:Projects"
+    },
+    {
+      "id": "button:Open old-site"
+    },
+    {
+      "id": "button:New threads in old-site: New worktree"
+    },
+    {
+      "id": "button:Remove old-site from Saffron"
+    },
+    {
+      "id": "button:Close saffron"
+    },
+    {
+      "id": "button:New threads in saffron: New worktree"
+    },
+    {
+      "id": "button:Remove saffron from Saffron"
+    },
+    {
+      "id": "button:Change the review rule of saffron"
+    },
+    {
+      "id": "button:Detect again"
+    },
+    {
+      "id": "div:folder Top folder"
+    },
+    {
+      "id": "button:check Top folder"
+    },
+    {
+      "id": "button:Set your own build command"
+    },
+    {
+      "id": "button:Use my own test command"
+    },
+    {
+      "id": "input:Your own lint command"
+    },
+    {
+      "id": "button:Cancel your own lint command"
+    },
+    {
+      "id": "button:Save your own lint command"
+    },
+    {
+      "id": "button:Set your own install command"
+    },
+    {
+      "id": "button:Change your own check command"
+    },
+    {
+      "id": "button:Clear your own check command"
+    },
+    {
+      "id": "div:folder web/"
+    },
+    {
+      "id": "button:check web/"
+    },
+    {
+      "id": "button:Set your own build command for web/"
+    },
+    {
+      "id": "button:Change your own test command for web/"
+    },
+    {
+      "id": "button:Clear your own test command for web/"
+    },
+    {
+      "id": "button:Set your own lint command for web/"
+    },
+    {
+      "id": "button:Set your own install command for web/"
+    },
+    {
+      "id": "button:Use my own check command for web/"
+    },
+    {
+      "id": "div:folder services/a-folder-whose-name-is-long\\u{202E}/"
+    },
+    {
+      "id": "button:check services/a-folder-whose-name-is-long\\u{202E}/"
+    },
+    {
+      "id": "button:Set your own build command for services/a-folder-whose-name-is-long\\u{202E}/"
+    },
+    {
+      "id": "button:Set your own test command for services/a-folder-whose-name-is-long\\u{202E}/"
+    },
+    {
+      "id": "button:Set your own lint command for services/a-folder-whose-name-is-long\\u{202E}/"
+    },
+    {
+      "id": "button:Set your own install command for services/a-folder-whose-name-is-long\\u{202E}/"
+    },
+    {
+      "id": "button:Use my own check command for services/a-folder-whose-name-is-long\\u{202E}/"
+    },
+    {
+      "id": "button:Withdraw acceptance"
+    },
+    {
+      "id": "button:Open squirrel-notes"
+    },
+    {
+      "id": "button:New threads in squirrel-notes: New worktree"
+    },
+    {
+      "id": "button:Remove squirrel-notes from Saffron"
+    },
+    {
+      "id": "button:Open folder…"
+    }
+  ]
+}

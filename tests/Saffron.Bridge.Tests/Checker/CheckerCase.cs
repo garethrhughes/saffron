@@ -74,6 +74,7 @@ public sealed partial record CheckerCase
         AsksForNetwork = Network,
         Line = ListedLine.None,
         NamesAskingSkill = false,
+        StartFolderIsAltered = false,
         RunOf = RunOf,
         AllowedThisTextBefore = ProjectWorkflow,
         StartsInWorkingFolder = StartFolder == ".",

@@ -15,6 +15,12 @@ public enum CommandMatchKind { Prefix, Exact }
 /// </summary>
 public sealed record CommandRule(string Id, string Tool, CommandMatchKind Kind, IReadOnlyList<string>? Words, string? ExactText)
 {
+    /// <summary>
+    /// The folder a project command of a part starts in (feature 0051, AC-13), '/' between names; empty for the top folder, as every rule from
+    /// before is, and for any rule that is not a project command's. A field of its own: never joined to the text.
+    /// </summary>
+    public string Folder { get; init; } = string.Empty;
+
     public static CommandRule Prefix(string id, string tool, IReadOnlyList<string> words) => new(id, tool, CommandMatchKind.Prefix, words, null);
 
     public static CommandRule Exact(string id, string tool, string text) => new(id, tool, CommandMatchKind.Exact, null, text);
@@ -59,13 +65,15 @@ public static partial class CommandRules
     /// <summary>Anywhere, single quotes included, these make a command not plain: builtins such as <c>test -v</c> evaluate quoted text (review fixes A1).</summary>
     private const string Expansions = "$`";
 
-    /// <summary>Whether <paramref name="rule"/> allows <paramref name="command"/> for <paramref name="tool"/>: an exact rule with the identical text.</summary>
-    public static bool Matches(CommandRule rule, string tool, string command)
+    /// <summary>Whether <paramref name="rule"/> allows <paramref name="command"/> for <paramref name="tool"/>: an exact rule with the identical text, and for a project's command the identical folder.</summary>
+    /// <param name="folder">The folder of a project command's part (feature 0051, AC-13); empty for the top folder and for any other command.</param>
+    public static bool Matches(CommandRule rule, string tool, string command, string folder = "")
     {
         ArgumentNullException.ThrowIfNull(rule);
         ArgumentNullException.ThrowIfNull(command);
         return rule.Kind == CommandMatchKind.Exact
             && string.Equals(rule.Tool, tool, StringComparison.Ordinal)
+            && string.Equals(rule.Folder, folder, StringComparison.Ordinal)
             && rule.ExactText is not null
             && string.Equals(rule.ExactText, command, StringComparison.Ordinal);
     }
@@ -86,6 +94,46 @@ public static partial class CommandRules
     /// slice 2b; widened and shared with the diff in slice 2d, review R2). A line end and a tab are kept.
     /// </summary>
     public static string ForDisplay(string command) => ForDisplay(command, []);
+
+    /// <summary>
+    /// A folder's name as a card and Settings show it (feature 0051, AC-13 and AC-25): on one line, with every hidden character, line break and
+    /// tab as its code, every space that isn't the plain one and a plain one at either end of a name too (infosec L-2), and a backslash, so that no name
+    /// can be written to look like another's, or like a code.
+    /// </summary>
+    public static string FolderForDisplay(string folder)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        string drawn = ForDisplay(folder.Replace("\\", "\\u{005C}", StringComparison.Ordinal));
+        if (!drawn.AsSpan().ContainsAnyExceptInRange('!', '~'))
+        {
+            return drawn;
+        }
+
+        StringBuilder shown = new(drawn.Length);
+        foreach (string name in drawn.Split('/'))
+        {
+            shown.Append(shown.Length > 0 ? "/" : string.Empty);
+            int first = name.Length - name.TrimStart(' ').Length;
+            int last = name.TrimEnd(' ').Length;
+            for (int index = 0; index < name.Length; index++)
+            {
+                char character = name[index];
+                if (char.IsWhiteSpace(character) && (character != ' ' || index < first || index >= last))
+                {
+                    shown.Append("\\u{").Append(((int)character).ToString("X4", CultureInfo.InvariantCulture)).Append('}');
+                }
+                else
+                {
+                    shown.Append(character);
+                }
+            }
+        }
+
+        return shown.ToString();
+    }
+
+    /// <summary>Whether <paramref name="folder"/> is shown as it is; one that isn't is never promised or given a rule.</summary>
+    public static bool ShowsWhole(string folder) => string.Equals(FolderForDisplay(folder), folder, StringComparison.Ordinal);
 
     /// <param name="shownAt">
     /// Empty, or one longer than <paramref name="command"/>: filled with where each of its characters begins in what is shown, and the end of it last. Both

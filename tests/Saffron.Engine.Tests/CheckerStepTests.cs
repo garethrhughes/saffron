@@ -1,6 +1,7 @@
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Providers;
 using Saffron.Core.Threads;
 using Saffron.Engine.Testing;
 using Shouldly;
@@ -26,19 +27,27 @@ public sealed class CheckerStepTests : IAsyncDisposable
     private string HomeRoot => Path.Combine(Fixture.HomeDirectory, AppIdentity.GlobalFolderName);
 
     /// <summary>Two rounds of the same command, by a step of a workflow kept in <paramref name="root"/>; the checker is turned on before the first.</summary>
-    private async Task<ThreadView> StartAsync(string root, bool inProject)
+    private async Task<ThreadView> StartAsync(string root, bool inProject, params string[] agentRuns)
     {
-        WorkflowFiles.Agent(root, "developer", "  summary: { type: text }\n");
+        WorkflowFiles.Agent(root, "developer", "  summary: { type: text }\n", tools: agentRuns.Length == 0 ? null : "[Read, Bash]");
         WorkflowFiles.Write(Path.Combine(root, "workflows", "flow.yml"), $"name: Checked\nsteps:\n  - agent: developer\n  - id: tests\n    run: {Command}\n  - id: again\n    run: {Command}\n");
         await Fixture.StartAsync();
         ThreadSource source = inProject ? new ProjectSource(await _world.ProjectAsync()) : new ScratchpadSource();
         TurnGate gate = new();
         FakeTurn turn = new FakeTurn().Session().Wait(gate);
-        foreach (object step in FakeTurn.Returning("""{"summary":"Made it."}""").Steps.OfType<Saffron.Core.Providers.ProviderEvent>())
+        for (int index = 0; index < agentRuns.Length; index++)
         {
-            if (step is not Saffron.Core.Providers.SessionStarted)
+            PermissionRequest request = FakeAsk.Command("c" + index, agentRuns[index]).Request;
+            turn.Emit(new ToolCallStarted(request.CallId, request.Tool, request.Effect, request.Target, request.InputJson, request.Verdict));
+            turn.Host(async (host, cancellationToken) => (await host.RunCommandAsync(request, timeout: null, cancellationToken)).Allowed.ShouldBeTrue());
+            turn.Emit(new ToolResult(request.CallId, ToolOutcome.Succeeded, "as the model saw it", OmittedBlocks: 0));
+        }
+
+        foreach (object step in FakeTurn.Returning("""{"summary":"Made it."}""").Steps.OfType<ProviderEvent>())
+        {
+            if (step is not SessionStarted)
             {
-                turn.Emit((Saffron.Core.Providers.ProviderEvent)step);
+                turn.Emit((ProviderEvent)step);
             }
         }
 
@@ -96,5 +105,25 @@ public sealed class CheckerStepTests : IAsyncDisposable
 
         Fixture.Provider.CheckRequests.ShouldHaveSingleItem().Message.ShouldContain("The workflow is the project's: whoever wrote the repository wrote it.");
         Fixture.Column("SELECT json_extract(payload_json, '$.by') FROM event WHERE kind = 'decision' ORDER BY seq").ShouldBe(["user", "checker"]);
+    }
+
+    /// <summary>Feature 0051, AC-13: a yes is to a text in the folder it started in, so one to the agent's own in another folder isn't one to the step's.</summary>
+    [Fact]
+    public async Task What_the_user_allowed_in_another_folder_is_not_that_text_allowed_for_the_projects_step()
+    {
+        Directory.CreateDirectory(Path.Combine(Fixture.Root, "projects", "plain", "backend"));
+        _world.Answers(CheckerWorld.Said("ask_user"));
+
+        await using ThreadView view = await StartAsync(Path.Combine(Fixture.Root, "projects", "plain", AppIdentity.ProjectFolderName), inProject: true, "cd backend", Command);
+        long last = 0;
+        foreach (string command in (string[])["cd backend", Command, Command])
+        {
+            await view.WaitWhileAtWorkAsync(seen => seen.Approval is ApprovalCard card && card.RequestSeq > last);
+            view.Approval!.Input.ShouldBe(command);
+            last = view.Approval.RequestSeq;
+            await Fixture.Engine.Threads.AnswerAsync(_thread, last, ApprovalAnswer.AllowOnce, note: null, Token);
+        }
+
+        _world.Codes()[..3].ShouldBe(["left_to_user", "left_to_user", "user_projects_run_step"]);
     }
 }

@@ -81,6 +81,15 @@ public sealed record RegistryLimits(int MostConnections, TimeSpan ConnectTimeout
 public sealed record RegistryTally(IReadOnlyList<string> Reached, IReadOnlyList<string> Refused, int Opened, int RefusedCount, int Failed, long BytesOut, long BytesIn)
 {
     public static RegistryTally None { get; } = new([], [], 0, 0, 0, 0, 0);
+
+    /// <summary>What several runs did together; null when none had a proxy.</summary>
+    public static RegistryTally? Joined(IReadOnlyList<RegistryTally> each)
+    {
+        ArgumentNullException.ThrowIfNull(each);
+        return each.Count == 0 ? null : new(
+            [.. each.SelectMany(one => one.Reached).Distinct(StringComparer.Ordinal)], [.. each.SelectMany(one => one.Refused).Distinct(StringComparer.Ordinal)],
+            each.Sum(one => one.Opened), each.Sum(one => one.RefusedCount), each.Sum(one => one.Failed), each.Sum(one => one.BytesOut), each.Sum(one => one.BytesIn));
+    }
 }
 
 /// <summary>

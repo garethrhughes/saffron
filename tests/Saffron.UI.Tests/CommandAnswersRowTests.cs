@@ -67,6 +67,51 @@ public sealed class CommandAnswersRowTests
         Find<Label>(view, TranscriptRowTemplate.ToolWhatToDoId).IsVisible.ShouldBeFalse();
     }
 
+    /// <summary>Feature 0051, AC-26: the note stands under the command's own last lines and status, which stay as they are; a recycled view drops it.</summary>
+    [Fact]
+    public void A_command_that_seems_not_to_have_started_has_a_note_beside_its_own_output()
+    {
+        const string Note = "npm may not have started: its output says no version of it is set.";
+        ToolCallItem item = new(1, "run", ToolKind.Command, "npm test", ToolCallStatus.Failed, "No version is set for command npm") { Run = Ran(CommandState.Exited) };
+        ToolCallRow plain = new(item, GroupPosition.Only, null);
+        ToolCallRow row = new(item, GroupPosition.Only, null);
+
+        row.Update(item with { Note = Note }).ShouldBeTrue("the row is higher by its note");
+
+        (row.StatusText, row.StatusColourRole, row.TailText).ShouldBe((plain.StatusText, plain.StatusColourRole, "No version is set for command npm"));
+        (row.IsMeasured, plain.IsMeasured).ShouldBe((true, false));
+        row.AccessibleName.ShouldContain(", " + Note);
+        row.TextAt(700)!.Find(CallTexts.Note)!.Text.ShouldBe(Note);
+        View view = Bound(row);
+        SelectableText(view, TranscriptRowTemplate.ToolNoteId).ShouldBe((Note, true));
+        view.BindingContext = plain;
+        Find<Label>(view, TranscriptRowTemplate.ToolNoteId).IsVisible.ShouldBeFalse();
+    }
+
+    /// <summary>Feature 0051, AC-20: what a check covered and what it didn't stand under the row, which stays done; the second in warn. A recycled view drops them.</summary>
+    [Fact]
+    public void A_check_of_several_projects_says_what_it_covered_and_what_it_did_not()
+    {
+        ToolCallItem item = new(1, "run", ToolKind.Command, "check in 2 projects", ToolCallStatus.Succeeded, "2 passed") { Run = Ran(CommandState.Exited) };
+        ToolCallRow plain = new(item, GroupPosition.Only, null);
+        ToolCallRow row = new(item, GroupPosition.Only, null);
+
+        row.Update(item with { Covered = new CheckCovered(["Covered: api/.", "Ran for: web/."], ["Not covered: infra/ (Make), which has no check."]) }).ShouldBeTrue("the row is higher by them");
+
+        (row.StatusText, row.StatusColourRole).ShouldBe((plain.StatusText, plain.StatusColourRole));
+        (row.IsMeasured, plain.IsMeasured).ShouldBe((true, false));
+        row.AccessibleName.ShouldEndWith(", Covered: api/. Ran for: web/. Not covered: infra/ (Make), which has no check.");
+        row.TextAt(700)!.Find(CallTexts.Covered)!.Text.ShouldBe("Covered: api/.\nRan for: web/.");
+        row.TextAt(700)!.Find(CallTexts.NotCovered)!.Text.ShouldBe("Not covered: infra/ (Make), which has no check.");
+        View view = Bound(row);
+        SelectableText(view, TranscriptRowTemplate.ToolCoveredId).ShouldBe(("Covered: api/.\nRan for: web/.", true));
+        SelectableText(view, TranscriptRowTemplate.ToolNotCoveredId).ShouldBe(("Not covered: infra/ (Make), which has no check.", true));
+        Find<Label>(view, TranscriptRowTemplate.ToolNoteId).IsVisible.ShouldBeFalse();
+        view.BindingContext = plain;
+        Find<Label>(view, TranscriptRowTemplate.ToolCoveredId).IsVisible.ShouldBeFalse();
+        Find<Label>(view, TranscriptRowTemplate.ToolNotCoveredId).IsVisible.ShouldBeFalse();
+    }
+
     /// <summary>D-S27: the whole text opens under the row, whatever its length, and is never the kept output, which is the agent's words alone.</summary>
     [Fact]
     public void Opened_it_shows_the_whole_text_the_agent_read()

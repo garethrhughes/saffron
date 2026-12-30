@@ -16,6 +16,9 @@ public static class RunStepOutput
     public const string SummaryField = "summary";
     public const string OutputField = "output";
 
+    /// <summary>Feature 0051, AC-26: what Saffron adds of a command that seems not to have started; there only when it has one, and never found by its text.</summary>
+    public const string NoteField = "note";
+
     /// <summary>Feature 0028, AC-2: the failing tests the output names (<see cref="TestFailures"/>).</summary>
     public const string Failures = "failures";
 
@@ -65,14 +68,25 @@ public static class RunStepOutput
     /// A run's <c>output</c> as an agent step is given it (feature 0026, AC-3): its last <see cref="MostLinesForAgent"/> lines,
     /// after a first line "(N earlier lines left out)" when there were more. The run's own record keeps it whole.
     /// </summary>
-    public static string ForAgent(string output)
+    public static string ForAgent(string output) => LastLines(output, MostLinesForAgent);
+
+    /// <summary>The same of a whole step's output: a check of several projects shares the lines among them (feature 0051, AC-16).</summary>
+    public static string ForAgent(JsonElement output) => CheckOutput.LastLines(output, MostLinesForAgent) ?? ForAgent(OutputOf(output));
+
+    /// <summary>The last <paramref name="most"/> lines of <paramref name="output"/>, after a line that says how many were left out.</summary>
+    internal static string LastLines(string output, int most)
     {
         ArgumentNullException.ThrowIfNull(output);
         int lines = output.Count(character => character == '\n') + (output.Length > 0 && output[^1] != '\n' ? 1 : 0);
-        int leftOut = lines - MostLinesForAgent;
+        int leftOut = lines - most;
         if (leftOut <= 0)
         {
             return output;
+        }
+
+        if (most <= 0)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"({leftOut} earlier lines left out)\n");
         }
 
         int start = 0;
@@ -89,7 +103,8 @@ public static class RunStepOutput
     /// time, and the failing tests its output names (feature 0028, AC-2): unknown when the kept output was <paramref name="cut"/>
     /// from a longer one.
     /// </summary>
-    public static JsonElement Of(int? exitCode, string summary, string output, bool cut = false)
+    /// <param name="note">What Saffron adds of the command (<see cref="NoteField"/>): at the end of the summary, which an agent step reads, and in its own field.</param>
+    public static JsonElement Of(int? exitCode, string summary, string output, bool cut = false, string? note = null)
     {
         ArgumentNullException.ThrowIfNull(summary);
         ArgumentNullException.ThrowIfNull(output);
@@ -97,10 +112,14 @@ public static class RunStepOutput
         return Written(writer =>
         {
             WriteExit(writer, ExitCode, exitCode);
-            writer.WriteString(SummaryField, summary);
+            writer.WriteString(SummaryField, note is null ? summary : summary + " " + note);
             writer.WriteString(OutputField, output);
             WriteNames(writer, Failures, failures.Names);
             writer.WriteBoolean(FailuresKnown, failures.Known);
+            if (note is not null)
+            {
+                writer.WriteString(NoteField, note);
+            }
         });
     }
 
@@ -112,7 +131,7 @@ public static class RunStepOutput
     private const int FirstCodeOfACutRun = 124;
 
     // (DQ-270): why a check was not judged against its baseline. Saffron's own fixed words, never the output's.
-    private const string NotJudged = " Not judged against the baseline: ";
+    internal const string NotJudged = " Not judged against the baseline: ";
     private const string RunCutShort = "the run may have been cut short";
     private const string OutputTooLong = "its output was too long to keep whole";
     private const string FailuresUnread = "its failing tests couldn't all be read";
@@ -133,27 +152,20 @@ public static class RunStepOutput
     /// </summary>
     public static JsonElement WithBaseline(JsonElement own, JsonElement? baseline, bool cut = false)
     {
+        if (own.TryGetProperty(CheckOutput.Projects, out _))
+        {
+            return CheckOutput.WithBaseline(own, baseline);
+        }
+
         int? exitCode = own.TryGetProperty(ExitCode, out JsonElement code) && code.ValueKind == JsonValueKind.Number && code.TryGetInt32(out int exit) ? exit : null;
         (List<string> ownFailures, bool ownKnown) = FailuresOf(own);
         (List<string> before, bool beforeKnown) = baseline is JsonElement ran ? FailuresOf(ran) : ([], false);
-        HashSet<string> earlier = new(before, StringComparer.Ordinal);
-        List<string> added = [.. ownFailures.Where(name => !earlier.Contains(name))];
-        string? unjudged = exitCode switch
-        {
-            null or 0 => null,
-            >= FirstCodeOfACutRun => RunCutShort,
-            _ when !ownKnown => cut ? OutputTooLong : TestFailures.SaysCutShort(OutputOf(own)) ? RunCutShort : FailuresUnread,
-            _ when baseline is null => NoBaselineResult,
-            _ when !beforeKnown => BaselineUnread,
-            _ when added.Count > 0 => null,
-            _ => TestFailures.LessThan(OutputOf(own), OutputOf(baseline.Value)) switch
-            {
-                RanLess.Suites => FewerSuites,
-                RanLess.Tests => FewerTests,
-                _ => null,
-            },
-        };
-        int? judged = unjudged is null && added.Count == 0 && exitCode is not null ? 0 : exitCode;
+
+        // One that passed or ran past its time is compared with nothing.
+        bool failed = exitCode is not (null or 0);
+        (int? judged, IReadOnlyList<string> added, string? unjudged) = Judge(
+            new ToJudge(exitCode, ownFailures, ownKnown, failed ? TestCounts.Of(OutputOf(own)) : null) { Cut = cut, CutShort = failed && TestFailures.SaysCutShort(OutputOf(own)) },
+            baseline is JsonElement earlier ? new ToJudge(null, before, beforeKnown, failed ? TestCounts.Of(OutputOf(earlier)) : null) : null);
         return Written(writer =>
         {
             foreach (JsonProperty property in own.EnumerateObject())
@@ -173,13 +185,38 @@ public static class RunStepOutput
         });
     }
 
+    /// <summary>The rules of <see cref="WithBaseline"/> for one run: its code when they judge it as failed, or not at all, and 0 when every failure was there before.</summary>
+    internal static Judgement Judge(ToJudge own, ToJudge? baseline)
+    {
+        HashSet<string> earlier = new(baseline?.Failures ?? [], StringComparer.Ordinal);
+        List<string> added = [.. own.Failures.Where(name => !earlier.Contains(name))];
+        string? unjudged = own.ExitCode switch
+        {
+            null or 0 => null,
+            >= FirstCodeOfACutRun => RunCutShort,
+            _ when !own.Known => own.Cut ? OutputTooLong : own.CutShort ? RunCutShort : FailuresUnread,
+            _ when baseline is null => NoBaselineResult,
+            _ when !baseline.Value.Known => BaselineUnread,
+            _ when added.Count > 0 => null,
+
+            // Counts that weren't read in time are never enough.
+            _ => (own.Counts is TestCounts now && baseline.Value.Counts is TestCounts before ? now.LessThan(before) : RanLess.Suites) switch
+            {
+                RanLess.Suites => FewerSuites,
+                RanLess.Tests => FewerTests,
+                _ => null,
+            },
+        };
+        return new Judgement(unjudged is null && added.Count == 0 && own.ExitCode is not null ? 0 : own.ExitCode, added, unjudged);
+    }
+
     private static string OutputOf(JsonElement output) =>
         output.ValueKind == JsonValueKind.Object && output.TryGetProperty(OutputField, out JsonElement text) && text.ValueKind == JsonValueKind.String
             ? text.GetString()!
             : string.Empty;
 
     /// <summary>A run output's failures and whether they were read; an output stored before feature 0028 has none it knows of.</summary>
-    private static (List<string> Names, bool Known) FailuresOf(JsonElement output)
+    internal static (List<string> Names, bool Known) FailuresOf(JsonElement output)
     {
         if (output.ValueKind != JsonValueKind.Object
             || !output.TryGetProperty(FailuresKnown, out JsonElement known) || known.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
@@ -191,7 +228,7 @@ public static class RunStepOutput
         return ([.. names.EnumerateArray().Where(name => name.ValueKind == JsonValueKind.String).Select(name => name.GetString()!)], known.GetBoolean());
     }
 
-    private static void WriteExit(Utf8JsonWriter writer, string name, int? exitCode)
+    internal static void WriteExit(Utf8JsonWriter writer, string name, int? exitCode)
     {
         if (exitCode is int code)
         {
@@ -203,7 +240,7 @@ public static class RunStepOutput
         }
     }
 
-    private static void WriteNames(Utf8JsonWriter writer, string name, IEnumerable<string> names)
+    internal static void WriteNames(Utf8JsonWriter writer, string name, IEnumerable<string> names)
     {
         writer.WriteStartArray(name);
         foreach (string each in names)
@@ -214,7 +251,7 @@ public static class RunStepOutput
         writer.WriteEndArray();
     }
 
-    private static JsonElement Written(Action<Utf8JsonWriter> write)
+    internal static JsonElement Written(Action<Utf8JsonWriter> write)
     {
         using MemoryStream buffer = new();
         using (Utf8JsonWriter writer = new(buffer))
@@ -228,3 +265,21 @@ public static class RunStepOutput
         return document.RootElement.Clone();
     }
 }
+
+/// <summary>What one run is judged by against its baseline (feature 0028, AC-3).</summary>
+/// <param name="ExitCode">Null for one that ran past its time.</param>
+/// <param name="Known">Whether every failure is in <paramref name="Failures"/>.</param>
+/// <param name="Counts">How much it reported; null when that wasn't read.</param>
+internal readonly record struct ToJudge(int? ExitCode, IReadOnlyList<string> Failures, bool Known, TestCounts? Counts)
+{
+    /// <summary>The kept output is the end of a longer one.</summary>
+    public bool Cut { get; init; }
+
+    /// <summary>The output says that the run didn't go to its end.</summary>
+    public bool CutShort { get; init; }
+}
+
+/// <param name="ExitCode">0 when every failure was there before; else the run's own.</param>
+/// <param name="Added">The failures that weren't.</param>
+/// <param name="NotJudged">Why a failing run wasn't judged; null for one that was, or needn't be.</param>
+internal readonly record struct Judgement(int? ExitCode, IReadOnlyList<string> Added, string? NotJudged);

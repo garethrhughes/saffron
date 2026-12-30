@@ -4,6 +4,7 @@ using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Commands;
 using Saffron.Core.Permissions;
+using Saffron.Core.Projects;
 using Saffron.Core.Providers;
 using Saffron.Core.Storage;
 using Saffron.Core.Threads;
@@ -1119,6 +1120,65 @@ public sealed class CheckerTests : IAsyncDisposable
         await _world.CardAsync(command);
 
         _world.Codes()[^1].ShouldBe(code ?? "left_to_user");
+    }
+
+    [Fact]
+    public async Task A_command_that_starts_in_a_folder_shown_with_codes_is_the_users_with_no_call()
+    {
+        // The space at the end of its name is shown as a code, while the command that goes there is shown as it is.
+        const string Folder = "backend ";
+        Directory.CreateDirectory(Path.Combine(Fixture.Root, "projects", "plain", Folder));
+        int asked = 0;
+        Fixture.Provider.Checks = (_, _, _) =>
+        {
+            asked++;
+            return Task.FromResult<CheckReply?>(CheckerWorld.Said("ask_user"));
+        };
+        await _world.StartAsync(project: () => _world.ProjectAsync());
+        await AllowAsync("make it");
+        asked.ShouldBe(1);
+
+        await AllowAsync($"cd '{Folder}'");
+        int before = asked;
+        await AllowAsync("make it");
+
+        (asked, _world.Codes()[^1]).ShouldBe((before, "user_start_folder_is_altered"));
+    }
+
+    private async Task AllowAsync(string command)
+    {
+        (Task<CommandReply> reply, ApprovalCard card) = await _world.CardAsync(command);
+        (await _world.AnswerAsync(card, ApprovalAnswer.AllowOnce)).ShouldBe(AnswerResult.Accepted);
+        await reply;
+    }
+
+    /// <summary>Feature 0051, AC-13 and AC-33 test 6: what the approving agent is asked about a project's line goes by the folder it starts in and its text together.</summary>
+    [Fact]
+    public async Task A_line_of_one_folder_that_is_the_users_says_nothing_of_the_same_line_in_another()
+    {
+        const string File = "check: make check\n";
+        const string OnlyBelow = "make below";
+        string root = Path.Combine(Fixture.Root, "projects", "plain");
+        Directory.CreateDirectory(Path.Combine(root, "backend"));
+        Fixture.CommandDetector.Set(root, new ProjectCommandDetection([new ProjectCommandLine("check", "make check") { Folder = "backend" }, new ProjectCommandLine("test", OnlyBelow) { Folder = "backend" }], "fp-1", "fake")
+        {
+            Parts = [new ProjectPart(string.Empty, PartKinds.Node), new ProjectPart("backend", PartKinds.Node)],
+        });
+        _world.Answers(CheckerWorld.Said("ask_user"));
+        await _world.StartAsync(project: async () =>
+        {
+            string project = await _world.ProjectAsync(File);
+            await Fixture.AcceptCommandsFileAsync(project, File);
+            return project;
+        });
+
+        // The top folder's is the repository's own, which the last commit doesn't list. The other is known in backend/ only: here it is the agent's own command.
+        await AllowAsync("make check");
+        await AllowAsync(OnlyBelow);
+        await AllowAsync("cd backend");
+        await AllowAsync("make check");
+
+        _world.Codes().ShouldBe(["user_line_not_accepted", "left_to_user", "left_to_user", "left_to_user"]);
     }
 
     [Theory]

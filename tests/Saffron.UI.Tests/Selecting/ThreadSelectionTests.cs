@@ -531,6 +531,20 @@ public sealed class ThreadSelectionTests
         bench.Selection.Exists.ShouldBe(what == "nothing");
     }
 
+    /// <summary>Code review of feature 0051: what the agent was told and what only the user is, in one selection.</summary>
+    [Fact]
+    public async Task It_runs_over_both_texts_of_an_opened_refusal()
+    {
+        ToolCallRow row = new(Command(1, "npm test", ToolCallStatus.Refused) with { Tail = "whole", Why = new WhyLines("One.", "Two."), Opened = new WhyOpened("What the agent was told.", "What it wasn't.") }, GroupPosition.Only);
+        row.ToggleCommand.Execute(null);
+        using SelectionBench bench = new(row);
+
+        bench.Selection.Select(At(row, 5, CallTexts.Reason), At(row, 4, CallTexts.ReasonApart));
+
+        (Drawn(row, CallTexts.Reason), Drawn(row, CallTexts.ReasonApart)).ShouldBe((new TextPart(5, 19), new TextPart(0, 4)));
+        (await bench.CopyAsync()).ShouldBe("the agent was told.\nWhat");
+    }
+
     [Fact]
     public void An_end_whose_letters_are_gone_lets_go_of_it()
     {

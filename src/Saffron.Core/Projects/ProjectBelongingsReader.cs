@@ -20,6 +20,7 @@ internal sealed class ProjectBelongingsReader(IThreadStore store, ReviewRuleServ
         KeptProjectConnections connections = await store.ReadProjectConnectionsAsync(cancellationToken).ConfigureAwait(false);
         return new ProjectBelongings(
             OwnCommands: commands.Commands.Any(command => command.Source == ProjectCommandSource.User),
+            LeftOut: commands.HasLeftOut,
             ReviewRule: await rules.IsSetAsync(projectId, cancellationToken).ConfigureAwait(false),
             Accepted: commands.State.AcceptedFileSha256 is not null || commands.State.AcceptedAgentSha256 is not null || connections.Files.Any(file => file.ProjectId == projectId),
             ConnectionValues: HasConnectionValues(projectId),

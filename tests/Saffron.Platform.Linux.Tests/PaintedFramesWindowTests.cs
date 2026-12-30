@@ -31,11 +31,7 @@ public sealed class PaintedFramesWindowTests
 
         window.SetVisible(false);
         frames.After(() => told++);
-        GLib.MainContext context = GLib.MainContext.Default();
-        while (context.Pending())
-        {
-            context.Iteration(false);
-        }
+        GLibTurns.RunWaiting();
 
         told.ShouldBe(2);
         window.Present();

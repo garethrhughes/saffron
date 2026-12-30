@@ -49,6 +49,20 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         }
     }
 
+    /// <summary>What each program the engine starts, the self-test aside, was started with, in order.</summary>
+    public IReadOnlyList<IReadOnlyList<string>> Arguments
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _arguments];
+            }
+        }
+    }
+
+    private readonly List<IReadOnlyList<string>> _arguments = [];
+
     /// <summary>
     /// When set, every program the engine starts, the self-test aside, is reported to have exited with this code whatever its own status:
     /// 0 as .NET's <c>Process.ExitCode</c> once did for a shell that exited 1 (feature 0028, round 5).
@@ -67,6 +81,9 @@ public sealed class FakeCommandSandbox : ICommandSandbox
     /// ignores HUP. A test whose command signals itself says here what the command inherits.
     /// </summary>
     public string? SignalOption { get; set; }
+
+    /// <summary>When set, a folder of stand-in programs that comes first in each program's PATH, the self-test aside: a test's own <c>npm</c>.</summary>
+    public string? Programs { get; set; }
 
     /// <summary>When set, the next program the engine starts, the self-test aside, does not start: the sandbox throws with this reason; then it is cleared.</summary>
     public string? FailNextStart { get; set; }
@@ -172,6 +189,10 @@ public sealed class FakeCommandSandbox : ICommandSandbox
                 SelfTests++;
                 SelfTestHiddenPaths = [.. arguments.Skip(3)];
             }
+            else
+            {
+                _arguments.Add([.. arguments]);
+            }
         }
 
         if (!selfTest && SignalOption is string signals)
@@ -197,6 +218,11 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         foreach ((string name, string value) in policy.Environment)
         {
             info.Environment[name] = value;
+        }
+
+        if (!selfTest && Programs is string programs)
+        {
+            info.Environment["PATH"] = programs + ":" + policy.Environment.GetValueOrDefault("PATH");
         }
 
         OnStart?.Invoke(policy);

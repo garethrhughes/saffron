@@ -285,6 +285,13 @@ public static class GitCommands
     public static IReadOnlyList<string> CommittedFile(string gitDirectory, string path) =>
         [NoPager, GitDir + gitDirectory, "cat-file", "blob", EndOfOptions, "HEAD:" + path];
 
+    /// <summary>
+    /// Every file's name in the last commit below <paramref name="folder"/> (feature 0051, AC-2): the trees alone, no index and no pattern.
+    /// The names are relative to that folder.
+    /// </summary>
+    public static IReadOnlyList<string> CommittedPaths(string gitDirectory, string folder) =>
+        [NoPager, GitDir + gitDirectory, "ls-tree", "-r", "-z", "--name-only", "--full-tree", EndOfOptions, folder.Length == 0 ? "HEAD" : "HEAD:" + folder];
+
     /// <summary>Whether <c>HEAD</c> names a commit (feature 0026, round 4): asked only when a committed file could not be read.</summary>
     public static IReadOnlyList<string> HeadCommit(string gitDirectory) =>
         [NoPager, GitDir + gitDirectory, "rev-parse", "--verify", "-q", EndOfOptions, "HEAD^{commit}"];

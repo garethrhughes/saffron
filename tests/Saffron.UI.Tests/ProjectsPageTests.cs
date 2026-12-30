@@ -368,17 +368,19 @@ public sealed class ProjectsPageTests : IDisposable
 
     /// <summary>DQ-503, and infosec's M-1: what goes is named, all of it, and nothing that isn't there.</summary>
     [Theory]
-    [InlineData(false, false, false, false, false, false)]
-    [InlineData(true, false, false, false, false, false, "Your own commands for it")]
-    [InlineData(false, true, false, false, false, false, "Its review rule")]
-    [InlineData(false, false, true, false, false, false, "What you accepted for it")]
-    [InlineData(false, false, false, true, false, false, "The values and sign-ins you gave its connections")]
-    [InlineData(false, false, false, false, true, false, "Its choices for new threads, git hooks, pushes and pull requests")]
-    [InlineData(false, false, false, false, false, true, "The message you haven't sent")]
-    public async Task Remove_names_what_goes_and_leaves_out_what_is_not_there(bool own, bool rule, bool accepted, bool values, bool choices, bool draft, params string[] points)
+    [InlineData(false, false, false, false, false, false, false)]
+    [InlineData(true, false, false, false, false, false, false, "Your own commands for it")]
+    [InlineData(false, true, false, false, false, false, false, "Which folders you left out of its check")]
+    [InlineData(true, true, true, false, false, false, false, "Your own commands for it", "Which folders you left out of its check", "Its review rule")]
+    [InlineData(false, false, true, false, false, false, false, "Its review rule")]
+    [InlineData(false, false, false, true, false, false, false, "What you accepted for it")]
+    [InlineData(false, false, false, false, true, false, false, "The values and sign-ins you gave its connections")]
+    [InlineData(false, false, false, false, false, true, false, "Its choices for new threads, git hooks, pushes and pull requests")]
+    [InlineData(false, false, false, false, false, false, true, "The message you haven't sent")]
+    public async Task Remove_names_what_goes_and_leaves_out_what_is_not_there(bool own, bool leftOut, bool rule, bool accepted, bool values, bool choices, bool draft, params string[] points)
     {
         await Ui.RunAsync(_page.RefreshAsync);
-        _harness.World.Workspace.Belongings["notes"] = new ProjectBelongings(own, rule, accepted, values, choices, draft);
+        _harness.World.Workspace.Belongings["notes"] = new ProjectBelongings(own, leftOut, rule, accepted, values, choices, draft);
 
         Task asked = await AskedToRemoveAsync();
 
@@ -398,7 +400,7 @@ public sealed class ProjectsPageTests : IDisposable
     public async Task Remove_never_goes_by_an_earlier_look(bool canBeRead)
     {
         await Ui.RunAsync(_page.RefreshAsync);
-        _harness.World.Workspace.Belongings["notes"] = new ProjectBelongings(false, ReviewRule: true, Accepted: true, false, false, Draft: false);
+        _harness.World.Workspace.Belongings["notes"] = new ProjectBelongings(false, LeftOut: false, ReviewRule: true, Accepted: true, false, false, Draft: false);
         _harness.World.Workspace.BelongingsFail = !canBeRead;
         _settings.FailsCall = "read";
         await Ui.RunAsync(_page.RefreshAsync);
@@ -408,10 +410,10 @@ public sealed class ProjectsPageTests : IDisposable
 
         string[] all =
         [
-            "Your own commands for it", "Its review rule", "What you accepted for it", "The values and sign-ins you gave its connections",
+            "Your own commands for it", "Which folders you left out of its check", "Its review rule", "What you accepted for it", "The values and sign-ins you gave its connections",
             "Its choices for new threads, git hooks, pushes and pull requests", "The message you haven't sent",
         ];
-        Ui.Run(() => _harness.Dialogs.Current!.Points).ShouldBe(canBeRead ? all[1..3] : all);
+        Ui.Run(() => _harness.Dialogs.Current!.Points).ShouldBe(canBeRead ? all[2..4] : all);
         Ui.Post(() => _harness.Dialogs.Choose(0));
         await asked;
     }
@@ -421,7 +423,7 @@ public sealed class ProjectsPageTests : IDisposable
     {
         TaskCompletionSource hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _settings.HoldNext = hold;
-        _harness.World.Workspace.Belongings["notes"] = new ProjectBelongings(false, ReviewRule: true, Accepted: true, false, false, Draft: false);
+        _harness.World.Workspace.Belongings["notes"] = new ProjectBelongings(false, LeftOut: false, ReviewRule: true, Accepted: true, false, false, Draft: false);
         Task refreshed = Ui.Run(_page.RefreshAsync);
         await _settings.Held.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
 
@@ -445,7 +447,7 @@ public sealed class ProjectsPageTests : IDisposable
 
         Ui.Run(() => _harness.Dialogs.Current!.Points).ShouldBe(
         [
-            "Your own commands for it", "Its review rule", "What you accepted for it", "The values and sign-ins you gave its connections",
+            "Your own commands for it", "Which folders you left out of its check", "Its review rule", "What you accepted for it", "The values and sign-ins you gave its connections",
             "Its choices for new threads, git hooks, pushes and pull requests", "The message you haven't sent",
         ]);
         Ui.Post(() => _harness.Dialogs.Choose(0));
@@ -499,6 +501,178 @@ public sealed class ProjectsPageTests : IDisposable
         names.ShouldAllBe(name => name.Length > 0);
         names.ShouldNotContain(name => name.StartsWith("Accept", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Allow", StringComparison.OrdinalIgnoreCase));
     }
+
+    // --- Feature 0051: a project's folders
+
+    [Fact]
+    public async Task With_one_folder_there_is_no_heading_and_no_switch()
+    {
+        _settings.Put(With(Part("", ".NET")));
+
+        await OpenAsync("notes");
+
+        Ui.Run(() => _page.Opened!.Folders.Select(folder => (folder.IsHeaded, folder.HasSwitch, folder.Commands.Count)).ToArray()).ShouldBe([(false, false, 5)]);
+        Ui.Run(() => _page.Opened!.HasFolderNotes).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Each_folder_has_its_heading_its_kind_and_its_own_commands()
+    {
+        _settings.Put(With(Part("", ".NET"), Part("web", "Node")) with
+        {
+            Commands = [Row("test", "dotnet test", ProjectCommandOrigin.Detected, ""), Row("test", "npm test", ProjectCommandOrigin.User, "web"), Row("e2e", "npm run e2e", ProjectCommandOrigin.Detected, "web")],
+        });
+
+        await OpenAsync("notes");
+
+        Ui.Run(() => _page.Opened!.Folders.Select(folder => (folder.HeadingName, folder.Kind, folder.IsHeaded, string.Join(',', folder.Commands.Where(row => row.HasLine).Select(row => row.Name + "=" + row.Line)))).ToArray())
+            .ShouldBe([("Top folder", ".NET", true, "test=dotnet test"), ("web/", "Node", true, "test=npm test,e2e=npm run e2e")]);
+        Ui.Run(() => _page.Opened!.Folders[1].Commands[1].EditName).ShouldBe("Change your own test command for web/");
+        Ui.Run(() => _page.Opened!.FolderNotes).ShouldBe("No folder has a check. When a workflow needs one, Saffron may ask an agent to look for one first. " + AtMostTwenty);
+    }
+
+    [Fact]
+    public async Task A_line_is_saved_for_its_own_folder()
+    {
+        _settings.Put(With(Part("", ".NET"), Part("web", "Node")));
+        await OpenAsync("notes");
+        ProjectCommandItem lint = Ui.Run(() => _page.Opened!.Folders[1].Commands.Single(row => row.Name == "lint"));
+
+        await Ui.RunAsync(() =>
+        {
+            lint.EditCommand.Execute(null);
+            lint.Text = "npm run lint";
+            return lint.SaveCommand.ExecuteAsync(null);
+        });
+
+        _settings.Calls.ShouldContain("set web/lint notes");
+        Ui.Run(() => (lint.Line, _page.Opened!.Commands.Single(row => row.Name == "lint").HasLine)).ShouldBe(("npm run lint", false));
+    }
+
+    /// <summary>Infosec M-3: which check runs, and nothing that isn't so.</summary>
+    [Theory]
+    [InlineData(ProjectCommandOrigin.User, false, false, Own)]
+    [InlineData(ProjectCommandOrigin.Repository, true, false, Own)]
+    [InlineData(ProjectCommandOrigin.Detected, false, false, Each)]
+    [InlineData(ProjectCommandOrigin.Agent, true, false, Each)]
+    [InlineData(ProjectCommandOrigin.Detected, false, true, Each)]
+    [InlineData(null, false, false, Each)]
+    [InlineData(null, false, true, "Only folders that are left out have a check, so no check runs.")]
+    public void Under_more_than_one_folder_it_says_what_a_check_runs(ProjectCommandOrigin? topCheck, bool topLeftOut, bool webLeftOut, string says)
+    {
+        ProjectSettings settings = With(Part("", ".NET") with { IsLeftOut = topLeftOut }, Part("web", "Node") with { IsLeftOut = webLeftOut }) with
+        {
+            Commands = [.. topCheck is ProjectCommandOrigin origin ? [Row("check", "make all", origin, "")] : (ProjectCommandRow[])[Row("test", "make test", ProjectCommandOrigin.User, "")], Row("check", "npm test", ProjectCommandOrigin.User, "web")],
+        };
+
+        ProjectSentences.FolderNotes(settings).ShouldBe([says, AtMostTwenty]);
+    }
+
+    private const string Own = "A workflow's check runs this project's own check only.";
+    private const string Each = "A workflow's check runs the check of each folder that has one and isn't left out.";
+
+    /// <summary>With no check in any folder, command-finder may look for one, so "no check runs" isn't so.</summary>
+    [Fact]
+    public void Where_no_folder_has_a_check_it_says_that_an_agent_may_look_for_one() =>
+        ProjectSentences.FolderNotes(With(Part("", ".NET"), Part("web", "Node")) with { Commands = [Row("test", "npm test", ProjectCommandOrigin.Detected, "web")] })
+            .ShouldBe(["No folder has a check. When a workflow needs one, Saffron may ask an agent to look for one first.", AtMostTwenty]);
+
+    /// <summary>AC-24: only the user's press turns it.</summary>
+    [Fact]
+    public async Task The_switch_leaves_a_folder_out_and_takes_it_back()
+    {
+        _settings.Put(With(Part("", ".NET"), Part("web", "Node")));
+        await OpenAsync("notes");
+        ProjectFolderItem web = Ui.Run(() => _page.Opened!.Folders[1]);
+        Ui.Run(() => (web.HasSwitch, web.IsInCheck, web.SwitchName)).ShouldBe((true, true, "Leave web/ out of the check: no"));
+        _settings.Calls.ShouldAllBe(call => call.StartsWith("read "));
+
+        await Ui.RunAsync(() => web.ToggleCommand.ExecuteAsync(null));
+        Ui.Run(() => (web.IsLeftOut, web.SwitchName)).ShouldBe((true, "Leave web/ out of the check: yes"));
+
+        await Ui.RunAsync(() => web.ToggleCommand.ExecuteAsync(null));
+        Ui.Run(() => web.IsInCheck).ShouldBeTrue();
+        _settings.Calls.TakeLast(2).ShouldBe(["leave out 'web' notes", "take 'web' notes"]);
+    }
+
+    /// <summary>Code review of feature 0051: a check of the project's own runs though the top folder is left out, so only the detected one is.</summary>
+    [Theory]
+    [InlineData(ProjectCommandOrigin.User, false, "Only the detected check is left out", "Leave the top folder's detected check out: yes")]
+    [InlineData(ProjectCommandOrigin.Repository, false, "Only the detected check is left out", "Leave the top folder's detected check out: yes")]
+    [InlineData(ProjectCommandOrigin.Detected, false, "Left out of the check", "Leave the top folder out of the check: yes")]
+    [InlineData(ProjectCommandOrigin.User, true, "Left out of the check", "Leave the top folder out of the check: yes")]
+    public async Task What_the_top_folders_switch_leaves_out_is_said_as_it_is(ProjectCommandOrigin check, bool webLeftOut, string beside, string name)
+    {
+        _settings.Put(With(Part("", ".NET") with { IsLeftOut = true }, Part("web", "Node") with { IsLeftOut = webLeftOut }) with { Commands = [Row("check", "make all", check, "")] });
+
+        await OpenAsync("notes");
+
+        Ui.Run(() => (_page.Opened!.Folders[0].LeftOutText, _page.Opened!.Folders[0].SwitchName)).ShouldBe((beside, name));
+        Ui.Run(() => _page.Opened!.Folders[1].LeftOutText).ShouldBe("Left out of the check");
+    }
+
+    [Fact]
+    public async Task A_top_folder_with_no_project_files_has_its_heading_and_no_switch()
+    {
+        _settings.Put(With(Part("web", "Node")));
+
+        await OpenAsync("notes");
+
+        Ui.Run(() => _page.Opened!.Folders.Select(folder => (folder.HeadingName, folder.IsHeaded, folder.HasSwitch)).ToArray()).ShouldBe([("Top folder", true, false), ("web/", true, true)]);
+    }
+
+    /// <summary>AC-11.</summary>
+    [Fact]
+    public async Task A_check_of_the_top_folders_own_says_that_it_is_the_only_one_and_what_is_not_known()
+    {
+        _settings.Put(With(Part("", ".NET"), Part("web", "Node"), Part("api", "Go")) with { Commands = [Row("check", "make all", ProjectCommandOrigin.User, ""), Row("check", "npm test", ProjectCommandOrigin.User, "web")] });
+
+        await OpenAsync("notes");
+
+        ProjectCommandItem Check(int folder) => _page.Opened!.Folders[folder].Commands.Single(row => row.Name == "check");
+        Ui.Run(() => (Check(0).IsOwnCheck, Check(0).OwnCheckNote, Check(1).HasOwnCheckNote)).ShouldBe((true, ProjectSentences.OwnCheck(3), false));
+        ProjectSentences.OwnCheck(3).ShouldContain("Saffron found 3 projects here, and can't tell which of them it covers.");
+    }
+
+    [Fact]
+    public void What_was_not_looked_at_is_said_with_its_count()
+    {
+        ProjectPartsNotes notes = new(PartsNotLookedFor.None, PastCap: 2, TooDeep: 1, Skipped: 3, NotText: 1, KeptFromBefore: true)
+        {
+            NotThere = 2,
+            Unread = 2,
+            NotKnown = [new NotKnownCovered(["packages/api/"], 0, ""), new NotKnownCovered(["web/a/", "web/b/", "web/c/"], 4, "web/"), new NotKnownCovered(["tools/x/"], 0, "") { IsBelowPytest = true }, new NotKnownCovered(["py/a/", "py/b/"], 0, "py/") { IsBelowPytest = true }],
+        };
+
+        ProjectSentences.FolderNotes(With(Part("", ".NET")) with { Notes = notes }).ShouldBe(
+        [
+            "Saffron couldn't look for projects when the last thread started, so it took the ones found before.",
+            "2 more folders have project files. Saffron takes no more than it lists here, so they have no commands.",
+            "1 folder with project files is too far down, and left out.",
+            "3 folders with project files are in folders Saffron skips, such as examples and vendor.",
+            "1 file name isn't valid text, and left out.",
+            "2 folders had project files in the last commit that aren't there now, or that a link stands in for, and are left out.",
+            "2 folders with project files couldn't be read, and are left out.",
+            "Not known to be covered: packages/api/, a member of the top folder's workspace.",
+            "Not known to be covered: web/a/, web/b/, web/c/ and 4 more, members of web/'s workspace.",
+            "Not known to be covered: tools/x/, below a folder that runs pytest.",
+            "Not known to be covered: py/a/, py/b/, below a folder that runs pytest.",
+        ]);
+        ProjectSentences.FolderNotes(With(Part("", ".NET")) with { Notes = ProjectPartsNotes.None with { NotThere = 1, Unread = 1 } }).ShouldBe(
+        [
+            "1 folder had project files in the last commit that aren't there now, or that a link stands in for, and is left out.",
+            "1 folder with project files couldn't be read, and is left out.",
+        ]);
+        ProjectSentences.FolderNotes(With(Part("", ".NET") with { IsLeftOut = true }, Part("web", "Node") with { IsLeftOut = true })).ShouldBe(["Every folder is left out, so this project has no check.", AtMostTwenty]);
+    }
+
+    private const string AtMostTwenty = "Agents are told at most 20 of these commands, the top folder's first.";
+
+    private static ProjectPartRow Part(string folder, string kind) => new(folder, folder.Length == 0 ? "" : folder + "/", kind, IsLeftOut: false);
+
+    private static ProjectCommandRow Row(string name, string line, ProjectCommandOrigin origin, string folder) => new(name, line, origin, IsAccepted: true) { Folder = folder };
+
+    private static ProjectSettings With(params ProjectPartRow[] parts) => new("notes", [], WorkspaceKind.Worktree, FileProblem: null, HasAcceptance: false) { Parts = parts };
 
     /// <summary>Remove… was pressed on "notes" and the dialog is there.</summary>
     private async Task<Task> AskedToRemoveAsync()

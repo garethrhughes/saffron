@@ -414,10 +414,15 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, string, FileO
         Projects.StoredProjectCommands stored = project.StoredCommands ?? Projects.StoredProjectCommands.None;
         Projects.ProjectCommandSet effective = Projects.ProjectCommandSets.Effective(stored, commands);
 
-        // A root read with no store behind it (no stored commands) has no command-finder to run: refused as before.
-        bool finds = project.StoredCommands is not null && Projects.CommandFinder.Applies(workflow, effective.Lines) && Projects.CommandFinder.MayRun(stored.State);
+        // Feature 0051, AC-8: it doesn't run while any part has a check. A root read with no store behind it (no stored commands) has no command-finder to run: refused as before.
+        bool finds = project.StoredCommands is not null && !effective.AnyPartHasCheck && !effective.EveryPartIsLeftOut && !effective.TopIsLeftOut && Projects.CommandFinder.Applies(workflow, effective.Lines) && Projects.CommandFinder.MayRun(stored.State);
         if (required.FirstOrDefault(name => !effective.Lines.ContainsKey(name) && !(finds && name == StartingCheck.Command)) is string missing)
         {
+            if (missing == StartingCheck.Command && WhyNoCheckRuns(effective) is string why)
+            {
+                throw OfTheFile(LineOf(missing), $"Runs {RunBlock.ProjectCommandsPrefix}{missing}, and {why}");
+            }
+
             throw commands is null
                 ? OfTheFile(LineOf(missing), $"Runs {RunBlock.ProjectCommandsPrefix}{missing}, and this project has no .saffron/{CommandsFile.FileName}.")
                 : OfTheFile(LineOf(missing), $"Runs {RunBlock.ProjectCommandsPrefix}{missing}, which this project's .saffron/{CommandsFile.FileName} doesn't have.");
@@ -425,6 +430,15 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, string, FileO
 
         return (commands, effective, finds);
     }
+
+    /// <summary>
+    /// Why the project has no check for a workflow though a folder of it has one (feature 0051): the user left out those that have; null when no folder has.
+    /// Neither a folder nor a line is named, since the reason is shown and told to agents.
+    /// </summary>
+    private static string? WhyNoCheckRuns(Projects.ProjectCommandSet set) =>
+        set.EveryPartIsLeftOut ? "every folder is left out of this project's check in Settings."
+        : set.AnyPartHasCheck ? "every folder that has a check is left out of this project's check in Settings."
+        : null;
 
     /// <summary>
     /// The project's commands file in <paramref name="projectRoot"/> (its <c>.saffron</c> folder), for a thread to keep for

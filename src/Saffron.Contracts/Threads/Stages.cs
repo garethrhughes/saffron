@@ -64,7 +64,7 @@ public sealed record StageSection(StageSectionKind Kind, string? Title, IReadOnl
 /// <param name="IsCurrent">The step the workflow is at: the accent pill.</param>
 /// <param name="LatestKey">The row of its latest execution, which a click opens Stages at; null before it has run.</param>
 /// <param name="Note">
-/// Why its latest execution was skipped, such as "Skipped: no check command, so no tests ran." (ADR 0064) or "Skipped: its branch wasn't taken." (DQ-209): its
+/// Why its latest execution was skipped, such as "Skipped: no check to run, so no tests ran." (ADR 0064) or "Skipped: its branch wasn't taken." (DQ-209): its
 /// tooltip and part of its name. Null for a step that was not skipped.
 /// </param>
 /// <param name="Word">The agent's own word that its latest execution ended with, as Stages has it; null for none, and while the mark is another round's.</param>

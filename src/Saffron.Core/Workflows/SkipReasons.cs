@@ -21,11 +21,11 @@ public static class SkipReasons
     /// <summary>The same on the step's pill (feature 0047, DQ-485).</summary>
     private const string NothingToPublishPill = "Skipped: nothing to commit or push.";
 
-    /// <summary>"No check command; no tests ran." for <c>check</c>; "No &lt;name&gt; command; it did not run." for any other.</summary>
+    /// <summary>"No check ran, so no tests ran." for <c>check</c>; "No &lt;name&gt; command; it did not run." for any other.</summary>
     public static string Line(string command)
     {
         ArgumentNullException.ThrowIfNull(command);
-        return command == CheckCommand ? "No check command; no tests ran." : $"No {command} command; it did not run.";
+        return command == CheckCommand ? "No check ran, so no tests ran." : $"No {command} command; it did not run.";
     }
 
     /// <summary>What a headline adds when <paramref name="command"/> was skipped: ", no tests ran" for check; ", no &lt;name&gt; command" otherwise.</summary>
@@ -36,13 +36,13 @@ public static class SkipReasons
     }
 
     /// <summary>
-    /// The new-thread menu's line for a workflow that will skip <paramref name="commands"/>: "No check command; no tests will
-    /// run." for check, "No &lt;name&gt; command; it will not run." otherwise, joined by a space.
+    /// The new-thread menu's line for a workflow that will skip <paramref name="commands"/>: "No check will run, so no tests
+    /// will." for check, "No &lt;name&gt; command; it will not run." otherwise, joined by a space.
     /// </summary>
     public static string MenuLine(IEnumerable<string> commands)
     {
         ArgumentNullException.ThrowIfNull(commands);
-        return string.Join(' ', commands.Select(command => command == CheckCommand ? "No check command; no tests will run." : $"No {command} command; it will not run."));
+        return string.Join(' ', commands.Select(command => command == CheckCommand ? "No check will run, so no tests will." : $"No {command} command; it will not run."));
     }
 
     /// <summary>
@@ -64,7 +64,7 @@ public static class SkipReasons
     {
         (null, _) => "Skipped: its branch wasn't taken.",
         (NoCommand, RunBlock { ProjectCommand: string command }) =>
-            command == CheckCommand ? "Skipped: no check command, so no tests ran." : $"Skipped: no {command} command, so it did not run.",
+            command == CheckCommand ? "Skipped: no check to run, so no tests ran." : $"Skipped: no {command} command, so it did not run.",
         (NothingToPublish, PublishBlock) => NothingToPublishPill,
         _ => "Skipped.",
     };

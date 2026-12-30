@@ -134,6 +134,21 @@ public sealed partial class GitArgumentsTests
     }
 
     /// <summary>
+    /// Feature 0051, AC-2 and AC-33 test 5: the files of a commit are listed by one <c>ls-tree</c>, given no pattern, and the list of the commands
+    /// that need a thread's private index still has <c>ls-files</c>, so nobody lists files from a repository's own index.
+    /// </summary>
+    [Fact]
+    public void The_files_of_a_commit_are_listed_from_its_trees_and_never_from_the_index()
+    {
+        string[] lines = [.. SourceFiles(RepositoryRoot.Combine("src", GitProject)).SelectMany(File.ReadAllLines)];
+
+        lines.Where(line => line.Contains("\"ls-tree\"", StringComparison.Ordinal)).Select(line => line.Trim()).ShouldBe(
+            ["[NoPager, GitDir + gitDirectory, \"ls-tree\", \"-r\", \"-z\", \"--name-only\", \"--full-tree\", EndOfOptions, folder.Length == 0 ? \"HEAD\" : \"HEAD:\" + folder];"]);
+        lines.Single(line => line.Contains("IndexCommands {", StringComparison.Ordinal)).ShouldContain("\"ls-files\"");
+        lines.Count(line => line.Contains("GitCommands.IndexCommands.Contains(subcommand)", StringComparison.Ordinal)).ShouldBe(1);
+    }
+
+    /// <summary>
     /// Feature 0035, AC-7: Saffron never forces a push in any form. None of git's forcing, mirroring, every-branch, tag or deletion
     /// switches is written anywhere in Saffron.Git, nor a refspec that starts with <c>+</c>. The one <c>--force</c> is
     /// <c>worktree remove</c>'s, on Saffron's own worktree. The one <c>--all</c> is <c>remote get-url --push --all</c>'s, which reads every

@@ -157,6 +157,9 @@ public static class PermissionRules
     /// <summary>Feature 0023, AC-11: a workflow's run of the project's named command, which can be allowed for the thread.</summary>
     public const string ProjectCommand = "ask:project_command";
 
+    /// <summary>Feature 0051, AC-13: an answer to a check of several projects whose stored folders and lines aren't those of its card any more: nothing runs.</summary>
+    public const string LinesChanged = "fixed:lines_changed";
+
     /// <summary>DQ-230: the card's rule line for <see cref="ProjectCommand"/>.</summary>
     public const string ProjectCommandSentence = "The project's own command. Allowed for this thread, it runs again here while it reads the same.";
 
@@ -249,7 +252,21 @@ public static class PermissionMessages
 /// The folders a command's text is read against (feature 0022, AC-12): the working folder the command policy is built from
 /// and the folder the command starts in, both resolved (<c>FolderPaths.Resolved</c>).
 /// </summary>
-public sealed record CommandFolders(string Working, string Start);
+public sealed record CommandFolders(string Working, string Start)
+{
+    /// <summary>
+    /// The start as a part's folder is written (feature 0051, AC-13): '/' between names, empty for the working folder itself, null when it is
+    /// outside it. Both are resolved, so a link to a part's folder is that folder.
+    /// </summary>
+    public string? Below
+    {
+        get
+        {
+            string relative = Path.GetRelativePath(Working, Start);
+            return relative == "." ? string.Empty : Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith("../", StringComparison.Ordinal) ? null : relative;
+        }
+    }
+}
 
 /// <summary>The result of evaluating one request: decided by a rule, or the user is asked (with what Always allow would store).</summary>
 /// <param name="By">For a decision: <see cref="PermissionBy.Fixed"/> or <see cref="PermissionBy.ThreadRule"/>. Null when asking.</param>
@@ -278,11 +295,13 @@ public static class PermissionEngine
     /// <param name="folders">The folders the command's text is checked against (feature 0022, AC-9); none: it is not checked.</param>
     /// <param name="projectCommand">For a run of the project's named command, its name: a workflow's run step's (feature 0023, AC-11), or an agent's call of its exact line (feature 0026, AC-4); null otherwise.</param>
     /// <param name="allowances">The thread allowances the thread holds (feature 0031, AC-4); none when null.</param>
+    /// <param name="projectFolder">For a run of a <paramref name="projectCommand"/>, the folder of its part (feature 0051, AC-13); empty for the top folder.</param>
+    /// <param name="keepsNothing">The command is a project's line in a folder that is shown with codes (feature 0051, infosec L-1): nothing the user could keep would say which folder, so nothing is offered.</param>
     /// <param name="systemProgram">Whether the sandbox's search path finds a program in the system's own folders (<see cref="SystemPrograms"/>); none when null.</param>
     public static PermissionEvaluation Evaluate(
         PermissionRequest request, IReadOnlyCollection<string> granted, IReadOnlyList<CommandRule> threadRules, string? commandsUnavailable = null, IReadOnlyList<string>? askFolders = null,
         bool workflowRun = false, CommandFolders? folders = null, string? projectCommand = null, IReadOnlyCollection<ThreadAllowance>? allowances = null,
-        Func<string, bool>? systemProgram = null)
+        Func<string, bool>? systemProgram = null, string projectFolder = "", bool keepsNothing = false)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(granted);
@@ -377,7 +396,7 @@ public static class PermissionEngine
             string tool = CommandRules.ProjectCommandTool(projectCommand);
             foreach (CommandRule rule in threadRules)
             {
-                if (CommandRules.Matches(rule, tool, command))
+                if (CommandRules.Matches(rule, tool, command, projectFolder))
                 {
                     return PermissionEvaluation.Allow(PermissionBy.ThreadRule, rule.Id);
                 }
@@ -404,7 +423,7 @@ public static class PermissionEngine
             return PermissionEvaluation.Allow(PermissionBy.ThreadAllowance, PermissionRules.Allowance(kind));
         }
 
-        return PermissionEvaluation.Ask(CommandRules.Offer(command) with { Allowance = needed });
+        return PermissionEvaluation.Ask(keepsNothing ? new CommandOffer(ApprovalOfferKind.None, null) : CommandRules.Offer(command) with { Allowance = needed });
     }
 
     /// <summary>Whether <paramref name="command"/> holds <paramref name="folder"/> as a path: followed by its end, a separator or a character no name has.</summary>

@@ -62,7 +62,7 @@ public sealed record AgentChoice(string Name, string? Description, AgentOrigin O
 
     /// <summary>
     /// A workflow that can run without a command it marks optional, which the project lacks (ADR 0064): the line its row
-    /// shows in place of its steps' agents, such as "No check command; no tests will run.". Null for none.
+    /// shows in place of its steps' agents, such as "No check will run, so no tests will.". Null for none.
     /// </summary>
     public string? Note { get; init; }
 

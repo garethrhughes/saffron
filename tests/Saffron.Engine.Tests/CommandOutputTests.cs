@@ -90,6 +90,126 @@ public sealed class CommandOutputTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_command_that_seems_not_to_have_started_has_a_note_for_the_user_that_the_agent_is_not_told()
+    {
+        // Feature 0051, AC-26: the program is the line's own; the code and what the agent is told are as they were.
+        TaskCompletionSource<CommandReply> reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        (ThreadId thread, ThreadView view) = await StartAsync(Ending(Running((Command("c1", "saffron-no-such-tool --check"), reply)), ("c1", reply.Task)));
+        await using (view)
+        {
+            await AllowAsync(thread, view, "saffron-no-such-tool");
+            await view.WaitForStateAsync(ThreadState.Done);
+
+            view.ToolCalls.Single().Note.ShouldBe("saffron-no-such-tool may not have started: its output says the command was not found.");
+        }
+
+        CommandReply told = await reply.Task;
+        told.IsError.ShouldBeTrue();
+        told.Text.ShouldContain("127");
+        told.Text.ShouldNotContain("may not have started");
+        EngineFixture.FilesContaining(_fixture.LogDirectory, "saffron-no-such-tool").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Stop_while_the_versions_are_looked_for_keeps_the_code_an_agents_command_ended_with()
+    {
+        // Feature 0051, infosec M-1 and L-7.
+        TaskCompletionSource<CommandReply> reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource looking = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim held = new();
+        _fixture.Files.Looking = path =>
+        {
+            if (path.EndsWith(".tool-versions", StringComparison.Ordinal))
+            {
+                looking.TrySetResult();
+                held.Wait(Token);
+            }
+        };
+        (ThreadId thread, ThreadView view) = await StartAsync(Ending(Running((Command("c1", "echo 'npm: command not found' && ./npm test"), reply)), ("c1", reply.Task)));
+        try
+        {
+            await using (view)
+            {
+                await AllowAsync(thread, view, "echo");
+                await looking.Task.WaitAsync(Token);
+
+                // The turn is cancelled before the look goes on.
+                Task stopping = _fixture.Engine.Threads.PauseAsync(thread, Token);
+                held.Set();
+                await stopping;
+                await view.WaitForStateAsync(ThreadState.Stopped);
+
+                CommandRun ran = view.ToolCalls.Single().Run!;
+                (ran.State, ran.ExitCode).ShouldBe((CommandState.Exited, 127));
+            }
+        }
+        finally
+        {
+            held.Set();
+        }
+    }
+
+    [Fact]
+    public async Task A_stopped_turn_that_ends_before_the_look_for_versions_does_keeps_the_code_an_agents_command_ended_with()
+    {
+        // The Stop's first callback is the test's: it holds the others, the look's among them, until the turn has ended. So only what was kept as the command ended can be there.
+        PermissionRequest request = Command("c1", "echo 'npm: command not found' && ./npm test");
+        TaskCompletionSource looking = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource stopAsked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim held = new();
+        _fixture.Files.Looking = path =>
+        {
+            if (path.EndsWith(".tool-versions", StringComparison.Ordinal))
+            {
+                looking.TrySetResult();
+                held.Wait(Token);
+            }
+        };
+        Task<CommandReply> ran = Task.FromException<CommandReply>(new InvalidOperationException("It never began."));
+        FakeTurn turn = new FakeTurn().Session()
+            .Emit(new ToolCallStarted(request.CallId, request.Tool, request.Effect, request.Target, request.InputJson, request.Verdict))
+            .Host((host, stop) =>
+            {
+                ran = Task.Run(() => host.RunCommandAsync(request, timeout: null, stop).AsTask(), CancellationToken.None);
+                return Task.CompletedTask;
+            })
+            .Host(async (_, stop) =>
+            {
+                await looking.Task.WaitAsync(Token);
+                stop.Register(() =>
+                {
+                    stopAsked.SetResult();
+                    held.Wait(Token);
+                });
+                await stopAsked.Task.WaitAsync(Token);
+                throw new OperationCanceledException(stop);
+            });
+        (ThreadId thread, ThreadView view) = await StartAsync(turn);
+        try
+        {
+            await using (view)
+            {
+                await AllowAsync(thread, view, "echo");
+                await looking.Task.WaitAsync(Token);
+
+                Task stopping = Task.Run(() => _fixture.Engine.Threads.PauseAsync(thread, Token), Token);
+                await view.WaitForStateAsync(ThreadState.Stopped);
+                CommandRun kept = view.ToolCalls.Single().Run!;
+                ran.IsCompleted.ShouldBeFalse("the look is still held");
+                held.Set();
+                await stopping;
+                await ran;
+
+                (kept.State, kept.ExitCode).ShouldBe((CommandState.Exited, 127));
+            }
+        }
+        finally
+        {
+            held.Set();
+        }
+    }
+
+    [Fact]
     public async Task An_opened_finished_command_reads_its_whole_kept_output_cleaned_as_lines()
     {
         // AC-3: past the event's inline size, the output is in its blob.

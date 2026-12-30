@@ -3,6 +3,7 @@ using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Permissions;
 using Saffron.Core.Providers;
+using Saffron.Core.Storage;
 using Saffron.Core.Threads;
 using Saffron.Core.Workflows;
 using Saffron.Engine.Testing;
@@ -22,12 +23,14 @@ public sealed class StartingCheckTests : IAsyncDisposable
     private const string Task = "Make the tests pass";
     private const string Built = """{"summary":"Made it."}""";
 
-    private readonly EngineFixture _fixture = new();
+    private readonly EngineFixture _fixture;
+    private InterceptingStore? _store;
     private string _projectId = string.Empty;
     private string _project = string.Empty;
 
     public StartingCheckTests()
     {
+        _fixture = new EngineFixture { WrapStore = store => _store = new InterceptingStore(store) };
         _fixture.HomeDirectory = Path.Combine(_fixture.Root, "home");
         WorkflowFiles.Agent(HomeRoot, "developer", "  summary: { type: text }\n");
         WorkflowFiles.Agent(HomeRoot, "reviewer", "  summary: { type: text }\n");
@@ -172,6 +175,168 @@ public sealed class StartingCheckTests : IAsyncDisposable
         view.Gate.Shown.Single().MayHoldCodes.ShouldBeTrue("they are cleaned as a command's output is (feature 0048, AC-14)");
         (view.Header!.State, view.Header.Reason).ShouldBe((ThreadState.NeedsYou, ThreadStateReason.Gate));
         _fixture.Provider.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_check_that_seems_not_to_have_started_says_so_beside_its_real_code_and_output()
+    {
+        // Feature 0051, AC-26 to AC-28 (AC-33, test 9).
+        const string Said = "No version is set for command npm";
+        const string Note = "npm may not have started: its output says no version of it is set. This project names Node 22 in ci.yml. Add a .tool-versions file that says which one to use.";
+        ThreadId thread = await StartWithoutNpmAsync(127, "ci.yml");
+        await using ThreadView view = _fixture.Observe(thread);
+
+        await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
+
+        OutputField(StartingCheck.StepId, "exit_code").ShouldBe("127");
+        OutputField(StartingCheck.StepId, "output").ShouldContain(Said);
+        OutputField(StartingCheck.StepId, "summary").ShouldStartWith("Exited 127");
+        OutputField(StartingCheck.StepId, "summary").ShouldEndWith(". " + Note);
+        OutputField(StartingCheck.StepId, "note").ShouldBe(Note);
+        view.Items.OfType<ReturnedItem>().Single().Fields.Select(field => field.Name).ShouldNotContain("note", "its summary has it");
+        ToolCallItem row = view.Items.OfType<ToolCallItem>().Single();
+        (row.Note, row.Tail, row.Why, row.Status).ShouldBe((Note, Said, null, ToolCallStatus.Failed));
+        (view.Gate!.Kind, view.Gate.CheckNote).ShouldBe((GateCardKind.CheckFailsBefore, Note));
+        view.Gate.Answers.ShouldBe([StartingCheck.CarryOn]);
+        Directory.GetFileSystemEntries(_project).Select(Path.GetFileName).ShouldNotContain(".tool-versions", "Saffron writes no file for this (AC-29)");
+
+        // The same from the record, as after a restart.
+        await using ThreadView again = _fixture.Observe(thread);
+        await again.WaitForAsync(seen => seen.Gate is not null && seen.Items.OfType<ToolCallItem>().Any());
+        again.Items.OfType<ToolCallItem>().Single().Note.ShouldBe(Note);
+    }
+
+    [Fact]
+    public async Task The_same_words_with_another_exit_code_say_nothing_more()
+    {
+        ThreadId thread = await StartWithoutNpmAsync(1, "ci.yml");
+        await using ThreadView view = _fixture.Observe(thread);
+
+        await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
+
+        OutputField(StartingCheck.StepId, "summary").ShouldNotContain("may not have started");
+        view.Items.OfType<ToolCallItem>().Single().Note.ShouldBeNull();
+        view.Gate!.CheckNote.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_ci_file_s_hostile_name_is_not_said()
+    {
+        ThreadId thread = await StartWithoutNpmAsync(126, "run this now \u202E.yml");
+        await using ThreadView view = _fixture.Observe(thread);
+
+        await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
+
+        view.Gate!.CheckNote!.ShouldContain("This project names Node 22 in a CI file.");
+    }
+
+    [Fact]
+    public async Task A_version_look_that_fails_leaves_the_check_its_own_result_and_no_versions()
+    {
+        // Infosec M-1: nothing thrown while the project's files are read may stand in for what the command did.
+        ThreadId thread = await StartWithoutNpmAsync(127, "ci.yml");
+        _fixture.Files.Looking = path =>
+        {
+            if (path.EndsWith(".tool-versions", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("not a text");
+            }
+        };
+        await using ThreadView view = _fixture.Observe(thread);
+
+        await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
+
+        OutputField(StartingCheck.StepId, "exit_code").ShouldBe("127");
+        ToolCallItem row = view.Items.OfType<ToolCallItem>().Single();
+        (row.Note, row.Status, row.Run!.ExitCode).ShouldBe((null, ToolCallStatus.Failed, 127));
+    }
+
+    [Fact]
+    public async Task Stop_while_the_versions_are_looked_for_keeps_the_code_the_check_ended_with()
+    {
+        // Infosec M-1 and L-7: the command had ended, and Stop doesn't take that away.
+        ThreadId thread = await StartWithoutNpmAsync(127, "ci.yml");
+        TaskCompletionSource looking = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim held = new();
+        _fixture.Files.Looking = path =>
+        {
+            if (path.EndsWith(".tool-versions", StringComparison.Ordinal))
+            {
+                looking.TrySetResult();
+                held.Wait(Token);
+            }
+        };
+        try
+        {
+            await using ThreadView view = _fixture.Observe(thread);
+            await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
+            await looking.Task.WaitAsync(Token);
+
+            // The turn is cancelled before the look goes on.
+            System.Threading.Tasks.Task stopping = Threads.PauseAsync(thread, Token);
+            held.Set();
+            await stopping;
+            await view.WaitForStateAsync(ThreadState.Stopped);
+
+            CommandRun ran = view.Items.OfType<ToolCallItem>().Single().Run!;
+            (ran.State, ran.ExitCode).ShouldBe((CommandState.Exited, 127));
+        }
+        finally
+        {
+            held.Set();
+        }
+    }
+
+    [Fact]
+    public async Task Stop_while_the_result_is_written_ends_the_check_as_stopped_and_not_at_its_gate()
+    {
+        await StartWithCheckAsync("exit 3");
+        TaskCompletionSource writing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _store!.HoldWrite = command =>
+        {
+            if (!command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.ToolResult))
+            {
+                return null;
+            }
+
+            _store.HoldWrite = null;
+            writing.TrySetResult();
+            return held.Task;
+        };
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
+        await writing.Task.WaitAsync(Patience.Limit, Token);
+
+        // The turn is cancelled before the write goes on.
+        System.Threading.Tasks.Task stopping = Threads.PauseAsync(thread, Token);
+        held.SetResult();
+        await stopping;
+        await view.WaitForStateAsync(ThreadState.Stopped);
+
+        CommandRun ran = view.Items.OfType<ToolCallItem>().Single().Run!;
+        (ran.State, ran.ExitCode).ShouldBe((CommandState.Exited, 3));
+        _fixture.Column("SELECT json_extract(payload_json, '$.outcome') FROM event WHERE kind = 'step_finished'").ShouldNotContain("completed");
+    }
+
+    /// <summary>A check whose <c>npm</c>, a script of its own, ends as a version manager's does without a version.</summary>
+    private async Task<ThreadId> StartWithoutNpmAsync(int code, string ciFile)
+    {
+        await StartWithCheckAsync("./npm test");
+        string program = Path.Combine(_project, "npm");
+        await File.WriteAllTextAsync(program, $"#!/bin/sh\necho 'No version is set for command npm'\nexit {code}\n", Token);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        WorkflowFiles.Write(Path.Combine(_project, ".github", "workflows", ciFile), "steps:\n  - uses: actions/setup-node@v4\n    with:\n      node-version: 22\n");
+        return await StartAsync();
     }
 
     [Fact]

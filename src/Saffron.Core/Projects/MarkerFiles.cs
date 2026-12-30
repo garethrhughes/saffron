@@ -75,6 +75,10 @@ public sealed class MarkerFiles
     /// <summary>The CI files under <c>.github/workflows/</c>, in ordinal order of their names.</summary>
     public IEnumerable<MarkerFile> Workflows => _files.Values.Where(file => file.Path.StartsWith(WorkflowsFolder, StringComparison.Ordinal));
 
+    /// <summary>The same without its CI files: they only choose for the top folder (feature 0051, AC-7).</summary>
+    internal MarkerFiles WithoutWorkflows() =>
+        new(_files.Values.Where(file => !file.Path.StartsWith(WorkflowsFolder, StringComparison.Ordinal)), HasPythonTests, Overflowed.Where(kind => kind != MarkerKind.Workflows));
+
     public bool Has(string path) => _files.ContainsKey(path);
 
     /// <summary>The file's text as UTF-8, or null when it is not here or was not read.</summary>

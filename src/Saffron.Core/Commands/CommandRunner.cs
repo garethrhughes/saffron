@@ -22,7 +22,13 @@ public sealed record CommandResult(string ForModel, string Kept, bool KeptTrunca
     /// The command ended, and nothing says how (ADR 0079): the process was reported to have exited 0, but the status line that
     /// must confirm it never came. Never success.
     /// </summary>
-    public bool StatusUnknown => ExitCode is null && !TimedOut && SandboxFailure is null;
+    public bool StatusUnknown => ExitCode is null && !TimedOut && SandboxFailure is null && !FolderGone;
+
+    /// <summary>
+    /// Feature 0051, AC-12: the folder of the project it was to start in is gone, or a link stands in for a step to it, so nothing of the command ran. Only for a command
+    /// that starts strictly (<see cref="CommandRunner.RunInFolderAsync"/>).
+    /// </summary>
+    public bool FolderGone { get; init; }
 
     /// <summary>For a refusal: what only the user's row says of it (the host socket and its program, a git folder's place); never in <see cref="ForModel"/>.</summary>
     public RefusalDetail? Detail { get; init; }
@@ -41,6 +47,12 @@ public sealed record CommandResult(string ForModel, string Kept, bool KeptTrunca
     /// the run had no proxy.
     /// </summary>
     public RegistryTally? Registry { get; init; }
+
+    /// <summary>Feature 0051, AC-26: what Saffron's row and a run step's summary say of a program that seems not to have started; never in <see cref="ForModel"/>.</summary>
+    public string? Note { get; init; }
+
+    /// <summary>Feature 0051, AC-20: for a check of a repository's projects, what it covered and what it didn't, for its row; never in <see cref="ForModel"/>.</summary>
+    public Contracts.Threads.CheckCovered? Covered { get; init; }
 }
 
 /// <summary>What follows one command while it runs (feature 0044).</summary>
@@ -80,6 +92,9 @@ public sealed partial class CommandRunner
     /// </summary>
     public const string StartMarker = "SAFFRON-START";
 
+    /// <summary>The line on the control stream of a shell that must start in its folder and couldn't (feature 0051, AC-12): it ends then, and nothing of the command runs.</summary>
+    public const string FolderGoneMarker = "SAFFRON-FOLDER-GONE";
+
     /// <summary>
     /// The wrapper (feature 0006, section 3.4): <c>$1</c> the folder to start in, <c>$2</c> the working folder to fall back
     /// to, <c>$3</c> the command. Passed as arguments, never pasted into the script, so no folder name or command text can
@@ -105,14 +120,26 @@ public sealed partial class CommandRunner
     /// Review of round 5 and of its follow-up.
     /// </para>
     /// </summary>
-    private const string CommandShell =
+    private const string CommandShell = ShellStart + "cd -- \"$1\" 2>/dev/null || cd -- \"$2\" || exit 125\n" + ShellRun;
+
+    /// <summary>
+    /// As <see cref="CommandShell"/> for a command that starts in its folder or nowhere (feature 0051, AC-12): <c>$1</c> must be where the shell is once it went there, with
+    /// every link followed; <c>$2</c> isn't read. Otherwise it says so on the control stream and ends, and nothing of the command runs. A folder's name can end in a line
+    /// break, which <c>$(…)</c> would drop, so each side has a letter after its own.
+    /// </summary>
+    private const string StrictShell =
+        ShellStart
+        + "cd -- \"$1\" 2>/dev/null && [ \"$(pwd -P; printf x)\" = \"$1\"$'\\n'x ] || { trap - EXIT; printf \"\\n" + FolderGoneMarker + "\\n\" >&3; exit 125; }\n"
+        + ShellRun;
+
+    private const string ShellStart =
         "exec 3>&2 2>&1; unset RUST_SIGPIPE\n"
         + "trap 'trap \"\" PIPE; if [ -e /dev/fd/" + SavedControl + " ]; then " + ControlLines + " 2>/dev/null >&" + SavedControl + "; else "
         + ControlLines + " 2>/dev/null >&3; fi' EXIT\n"
         + "trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 131' QUIT; trap 'exit 138' USR1; trap 'exit 140' USR2; "
-        + "trap 'exit 142' ALRM; trap 'exit 143' TERM\n"
-        + "cd -- \"$1\" 2>/dev/null || cd -- \"$2\" || exit 125\n"
-        + "{ eval \"$3\"; } 3>&-\n";
+        + "trap 'exit 142' ALRM; trap 'exit 143' TERM\n";
+
+    private const string ShellRun = "{ eval \"$3\"; } 3>&-\n";
 
     /// <summary>
     /// What the sandbox starts (ADR 0079; issue #58): a small shell of Saffron's own that runs <see cref="CommandShell"/> in a second
@@ -147,6 +174,8 @@ public sealed partial class CommandRunner
     /// <summary>What <see cref="Shell"/> is started with to run <paramref name="command"/> in <paramref name="start"/>, or in <paramref name="fallback"/> when that is gone.</summary>
     public static IReadOnlyList<string> Arguments(string start, string fallback, string command) =>
         ["-c", Wrapper, "saffron", CommandShell, start, fallback, command];
+
+    private static IReadOnlyList<string> StrictArguments(string folder, string command) => ["-c", Wrapper, "saffron", StrictShell, folder, folder, command];
 
     /// <summary>
     /// Where bash keeps fd 3 while the command's group runs: it copies it to the lowest free descriptor from 10, close-on-exec,
@@ -520,8 +549,25 @@ public sealed partial class CommandRunner
     public Task<CommandResult> RunAsync(SandboxPolicy policy, string command, string startDirectory, TimeSpan timeout, Action<string>? live, CancellationToken cancellationToken) =>
         RunWatchedAsync(policy, command, startDirectory, timeout, new CommandWatch(new CommandOutput(), live, Began: null), cancellationToken);
 
+    /// <summary>
+    /// As <see cref="RunWatchedAsync"/>, started in <paramref name="folder"/> or not at all (feature 0051, AC-12; ADR 0089, point 2). With the lease held, each step below the
+    /// working folder must be a real folder and no link, and the shell must be in that very folder before it runs the line; otherwise nothing runs
+    /// (<see cref="CommandResult.FolderGone"/>). The policy is the thread's own: only where the command starts is another.
+    /// </summary>
+    /// <param name="folder">Below the working folder, '/' between names; empty for that one itself, which is started in as any command is.</param>
+    public Task<CommandResult> RunInFolderAsync(SandboxPolicy policy, string command, string folder, TimeSpan timeout, CommandWatch watch, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(folder);
+        return RunFromAsync(policy, command, policy.WorkingDirectory, folder.Length == 0 ? null : folder, timeout, watch, cancellationToken);
+    }
+
     /// <summary>As <see cref="RunAsync"/>, followed by <paramref name="watch"/>.</summary>
-    public async Task<CommandResult> RunWatchedAsync(SandboxPolicy policy, string command, string startDirectory, TimeSpan timeout, CommandWatch watch, CancellationToken cancellationToken)
+    public Task<CommandResult> RunWatchedAsync(SandboxPolicy policy, string command, string startDirectory, TimeSpan timeout, CommandWatch watch, CancellationToken cancellationToken) =>
+        RunFromAsync(policy, command, startDirectory, folder: null, timeout, watch, cancellationToken);
+
+    private async Task<CommandResult> RunFromAsync(
+        SandboxPolicy policy, string command, string startDirectory, string? folder, TimeSpan timeout, CommandWatch watch, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(watch);
         ArgumentNullException.ThrowIfNull(policy);
@@ -557,6 +603,17 @@ public sealed partial class CommandRunner
             start = fallback;
         }
 
+        if (folder is not null)
+        {
+            if (!IsRealFolder(fallback, folder))
+            {
+                FolderWasGone(_logger);
+                return NoFolder();
+            }
+
+            start = fallback + "/" + folder;
+        }
+
         string below = Path.GetRelativePath(fallback, start) is var relative and not "." ? relative : string.Empty;
         long started = Stopwatch.GetTimestamp();
         CommandOutput output = watch.Output;
@@ -571,7 +628,7 @@ public sealed partial class CommandRunner
         try
         {
             (_, control, exit, failure, detail) = await StartAndReadAsync(
-                _sandbox, policy, Arguments(start, fallback, command), timeout,
+                _sandbox, policy, folder is null ? Arguments(start, fallback, command) : StrictArguments(start, command), timeout,
                 chunk =>
                 {
                     output.Append(chunk);
@@ -594,6 +651,12 @@ public sealed partial class CommandRunner
         {
             CommandFailedToStart(_logger, failure, milliseconds);
             return Refused(failure, detail);
+        }
+
+        if (folder is not null && control.FolderGone && output.TotalCharacters == 0)
+        {
+            FolderWasGone(_logger);
+            return NoFolder();
         }
 
         bool timedOut = exit is null;
@@ -712,6 +775,30 @@ public sealed partial class CommandRunner
     /// <summary>A refusal: what the agent is told is plain; the detail (a host socket and its program) is kept apart, for the user's row.</summary>
     private static CommandResult Refused(string reason, RefusalDetail? detail = null) =>
         new(SandboxMessages.For(reason), string.Empty, KeptTruncated: false, ExitCode: null, TimedOut: false, Directory: null, SandboxFailure: reason) { Detail = detail };
+
+    private static CommandResult NoFolder() =>
+        new(string.Empty, string.Empty, KeptTruncated: false, ExitCode: null, TimedOut: false, Directory: null) { FolderGone = true };
+
+    /// <summary>Whether each step from <paramref name="working"/> to <paramref name="folder"/> below it is a real folder and no link. Only plain names are steps.</summary>
+    private static bool IsRealFolder(string working, string folder)
+    {
+        string at = working;
+        foreach (string step in folder.Split('/'))
+        {
+            if (step is "" or "." or "..")
+            {
+                return false;
+            }
+
+            at = at + "/" + step;
+            if (new DirectoryInfo(at) is not { Exists: true, LinkTarget: null })
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// The command's exit code (feature 0028, round 5; ADR 0079): the process's, unless it is 0, which a status line on the control
@@ -884,6 +971,9 @@ public sealed partial class CommandRunner
 
     [LoggerMessage(EventId = 1092, Level = LogLevel.Information, Message = "Command ran: exit {ExitCode}, timed out {TimedOut}, {Characters} characters out, {Milliseconds} ms")]
     private static partial void CommandRan(ILogger logger, int exitCode, bool timedOut, long characters, long milliseconds);
+
+    [LoggerMessage(EventId = 1144, Level = LogLevel.Warning, Message = "A part's command didn't start: its folder is gone, or a link stands in for it")]
+    private static partial void FolderWasGone(ILogger logger);
 
     [LoggerMessage(EventId = 1140, Level = LogLevel.Warning, Message = "Command ended with its exit status unknown: the process said 0 and no status line came")]
     private static partial void StatusLost(ILogger logger);

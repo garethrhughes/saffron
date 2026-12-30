@@ -183,14 +183,14 @@ public sealed class WorkflowChoiceTests : IDisposable
     public async Task A_workflow_whose_optional_command_is_missing_says_so_in_place_of_its_steps_and_can_be_chosen()
     {
         // Infosec of 697f054, L-1: said before the thread starts. The row keeps its look and its step count.
-        AgentChoice noCheck = Feature with { Note = "No check command; no tests will run." };
+        AgentChoice noCheck = Feature with { Note = "No check will run, so no tests will." };
         _harness.World.Threads.Agents = [Assistant, noCheck];
         using NewThreadViewModel form = Create();
 
         await _harness.Ui.RunAsync(() => OpenAsync(form));
 
         PopoverItem row = _harness.Ui.Run(() => Row(form, "Feature cycle"));
-        (row.IsEnabled, row.Detail, row.DetailIsWarning, row.Trailing).ShouldBe((true, "No check command; no tests will run.", false, "3 steps"));
+        (row.IsEnabled, row.Detail, row.DetailIsWarning, row.Trailing).ShouldBe((true, "No check will run, so no tests will.", false, "3 steps"));
     }
 
     [Fact]

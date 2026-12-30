@@ -1,6 +1,6 @@
 {
   "frame": "The dialog that removes a project (no frame)",
-  "note": "Feature 0047, round I, at 1440 by 900. DQ-503 with infosec's words, on the project-removing fixture: all six points that can go, with the two buttons under them. A REGRESSION GUARD measured from the app, not a designer frame.",
+  "note": "Feature 0047, round I, at 1440 by 900. DQ-503 with infosec's words, and the folders left out of the check (feature 0051), on the project-removing fixture: all seven points that can go, with the two buttons under them. A REGRESSION GUARD measured from the app, not a designer frame.",
   "elements": [
     {
       "id": "div:dialog"

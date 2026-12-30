@@ -237,7 +237,7 @@ public sealed class FakeWorkspaceService : IWorkspaceService
 
     /// <summary>A draft saved here counts, as in the engine.</summary>
     public Task<ProjectBelongings> ReadBelongingsAsync(string projectId, CancellationToken cancellationToken) =>
-        BelongingsFail ? Task.FromException<ProjectBelongings>(new IOException("disk")) : Task.FromResult(Belongings.GetValueOrDefault(projectId) ?? new ProjectBelongings(false, false, false, false, false, Drafts.LastOrDefault(draft => draft.Source == new ProjectSource(projectId)) is { Text.Length: > 0 }));
+        BelongingsFail ? Task.FromException<ProjectBelongings>(new IOException("disk")) : Task.FromResult(Belongings.GetValueOrDefault(projectId) ?? new ProjectBelongings(false, LeftOut: false, false, false, false, false, Drafts.LastOrDefault(draft => draft.Source == new ProjectSource(projectId)) is { Text.Length: > 0 }));
 
     public Task<RemoveProjectResult> RemoveProjectAsync(string projectId, CancellationToken cancellationToken)
     {

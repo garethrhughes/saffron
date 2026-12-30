@@ -117,6 +117,8 @@ public sealed partial class ToolCallRow : TranscriptRow
         Tail = item.Tail;
         Opened = item.Opened;
         Why = item.Why;
+        Note = item.Note;
+        Covered = item.Covered;
         Answer = item.Checker;
         Decision = item.Decision;
         Network = item.Network;
@@ -228,6 +230,26 @@ public sealed partial class ToolCallRow : TranscriptRow
     [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusColourRole), nameof(StatusWidth), nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(Height), nameof(AccessibleName), nameof(IsMeasured), nameof(WhyFirst), nameof(WhySecond))]
     public partial WhyLines? Why { get; private set; }
 
+    /// <summary>Feature 0051, AC-26: what Saffron adds under the command's own last lines, whole: it wraps and is never cut. Null for any other call.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NoteHeight), nameof(Height), nameof(AccessibleName), nameof(IsMeasured))]
+    public partial string? Note { get; private set; }
+
+    /// <summary>The least height of the note: it wraps, and the view has the rest (<see cref="IsMeasured"/>).</summary>
+    public double NoteHeight => Note is null ? 0 : Metrics.ToolBox.Gap + Metrics.ToolBox.WhyLineHeight;
+
+    /// <summary>Feature 0051, AC-20: what a check of several projects covered and what it didn't, whole; null for any other call.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CoveredText), nameof(NotCoveredText), nameof(CoveredHeight), nameof(Height), nameof(AccessibleName), nameof(IsMeasured))]
+    public partial CheckCovered? Covered { get; private set; }
+
+    public string CoveredText => Covered is null ? string.Empty : string.Join('\n', Covered.Lines);
+
+    public string NotCoveredText => Covered is null ? string.Empty : string.Join('\n', Covered.NotLines);
+
+    /// <summary>The least height of those: they wrap, and the view has the rest (<see cref="IsMeasured"/>).</summary>
+    public double CoveredHeight => Covered is not { Lines.Count: var ran, NotLines.Count: var not } || ran + not == 0 ? 0 : Metrics.ToolBox.Gap + ((ran + not) * Metrics.ToolBox.WhyLineHeight);
+
     /// <summary>What the opened row says in its place; null for a row from before it was kept.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(OpenReason), nameof(OpenApart))]
@@ -292,7 +314,7 @@ public sealed partial class ToolCallRow : TranscriptRow
     public bool HasBoxes => IsOpen && Boxes is not null;
 
     /// <summary>The row is as high as its view: its boxes, or what Saffron says in it, hold texts that wrap.</summary>
-    public bool IsMeasured => HasBoxes || Why is not null || AnswerLine.Length > 0 || OpenReason is not null;
+    public bool IsMeasured => HasBoxes || Why is not null || Note is not null || CoveredHeight > 0 || AnswerLine.Length > 0 || OpenReason is not null;
 
     /// <summary>What the agent was told of a command Saffron didn't run, whole, while the row is open (CommandRows, DQ-228); all that was said of it in a row from before that was kept apart; null otherwise.</summary>
     public string? OpenReason => IsOpen && Reason is { } said ? Opened?.Told ?? said : null;
@@ -508,7 +530,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         : Metrics.ToolBox.Gap + Metrics.ToolBox.TailMarginTop + (TailLines.Count * Metrics.ToolBox.TailLineHeight) + Metrics.ToolBox.TailMarginBottom;
 
     /// <summary>What the transcript gives this row, in full. Never measured from the text, unless it <see cref="IsMeasured"/>.</summary>
-    public double Height => Top + Metrics.ToolBox.LineHeight + AnswerHeight + TailHeight + UnderHeight + OutputHeight + Bottom;
+    public double Height => Top + Metrics.ToolBox.LineHeight + AnswerHeight + TailHeight + NoteHeight + CoveredHeight + UnderHeight + OutputHeight + Bottom;
 
     /// <summary>"{tool} {target}, {status}", for example "Edit notes.md, denied" (section 6.2); ", output shown" while open (AC-4), or ", reason shown" (issue #31).</summary>
     public string AccessibleName => (Kind == ToolKind.Connection ? RunSentences.ConnectionRowNamed(Target, Status, Decision, CallEnd) : $"{Tool} {Target}, {StatusText}")
@@ -516,6 +538,8 @@ public sealed partial class ToolCallRow : TranscriptRow
         + (AnswerSites.Length > 0 ? ", " + AnswerSites : string.Empty)
         + (WhyFirst.Length > 0 ? ", " + WhyFirst : string.Empty)
         + (WhySecond.Length > 0 ? " " + WhySecond : string.Empty)
+        + (Note is null ? string.Empty : ", " + Note)
+        + (CoveredHeight > 0 ? ", " + string.Join(' ', Covered!.Lines.Concat(Covered.NotLines)) : string.Empty)
         + (Network ? ", " + RunSentences.WithTheNetwork : string.Empty)
         + (SourceLine.Length > 0 ? ", " + SourceLine : string.Empty)
         + string.Concat(RegistryLines.Select(line => ", " + line))
@@ -536,6 +560,8 @@ public sealed partial class ToolCallRow : TranscriptRow
         Tail = item.Tail;
         Opened = item.Opened;
         Why = item.Why;
+        Note = item.Note;
+        Covered = item.Covered;
         Answer = item.Checker;
         Decision = item.Decision;
         Network = item.Network;

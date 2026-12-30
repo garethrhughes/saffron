@@ -266,25 +266,69 @@ internal sealed partial class ProjectService(
     {
         ArgumentNullException.ThrowIfNull(project);
         StoredProjectCommands stored = await ReadCommandsAsync(project.Id, cancellationToken).ConfigureAwait(false);
-        string fingerprint;
+        using CancellationTokenSource look = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         try
         {
-            // Infosec over feature 0034 (round 2, item 4): a reader stuck on the disk cannot hold a cancelled start.
-            fingerprint = await detector.FingerprintAsync(project.Path, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+            // Infosec over feature 0034 (round 2, item 4): a reader stuck on the disk cannot hold a cancelled start; nor, since feature 0051, any start.
+            await RefreshAsync(project, stored, look.Token).WaitAsync(StartLimit, time, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // Feature 0051, AC-5: the thread starts with the parts it had, and that is said.
+            await look.CancelAsync().ConfigureAwait(false);
+            DetectionFailed(logger, "start_limit", nameof(TimeoutException));
+            await StoreKeptFromBeforeAsync(project, stored, cancellationToken).ConfigureAwait(false);
+        }
+
+        return await ReadCommandsAsync(project.Id, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>How long the look at a project's files may hold a thread's start (feature 0051, AC-5): longer than the listing of its last commit may take.</summary>
+    internal static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(10);
+
+    private async Task RefreshAsync(ProjectRecord project, StoredProjectCommands stored, CancellationToken cancellationToken)
+    {
+        ProjectFingerprint found;
+        try
+        {
+            found = await detector.FingerprintAsync(project.Path, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
             DetectionFailed(logger, "fingerprint", failure.GetType().Name);
-            return stored;
+            await StoreKeptFromBeforeAsync(project, stored, cancellationToken).ConfigureAwait(false);
+            return;
         }
 
-        if (string.Equals(fingerprint, stored.State.Fingerprint, StringComparison.Ordinal))
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!string.Equals(found.Value, stored.State.Fingerprint, StringComparison.Ordinal))
         {
-            return stored;
+            if (!await DetectAndStoreAsync(project, found.DetectAsync, cancellationToken).ConfigureAwait(false))
+            {
+                await StoreKeptFromBeforeAsync(project, stored, cancellationToken).ConfigureAwait(false);
+            }
         }
+        else if (!string.Equals(found.Look.Write(), (stored.State.Look ?? ProjectPartsLook.Whole).Write(), StringComparison.Ordinal))
+        {
+            // Feature 0051, AC-5: a project of one part isn't detected again for a folder that was only skipped or counted.
+            await StoreLookAsync(project, found.Look, cancellationToken).ConfigureAwait(false);
+        }
+    }
 
-        await DetectAndStoreAsync(project, cancellationToken).ConfigureAwait(false);
-        return await ReadCommandsAsync(project.Id, cancellationToken).ConfigureAwait(false);
+    /// <summary>The look failed or took too long: what was found before stands, and Settings says so.</summary>
+    private Task StoreKeptFromBeforeAsync(ProjectRecord project, StoredProjectCommands stored, CancellationToken cancellationToken) =>
+        StoreLookAsync(project, (stored.State.Look ?? ProjectPartsLook.Whole) with { KeptFromBefore = true }, cancellationToken);
+
+    private async Task StoreLookAsync(ProjectRecord project, ProjectPartsLook look, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await store.WriteAsync(new WriteCommand([new SetProjectPartsLook(project.Id, look)], Flush: true), cancellationToken).ConfigureAwait(false);
+        }
+        catch (StoreWriteException failure)
+        {
+            DetectionFailed(logger, "store", failure.GetType().Name);
+        }
     }
 
     /// <summary>Completes when every detection that adding a project began has ended (feature 0034): the engine stops after them.</summary>
@@ -302,7 +346,7 @@ internal sealed partial class ProjectService(
         {
             try
             {
-                await DetectAndStoreAsync(project, CancellationToken.None).ConfigureAwait(false);
+                await DetectAndStoreAsync(project, stop => detector.DetectAsync(project.Path, stop), CancellationToken.None).ConfigureAwait(false);
                 await ReadCommandsAsync(project.Id, CancellationToken.None).ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // Nothing waits on this task: whatever ended it is logged, and the project keeps no commands.
@@ -337,20 +381,20 @@ internal sealed partial class ProjectService(
     /// A line that breaks <c>commands.yml</c>'s rules is dropped. A detection that fails stores nothing and is logged by its
     /// event id and the failure's type only (AC-12): never a line, a path or a file's content.
     /// </summary>
-    private async Task DetectAndStoreAsync(ProjectRecord project, CancellationToken cancellationToken)
-    {
-        if (await DetectAsync(project, cancellationToken).ConfigureAwait(false) is { } found)
-        {
-            await StoreDetectedAsync(project, found, namesInLog: true, cancellationToken).ConfigureAwait(false);
-        }
-    }
+    /// <summary>False when nothing new is stored.</summary>
+    private async Task<bool> DetectAndStoreAsync(ProjectRecord project, Func<CancellationToken, Task<ProjectCommandDetection>> detect, CancellationToken cancellationToken) =>
+        await DetectAsync(detect, cancellationToken).ConfigureAwait(false) is { } found
+        && await StoreDetectedAsync(project, found, namesInLog: true, cancellationToken).ConfigureAwait(false);
 
     /// <summary>What the detector finds in the project's folder; null when it failed. Stores nothing.</summary>
-    internal async Task<ProjectCommandDetection?> DetectAsync(ProjectRecord project, CancellationToken cancellationToken)
+    internal Task<ProjectCommandDetection?> DetectAsync(ProjectRecord project, CancellationToken cancellationToken) =>
+        DetectAsync(stop => detector.DetectAsync(project.Path, stop), cancellationToken);
+
+    private async Task<ProjectCommandDetection?> DetectAsync(Func<CancellationToken, Task<ProjectCommandDetection>> detect, CancellationToken cancellationToken)
     {
         try
         {
-            return await detector.DetectAsync(project.Path, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+            return await detect(cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
@@ -366,7 +410,7 @@ internal sealed partial class ProjectService(
         List<ProjectCommandLine> usable = [];
         foreach (ProjectCommandLine command in detection.Commands)
         {
-            if (ProjectCommandSets.IsUsable(command.Name, command.Line) && !usable.Exists(kept => kept.Name == command.Name))
+            if (ProjectCommandSets.IsUsable(command.Name, command.Line) && !usable.Exists(kept => kept.Name == command.Name && kept.Folder == command.Folder))
             {
                 usable.Add(command);
             }
@@ -374,7 +418,7 @@ internal sealed partial class ProjectService(
 
         try
         {
-            await store.WriteAsync(new WriteCommand([new ReplaceDetectedProjectCommands(project.Id, usable, detection.Fingerprint, time.GetUtcNow())], Flush: true), cancellationToken)
+            await store.WriteAsync(new WriteCommand([new ReplaceDetectedProjectCommands(project.Id, usable, detection.Fingerprint, time.GetUtcNow()) { Parts = detection.Parts, Look = detection.Look }], Flush: true), cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (StoreWriteException failure)
@@ -384,8 +428,11 @@ internal sealed partial class ProjectService(
         }
 
         string toolchain = ToolchainForLog(detection.Toolchain);
-        string names = namesInLog ? string.Join(',', usable.Select(command => command.Name)) : "found again";
+        string names = namesInLog ? string.Join(',', usable.Select(command => command.Name).Distinct(StringComparer.Ordinal)) : "found again";
         Detected(logger, usable.Count == 0 ? "none" : "detected", toolchain, names, detection.Commands.Count - usable.Count);
+        ProjectPartsLook look = detection.Look;
+        int parts = detection.Parts.Count(part => !part.PastCap);
+        PartsFound(logger, parts, look.State, look.Over, look.TooDeep, look.Skipped, look.NotText, look.Members.Count + look.MoreMembers);
         return true;
     }
 
@@ -487,4 +534,8 @@ internal sealed partial class ProjectService(
 
     [LoggerMessage(EventId = 1136, Level = LogLevel.Warning, Message = "Project commands detection failed at {Stage} ({Code}); the project keeps what it had")]
     private static partial void DetectionFailed(ILogger logger, string stage, string code);
+
+    // Feature 0051, AC-25: counts and one of a closed set of words, never a folder.
+    [LoggerMessage(EventId = 1142, Level = LogLevel.Information, Message = "Project parts: {Parts} (list {State}); {Over} past a cap, {TooDeep} too deep, {Skipped} skipped, {NotText} not text, {Members} not known to be covered")]
+    private static partial void PartsFound(ILogger logger, int parts, PartsLookState state, int over, int tooDeep, int skipped, int notText, int members);
 }

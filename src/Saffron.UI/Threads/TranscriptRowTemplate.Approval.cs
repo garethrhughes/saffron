@@ -190,6 +190,8 @@ public sealed partial class TranscriptRowTemplate
         private readonly BoxView _saidRule = new() { InputTransparent = true, IsVisible = false };
         private readonly ContentView _reachPlace = new() { IsVisible = false };
         private NetworkReachPart? _reach;
+        private readonly ContentView _linesPlace = new() { IsVisible = false };
+        private CheckLinesPart? _checkLines;
         private readonly ContentView _answerPlace = new() { IsVisible = false };
         private AnswerPart? _answer;
         private readonly List<ContentButton> _allowing;
@@ -296,7 +298,7 @@ public sealed partial class TranscriptRowTemplate
             _card.StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.Radius };
             _card.Padding = Metrics.ApprovalCard.Padding;
             VerticalStackLayout parts = new() { Spacing = Metrics.ApprovalCard.Gap };
-            foreach (View part in (View[])[heading, _connectionPlace, source, _commandBox, _underCommand, lead, _said, _reachPlace, _ruleLine, allowanceNote, _answerPlace, _length, _buttons])
+            foreach (View part in (View[])[heading, _connectionPlace, source, _commandBox, _linesPlace, _underCommand, lead, _said, _reachPlace, _ruleLine, allowanceNote, _answerPlace, _length, _buttons])
             {
                 parts.Add(part);
             }
@@ -424,7 +426,9 @@ public sealed partial class TranscriptRowTemplate
             _answer?.Show(row);
             _answerPlace.IsVisible = row.AnswerSentence.Length > 0;
             _connectionPlace.IsVisible = row.Card.Connection is not null;
-            _commandBox.IsVisible = row.Card.Connection is null;
+            _commandBox.IsVisible = row.Card.Connection is null && !row.HasLines;
+            _linesPlace.IsVisible = row.HasLines;
+            _checkLines?.Show(row);
             SemanticProperties.SetDescription(_commandBox, row.CommandName);
             _body.SetDynamicResource(StyleProperty, row.OffersNetwork ? TextStyles.BodyWrap : TextStyles.ThreadText);
             ShowInTwoInks(_body, row.Body, row.OffersNetwork && row.HasBody ? RunSentences.AgentSays.TrimEnd().Length : 0, "Color.TextSecondary", null);
@@ -484,6 +488,11 @@ public sealed partial class TranscriptRowTemplate
                 _buttons.Insert(_buttons.IndexOf(_deny) + 1, _denyNetwork);
             }
 
+            if (row.HasLines && _checkLines is null)
+            {
+                _linesPlace.Content = _checkLines = new CheckLinesPart(Drawn, DrawnLines);
+            }
+
             if (row.AnswerSentence.Length > 0 && _answer is null)
             {
                 _answerPlace.Content = _answer = new AnswerPart(Drawn, DrawnRefusals);
@@ -536,6 +545,15 @@ public sealed partial class TranscriptRowTemplate
             if (_row is not null && args.PropertyName is nameof(ApprovalCardRow.IsPending) or nameof(ApprovalCardRow.Pressed))
             {
                 ShowPending(_row);
+            }
+            else if (_row is not null && args.PropertyName == nameof(ApprovalCardRow.ShowsAllowedBefore))
+            {
+                _checkLines?.Show(_row);
+                Say(_row);
+
+                // The buttons have moved: a press meant for what was there is not theirs.
+                _row.Restart();
+                _row.HeightChanged?.Invoke();
             }
         }
     }

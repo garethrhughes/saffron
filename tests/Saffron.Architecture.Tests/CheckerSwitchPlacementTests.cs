@@ -110,8 +110,10 @@ public sealed partial class CheckerSwitchPlacementTests
     public void Only_a_commands_and_a_file_checks_request_can_come_to_it()
     {
         Calls("CheckFirstAsync").ShouldBe([Threads + "ThreadEngine.Checker.cs", Threads + "ThreadEngine.Permissions.cs"]);
+
+        // ThreadEngine.ProjectCheck.cs asks for a run step of the project's check. One of several projects is the user's alone (feature 0051, AC-13; held by ProjectCheckTests).
         Files(text => Decides().IsMatch(text))
-            .ShouldBe([Threads + "ThreadEngine.Commands.cs", Threads + "ThreadEngine.FileCheck.cs", Threads + "ThreadEngine.Permissions.cs", Threads + "ThreadEngine.WorkflowSteps.cs"]);
+            .ShouldBe([Threads + "ThreadEngine.Commands.cs", Threads + "ThreadEngine.FileCheck.cs", Threads + "ThreadEngine.Permissions.cs", Threads + "ThreadEngine.ProjectCheck.cs", Threads + "ThreadEngine.WorkflowSteps.cs"]);
     }
 
     /// <summary>What a refused command's row says can hold a path, a socket or a process, for the user only. Its question is built without a look at any result's words.</summary>

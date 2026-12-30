@@ -71,11 +71,11 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
         string before = Tree();
 
         await Settings.ReadAsync(_projectId, Token);
-        await Settings.SetCommandAsync(_projectId, "test", "make test", Token);
+        await Settings.SetCommandAsync(_projectId, "", "test", "make test", Token);
         Tree().ShouldBe(before);
-        await Settings.SetCommandAsync(_projectId, "test", "make tests", Token);
+        await Settings.SetCommandAsync(_projectId, "", "test", "make tests", Token);
         Tree().ShouldBe(before);
-        await Settings.ClearCommandAsync(_projectId, "test", Token);
+        await Settings.ClearCommandAsync(_projectId, "", "test", Token);
         Tree().ShouldBe(before);
         await Settings.DetectAgainAsync(_projectId, Token);
         Tree().ShouldBe(before);
@@ -122,7 +122,7 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
     {
         await StartAndAddAsync();
 
-        ProjectSettings shown = (await Settings.SetCommandAsync(_projectId, "build", line, Token)).ShouldNotBeNull();
+        ProjectSettings shown = (await Settings.SetCommandAsync(_projectId, "", "build", line, Token)).ShouldNotBeNull();
 
         shown.Problem.ShouldBe(reason);
         shown.Commands.Single(command => command.Name == "build").Origin.ShouldBe(ProjectCommandOrigin.Detected);
@@ -134,8 +134,8 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
     {
         await StartAndAddAsync();
 
-        (await Settings.SetCommandAsync(_projectId, "build", new string('x', 4097), Token))!.Problem.ShouldBe("A command can have 4,096 characters at most.");
-        (await Settings.SetCommandAsync(_projectId, "bad name", "make", Token))!.Problem.ShouldBe(ProjectSettingsService.NotAName);
+        (await Settings.SetCommandAsync(_projectId, "", "build", new string('x', 4097), Token))!.Problem.ShouldBe("A command can have 4,096 characters at most.");
+        (await Settings.SetCommandAsync(_projectId, "", "bad name", "make", Token))!.Problem.ShouldBe(ProjectSettingsService.NotAName);
         (await StoredAsync()).Commands.ShouldNotContain(command => command.Source == ProjectCommandSource.User);
     }
 
@@ -143,7 +143,7 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
     public async Task The_users_own_line_is_asked_about_as_any_other()
     {
         await StartAndAddAsync();
-        await Settings.SetCommandAsync(_projectId, "check", "exit 0", Token);
+        await Settings.SetCommandAsync(_projectId, "", "check", "exit 0", Token);
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
 
         ThreadId thread = await StartWorkflowAsync();
@@ -160,10 +160,10 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
     {
         WorkflowFiles.Write(CommandsFile, "build: \"make from the file\"\n");
         await StartAndAddAsync();
-        ProjectSettings own = (await Settings.SetCommandAsync(_projectId, "build", " make mine ", Token)).ShouldNotBeNull();
+        ProjectSettings own = (await Settings.SetCommandAsync(_projectId, "", "build", " make mine ", Token)).ShouldNotBeNull();
         own.Commands.Single(command => command.Name == "build").ShouldBe(new ProjectCommandRow("build", "make mine", ProjectCommandOrigin.User, IsAccepted: true));
 
-        ProjectSettings cleared = (await Settings.ClearCommandAsync(_projectId, "build", Token)).ShouldNotBeNull();
+        ProjectSettings cleared = (await Settings.ClearCommandAsync(_projectId, "", "build", Token)).ShouldNotBeNull();
 
         cleared.Commands.Single(command => command.Name == "build").ShouldBe(new ProjectCommandRow("build", "make from the file", ProjectCommandOrigin.Repository, IsAccepted: false));
     }
@@ -207,15 +207,15 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
     public async Task A_thread_that_has_started_keeps_its_copy_after_every_change()
     {
         await StartAndAddAsync();
-        await Settings.SetCommandAsync(_projectId, "check", "exit 0", Token);
+        await Settings.SetCommandAsync(_projectId, "", "check", "exit 0", Token);
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
         ThreadId thread = await StartWorkflowAsync();
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(shown => shown.Approval is not null);
         IReadOnlyList<ProjectCommand> copy = (await _fixture.Store.ReadThreadProjectCommandsAsync(thread.Value, Token)).ShouldNotBeNull();
 
-        await Settings.SetCommandAsync(_projectId, "check", "exit 3", Token);
-        await Settings.ClearCommandAsync(_projectId, "check", Token);
+        await Settings.SetCommandAsync(_projectId, "", "check", "exit 3", Token);
+        await Settings.ClearCommandAsync(_projectId, "", "check", Token);
         _fixture.CommandDetector.Set(Project, "fp-2", ("check", "exit 4"));
         await Settings.DetectAgainAsync(_projectId, Token);
         await Settings.WithdrawAcceptanceAsync(_projectId, Token);
@@ -266,10 +266,10 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
         await StartAndAddAsync();
         _fixture.CommandDetector.Set(Project, "fp-2", ("namecanary", "linecanary found"));
 
-        await Settings.SetCommandAsync(_projectId, "namecanary", "linecanary mine", Token);
-        await Settings.SetCommandAsync(_projectId, "namecanary", "linecanary\u200B", Token);
+        await Settings.SetCommandAsync(_projectId, "", "namecanary", "linecanary mine", Token);
+        await Settings.SetCommandAsync(_projectId, "", "namecanary", "linecanary\u200B", Token);
         await Settings.DetectAgainAsync(_projectId, Token);
-        await Settings.ClearCommandAsync(_projectId, "namecanary", Token);
+        await Settings.ClearCommandAsync(_projectId, "", "namecanary", Token);
         await _fixture.CloseAsync();
 
         EngineFixture.FilesContaining(_fixture.LogDirectory, "linecanary").ShouldBeEmpty();
@@ -282,7 +282,7 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
         await StartAndAddAsync();
         _store!.FailWrite = command => command.Ops.Any(op => op is SetUserProjectCommand);
 
-        await Should.ThrowAsync<StoreWriteException>(() => Settings.SetCommandAsync(_projectId, "build", "mine", Token));
+        await Should.ThrowAsync<StoreWriteException>(() => Settings.SetCommandAsync(_projectId, "", "build", "mine", Token));
 
         (await Settings.ReadAsync(_projectId, Token))!.Commands.Single(command => command.Name == "build").Line.ShouldBe("make");
     }
@@ -343,7 +343,7 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
         (await _fixture.Engine.Workspace.RemoveProjectAsync(_projectId, Token)).ShouldBe(RemoveProjectResult.Removed);
 
         (await Settings.ReadAsync(_projectId, Token)).ShouldBeNull();
-        (await Settings.SetCommandAsync(_projectId, "build", "mine", Token)).ShouldBeNull();
+        (await Settings.SetCommandAsync(_projectId, "", "build", "mine", Token)).ShouldBeNull();
         (await _fixture.Store.ReadSettingAsync("workspace.my_checkout." + _projectId, Token)).ShouldBeNull();
     }
 
@@ -365,7 +365,7 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
     public async Task What_goes_with_a_project_is_shown_and_is_gone_once_it_is_removed()
     {
         await StartAndAddAsync();
-        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, false, false, false, Draft: false));
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, LeftOut: false, false, false, false, false, Draft: false));
 
         await _fixture.Engine.ReviewRules.SetAsync(_projectId, [new ReviewRequirement("reviewer", "ok == true")], Token);
         string[] prefixes = [ReviewRuleService.SettingPrefix, HooksAnswers.SettingPrefix, PushSwitches.SettingPrefix, PushSwitches.PullRequestPrefix, PushSwitches.DraftPrefix];
@@ -380,7 +380,7 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
             await WriteAsync(new SetSetting(prefix + "another", "true", DateTimeOffset.UnixEpoch));
         }
 
-        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, ReviewRule: true, false, false, Choices: true, Draft: false));
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, LeftOut: false, ReviewRule: true, false, false, Choices: true, Draft: false));
 
         (await _fixture.Engine.Workspace.RemoveProjectAsync(_projectId, Token)).ShouldBe(RemoveProjectResult.Removed);
 
@@ -432,20 +432,47 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
 
         await WriteAsync(new SetSetting(prefix + _projectId, json, DateTimeOffset.UnixEpoch));
 
-        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, false, false, Choices: true, Draft: false));
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, LeftOut: false, false, false, false, Choices: true, Draft: false));
     }
 
     [Fact]
     public async Task Own_commands_and_accepted_ones_are_said_to_go_and_detected_ones_are_not()
     {
         await StartAndAddAsync();
-        await Settings.SetCommandAsync(_projectId, "build", "mine", Token);
-        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(OwnCommands: true, false, false, false, false, Draft: false));
+        await Settings.SetCommandAsync(_projectId, "", "build", "mine", Token);
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(OwnCommands: true, LeftOut: false, false, false, false, false, Draft: false));
 
-        await Settings.ClearCommandAsync(_projectId, "build", Token);
+        await Settings.ClearCommandAsync(_projectId, "", "build", Token);
         await WriteAsync(new AcceptAgentProjectCommands(_projectId, "agent-hash"));
 
-        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, Accepted: true, false, false, Draft: false));
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, LeftOut: false, false, Accepted: true, false, false, Draft: false));
+    }
+
+    /// <summary>Feature 0051: also one that isn't among the project's folders any more, which Settings has no row for, and a line of the user's for it. All of it goes with the project.</summary>
+    [Fact]
+    public async Task A_folder_left_out_of_the_check_is_said_to_go_and_goes_also_once_the_folder_is_gone()
+    {
+        await StartAndAddAsync();
+        ReplaceDetectedProjectCommands found = new(_projectId, [new ProjectCommandLine("check", "npm test") { Folder = "web" }], "fp-1", DateTimeOffset.UnixEpoch) { Parts = [new ProjectPart("web", PartKinds.Node)], Look = ProjectPartsLook.Whole };
+        await WriteAsync(found);
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, LeftOut: false, false, false, false, false, Draft: false), "what Saffron found is no choice");
+
+        await WriteAsync(new SetProjectPartLeftOut(_projectId, "web", LeftOut: true));
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, LeftOut: true, false, false, false, false, Draft: false));
+
+        await WriteAsync(new SetUserProjectCommand(_projectId, "lint", "mine") { Folder = "web" });
+        await WriteAsync(found with { Commands = [], Parts = [], Fingerprint = "fp-2" });
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(OwnCommands: true, LeftOut: true, false, false, false, false, Draft: false));
+
+        await WriteAsync(new SetProjectPartLeftOut(_projectId, "web", LeftOut: false));
+        (await BelongingsAsync()).LeftOut.ShouldBeFalse();
+
+        await WriteAsync(found with { Fingerprint = "fp-3" });
+        await WriteAsync(new SetProjectPartLeftOut(_projectId, "web", LeftOut: true));
+        (await _fixture.Engine.Workspace.RemoveProjectAsync(_projectId, Token)).ShouldBe(RemoveProjectResult.Removed);
+        _fixture.Column("SELECT count(*) FROM project_part").ShouldBe(["0"]);
+        _fixture.Column("SELECT count(*) FROM project_command").ShouldBe(["0"]);
+        _fixture.Column("SELECT count(*) FROM project_commands_state").ShouldBe(["0"]);
     }
 
     /// <summary>Infosec's L-3: only whether there is one. It is read as last typed, also just after it was.</summary>
@@ -458,7 +485,7 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
         (await BelongingsAsync()).Draft.ShouldBeFalse();
 
         await _fixture.Engine.Workspace.SaveDraftAsync(source, "half a thought", Token);
-        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, false, false, false, Draft: true));
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, LeftOut: false, false, false, false, false, Draft: true));
 
         await _fixture.Engine.Workspace.SaveDraftAsync(source, string.Empty, Token);
         (await BelongingsAsync()).Draft.ShouldBeFalse();
@@ -484,7 +511,7 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
         await WriteAsync(new SetSetting(prefix + SignIns.KeyOf(new ConnectionRef(_projectId, "notes")).Id + name, "{", DateTimeOffset.UnixEpoch));
         await _fixture.RestartAsync();
 
-        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, false, ConnectionValues: true, false, Draft: false));
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, LeftOut: false, false, false, ConnectionValues: true, false, Draft: false));
     }
 
     /// <summary>The id the user typed for a service goes too; that a server once asked for a sign-in is nothing the user gave.</summary>

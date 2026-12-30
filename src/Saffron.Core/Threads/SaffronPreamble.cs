@@ -9,12 +9,23 @@ namespace Saffron.Core.Threads;
 /// </summary>
 public sealed record PreambleStep(int Number, int Count, bool ShownAtGate);
 
+/// <summary>A project's command as the preamble lists it (feature 0051, AC-23).</summary>
+/// <param name="Folder">The folder of its part; empty for the top folder.</param>
+public sealed record PreambleCommand(string Folder, string Name, string Line)
+{
+    /// <summary>Neither the folder nor the line is written out by accident.</summary>
+    public override string ToString() => nameof(PreambleCommand);
+}
+
 /// <summary>
 /// What a turn's preamble is told beyond its place (feature 0023, AC-6 and AC-9): the project's named commands, in file order,
 /// and the last lines of the check that failed before the change, when the user carried on past it.
 /// </summary>
 public sealed record PreambleContext(IReadOnlyList<KeyValuePair<string, string>> ProjectCommands, string? CheckFailedBefore)
 {
+    /// <summary>The named commands of every part of the project (feature 0051, AC-23).</summary>
+    public IReadOnlyList<PreambleCommand> Commands { get; init; } = [.. ProjectCommands.Select(command => new PreambleCommand(string.Empty, command.Key, command.Value))];
+
     /// <summary>ADR 0081, point 10: a repository one of the thread's commands makes stays the thread's to change; not so in My checkout or a subfolder.</summary>
     public bool KeepsRepositories { get; init; }
 
@@ -117,6 +128,19 @@ public static class SaffronPreamble
     /// <summary>After the project's named commands (feature 0026, AC-4): the exact line is what a thread's rule can match.</summary>
     public const string ProjectCommandsRunExactly = "To run one of these, run its line exactly as written; if it is in the last commit, it can then be allowed for this thread.";
 
+    /// <summary>In its place when commands are listed under folders (feature 0051, AC-23).</summary>
+    public const string PartCommandsRunExactly =
+        "Each command starts in the folder it is listed under. To run one of these, start in its folder and run its line exactly as written; if it is in the last commit, it can then "
+        + "be allowed for this thread, in that folder.";
+
+    /// <summary>After a folder whose name is shown with a character replaced (feature 0051, AC-23).</summary>
+    public const string FolderShownAltered = "(shown altered; its commands can't be allowed for this thread)";
+
+    /// <summary>What stands for a part's command that is too long; no workflow step runs one by its name alone.</summary>
+    private const string PartLineTooLong = "(too long to list)";
+
+    private const string PartLineShownAltered = "(shown altered)";
+
     /// <summary>Before a failed starting check's last lines, once the user carried on past it (AC-9).</summary>
     public const string CheckFailedLead = "The project's check already failed before this change, with these last lines:";
 
@@ -196,13 +220,19 @@ public static class SaffronPreamble
             text.Append(PartBreak).Append(LeftRepository);
         }
 
-        if (context?.ProjectCommands is { Count: > 0 } commands)
+        if (context?.Commands is { Count: > 0 } commands)
         {
-            (string list, bool anyWhole) = CommandList(commands);
+            bool byFolder = commands.Any(command => command.Folder.Length > 0);
+            (string list, bool anyWhole, int more) = byFolder ? CommandsByFolder(commands) : CommandList(commands);
             text.Append(PartBreak).Append(ProjectCommandsLead).Append(PartBreak).Append(DataNote).Append(PartBreak).Append(Fenced(list));
+            if (more > 0)
+            {
+                text.Append(PartBreak).Append(NotNamed(more));
+            }
+
             if (anyWhole)
             {
-                text.Append(PartBreak).Append(ProjectCommandsRunExactly);
+                text.Append(PartBreak).Append(byFolder ? PartCommandsRunExactly : ProjectCommandsRunExactly);
             }
         }
 
@@ -235,8 +265,10 @@ public static class SaffronPreamble
         }
 
         string list = SitesLead + PartBreak + Fenced(string.Join('\n', sites.Take(named)));
-        return named == sites.Count ? list : list + string.Create(CultureInfo.InvariantCulture, $"{PartBreak}... and {sites.Count - named} more, not named here.");
+        return named == sites.Count ? list : list + PartBreak + NotNamed(sites.Count - named);
     }
+
+    private static string NotNamed(int more) => string.Create(CultureInfo.InvariantCulture, $"... and {more} more, not named here.");
 
     /// <summary>The message a turn is sent: the preamble, the separator, then <paramref name="message"/> as it was.</summary>
     public static string Before(PreambleStep? step, string message, PreambleContext? context = null)
@@ -244,6 +276,9 @@ public static class SaffronPreamble
         ArgumentNullException.ThrowIfNull(message);
         return For(step, context) + Separator + message;
     }
+
+    /// <summary>The lines of a failed check that are shown and told: of several projects, those of the ones that failed first, each under its folder (feature 0051, AC-16).</summary>
+    public static string CheckLinesOf(System.Text.Json.JsonElement output) => Workflows.CheckOutput.LastLines(output, MostCheckLines) ?? Workflows.StartingCheck.OutputOf(output);
 
     /// <summary>
     /// The last <see cref="MostCheckLines"/> lines of <paramref name="output"/>, without a final line break: cleaned as finished
@@ -261,13 +296,50 @@ public static class SaffronPreamble
     /// The first <see cref="MostCommands"/> project commands as listed, and whether any is listed whole as it runs (only then
     /// is the agent told it can be allowed). Over <see cref="MostListCharacters"/>, each is named only (feature 0026, round 3).
     /// </summary>
-    private static (string List, bool AnyWhole) CommandList(IEnumerable<KeyValuePair<string, string>> commands)
+    private static (string List, bool AnyWhole, int More) CommandList(IReadOnlyList<PreambleCommand> commands)
     {
-        List<(string Name, string Shown, bool Whole)> lines = [.. commands.Take(MostCommands).Select(command => Listed(command.Key, command.Value))];
+        List<(string Name, string Shown, bool Whole)> lines = [.. commands.Take(MostCommands).Select(command => Listed(command.Name, command.Line))];
+        int more = commands.Count - lines.Count;
         string list = string.Join('\n', lines.Select(line => line.Shown));
         return list.Length <= MostListCharacters
-            ? (list, lines.Any(line => line.Whole))
-            : (string.Join('\n', lines.Select(line => line.Name + ": " + ByNameOnly)), false);
+            ? (list, lines.Any(line => line.Whole), more)
+            : (string.Join('\n', lines.Select(line => line.Name + ": " + ByNameOnly)), false, more);
+    }
+
+    /// <summary>
+    /// The commands under their folders (feature 0051, AC-23), the top folder's first: as many as <see cref="MostCommands"/> and <see cref="MostListCharacters"/>
+    /// allow, each whole, and how many more there are. A folder is one line, with U+FFFD for whatever would not be seen.
+    /// </summary>
+    private static (string List, bool AnyWhole, int More) CommandsByFolder(IReadOnlyList<PreambleCommand> commands)
+    {
+        StringBuilder list = new();
+        bool anyWhole = false;
+        int named = 0;
+        string? under = null;
+        foreach (PreambleCommand command in commands.GroupBy(command => command.Folder, StringComparer.Ordinal).OrderBy(part => part.Key.Length > 0).SelectMany(part => part))
+        {
+            (_, string shown, bool whole) = Listed(command.Name, command.Line, PartLineTooLong, PartLineShownAltered);
+            string folder = Text.HiddenCharacters.Replace(command.Folder);
+            bool altered = !Permissions.CommandRules.ShowsWhole(command.Folder);
+            string entry = "\n" + shown;
+            if (command.Folder != under)
+            {
+                string heading = command.Folder.Length == 0 ? "[the top folder]" : "[" + folder + "/]" + (altered ? " " + FolderShownAltered : string.Empty);
+                entry = (under is null ? string.Empty : PartBreak) + heading + entry;
+            }
+
+            if (named == MostCommands || list.Length + entry.Length > MostListCharacters)
+            {
+                break;
+            }
+
+            list.Append(entry);
+            under = command.Folder;
+            anyWhole |= whole && !altered;
+            named++;
+        }
+
+        return (list.ToString(), anyWhole, commands.Count - named);
     }
 
     /// <summary>
@@ -275,16 +347,16 @@ public static class SaffronPreamble
     /// <see cref="TooLongToList"/> when it is over <see cref="MostListedCommandCharacters"/>; followed by
     /// <see cref="ShownAltered"/> when it could only be shown changed (round 3). Whole: listed exactly as it runs.
     /// </summary>
-    private static (string Name, string Shown, bool Whole) Listed(string name, string command)
+    private static (string Name, string Shown, bool Whole) Listed(string name, string command, string tooLong = TooLongToList, string altered = ShownAltered)
     {
         if (command.Length > MostListedCommandCharacters)
         {
-            return (name, name + ": " + TooLongToList, false);
+            return (name, name + ": " + tooLong, false);
         }
 
         string shown = OneLine(command, MostListedCommandCharacters);
         bool whole = string.Equals(shown, command, StringComparison.Ordinal);
-        return (name, name + ": " + shown + (whole ? string.Empty : " " + ShownAltered), whole);
+        return (name, name + ": " + shown + (whole ? string.Empty : " " + altered), whole);
     }
 
     /// <summary>

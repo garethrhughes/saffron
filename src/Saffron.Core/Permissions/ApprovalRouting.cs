@@ -29,6 +29,9 @@ internal enum UserAskReason
     NotTheCheckers,
     TooLong,
     HiddenCharacters,
+
+    /// <summary>The folder it starts in is shown with codes: a backslash, a space at an end, a hidden character.</summary>
+    StartFolderIsAltered,
     AskingSkill,
     Publishes,
     Sends,
@@ -51,11 +54,14 @@ internal sealed record ApprovalAsk(string Rule, string Command)
     /// <summary>For a workflow's <c>run</c> step, whose workflow; null for an agent's command.</summary>
     public required WorkflowOwner? RunOf { get; init; }
 
-    /// <summary>The user allowed this exact text once in this thread.</summary>
+    /// <summary>The user allowed this exact text in the folder it starts in, once in this thread.</summary>
     public bool AllowedThisTextBefore { get; init; }
 
     /// <summary>It names the folder of a skill that asks before its scripts run.</summary>
     public required bool NamesAskingSkill { get; init; }
+
+    /// <summary>The folder it starts in holds a character that is shown as a code (feature 0051, AC-13).</summary>
+    public required bool StartFolderIsAltered { get; init; }
 
     public bool StartsInWorkingFolder { get; init; }
 
@@ -131,6 +137,7 @@ internal static class ApprovalRouting
         PlaceOf(ask.Rule) != Place.Checker ? UserAskReason.NotTheCheckers
         : ask.Command.Length > LongestCommand ? UserAskReason.TooLong
         : CommandRules.ForDisplay(ask.Command) != ask.Command ? UserAskReason.HiddenCharacters
+        : ask.StartFolderIsAltered ? UserAskReason.StartFolderIsAltered
         : ask.NamesAskingSkill ? UserAskReason.AskingSkill
         : PublishForms.Matches(ask.Command) ? UserAskReason.Publishes
         : SendForms.Matches(ask.Command) ? UserAskReason.Sends
