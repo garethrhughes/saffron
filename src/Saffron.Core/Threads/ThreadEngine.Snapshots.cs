@@ -362,7 +362,9 @@ internal sealed partial class ThreadEngine
                 using (entry.Enter())
                 {
                     entry.Recording = false;
-                    entry.WorkedSinceSnapshot &= result is not (SnapshotResult.Written or SnapshotResult.NotNeeded);
+
+                    // Not written: the next one has what the thread did meanwhile. One that wasn't needed is taken before a step, which sets it again at once.
+                    entry.WorkedSinceSnapshot &= result != SnapshotResult.Written;
                 }
 
                 entry.ChangeTicks.Publish(true);

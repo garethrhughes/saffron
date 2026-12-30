@@ -108,6 +108,48 @@ public sealed class OutsideChangesTests : IAsyncDisposable
         await SaysOutsideAsync(thread, false);
     }
 
+    /// <summary>What the step changed is still not in a snapshot, so the next one that is written has it.</summary>
+    [Fact]
+    public async Task A_snapshot_that_failed_leaves_the_steps_work_to_the_next_one()
+    {
+        ThreadId thread = await BeginAsync(
+            "  - agent: developer\n  - id: ok\n    gate:\n      show: [developer.summary]\n  - agent: reviewer\n",
+            Changing("a.txt", () => _world.Git.FailNextCapture(SnapshotCodes.GitFailed)), Returning());
+        await AcceptAsync(thread, attempts: 2);
+        await EndAsync(thread);
+
+        (await _world.RowsAsync(thread, attempts: 4)).Select(row => (row.Kind, row.OwnWork))
+            .ShouldBe([(SnapshotKinds.Baseline, false), (SnapshotKinds.BeforeTurn, true), (SnapshotKinds.AfterTurn, true)]);
+    }
+
+    /// <summary>The user pauses the workflow while the snapshot before its second step is taken: that one is never written.</summary>
+    [Fact]
+    public async Task A_snapshot_that_was_cut_short_leaves_the_steps_work_to_the_next_one()
+    {
+        TaskCompletionSource never = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ThreadId thread = await BeginAsync("  - agent: developer\n  - agent: reviewer\n", Changing("a.txt", () => _world.Git.CaptureWaitsFor = never.Task));
+        await _world.Git.CalledAsync("capture", times: 2);
+
+        await _world.Threads.PauseAsync(thread, Token);
+
+        (await _world.RowsAsync(thread, attempts: 2)).Select(row => (row.Kind, row.OwnWork)).ShouldBe([(SnapshotKinds.Baseline, false), (SnapshotKinds.AfterTurn, true)]);
+        _world.Git.CapturesCancelled.ShouldBe(1);
+    }
+
+    /// <summary>A copy of the workflow that can't be read any more is still a workflow's: what its steps changed is not said to be anyone else's.</summary>
+    [Fact]
+    public async Task A_workflow_whose_copy_can_not_be_read_any_more_says_nothing()
+    {
+        ThreadId thread = await BeginAsync("  - agent: developer\n  - agent: reviewer\n", Changing("a.txt"), Returning());
+        await EndAsync(thread);
+        await KindsAsync(thread, SnapshotKinds.Baseline, SnapshotKinds.BeforeTurn, SnapshotKinds.AfterTurn);
+        await Fixture.Engine.StopAsync(Token);
+        Fixture.Execute("UPDATE thread_workflow SET cursor = 'garbage'");
+        await Fixture.StartAsync();
+
+        await SaysOutsideAsync(thread, false);
+    }
+
     /// <summary>The app died while a step worked: the snapshot owed for it is taken at the next start, and holds what the step changed.</summary>
     [Fact]
     public async Task A_snapshot_owed_from_the_last_run_is_marked_as_the_threads_own_work()
@@ -155,8 +197,12 @@ public sealed class OutsideChangesTests : IAsyncDisposable
 
     private static FakeTurn Returning() => FakeTurn.Returning(Built);
 
-    private FakeTurn Changing(string file) =>
-        _world.Acting(folder => SnapshotWorld.Write(folder, file, "changed\n")).Emit(new OutputReturned(Built)).Emit(new TurnCompleted());
+    private FakeTurn Changing(string file, Action? then = null) =>
+        _world.Acting(folder =>
+        {
+            SnapshotWorld.Write(folder, file, "changed\n");
+            then?.Invoke();
+        }).Emit(new OutputReturned(Built)).Emit(new TurnCompleted());
 
     private async Task<ThreadId> BeginAsync(string steps, params FakeTurn[] turns)
     {
