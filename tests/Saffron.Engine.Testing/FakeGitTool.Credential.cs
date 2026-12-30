@@ -45,6 +45,10 @@ public sealed partial class FakeGitTool
 
     public Task<IReadOnlyList<ReadOnlyMemory<byte>>?> ReadNamesChangedAsync(CommitPlace place, string fromCommit, string toCommit, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ReadOnlyMemory<byte>>?>(Locked(() => NamesChanged.Select(name => (ReadOnlyMemory<byte>)System.Text.Encoding.UTF8.GetBytes(name)).ToList()));
+
+    /// <summary>The fake has one form of a file: a snapshot tells all there is.</summary>
+    public Task<IReadOnlyList<ReadOnlyMemory<byte>>> ListSameAsHeadAsync(CommitPlace place, IReadOnlyList<ReadOnlyMemory<byte>> paths, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ReadOnlyMemory<byte>>>([]);
 }
 
 /// <summary>A credential the fake was asked for: where, for what, and whether quietly.</summary>

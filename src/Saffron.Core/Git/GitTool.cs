@@ -297,6 +297,13 @@ public interface IGitTool
     /// Null when they are not, or the names cannot be read. Never logged.
     /// </summary>
     Task<IReadOnlyList<ReadOnlyMemory<byte>>?> ReadNamesChangedAsync(CommitPlace place, string fromCommit, string toCommit, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Those of <paramref name="paths"/> that git itself finds in the work tree as <c>HEAD</c> has them (feature 0057, AC-1): git may keep a file in another form than the disk's
+    /// (git-lfs, line ends), which a snapshot can't tell. A file git was told not to look at is never among them. No program of a filter is run: a file only that program could
+    /// tell is left out. Empty when it can't be told, or the configuration is one Saffron refuses.
+    /// </summary>
+    Task<IReadOnlyList<ReadOnlyMemory<byte>>> ListSameAsHeadAsync(CommitPlace place, IReadOnlyList<ReadOnlyMemory<byte>> paths, CancellationToken cancellationToken);
 }
 
 /// <summary>

@@ -422,6 +422,13 @@ public static class GitCommands
     public static IReadOnlyList<string> NamesChanged(string gitDirectory, string from, string to) =>
         [NoPager, GitDir + gitDirectory, "diff-tree", "-r", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", from, to];
 
+    /// <summary>
+    /// The names of what the index or the work tree has otherwise than <c>HEAD</c> (feature 0057, AC-1), NUL-separated. A file whose size and times are the index's isn't opened. Never
+    /// into a submodule, no optional lock. Reads only.
+    /// </summary>
+    public static IReadOnlyList<string> ChangedFromHead(string gitDirectory, string workTree) =>
+        [NoPager, "--no-optional-locks", In, workTree, GitDir + gitDirectory, WorkTree + workTree, "diff-index", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "HEAD", "--"];
+
     /// <summary>The commit a clone checked out, read through the clone's own git folder.</summary>
     public static IReadOnlyList<string> CloneHead(string gitDirectory) => [NoPager, GitDir + gitDirectory, "rev-parse", "--verify", EndOfOptions, "HEAD^{commit}"];
 }
