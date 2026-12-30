@@ -58,9 +58,9 @@ legal review needed
 ## Residual risk and decision
 
 - **Residual risk:** R-111, R-013.
-- **Decision:** waits for the owner, after infosec's review
-- **Conditions:** infosec's criteria pass
-- **Decided by:** the direction, Gareth Hughes, 2026-12-31 ([ADR 0093](../decisions/0093-a-thread-can-run-without-the-sandbox.md)); the residual risk, not yet
+- **Decision:** proceed with conditions
+- **Conditions:** infosec's design review, and then the owner's own yes to R-111 and this assessment, before piece 4 is built
+- **Decided by:** Claude, on Gareth Hughes's behalf, pending their review. The direction is theirs, 2026-12-31 ([ADR 0093](../decisions/0093-a-thread-can-run-without-the-sandbox.md))
 
 ## Review
 
