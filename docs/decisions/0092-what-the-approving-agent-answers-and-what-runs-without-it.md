@@ -13,7 +13,7 @@ The owner, 2026-12-30: "I don't want it to always come to me, defeats the point 
 ## Decision
 
 1. **While the approving agent is on and can answer, plain reading and known builds and tests run without asking it or the user.** The forms are 0072's. Turning the switch on is what gives this, and it ends when the switch goes off. It isn't an allowance the user gave, and is never shown or stored as one.
-2. **So do the project's own listed commands,** A repository's need the user's acceptance and the last commit; those an agent named, the acceptance; those Saffron found or the user wrote, neither. A project's own workflow step still asks once in the thread first (R-067).
+2. **So do the project's own listed commands.** A repository's need the user's acceptance and the last commit; those an agent named, the acceptance; those Saffron found or the user wrote, neither. A project's own workflow step still asks once in the thread first (R-067).
 3. **A command the user denied in the thread still comes back to them,** that exact command in that start folder. A message such as "don't run the tests" is not judged for what points 1 and 2 cover.
 4. **Any program may be given the network by the approving agent, for the sites the asking agent names.** Those and the user's own list open, through Saffron's proxy, for that one command; never the whole network. Saffron no longer has to be able to read the whole command. An install script can so send project files to a named site, unseen: a security exception.
 5. **The user's yes opens only the named sites too.** The whole network is a separate choice on the card.
