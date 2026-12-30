@@ -58,7 +58,7 @@ internal sealed partial class ThreadEngine
 
     private async Task<TurnEnd> CheckPartsAsync(ThreadEntry entry, ActiveTurn turn, RunBlock run, TurnFolder folder, string stepExecutionId, ProjectCommandSet set, IReadOnlyList<PartToCheck> parts)
     {
-        ProjectLook? look = await LookForProjectsAsync(folder.WorkingDirectory, turn.Token).ConfigureAwait(false);
+        ProjectLook? look = await LookForProjectsAsync(folder.WorkingDirectory, set, turn.Token).ConfigureAwait(false);
         List<PartToCheck> here = [];
         foreach (PartToCheck part in parts)
         {
@@ -99,7 +99,7 @@ internal sealed partial class ThreadEngine
             return failed;
         }
 
-        look = Later(look, await LookForProjectsAsync(folder.WorkingDirectory, turn.Token).ConfigureAwait(false));
+        look = Later(look, await LookForProjectsAsync(folder.WorkingDirectory, set, turn.Token).ConfigureAwait(false));
         return await CloseCheckAsync(entry, turn, run, stepExecutionId, callId, set, look, ended).ConfigureAwait(false);
     }
 
@@ -293,7 +293,7 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>AC-20: the projects in the thread's folder now. One that fails, or takes too long, is said and never used in part. The look before the question can delay it by its limit at most; the one after the last part never holds up or fails the result by more than that.</summary>
-    private async Task<ProjectLook?> LookForProjectsAsync(string folder, CancellationToken cancellationToken)
+    private async Task<ProjectLook?> LookForProjectsAsync(string folder, ProjectCommandSet kept, CancellationToken cancellationToken)
     {
         if (CommandDetector is null)
         {
@@ -303,7 +303,7 @@ internal sealed partial class ThreadEngine
         using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         try
         {
-            return await CommandDetector.LookAsync(folder, limit.Token).WaitAsync(CheckLookTimeout, time, cancellationToken).ConfigureAwait(false);
+            return await CommandDetector.LookAsync(folder, kept, limit.Token).WaitAsync(CheckLookTimeout, time, cancellationToken).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {

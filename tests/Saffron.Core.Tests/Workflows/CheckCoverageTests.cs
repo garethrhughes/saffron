@@ -114,16 +114,26 @@ public sealed class CheckCoverageTests
     {
         ProjectLook look = new(PartsLookState.Whole) { Parts = [Top, Web], NotKnown = [new("web/a", "web"), new("py/x", "py") { IsBelowPytest = true }], MoreNotKnown = 2 };
 
-        Of(Set([Top, Web], null, "", "web"), [Ran("", 0), Ran("web", 0)], look).NotCovered.ShouldBe(
+        Of(Set([Top, Web], null, "", "web"), [Ran("", 0), Ran("web", 0), Ran("py", 0)], look).NotCovered.ShouldBe(
             ["Not known to be covered: web/a/, a member of web's workspace.", "Not known to be covered: py/x/ and 2 more, below a folder that runs pytest."]);
+    }
+
+    /// <summary>Code review of piece 2: nobody runs what goes with a project where nothing ran.</summary>
+    [Fact]
+    public void The_members_of_a_lost_project_are_not_covered()
+    {
+        ProjectLook look = new(PartsLookState.Whole) { Parts = [Top, Web], Known = [new("src/a", "")], NotKnown = [new("web/x", "web")], Untested = [new("web", "python", IsKnown: true)] };
+
+        Of(Set([Top, Web], null, "", "web"), [new CheckPart("", "dotnet", CheckPartEnd.Lost, null), new CheckPart("web", "node", CheckPartEnd.Lost, null)], look).NotCovered.Skip(2).ShouldBe(
+            ["Not covered: src/a/, a member of the top folder's workspace.", "Not covered: web/x/, a member of web's workspace."]);
     }
 
     [Fact]
     public void The_tests_of_a_kind_that_the_detected_check_leaves_out_are_named()
     {
-        ProjectLook look = new(PartsLookState.Whole) { Parts = [Top, Web], Untested = [new("", "node+python", "x"), new("web", "make", "another line")] };
+        ProjectLook look = new(PartsLookState.Whole) { Parts = [Top, Web], Untested = [new("", "node+python", IsKnown: true), new("web", "python", IsKnown: false), new("api", "node", IsKnown: true)] };
 
-        Of(Set([Top, Web], null, "", "web"), [Ran("", 0), Ran("web", 0)], look).NotCovered.ShouldBe(["Not covered: the Node and Python tests in the top folder."]);
+        Of(Set([Top, Web], null, "", "web"), [Ran("", 0), Ran("web", 0)], look).NotCovered.ShouldBe(["Not covered: the Node and Python tests in the top folder.", "Not known to be covered: the Python tests in web/."]);
     }
 
     /// <summary>Infosec M-1: what the look counted or couldn't see is said, also where every check passed.</summary>
@@ -158,7 +168,7 @@ public sealed class CheckCoverageTests
         coverage.Covered.ShouldBe(["Covered: \"backend/, frontend/\", \"the top folder/\"."]);
         coverage.NotCovered.ShouldBe(["\"web passed, api\" is gone or can't be used, so it wasn't checked.", "Not covered: \"a\uFFFDb/c/\" (Node), Bücher_1.x-y/z/ (Node), which have no check."]);
         ProjectLook look = new(PartsLookState.Whole) { NotKnown = [new("a, b", "the top folder")] };
-        Of(Set([Top, Web], null, "", "web"), [Ran("", 0), Ran("web", 0)], look).NotCovered.ShouldBe(["Not known to be covered: \"a, b/\", a member of \"the top folder\"'s workspace."]);
+        Of(Set([Top, Web], null, "", "web"), [Ran("", 0), Ran("web", 0), Ran("the top folder", 0)], look).NotCovered.ShouldBe(["Not known to be covered: \"a, b/\", a member of \"the top folder\"'s workspace."]);
     }
 
     /// <summary>Infosec M-3: an agent is told only the names that are in the last commit; of any other folder, that there is one.</summary>

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Git;
 using Saffron.Core.Projects;
+using Saffron.Core.Workflows;
 using Saffron.Platform.Linux.Files;
 using Saffron.Testing;
 using Shouldly;
@@ -402,7 +403,7 @@ public sealed class ProjectPartFinderTests : IDisposable
         Write(repository, "ignored/package.json", Node);
         Write(repository, "node_modules/x/package.json", Node);
 
-        ProjectLook look = await (await DetectorAsync()).LookAsync(repository, Token);
+        ProjectLook look = await (await DetectorAsync()).LookAsync(repository, ProjectCommandSet.Empty, Token);
 
         look.State.ShouldBe(PartsLookState.Whole);
         look.Parts.ShouldBe([new ProjectPart("", "dotnet"), new ProjectPart("ignored", "node"), new ProjectPart("tools", "node"), new ProjectPart("web", "node")]);
@@ -422,7 +423,7 @@ public sealed class ProjectPartFinderTests : IDisposable
         Array.ForEach(shut, path => Permit(path, UnixFileMode.None));
         try
         {
-            ProjectLook look = await (await DetectorAsync()).LookAsync(repository, Token);
+            ProjectLook look = await (await DetectorAsync()).LookAsync(repository, ProjectCommandSet.Empty, Token);
 
             (look.State, look.TooDeep, look.Unread, look.NotText, look.Over).ShouldBe((PartsLookState.Whole, 1, 2, 0, 0));
             look.Parts.ShouldBe([new ProjectPart("web", "node")]);
@@ -440,7 +441,7 @@ public sealed class ProjectPartFinderTests : IDisposable
         await ShellAsync("mkdir \"$(printf 'b\\377d')\" && echo x > \"$(printf 'f\\377le')\"");
         try
         {
-            ProjectLook look = await (await DetectorAsync()).LookAsync(repository, Token);
+            ProjectLook look = await (await DetectorAsync()).LookAsync(repository, ProjectCommandSet.Empty, Token);
 
             (look.NotText, look.Unread).ShouldBe((1, 0));
         }
@@ -465,7 +466,7 @@ public sealed class ProjectPartFinderTests : IDisposable
         string solution = string.Concat(Enumerable.Range(0, many).Select(number => $"<Project Path=\"p{number}/P{number}.Tests.csproj\" />"));
         string repository = Repository([("App.slnx", $"<Solution>{solution}</Solution>"), .. Enumerable.Range(0, many).Select(number => ($"p{number}/P{number}.Tests.csproj", "<Project />"))]);
 
-        (await (await DetectorAsync()).LookAsync(repository, Token)).Known.Count.ShouldBe(many);
+        (await (await DetectorAsync()).LookAsync(repository, ProjectCommandSet.Empty, Token)).Known.Count.ShouldBe(many);
     }
 
     [Fact]
@@ -474,7 +475,7 @@ public sealed class ProjectPartFinderTests : IDisposable
         string repository = Repository(("package.json", Node), ("web/package.json", Node));
         ProjectPartFinder finder = new(new StatxFileIdentityReader(), await _sandbox.ToolAsync()) { EntriesWalked = 2 };
 
-        ProjectLook look = await finder.LookAsync(repository, Token);
+        ProjectLook look = await finder.LookAsync(repository, ProjectCommandSet.Empty, Token);
 
         (look.State, look.Parts.Count).ShouldBe((PartsLookState.Cut, 1));
     }
@@ -487,10 +488,99 @@ public sealed class ProjectPartFinderTests : IDisposable
             ("api/go.mod", "module x"), ("api/package.json", """{ "scripts": { "lint": "x" } }"""),
             ("all/Makefile", "check:\n\tx\n"), ("all/go.mod", "module x"), ("all/package.json", Node));
 
-        ProjectLook look = await (await DetectorAsync()).LookAsync(repository, Token);
+        ProjectLook look = await (await DetectorAsync()).LookAsync(repository, ProjectCommandSet.Empty, Token);
 
         UntestedKinds left = look.Untested.ShouldHaveSingleItem();
-        (left.Folder, left.Kinds, left.Check).ShouldBe(("app", "node+python", "dotnet build && dotnet test"));
+        (left.Folder, left.Kinds, left.IsKnown).ShouldBe(("app", "node+python", true));
+    }
+
+    // --- The code review's Major: judged by the line the thread kept at its start, not by the one Saffron would detect now
+
+    private const string Solution = "<Solution><Project Path=\"src/A/A.csproj\" /><Project Path=\"src/A.Tests/A.Tests.csproj\" /></Solution>";
+    private static readonly (string, string)[] DotnetSolution = [("App.slnx", Solution), ("src/A/A.csproj", "<Project />"), ("src/A.Tests/A.Tests.csproj", "<Project />")];
+
+    [Fact]
+    public async Task A_solution_added_to_a_node_project_is_not_covered_by_its_npm_check() =>
+        (await CoverageAfterAsync([("package.json", Node), ("web/package.json", Node)], DotnetSolution)).ShouldBe(
+        [
+            "Covered: the top folder, web/.",
+            "Not covered: src/A/ (.NET), src/A.Tests/ (.NET), not among this thread's projects.",
+            "Not covered: the .NET tests in the top folder.",
+        ]);
+
+    [Fact]
+    public async Task Node_tests_added_to_a_project_that_runs_pytest_are_not_covered() =>
+        (await CoverageAfterAsync([("svc/pytest.ini", ""), ("web/package.json", Node)], [("svc/package.json", Node)])).ShouldBe(["Covered: svc/, web/.", "Not covered: the Node tests in svc/."]);
+
+    [Fact]
+    public async Task A_script_added_beside_the_tests_does_not_take_away_what_the_check_leaves_out() =>
+        (await CoverageAfterAsync(
+            [("svc/package.json", Node), ("svc/pytest.ini", ""), ("web/package.json", Node)], [("svc/package.json", """{ "scripts": { "test": "x", "lint": "y" } }""")]))
+        .ShouldBe(["Covered: svc/, web/.", "Not covered: the Python tests in svc/."]);
+
+    [Fact]
+    public async Task A_solution_added_to_a_project_of_one_part_is_said() =>
+        (await CoverageAfterAsync([("package.json", Node)], DotnetSolution)).ShouldBe(
+            ["Covered: the top folder.", "Not covered: src/A/ (.NET), src/A.Tests/ (.NET), not among this thread's projects.", "Not covered: the .NET tests in the top folder."]);
+
+    /// <summary>The line names the solution it builds: another one beside it takes nothing in and hides nothing.</summary>
+    [Fact]
+    public async Task A_member_is_covered_by_the_solution_that_the_kept_line_names() =>
+        (await CoverageAfterAsync(
+            [.. DotnetSolution, ("web/package.json", Node)],
+            [("App.slnx", Solution.Replace("</Solution>", "<Project Path=\"src/B/B.csproj\" /></Solution>", StringComparison.Ordinal)), ("src/B/B.csproj", "<Project />"), ("Other.slnx", "<Solution><Project Path=\"src/C/C.csproj\" /></Solution>"), ("src/C/C.csproj", "<Project />")]))
+        .ShouldBe(["Covered: the top folder, web/.", "Not covered: src/C/ (.NET), not among this thread's projects."]);
+
+    /// <summary>With no solution in the line dotnet looks for what to build itself, and another file there changes what it finds.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Where_the_line_names_no_solution_and_would_be_another_now_its_members_are_not_known_to_be_covered(bool isAlone) =>
+        (await CoverageAfterAsync([("App.Tests.csproj", "<Project />"), .. isAlone ? [] : new[] { ("web/package.json", Node) }], DotnetSolution)).ShouldBe(
+            [isAlone ? "Covered: the top folder." : "Covered: the top folder, web/.", "Not known to be covered: src/A/, src/A.Tests/, members of the top folder's workspace."]);
+
+    /// <summary>Another package manager would be named now; the tests are the same kind's.</summary>
+    [Fact]
+    public async Task A_lockfile_of_another_package_manager_leaves_no_tests_out() =>
+        (await CoverageAfterAsync([("package.json", Node), ("web/package.json", Node)], [("pnpm-lock.yaml", "")])).ShouldBe(["Covered: the top folder, web/."]);
+
+    /// <summary>What a Makefile's own target runs can't be told.</summary>
+    [Fact]
+    public async Task Beside_a_check_by_make_the_tests_of_a_kind_that_was_added_are_not_known_to_be_covered() =>
+        (await CoverageAfterAsync([("Makefile", "test:\n\tx\n"), ("web/package.json", Node)], [("package.json", Node)])).ShouldBe(
+            ["Covered: the top folder, web/.", "Not known to be covered: the Node tests in the top folder."]);
+
+    /// <summary>A folder whose own check ran is no member of what was made above it, and one that has no check is run by nobody.</summary>
+    [Fact]
+    public async Task A_project_with_a_check_of_its_own_stays_one_whatever_is_added_above_it() =>
+        (await CoverageAfterAsync(
+            [("svc/package.json", """{ "scripts": { "lint": "x" } }"""), ("svc/x/pytest.ini", ""), ("svc/x/tests/test_a.py", "x")], [("svc/pytest.ini", ""), ("svc/y/tests/test_b.py", "x")]))
+        .ShouldBe(["Covered: svc/x/.", "Not covered: svc/ (Node), which has no check.", "Not covered: svc/y/ (Python), not among this thread's projects."]);
+
+    /// <summary>Folders made to fill the cap can't push the thread's own out of the look.</summary>
+    [Fact]
+    public async Task A_threads_own_projects_are_looked_at_past_the_cap() =>
+        (await CoverageAfterAsync(
+            [("web/package.json", Node), ("zoo/package.json", Node)],
+            [.. Enumerable.Range(0, ProjectPartFinder.MostParts + 2).Select(number => ($"a{number:00}/package.json", Node)), ("zoo/pytest.ini", "")]))
+        .ShouldContain("Not covered: the Python tests in zoo/.");
+
+    /// <summary>What a check says once <paramref name="added"/> is on the disk, of the lines detected before that, each of which passed.</summary>
+    private async Task<string[]> CoverageAfterAsync((string Path, string Text)[] start, (string Path, string Text)[] added)
+    {
+        string repository = Repository(start);
+        ProjectCommandDetector detector = await DetectorAsync();
+        ProjectCommandDetection detected = await detector.DetectAsync(repository, Token);
+        ProjectCommandSet kept = new(
+            [.. detected.Commands.Select(command => new ProjectCommand(command.Name, command.Line, ProjectCommandSource.Detected, Accepted: true) { Folder = command.Folder })],
+            repositoryFile: null, new ThreadProjectParts(detected.Parts, detected.Look));
+        foreach ((string path, string text) in added)
+        {
+            Write(repository, path, text);
+        }
+
+        ProjectLook look = await detector.LookAsync(repository, kept, Token);
+        return [.. CheckCoverage.Of(kept, [.. kept.Checks.Select(check => new CheckPart(check.Folder, "", CheckPartEnd.Exited, 0))], look)?.Sentences ?? []];
     }
 
     /// <summary>AC-16: a part is usable while its folder is a real one and has the files its detected line is from.</summary>

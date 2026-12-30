@@ -8,8 +8,11 @@ internal sealed record FoundPart(string Folder, string Kind, CommandDetectionRes
 {
     public bool PastCap { get; init; }
 
-    /// <summary>The kinds whose tests its detected check leaves out, joined as <see cref="Kind"/> is.</summary>
-    public string Untested { get; init; } = string.Empty;
+    /// <summary>The kinds whose tests its check leaves out; null for none.</summary>
+    public UntestedKinds? Untested { get; init; }
+
+    /// <summary><see cref="Detected"/> is a thread's own line, and isn't what would be detected now.</summary>
+    public bool IsAnother { get; init; }
 
     public override string ToString() => $"{nameof(FoundPart)} {{ {nameof(Kind)} = {Kind} }}";
 }
@@ -73,10 +76,11 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
     }
 
     /// <summary>What is in a thread's folder at a check (AC-20): the same look over the files on the disk. Git isn't asked, so what is ignored or not committed is seen too.</summary>
-    public Task<ProjectLook> LookAsync(string folder, CancellationToken cancellationToken)
+    public Task<ProjectLook> LookAsync(string folder, ProjectCommandSet kept, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(folder);
-        return Task.Run(() => LookOf(Find(folder, Walk(folder, cancellationToken), cancellationToken)), cancellationToken);
+        ArgumentNullException.ThrowIfNull(kept);
+        return Task.Run(() => LookOf(Find(folder, Walk(folder, cancellationToken), cancellationToken, new KeptLines(kept))), cancellationToken);
     }
 
     private static ProjectLook LookOf(FoundParts found) => new(found.Look.State)
@@ -91,7 +95,8 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
         // One that went, or was changed for a link, between the walk and the read is one that wasn't read.
         Unread = found.Look.Unread + found.Look.NotThere + found.Unlisted,
         NotText = found.FoldersNotText,
-        Untested = [.. found.Parts.Where(part => part.Untested.Length > 0).Select(part => new UntestedKinds(part.Folder, part.Untested, part.Detected.Line(CommandDetection.Check) ?? string.Empty))],
+        Untested = [.. found.Parts.Select(part => part.Untested).OfType<UntestedKinds>()],
+        Changed = [.. found.Parts.Where(part => part.IsAnother).Select(part => part.Folder)],
     };
 
     /// <inheritdoc cref="IProjectCommandDetector.IsThereAsync"/>
@@ -119,17 +124,18 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
         return CommandDetection.KindsOf(command.Line).IsSubsetOf(CommandDetection.KindOf(markers).Split(PartKinds.Separator));
     }
 
-    private FoundParts Find(string root, CommittedPaths listed, CancellationToken cancellationToken)
+    /// <param name="kept">For a look at a thread's folder: what its checks run there. Null to detect them.</param>
+    private FoundParts Find(string root, CommittedPaths listed, CancellationToken cancellationToken, KeptLines? kept = null)
     {
         ReadBudget budget = new(MostFilesRead);
         MarkerFiles top = _reader.Read(root, cancellationToken, budget);
-        CommandDetectionResult topDetected = CommandDetection.Detect(top);
+        (CommandDetectionResult topDetected, bool isTopAnother) = RunIn(ProjectPart.Top, top);
         List<FoundPart> parts = [];
         Dictionary<string, PartWorkspace> workspaces = new(StringComparer.Ordinal);
         string topKind = CommandDetection.KindOf(top);
         if (topKind.Length > 0)
         {
-            parts.Add(new FoundPart(ProjectPart.Top, topKind, topDetected, CommandDetection.Fingerprint(top)) { Untested = CommandDetection.UntestedKinds(top, topDetected) });
+            parts.Add(new FoundPart(ProjectPart.Top, topKind, topDetected, CommandDetection.Fingerprint(top)) { Untested = CommandDetection.UntestedOf(ProjectPart.Top, top, topDetected, isTopAnother), IsAnother = isTopAnother });
         }
 
         if (listed.State != CommittedPathsState.Listed)
@@ -138,7 +144,7 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
         }
 
         PartCandidates candidates = PartCandidates.Of(listed.Paths, cancellationToken);
-        workspaces.Add(ProjectPart.Top, new PartWorkspace(ProjectPart.Top, top, topDetected, WorkspaceFilesOf(root, string.Empty, budget)));
+        workspaces.Add(ProjectPart.Top, new PartWorkspace(ProjectPart.Top, top, topDetected, WorkspaceFilesOf(root, string.Empty, budget), isTopAnother));
         List<PartMember> members = [];
         List<PartMember> known = [];
         int over = 0;
@@ -146,7 +152,9 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
         int more = 0;
         int notThere = 0;
         int unread = 0;
-        foreach (PartCandidate candidate in candidates.Folders)
+
+        // A thread's own projects come first, so that no number of folders made since keeps them from being looked at.
+        foreach (PartCandidate candidate in candidates.Folders.OrderBy(folder => kept?.HasCheck(folder.Folder) != true))
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (++looked > MostCandidates)
@@ -155,22 +163,24 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
                 continue;
             }
 
+            // One with a check of its own that the thread runs stays a project, whatever was added above it.
+            bool isOwn = kept?.HasCheck(candidate.Folder) == true;
             string? pytestAbove = PytestAbove(candidate.Folder, parts);
-            (Naming naming, string of) = NamedAbove(candidate, workspaces, pytestAbove is not null);
+            (Naming naming, string of) = isOwn ? (Naming.None, string.Empty) : NamedAbove(candidate, workspaces, pytestAbove is not null);
             if (naming != Naming.None)
             {
                 AddMember(candidate, naming, of);
                 continue;
             }
 
-            if (candidate.Markers.Count == 0 && pytestAbove is not null)
+            if (!isOwn && candidate.Markers.Count == 0 && pytestAbove is not null)
             {
                 // Only a tests folder, and a part above whose pytest looks below its own folder, unless its settings keep it out: they aren't worked out.
                 AddMember(candidate, Naming.NotKnown, string.Empty);
                 continue;
             }
 
-            if (over > 0 || parts.Count == MostParts)
+            if (!isOwn && (over > 0 || parts.Count >= MostParts))
             {
                 AddPastCap(candidate);
                 continue;
@@ -189,7 +199,7 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
                 continue;
             }
 
-            (naming, of) = NamedAbove(candidate, workspaces, pytestAbove is not null, CommandDetection.GivingNoCommand(markers));
+            (naming, of) = isOwn ? (Naming.None, string.Empty) : NamedAbove(candidate, workspaces, pytestAbove is not null, CommandDetection.GivingNoCommand(markers));
             if (naming != Naming.None)
             {
                 // Named by a marker, and the markers nobody names give no command.
@@ -205,9 +215,14 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
                 continue;
             }
 
-            CommandDetectionResult detected = CommandDetection.Detect(markers);
-            parts.Add(new FoundPart(candidate.Folder, kind, detected, CommandDetection.Fingerprint(markers)) { Untested = CommandDetection.UntestedKinds(markers, detected) });
-            workspaces.Add(candidate.Folder, new PartWorkspace(candidate.Folder, markers, detected, own));
+            (CommandDetectionResult detected, bool isAnother) = RunIn(candidate.Folder, markers);
+            parts.Add(new FoundPart(candidate.Folder, kind, detected, CommandDetection.Fingerprint(markers)) { Untested = CommandDetection.UntestedOf(candidate.Folder, markers, detected, isAnother), IsAnother = isAnother });
+            workspaces.Add(candidate.Folder, new PartWorkspace(candidate.Folder, markers, detected, own, isAnother));
+        }
+
+        if (kept is not null)
+        {
+            parts.Sort((one, other) => string.CompareOrdinal(one.Folder, other.Folder));
         }
 
         int tooDeep = 0;
@@ -220,6 +235,13 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
         }
 
         return new FoundParts(top, parts, new ProjectPartsLook(PartsLookState.Whole, over, tooDeep, candidates.Skipped, listed.NotText) { Members = members, MoreMembers = more, NotThere = notThere, Unread = unread }) { Known = known, Unlisted = listed.Unlisted, FoldersNotText = listed.FoldersNotText };
+
+        (CommandDetectionResult Check, bool IsAnother) RunIn(string folder, MarkerFiles markers)
+        {
+            CommandDetectionResult now = CommandDetection.Detect(markers);
+            bool isAnother = false;
+            return (kept?.InPlaceOf(now, folder, out isAnother) ?? now, isAnother);
+        }
 
         bool AreThere(PartCandidate candidate, MarkerFiles? read)
         {
@@ -277,7 +299,7 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
 
     /// <summary>The nearest part above that runs its tests with pytest, which looks below its own folder; null for none. A Python project whose check tests with something else is none.</summary>
     private static string? PytestAbove(string folder, List<FoundPart> parts) =>
-        parts.FindLast(part => CommandDetection.TestsWithPytest(part.Detected) && (part.Folder.Length == 0 || folder.StartsWith(part.Folder + "/", StringComparison.Ordinal)))?.Folder;
+        parts.Where(part => CommandDetection.TestsWithPytest(part.Detected) && (part.Folder.Length == 0 || folder.StartsWith(part.Folder + "/", StringComparison.Ordinal))).MaxBy(part => part.Folder.Length)?.Folder;
 
     /// <summary>What a folder that is not looked into is likely to be, by its files' names.</summary>
     private static string KindByName(PartCandidate candidate)

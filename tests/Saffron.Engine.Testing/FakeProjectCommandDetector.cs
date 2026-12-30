@@ -88,7 +88,7 @@ public sealed class FakeProjectCommandDetector : IProjectCommandDetector
     /// <summary>When set, a check's look waits for it, and does not heed its token.</summary>
     public Task? LookHeld { get; set; }
 
-    public async Task<ProjectLook> LookAsync(string folder, CancellationToken cancellationToken)
+    public async Task<ProjectLook> LookAsync(string folder, ProjectCommandSet kept, CancellationToken cancellationToken)
     {
         if (LookHeld is Task held)
         {

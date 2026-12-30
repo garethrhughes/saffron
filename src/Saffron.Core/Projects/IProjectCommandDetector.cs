@@ -17,7 +17,8 @@ public interface IProjectCommandDetector
     Task<ProjectCommandDetection> DetectAsync(string projectRoot, CancellationToken cancellationToken);
 
     /// <summary>The projects in a thread's folder now, by a walk that asks git nothing (feature 0051, AC-20). It only tells what a check doesn't cover.</summary>
-    Task<ProjectLook> LookAsync(string folder, CancellationToken cancellationToken);
+    /// <param name="kept">The thread's copy: what is covered is told by the lines that run, not by those Saffron would detect now.</param>
+    Task<ProjectLook> LookAsync(string folder, ProjectCommandSet kept, CancellationToken cancellationToken);
 
     /// <summary>
     /// Whether <paramref name="command"/> can start in its part of a thread's folder (feature 0051, AC-16): the part is a real folder, and for a detected line it has the project files

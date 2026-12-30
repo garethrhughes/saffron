@@ -26,6 +26,7 @@ public static partial class CommandDetection
 
     private const string Join = " && ";
     private const string Make = "make";
+    private const string DotnetBuild = "dotnet build";
     private const string NpmPlaceholderTest = "echo \"Error: no test specified\" && exit 1";
     private const string TestingPlatform = "Microsoft.Testing.Platform";
     private const int MaxSolutionNameLength = 255;
@@ -175,7 +176,7 @@ public static partial class CommandDetection
         string argument = target.Solution is { } chosen && target.NamedInLine ? " " + chosen.Path : string.Empty;
         Dictionary<string, DetectedCommand> row = new(StringComparer.Ordinal)
         {
-            [Build] = new(Build, "dotnet build" + argument, Toolchain),
+            [Build] = new(Build, DotnetBuild + argument, Toolchain),
         };
         if (testsReferenced)
         {
@@ -232,6 +233,18 @@ public static partial class CommandDetection
     }
 
     /// <summary>
+    /// The solution that <paramref name="line"/>, a check detected before, builds: the one it names, when that is still there; for a line that names none, the one dotnet would find now.
+    /// </summary>
+    /// <param name="isNamed">The line names it, so nothing that was added changes which one it is.</param>
+    internal static MarkerFile? SolutionOf(MarkerFiles markers, string line, out bool isNamed)
+    {
+        string[] stages = line.Split(Join);
+        MarkerFile? named = SolutionsOf(markers).Find(solution => IsSafeSolutionName(solution.Path) && stages.Contains(DotnetBuild + " " + solution.Path, StringComparer.Ordinal));
+        isNamed = named is not null;
+        return named ?? (stages.Contains(DotnetBuild, StringComparer.Ordinal) ? ChosenSolution(markers) : null);
+    }
+
+    /// <summary>
     /// The kinds of project its marker files say, by the brief's table (feature 0051, AC-1): a Makefile with neither target, or a Python
     /// project's file that doesn't name pytest, is none. Joined by <see cref="PartKinds.Separator"/>; empty for none.
     /// </summary>
@@ -269,35 +282,55 @@ public static partial class CommandDetection
     internal static bool TestsWithPytest(CommandDetectionResult detected) => TestToolOf(detected) is "uv" or "python";
 
     /// <summary>
-    /// The kinds whose tests the detected check leaves out, since only one kind's test line is in it (feature 0051, AC-20). None for a <c>make check</c>, which runs what its author wrote, nor
-    /// for a Makefile's own <c>test</c>, which is likely the same tests again.
+    /// The kinds whose tests a check of Saffron's leaves out, since only one kind's test line is in it (feature 0051, AC-20). None for a <c>make check</c>, which runs what its author wrote, nor
+    /// for a Makefile's own <c>test</c>, which is likely the same tests again; when either was there before the other kinds, that isn't known.
     /// </summary>
-    internal static string UntestedKinds(MarkerFiles markers, CommandDetectionResult detected)
+    /// <param name="check">What is run in the folder.</param>
+    /// <param name="isAnother">It isn't what would be detected now.</param>
+    internal static UntestedKinds? UntestedOf(string folder, MarkerFiles markers, CommandDetectionResult check, bool isAnother)
     {
-        if (TestToolOf(detected) is not (not null and not Make) || detected.Commands.First(command => command.Name == Test) is not { } won)
+        if (TestToolOf(check) is not string tool || (tool == Make && !isAnother))
         {
-            return string.Empty;
+            return null;
         }
 
         (string Kind, Dictionary<string, DetectedCommand> Row)[] rows =
             [(PartKinds.Dotnet, DotnetRow(markers)), (PartKinds.Node, NodeRow(markers)), (PartKinds.Rust, CargoRow(markers)), (PartKinds.Go, GoRow(markers)), (PartKinds.Python, PythonRow(markers))];
-        return string.Join(PartKinds.Separator, rows.Where(row => row.Row.TryGetValue(Test, out DetectedCommand? test) && test.Toolchain != won.Toolchain).Select(row => row.Kind));
+        string kinds = string.Join(PartKinds.Separator, rows.Where(row => row.Row.ContainsKey(Test) && row.Kind != KindOfTool(tool)).Select(row => row.Kind));
+        return kinds.Length == 0 ? null : new UntestedKinds(folder, kinds, IsKnown: tool != Make);
     }
 
     /// <summary>The kinds of project a detected line is for, by the tool each of its stages starts with (feature 0051, AC-16).</summary>
     internal static HashSet<string> KindsOf(string line) =>
-        [.. line.Split(Join).Select(stage => stage.Split(' ', 2)[0] switch
-        {
-            "dotnet" => PartKinds.Dotnet,
-            "npm" or "pnpm" or "yarn" => PartKinds.Node,
-            "cargo" => PartKinds.Rust,
-            "go" => PartKinds.Go,
-            "uv" or "python" => PartKinds.Python,
-            Make => PartKinds.Make,
+        [.. line.Split(Join).Select(stage => KindOfTool(ToolOf(stage)))];
 
-            // No template starts so: nothing vouches for it.
-            _ => "unknown",
-        })];
+    /// <summary>The tool a stage starts with, which is its toolchain's name.</summary>
+    private static string ToolOf(string stage) => stage.Split(' ', 2)[0];
+
+    private static string KindOfTool(string tool) => tool switch
+    {
+        "dotnet" => PartKinds.Dotnet,
+        "npm" or "pnpm" or "yarn" => PartKinds.Node,
+        "cargo" => PartKinds.Rust,
+        "go" => PartKinds.Go,
+        "uv" or "python" => PartKinds.Python,
+        Make => PartKinds.Make,
+
+        // No template starts so: nothing vouches for it.
+        _ => "unknown",
+    };
+
+    /// <summary>
+    /// A check detected before, read back from its line, which is Saffron's own text: the tools it runs and the one it tests with. Of its stages only the test is given by itself.
+    /// </summary>
+    internal static CommandDetectionResult OfCheck(string line)
+    {
+        string[] stages = line.Split(Join);
+        DetectedCommand check = new(Check, line, string.Join('+', stages.Select(ToolOf).Distinct(StringComparer.Ordinal)));
+        return new CommandDetectionResult(stages.LastOrDefault(IsTest) is string test ? [new DetectedCommand(Test, test, ToolOf(test)), check] : [check]);
+
+        static bool IsTest(string stage) => stage.Split(' ') is [_, Test, ..] || stage.EndsWith(" pytest", StringComparison.Ordinal);
+    }
 
     /// <summary>The names of the marker files that give no command but to install, each kind looked at by itself; a folder's <c>tests/</c> is none of theirs.</summary>
     internal static HashSet<string> GivingNoCommand(MarkerFiles markers)

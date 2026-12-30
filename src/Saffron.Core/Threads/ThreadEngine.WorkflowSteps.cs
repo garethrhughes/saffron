@@ -105,7 +105,7 @@ internal sealed partial class ThreadEngine
 
         // Feature 0051, AC-11 and AC-20: the project's own line, or its only part's. What it doesn't cover is said when there is anything to say.
         bool isCheck = run.ProjectCommand == StartingCheck.Command && CheckCoverage.CountOf(set) > 0;
-        Projects.ProjectLook? look = isCheck && set.OwnCheck is null ? await LookForProjectsAsync(folder.WorkingDirectory, turn.Token).ConfigureAwait(false) : null;
+        Projects.ProjectLook? look = isCheck && set.OwnCheck is null ? await LookForProjectsAsync(folder.WorkingDirectory, set, turn.Token).ConfigureAwait(false) : null;
         lock (entry.Gate)
         {
             // Infosec I-2 (review of streams A and B): a project's command is read only from the copy the thread took at its start.
@@ -176,7 +176,7 @@ internal sealed partial class ThreadEngine
 
         if (look is not null)
         {
-            look = Later(look, await LookForProjectsAsync(folder.WorkingDirectory, turn.Token).ConfigureAwait(false));
+            look = Later(look, await LookForProjectsAsync(folder.WorkingDirectory, set, turn.Token).ConfigureAwait(false));
         }
 
         CheckPart[] ran = [new CheckPart(Projects.ProjectPart.Top, string.Empty, result.TimedOut ? CheckPartEnd.TimedOut : CheckPartEnd.Exited, result.ExitCode)];

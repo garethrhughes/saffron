@@ -157,51 +157,48 @@ public sealed record CheckCoverage(IReadOnlyList<string> Covered, IReadOnlyList<
         }
     }
 
-    /// <summary>The folders and tests that depend on a part's own detected check.</summary>
+    /// <summary>
+    /// The folders and tests that depend on a part's own check. <paramref name="look"/> goes by the lines the thread kept (<see cref="KeptLines"/>); here is only whether each ran.
+    /// </summary>
     /// <param name="notKept">
     /// For agents: how many other folders the thread keeps no name of. The members it keeps none of are counted with them. Null for the user's row, which names each.
     /// </param>
     private static void Members(ProjectCommandSet set, IReadOnlyList<CheckPart> ran, ProjectLook look, bool isAlone, List<string> warnings, int? notKept)
     {
         // Only Saffron's own line is known to build and test them: not the user's in its place, nor an agent's.
-        Dictionary<string, string> detected = new(StringComparer.Ordinal);
-        foreach (ProjectCommand check in set.Checks.Where(check => check.Source == ProjectCommandSource.Detected && ran.Any(part => part.Folder == check.Folder && part.End != CheckPartEnd.Lost)))
+        HashSet<string> ranIn = [.. ran.Where(part => part.End != CheckPartEnd.Lost).Select(part => part.Folder)];
+        HashSet<string> detected = [.. set.Checks.Where(check => check.Source == ProjectCommandSource.Detected).Select(check => check.Folder).Where(ranIn.Contains)];
+
+        // What goes with a part where nothing ran is run by nobody, whatever its files say.
+        PartMember[] untested = [.. look.Known.Where(member => !detected.Contains(member.Of)), .. look.NotKnown.Where(member => !ranIn.Contains(member.Of))];
+        HashSet<string> atStart = [.. set.Parts.Look?.Members.Select(member => member.Folder) ?? []];
+
+        // The thread keeps the names of those not known to be covered, and none of those a check covers: only the first are known to be in the last commit.
+        Name("Not covered", untested, 0, notKept ?? 0);
+
+        // Of a project of one part this is only said of a changed one (AC-4, AC-18): here, one its line may not take in since what is beside it changed.
+        PartMember[] notKnown = [.. look.NotKnown.Where(member => ranIn.Contains(member.Of) && (!isAlone || (look.Changed.Contains(member.Of) && !atStart.Contains(member.Folder))))];
+        Name("Not known to be covered", notKnown, isAlone ? 0 : look.MoreNotKnown, 0);
+
+        foreach (UntestedKinds left in look.Untested.Where(left => detected.Contains(left.Folder)))
         {
-            detected.TryAdd(check.Folder, check.Line);
+            warnings.Add($"{(left.IsKnown ? "Not covered" : "Not known to be covered")}: the {PartKinds.Shown(left.Kinds).Replace(", ", " and ", StringComparison.Ordinal)} tests in {FolderName(left.Folder)}.");
         }
 
-        PartMember[] untested = [.. look.Known.Where(member => !detected.ContainsKey(member.Of))];
-        if (notKept is int others)
+        void Name(string lead, PartMember[] members, int more, int others)
         {
-            // The thread keeps no names of those a check covers, so none of them is known to be in the last commit.
-            CountNotKept("Not covered", others + untested.Length);
-        }
-        else
-        {
-            foreach (IGrouping<string, PartMember> members in untested.GroupBy(member => member.Of, StringComparer.Ordinal))
-            {
-                warnings.Add($"Not covered: {Of(members, 0)}.");
-            }
-        }
-
-        if (!isAlone)
-        {
-            // Of a project of one part this is only said of a changed one (AC-4, AC-18).
-            HashSet<string>? kept = notKept is null ? null : [.. set.Parts.Look?.Members.Select(member => member.Folder) ?? []];
-            PartMember[] named = [.. look.NotKnown.Where(member => kept is null || kept.Contains(member.Folder))];
-            int more = kept is null ? look.MoreNotKnown : 0;
+            bool isForAgents = notKept is not null;
+            PartMember[] named = isForAgents ? [.. members.Where(member => atStart.Contains(member.Folder))] : members;
             IGrouping<(string Of, bool IsBelowPytest), PartMember>[] groups = [.. named.GroupBy(member => (member.IsBelowPytest ? string.Empty : member.Of, member.IsBelowPytest))];
             for (int index = 0; index < groups.Length; index++)
             {
-                warnings.Add($"Not known to be covered: {Of(groups[index], index == groups.Length - 1 ? more : 0)}.");
+                warnings.Add($"{lead}: {Of(groups[index], !isForAgents && index == groups.Length - 1 ? more : 0)}.");
             }
 
-            CountNotKept("Not known to be covered", kept is null ? 0 : look.NotKnown.Count - named.Length + look.MoreNotKnown);
-        }
-
-        foreach (UntestedKinds left in look.Untested.Where(left => detected.GetValueOrDefault(left.Folder) == left.Check))
-        {
-            warnings.Add($"Not covered: the {PartKinds.Shown(left.Kinds).Replace(", ", " and ", StringComparison.Ordinal)} tests in {FolderName(left.Folder)}.");
+            if (isForAgents)
+            {
+                CountNotKept(lead, members.Length - named.Length + more + others);
+            }
         }
 
         void CountNotKept(string lead, int count)

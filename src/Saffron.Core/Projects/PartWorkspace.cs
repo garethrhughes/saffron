@@ -39,10 +39,12 @@ internal sealed class PartWorkspace
     private readonly List<string> _cargoExcluded = [];
     private readonly HashSet<string> _goModules = new(StringComparer.Ordinal);
     private readonly bool _cargoTestsMembers;
+    private readonly bool _isSolutionKnown = true;
 
     /// <param name="folder">The part's folder.</param>
-    /// <param name="detected">What was detected in it.</param>
-    public PartWorkspace(string folder, MarkerFiles markers, CommandDetectionResult detected, WorkspaceFiles files)
+    /// <param name="detected">What was detected in it, or what a thread kept of that.</param>
+    /// <param name="isAnother">It is a thread's, and isn't what would be detected now.</param>
+    public PartWorkspace(string folder, MarkerFiles markers, CommandDetectionResult detected, WorkspaceFiles files, bool isAnother = false)
     {
         _folder = folder;
         DetectedCommand? check = detected.Commands.FirstOrDefault(command => command.Name == CommandDetection.Check);
@@ -53,7 +55,7 @@ internal sealed class PartWorkspace
             return;
         }
 
-        if (CommandDetection.ChosenSolution(markers) is { } solution)
+        if ((isAnother ? CommandDetection.SolutionOf(markers, check.Line, out _isSolutionKnown) : CommandDetection.ChosenSolution(markers)) is { } solution)
         {
             ReadSolution(solution);
         }
@@ -133,7 +135,7 @@ internal sealed class PartWorkspace
 
     private Naming Dotnet(string project) =>
         !Runs("dotnet") || !_solutionProjects.TryGetValue(project, out bool tested) ? Naming.None
-        : tested && _testTool == "dotnet" ? Naming.Known
+        : tested && _testTool == "dotnet" && _isSolutionKnown ? Naming.Known
         : Naming.NotKnown;
 
     private Naming Node(string below) => Runs(NodeTools) && Matches(_nodePatterns, below) ? Naming.NotKnown : Naming.None;

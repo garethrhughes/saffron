@@ -29,16 +29,19 @@ public sealed record ProjectLook(PartsLookState State)
     /// <summary>Folders whose names aren't text, so that nothing in them can be named.</summary>
     public int NotText { get; init; }
 
-    /// <summary>The parts of more than one kind whose detected check leaves some kind's tests out.</summary>
+    /// <summary>The parts of more than one kind whose check leaves some kind's tests out.</summary>
     public IReadOnlyList<UntestedKinds> Untested { get; init; } = [];
+
+    /// <summary>The parts whose line isn't the one that would be detected now: what goes with one may have changed since the thread started.</summary>
+    public IReadOnlyList<string> Changed { get; init; } = [];
 
     /// <summary>Its counts only.</summary>
     public override string ToString() => $"{nameof(ProjectLook)} {{ {State}, {Parts.Count}, {Known.Count}, {NotKnown.Count + MoreNotKnown}, {Untested.Count}, {Over}, {TooDeep}, {Unread}, {NotText} }}";
 }
 
-/// <param name="Kinds">The kinds whose tests <paramref name="Check"/> leaves out, joined as a part's are.</param>
-/// <param name="Check">The detected line they are left out of; of any other line nothing is known.</param>
-public sealed record UntestedKinds(string Folder, string Kinds, string Check)
+/// <param name="Kinds">The kinds whose tests the folder's check leaves out, joined as a part's are.</param>
+/// <param name="IsKnown">False beside a check by make, which may run them.</param>
+public sealed record UntestedKinds(string Folder, string Kinds, bool IsKnown)
 {
     public override string ToString() => $"{nameof(UntestedKinds)} {{ {Kinds} }}";
 }
