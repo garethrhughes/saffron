@@ -219,7 +219,7 @@ public sealed class ChangedProjectsCheckTests : IAsyncDisposable
         Flow(Loop.Replace("max_rounds: 3", "max_rounds: 1", StringComparison.Ordinal));
 
         await using ThreadView view = await StartAsync(() => Directory.Delete(Path.Combine(Project, "web"), recursive: true));
-        await view.WaitForStateAsync(ThreadState.NeedsYou);
+        await view.WaitWhileAtWorkAsync(seen => seen.Rounds is not null);
 
         Order().ShouldBe(["api", "web"]);
         Summaries().Single().ShouldBe("0 of 2 projects ran. web is gone or can't be used, so it wasn't checked. Not run this round: api/. Every project's check last ran before the change.");
@@ -279,10 +279,9 @@ public sealed class ChangedProjectsCheckTests : IAsyncDisposable
         Flow(Loop.Replace("max_rounds: 3", "max_rounds: 1", StringComparison.Ordinal));
 
         await using ThreadView view = await StartAsync(() => Write("web/page.js", "broken"));
-        await view.WaitForStateAsync(ThreadState.NeedsYou);
+        await view.WaitWhileAtWorkAsync(seen => seen.Rounds is not null);
 
         Order().ShouldBe(["api", "web", "web", "api"]);
-        view.Rounds.ShouldNotBeNull();
         Column("SELECT json_extract(payload_json, '$.result') || ':' || coalesce(json_extract(payload_json, '$.ended'), 'none') FROM event WHERE kind = 'condition' AND json_extract(payload_json, '$.kind') = 'until' ORDER BY seq").ShouldBe(["1:none", "0:rounds"]);
 
         // Accepted as it is: nothing more runs.
@@ -513,7 +512,7 @@ public sealed class ChangedProjectsCheckTests : IAsyncDisposable
         Flow(Loop.Replace("max_rounds: 3", "max_rounds: 1", StringComparison.Ordinal));
 
         await using ThreadView view = await StartAsync(() => Write("web/page.js", "broken"), () => Write("web/page.js", "whole"));
-        await view.WaitForStateAsync(ThreadState.NeedsYou);
+        await view.WaitWhileAtWorkAsync(seen => seen.Rounds is not null);
         (await Threads.AnswerRoundsAsync(_thread, view.Rounds!.RequestSeq, RoundsAnswer.OneMoreRound, note: null, Token)).ShouldBe(SendBlock.None);
         await view.WaitForStateAsync(ThreadState.Done);
 
