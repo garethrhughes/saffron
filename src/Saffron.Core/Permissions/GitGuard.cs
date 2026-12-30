@@ -95,15 +95,24 @@ public static partial class GitGuard
     /// <summary>Whether a run of <paramref name="command"/>, once allowed, is of one the guard calls plain: git's user settings are then pinned (feature 0054, AC-8).</summary>
     internal static bool IsPlain(string command) => Check(command) == GitGuardVerdict.Plain;
 
-    public static GitGuardVerdict Check(string command)
+    /// <summary>The widest reading of a command (<see cref="GitSurroundings.Widest"/>); what decides whether one may run is <see cref="Read"/>.</summary>
+    internal static GitGuardVerdict Check(string command) => Read(command, GitSurroundings.Widest).Verdict;
+
+    /// <summary>
+    /// Reads <paramref name="command"/> as a whole. One that is unsure only for a <c>cd</c> or a mention is read again as a list
+    /// (<see cref="IsList"/>; feature 0054, AC-6); where git's settings can't be pinned, only such a list without a build may stand beside git (AC-8).
+    /// </summary>
+    public static GitFinding Read(string command, GitSurroundings surroundings)
     {
         ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(surroundings);
 
         int mentions = CountMentions(command);
         Parsed parsed = Shell.Parse(command);
 
+        // Never freed by the second reading, but for the one group of AC-7.
         bool unsure = parsed.Malformed && mentions > 0;
-        unsure |= mentions > 0 && (SetsGitVariable(command) || ChangesShellState(parsed) || DefinesFunction().IsMatch(command) || NamesGitSteeringPath(command));
+        unsure |= mentions > 0 && (SetsGitVariable(command) || ChangesShellState(parsed) || DefinesFunction().IsMatch(command));
         unsure |= HasUnreadableCommandWord(parsed, depth: 0) && (mentions > 0 || !PlainCommand.HasTestOrGroupAndIsRead(command));
 
         bool publish = false;
@@ -141,15 +150,19 @@ public static partial class GitGuard
 
         if (publish)
         {
-            return GitGuardVerdict.Publish;
+            return new GitFinding(GitGuardVerdict.Publish);
         }
 
-        if (unsure || mentions > accounted)
+        if (mentions == 0)
         {
-            return GitGuardVerdict.Unsure;
+            return unsure ? new GitFinding(GitGuardVerdict.Unsure, GitCause.Unreadable) : new GitFinding(GitGuardVerdict.None);
         }
 
-        return mentions == 0 ? GitGuardVerdict.None : GitGuardVerdict.Plain;
+        bool alone = parsed.Commands.Count == 1 && parsed.Substitutions.Count == 0;
+        bool plain = !unsure && mentions == accounted && !ChangesFolder(parsed) && !NamesGitSteeringPath(command) && (alone || surroundings.PinsSettings);
+        return plain || (!unsure && IsList(command, surroundings)) || IsGroup(command)
+            ? new GitFinding(GitGuardVerdict.Plain)
+            : new GitFinding(GitGuardVerdict.Unsure, GitCause.Beside);
     }
 
     /// <summary>Rules 4 and 5, then step 3, for a simple command whose command word is git.</summary>
@@ -276,7 +289,7 @@ public static partial class GitGuard
     private static readonly HashSet<string> StateBuiltins = new(StringComparer.Ordinal)
     {
         "export", "declare", "typeset", "readonly", "local", "unset", "source", ".", "hash", "alias", "enable", "builtin",
-        "command", "shopt", "eval", "exec", "function", "cd", "pushd", "popd",
+        "command", "shopt", "eval", "exec", "function", "pushd", "popd",
     };
 
     /// <summary>
@@ -302,6 +315,9 @@ public static partial class GitGuard
 
         return false;
     }
+
+    /// <summary>A <c>cd</c>, which only a list may hold beside git (<see cref="IsList"/>).</summary>
+    private static bool ChangesFolder(Parsed parsed) => parsed.Commands.Any(simple => simple.FirstOrDefault(word => !word.IsAssignment)?.Value == ChangeFolder);
 
     /// <summary>A shell function definition, <c>name()</c> with or without the <c>function</c> keyword (review round 2).</summary>
     [System.Text.RegularExpressions.GeneratedRegex(@"(^|[\s;&|(){}])[A-Za-z_.][A-Za-z0-9_.:-]*[ \t]*\([ \t]*\)")]

@@ -285,7 +285,7 @@ public sealed record PermissionEvaluation(PermissionOutcome Outcome, string? By,
 /// <summary>
 /// Decides a call before it runs (feature 0003, section 4.2; D-9): the fixed rules (granted, the folder verdict,
 /// unsandboxed, background), then reads and writes in the folder, then the thread's rules for a command, then the user.
-/// Pure: the engine's caller writes the events and asks.
+/// Pure, but for the links a <c>cd</c> beside git goes through (<see cref="FolderCheck.StaysInside"/>): the engine's caller writes the events and asks.
 /// </summary>
 public static class PermissionEngine
 {
@@ -298,10 +298,11 @@ public static class PermissionEngine
     /// <param name="projectFolder">For a run of a <paramref name="projectCommand"/>, the folder of its part (feature 0051, AC-13); empty for the top folder.</param>
     /// <param name="keepsNothing">The command is a project's line in a folder that is shown with codes (feature 0051, infosec L-1): nothing the user could keep would say which folder, so nothing is offered.</param>
     /// <param name="systemProgram">Whether the sandbox's search path finds a program in the system's own folders (<see cref="SystemPrograms"/>); none when null.</param>
+    /// <param name="gitSettingsPinned">Whether the sandbox's git can be told to read no user's settings (feature 0054, AC-8). False lets less stand beside git.</param>
     public static PermissionEvaluation Evaluate(
         PermissionRequest request, IReadOnlyCollection<string> granted, IReadOnlyList<CommandRule> threadRules, string? commandsUnavailable = null, IReadOnlyList<string>? askFolders = null,
         bool workflowRun = false, CommandFolders? folders = null, string? projectCommand = null, IReadOnlyCollection<ThreadAllowance>? allowances = null,
-        Func<string, bool>? systemProgram = null, string projectFolder = "", bool keepsNothing = false)
+        Func<string, bool>? systemProgram = null, string projectFolder = "", bool keepsNothing = false, bool gitSettingsPinned = false)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(granted);
@@ -361,7 +362,8 @@ public static class PermissionEngine
         }
 
         // Feature 0004, section 6.2: before the thread's rules, so no Always allow can let a commit or push through.
-        switch (GitGuard.Check(command))
+        GitFinding git = GitGuard.Read(command, new GitSurroundings(targets => folders is not null && FolderCheck.StaysInside(targets, folders.Working, folders.Start), gitSettingsPinned));
+        switch (git.Verdict)
         {
             case GitGuardVerdict.Publish:
                 return PermissionEvaluation.Deny(PermissionRules.GitPublish, PermissionMessages.GitPublish);

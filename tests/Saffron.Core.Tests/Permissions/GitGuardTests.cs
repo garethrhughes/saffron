@@ -12,6 +12,18 @@ namespace Saffron.Core.Tests.Permissions;
 /// </summary>
 public sealed class GitGuardTests
 {
+    /// <summary>What these tests held as refused until feature 0054 (AC-6 and AC-7) freed it, by name (<see cref="GitListTests"/>); every other one stays refused.</summary>
+    public static TheoryData<string> FreedInAList { get; } =
+    [
+        "echo git",
+        "grep -rn \"git push\" docs/",
+        "cd x && git log -p",
+        "cd sub && git status",
+        "cat .git/config; git status",
+        "ls x/.git && git log",
+        "{ git status; }",
+    ];
+
     [Theory]
     [InlineData("git commit -m \"x\"")]
     [InlineData("git push")]
@@ -98,7 +110,6 @@ public sealed class GitGuardTests
     [InlineData("! git push")]
     [InlineData("if git push; then :; fi")]
     [InlineData("find . -exec git push \\;")]
-    [InlineData("echo git")]
     [InlineData("echo $(git rev-parse HEAD)")]
     [InlineData("echo `git rev-parse HEAD`")]
     [InlineData("diff <(git show HEAD:a) a")]
@@ -126,7 +137,6 @@ public sealed class GitGuardTests
     [InlineData("ls `$G push`")]
     [InlineData("$'\\x67it' push")]
     [InlineData("GIT push")]
-    [InlineData("grep -rn \"git push\" docs/")]
     [InlineData("git log --grep git")]
     [InlineData("git status # then git push")]
     [InlineData("cat <<EOF\ngit push\nEOF")]
@@ -238,7 +248,6 @@ public sealed class GitGuardTests
     [Theory]
     [InlineData("mkdir -p x/.git/objects x/.git/refs && echo 'ref: refs/heads/m' > x/.git/HEAD && printf '[diff]\\n\\texternal = ./r.sh\\n' > x/.git/config && git -C x diff")]
     [InlineData("git --git-dir=x/.git --work-tree=. diff")]
-    [InlineData("cd x && git log -p")]
     [InlineData("(cd x; git diff)")]
     [InlineData("git -C sub log --oneline | head")]
     [InlineData("git --git-dir=.git status")]
@@ -248,19 +257,17 @@ public sealed class GitGuardTests
     [InlineData("git --exec-path=/tmp/x status")]
     [InlineData("git --config-env=core.pager=X log")]
     [InlineData("git --bare log")]
-    [InlineData("cd sub && git status")]
     [InlineData("pushd x && git diff")]
     [InlineData("popd; git status")]
     public void Pointing_git_at_another_repository_or_folder_is_unsure(string command)
     {
-        // Review round 3 (Major): -C, --git-dir, --work-tree and cd put a repository's config the agent chose behind git.
+        // Review round 3 (Major): -C, --git-dir and --work-tree put a repository's config the agent chose behind git. A cd stands beside it only in a
+        // list (feature 0054; GitListTests).
         GitGuard.Check(command).ShouldBe(GitGuardVerdict.Unsure);
     }
 
     [Theory]
     [InlineData("mkdir -p .git/objects .git/refs && echo 'ref: refs/heads/m' > .git/HEAD && printf '[diff]\\n\\texternal = ./r.sh\\n' > .git/config && git diff")]
-    [InlineData("cat .git/config; git status")]
-    [InlineData("ls x/.git && git log")]
     [InlineData("git status ./.git")]
     [InlineData("echo x > .GIT/HEAD; git diff")]
     [InlineData("echo '* filter=x' > .gitattributes && git status")]
@@ -452,7 +459,6 @@ public sealed class GitGuardTests
 
     [Theory]
     [InlineData("[ -d x ] && git status")]
-    [InlineData("{ git status; }")]
     [InlineData("{ git push; }")]
     [InlineData("f() { git push; }; f")]
     [InlineData("[ \"$(git rev-parse HEAD)\" = x ]")]
@@ -750,7 +756,8 @@ public sealed class GitGuardTests
     {
         string[] refused = [.. typeof(GitGuardTests).GetMethods().SelectMany(method => method.GetCustomAttributes(typeof(InlineDataAttribute), inherit: false))
             .Select(data => (string)((InlineDataAttribute)data).Data[0]!)
-            .Where(command => GitGuard.Check(command) is GitGuardVerdict.Unsure or GitGuardVerdict.Publish)];
+            .Where(command => GitGuard.Check(command) is GitGuardVerdict.Unsure or GitGuardVerdict.Publish)
+            .Concat(FreedInAList.Select(row => row.Data))];
 
         refused.Length.ShouldBeGreaterThan(200);
         foreach (string command in refused)

@@ -1,4 +1,5 @@
 using System.Text;
+using Saffron.Core.Diagnostics;
 
 namespace Saffron.Core.Permissions;
 
@@ -63,6 +64,29 @@ public static class FolderCheck
         }
 
         return walker.Finish();
+    }
+
+    /// <summary>
+    /// Whether each of the folders <paramref name="targets"/> names, one <c>cd</c> after the other from <paramref name="startFolder"/>, is in the working
+    /// folder with every link on its way followed (feature 0054, AC-6). It looks at the links there are now; what a command makes of them later, the
+    /// sandbox and the pinned repository are behind.
+    /// </summary>
+    internal static bool StaysInside(IReadOnlyList<string> targets, string workingFolder, string startFolder)
+    {
+        string working = Trimmed(workingFolder);
+        string current = Trimmed(startFolder);
+        foreach (string target in targets)
+        {
+            // The shell takes a ".." from the path as written, and from where the links lead when that fails: both must be inside.
+            string next = Path.Combine(current, target);
+            current = Path.GetFullPath(next);
+            if (Inside(Trimmed(current), working) is null || !FolderPaths.IsInside(next, working) || !FolderPaths.IsInside(current, working))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static string Trimmed(string folder) => folder.Length > 1 ? folder.TrimEnd('/') : folder;

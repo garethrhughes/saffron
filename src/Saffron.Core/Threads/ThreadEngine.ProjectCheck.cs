@@ -472,7 +472,7 @@ internal sealed partial class ThreadEngine
             bool keeps = OffersThreadRule(part.Command, lastCommit: null);
             return PermissionEngine.Evaluate(
                 request with { Command = part.Line }, granted, entry.Rules ?? [], commandsUnavailable, AskFolders(entry), workflowRun: true, StartOf(folders, part.Folder),
-                keeps ? part.Command.Name : null, projectFolder: keeps ? part.Folder : ProjectPart.Top);
+                keeps ? part.Command.Name : null, projectFolder: keeps ? part.Folder : ProjectPart.Top, gitSettingsPinned: PinsGitSettings);
         })];
         IReadOnlyList<CheckLinePayload> lines = [.. parts.Select((part, index) => new CheckLinePayload(part.Folder, part.Kind, part.Line, each[index].Outcome == PermissionOutcome.Allow))];
         PermissionEvaluation whole = each.Find(one => one.Outcome == PermissionOutcome.Deny)
