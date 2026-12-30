@@ -784,7 +784,12 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         }
 
         RemoveProjectResult? result = null;
-        _isRemoving = true;
+        lock (_draftGate)
+        {
+            // Inside the gate: a save is either one that is waited for below, or is not made.
+            _isRemoving = true;
+        }
+
         try
         {
             result = await Task.Run(async () =>
@@ -797,7 +802,6 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         {
             if (result is null or RemoveProjectResult.HasThreads)
             {
-                _isRemoving = false;
                 _services.Ui.Post(SaveWhatIsTyped);
             }
         }
@@ -817,9 +821,18 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     /// <summary>The project is still there: what was typed is saved as it would have been.</summary>
     private void SaveWhatIsTyped()
     {
+        // Here and not before: a form let go meanwhile saves once, below or as it goes.
+        _isRemoving = false;
         if (_disposed)
         {
-            KeepTyped();
+            if (_draftSettled)
+            {
+                FlushDraft();
+            }
+            else
+            {
+                KeepTyped();
+            }
         }
         else if (_draftSettled)
         {

@@ -530,13 +530,7 @@ public sealed class PlacementChipTests : IDisposable
     public async Task Removing_from_the_form_names_the_message_in_it_and_leaves_none_behind(bool isSettled)
     {
         using Harness harness = new(Fixtures.Create(Fixtures.ProjectMissing)!);
-        ProjectSource fragile = new("fragile");
-        NewThreadViewModel form = new(harness.Services, harness.World.Workspace, fragile);
-        harness.Ui.Post(() => form.SetProjects(harness.World.Workspace.Snapshot.Projects));
-        if (isSettled)
-        {
-            harness.Ui.Post(() => form.Apply(new NewThreadState(fragile, new ThreadLocation(ThreadLocationKind.Project, "fragile"), string.Empty, new ComposerState(SendBlock.None, []), 0)));
-        }
+        NewThreadViewModel form = FormFor(harness, Fragile, isSettled ? string.Empty : null);
 
         harness.Ui.Post(() => form.Composer.Text = "half a thought");
         Task removing = harness.Ui.Run(() => form.RemoveProjectCommand.ExecuteAsync(null));
@@ -556,10 +550,7 @@ public sealed class PlacementChipTests : IDisposable
     {
         using Harness harness = new(Fixtures.Create(Fixtures.ProjectMissing)!);
         harness.World.Workspace.OnRemoveProject = _ => throw new IOException("disk");
-        ProjectSource fragile = new("fragile");
-        NewThreadViewModel form = new(harness.Services, harness.World.Workspace, fragile);
-        harness.Ui.Post(() => form.SetProjects(harness.World.Workspace.Snapshot.Projects));
-        harness.Ui.Post(() => form.Apply(new NewThreadState(fragile, new ThreadLocation(ThreadLocationKind.Project, "fragile"), string.Empty, new ComposerState(SendBlock.None, []), 0)));
+        NewThreadViewModel form = FormFor(harness, Fragile, string.Empty);
         harness.Ui.Post(() => form.Composer.Text = "half a thought");
 
         Task removing = harness.Ui.Run(() => form.RemoveProjectCommand.ExecuteAsync(null));
@@ -569,7 +560,131 @@ public sealed class PlacementChipTests : IDisposable
         harness.Ui.Post(form.Dispose);
         await harness.Ui.Run(() => form.DraftSave);
 
-        harness.World.Workspace.Drafts.ShouldBe([new DraftCall(fragile, "half a thought")]);
+        harness.World.Workspace.Drafts.ShouldBe([new DraftCall(Fragile, "half a thought")]);
+    }
+
+    /// <summary>
+    /// The review of round I: the form was let go while its project was being removed, and the removal failed. A stored message the user saw is what they made of it, also when they
+    /// emptied it; only one they had not seen is kept, before what was typed.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "half a thought", "half a thought")]
+    [InlineData(true, "", "")]
+    [InlineData(false, "another", "half\n\nanother")]
+    public async Task A_form_let_go_during_a_removal_that_fails_leaves_the_message_as_the_user_had_it(bool isSeen, string typed, string kept)
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ProjectMissing)!);
+        await harness.World.Workspace.SaveDraftAsync(Fragile, "half", TestContext.Current.CancellationToken);
+        NewThreadViewModel form = FormFor(harness, Fragile, isSeen ? "half" : null);
+        harness.World.Workspace.OnRemoveProject = _ =>
+        {
+            harness.Ui.Post(form.Dispose);
+            throw new IOException("disk");
+        };
+        harness.Ui.Post(() => form.Composer.Text = typed);
+
+        await Should.ThrowAsync<IOException>(await RemoveChosenAsync(harness, form));
+        await harness.Ui.Run(() => form.DraftSave);
+
+        harness.World.Workspace.NewThreadOf(Fragile).DraftText.ShouldBe(kept);
+        harness.World.Workspace.Drafts.Count.ShouldBe(2);
+    }
+
+    /// <summary>The wait to save ended while the project was being removed, which saves nothing: once the project is known to stay, the message is saved.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_message_whose_save_came_due_during_a_removal_that_failed_or_was_refused_is_saved_after_it(bool isRefused)
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ProjectMissing)!);
+        using NewThreadViewModel form = FormFor(harness, Fragile, string.Empty);
+        harness.World.Workspace.OnRemoveProject = _ =>
+        {
+            harness.Time.Advance(NewThreadViewModel.DraftDebounce);
+            if (!isRefused)
+            {
+                throw new IOException("disk");
+            }
+        };
+        harness.Ui.Post(() => form.Composer.Text = "half a thought");
+        if (isRefused)
+        {
+            // A thread was started in it meanwhile, which the form has not been told of.
+            WorkspaceSnapshot now = harness.World.Workspace.Snapshot;
+            ThreadRow thread = new(new ThreadId("0123456789abcdef0123456789abcdef"), "Meanwhile", ThreadState.Done, ThreadStateReason.None);
+            harness.World.Workspace.Publish(new WorkspaceReset(now with { Projects = [.. now.Projects.Select(project => project.Id == Fragile.ProjectId ? project with { Threads = [thread] } : project)] }));
+        }
+
+        Task removing = (await RemoveChosenAsync(harness, form))();
+        if (isRefused)
+        {
+            await removing;
+        }
+        else
+        {
+            await Should.ThrowAsync<IOException>(() => removing);
+        }
+
+        harness.World.Workspace.Drafts.ShouldBeEmpty();
+        harness.Time.Advance(NewThreadViewModel.DraftDebounce);
+        await harness.Ui.Run(() => form.DraftSave);
+
+        harness.World.Workspace.Drafts.ShouldBe([new DraftCall(Fragile, "half a thought")]);
+    }
+
+    /// <summary>A save on its way would put the message back after the project is gone. Another project, removed after this one was asked for, is gone: this one has had its chance to go early.</summary>
+    [Fact]
+    public async Task A_project_is_removed_only_once_the_save_of_its_message_has_ended()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ProjectMissing)!);
+        ProjectSource other = new("other");
+        WorkspaceSnapshot now = harness.World.Workspace.Snapshot;
+        harness.World.Workspace.Publish(new WorkspaceReset(now with { Projects = [.. now.Projects, new ProjectRow("other", "other", [], CanRemove: true)] }));
+        TaskCompletionSource saving = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.World.Workspace.SavingDraft = _ =>
+        {
+            saving.TrySetResult();
+            return finish.Task;
+        };
+        using NewThreadViewModel form = FormFor(harness, Fragile, string.Empty);
+        using NewThreadViewModel elsewhere = FormFor(harness, other, string.Empty);
+        harness.Ui.Post(() => form.Composer.Text = "half a thought");
+        harness.Time.Advance(NewThreadViewModel.DraftDebounce);
+        await saving.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        Task removing = (await RemoveChosenAsync(harness, form))();
+        await (await RemoveChosenAsync(harness, elsewhere))();
+        harness.World.Workspace.RemovedProjects.ShouldBe(["other"]);
+        finish.SetResult();
+        await removing;
+
+        harness.World.Workspace.RemovedProjects.ShouldBe(["other", "fragile"]);
+        harness.World.Workspace.Drafts.ShouldBe([new DraftCall(Fragile, "half a thought")]);
+    }
+
+    private static readonly ProjectSource Fragile = new("fragile");
+
+    /// <param name="stored">The stored draft the form was told of; null: it was told of none yet.</param>
+    private static NewThreadViewModel FormFor(Harness harness, ProjectSource source, string? stored)
+    {
+        NewThreadViewModel form = new(harness.Services, harness.World.Workspace, source);
+        harness.Ui.Post(() => form.SetProjects(harness.World.Workspace.Snapshot.Projects));
+        if (stored is not null)
+        {
+            harness.Ui.Post(() => form.Apply(new NewThreadState(source, new ThreadLocation(ThreadLocationKind.Project, source.ProjectId), stored, new ComposerState(SendBlock.None, []), 0)));
+        }
+
+        return form;
+    }
+
+    /// <summary>Remove is pressed in the form, and chosen in the dialog. Gives back the removal, to wait for.</summary>
+    private static async Task<Func<Task>> RemoveChosenAsync(Harness harness, NewThreadViewModel form)
+    {
+        Task removing = harness.Ui.Run(() => form.RemoveProjectCommand.ExecuteAsync(null));
+        await harness.Ui.Until(() => harness.Services.Dialogs.Current is not null);
+        harness.Ui.Post(() => harness.Services.Dialogs.Choose(1));
+        return () => removing;
     }
 
     /// <summary>Feature 0040, AC-23: the project is gone all the same, so the form goes too, and what is left is said.</summary>
