@@ -143,7 +143,10 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     public bool HasSource => SourceSentence.Length > 0;
 
     /// <summary>Which rule caught the call, on its own 12px line with the shield (DQ-36); empty for a connection's tool, which says why it asks in lines of its own.</summary>
-    public string RuleSentence => Card.Connection is null ? Card.RuleSentence : string.Empty;
+    public string RuleSentence => Card.Connection is null && !OffersNetwork ? Card.RuleSentence : string.Empty;
+
+    /// <summary>On a network card, which has no rule to name: what its line has to say, that the last commit doesn't list it, in the line under the command (DQ-513).</summary>
+    public string CommitNote => OffersNetwork ? Card.RuleSentence : string.Empty;
 
     /// <summary>Feature 0046: why this wasn't answered for the user in a thread where a model answers; empty for any other.</summary>
     public string AnswerSentence => Card.Checker is { } note ? AnswerSentences.CardSentence(note) : string.Empty;
@@ -207,7 +210,7 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     public bool OffersAllowance => Card.Allowance is not null;
 
     /// <summary>Feature 0031, round 2 (infosec L-4): the folder the command starts in, when it is not the working folder; empty otherwise.</summary>
-    public string StartFolderLine => Card.StartFolder is string folder ? RunSentences.StartsIn(folder) : string.Empty;
+    public string StartFolderLine => Card.StartFolder is not string folder ? string.Empty : OffersNetwork ? RunSentences.In + folder.TrimEnd('/') + "/" : RunSentences.StartsIn(folder);
 
     /// <summary>Feature 0031, AC-3: which allowance "Allow for this thread" gives, as a sentence; empty when none is offered.</summary>
     public string AllowanceSentence => Card.Allowance is ThreadAllowance allowance ? RunSentences.AllowanceGives(allowance) : string.Empty;

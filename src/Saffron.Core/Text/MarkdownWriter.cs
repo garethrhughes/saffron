@@ -215,8 +215,8 @@ public sealed class MarkdownWriter : IReplyMarkdown
             .Select(letter => (letter, withStyles ? MarkedStyles(span.Style) : SpanStyle.None, span.Link?.Address, span.Link?.Title)));
     }
 
-    /// <summary>The styles that Markdown has marks for: that Core's own words are drawn quieter isn't one of them.</summary>
-    private static SpanStyle MarkedStyles(SpanStyle style) => style & ~SpanStyle.Quiet;
+    /// <summary>The styles that Markdown has marks for: that Core's own words are drawn quieter, and an address among them in Geist Mono, isn't one of them.</summary>
+    private static SpanStyle MarkedStyles(SpanStyle style) => style.HasFlag(SpanStyle.Quiet) ? style & ~(SpanStyle.Quiet | SpanStyle.Code) : style;
 
     /// <summary>Hashes at the end of a heading would be marks.</summary>
     private static string WithLastHash(string text)
@@ -333,7 +333,7 @@ public sealed class MarkdownWriter : IReplyMarkdown
     private static string Inline(IReadOnlyList<TextSpan> spans, Form form, bool isCell = false)
     {
         StringBuilder text = new();
-        AddSpans(text, Merged(form == Form.Words ? Bare(spans) : [.. spans.Select(span => span with { Style = form == Form.Links ? span.Style & SpanStyle.Code : MarkedStyles(span.Style) })]), SpanStyle.None, isInLink: false, form, isCell);
+        AddSpans(text, Merged(form == Form.Words ? Bare(spans) : [.. spans.Select(span => span with { Style = form == Form.Links ? MarkedStyles(span.Style) & SpanStyle.Code : MarkedStyles(span.Style) })]), SpanStyle.None, isInLink: false, form, isCell);
         return text.ToString();
     }
 

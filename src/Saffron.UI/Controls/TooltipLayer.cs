@@ -136,7 +136,12 @@ public sealed class TooltipLayer : Grid
     /// handler, is hidden or taken away, or is not under the host (infosec review of the third round, L-2).
     /// </summary>
     public static Rect? AnchorBox(VisualElement anchor, Element host) =>
-        anchor.Handler is null || !TooltipPresenter.IsShown(anchor) ? null : PopoverPosition.BoxIn(anchor, host);
+        anchor.Handler is null || !TooltipPresenter.IsShown(anchor) ? null : PlaceIn(anchor, host);
+
+    // The control's box, or what of it the tooltip stands under.
+    private static Rect? PlaceIn(VisualElement anchor, Element host) =>
+        PopoverPosition.BoxIn(anchor, host) is not { } box ? null
+        : Tooltip.GetUnder(anchor) is { } under ? new Rect(box.X + under.X, box.Y + under.Y, under.Width, under.Height) : box;
 
     /// <summary>Whether something of <paramref name="anchor"/> is within every scroll view it is in.</summary>
     public static bool IsInView(VisualElement anchor)
@@ -144,7 +149,7 @@ public sealed class TooltipLayer : Grid
         ArgumentNullException.ThrowIfNull(anchor);
         for (Element? current = anchor.Parent; current is not null; current = current.Parent)
         {
-            if (current is ScrollView scroll && PopoverPosition.BoxIn(anchor, scroll) is { } box
+            if (current is ScrollView scroll && PlaceIn(anchor, scroll) is { } box
                 && (box.Right <= 0 || box.Bottom <= 0 || box.X >= scroll.Width || box.Y >= scroll.Height))
             {
                 return false;

@@ -616,7 +616,7 @@ internal sealed partial class ThreadEngine
                             _ = entry.SaffronSays.Remove(request.CallId);
                             if (Commands.RefusalLines.ForRule(evaluation.Rule) is WhyLines why)
                             {
-                                entry.SaffronSays[request.CallId] = new RowWords(evaluation.Message!, why);
+                                entry.SaffronSays[request.CallId] = new RowWords(evaluation.Message!, why, new WhyOpened(evaluation.Message!, Commands.RefusalLines.ApartForRule(evaluation.Rule)));
                             }
                         }
 
@@ -770,8 +770,10 @@ internal sealed partial class ThreadEngine
     /// <summary>The command's row reads denied, and says that Saffron couldn't save its request. Under the thread's lock.</summary>
     private static void SayNotSaved(ThreadEntry entry, string callId, long callSeq)
     {
-        entry.SaffronSays[callId] = new RowWords(PermissionMessages.RequestNotSaved, Commands.RefusalLines.RequestNotSaved);
-        PostWaitingRow(entry, callSeq, ToolCallStatus.Denied, PermissionMessages.RequestNotSaved, why: Commands.RefusalLines.RequestNotSaved);
+        WhyLines lines = Commands.RefusalLines.RequestNotSaved;
+        RowWords words = new(PermissionMessages.RequestNotSaved, lines, new WhyOpened(PermissionMessages.RequestNotSaved, lines.Second));
+        entry.SaffronSays[callId] = words;
+        PostWaitingRow(entry, callSeq, ToolCallStatus.Denied, words.Whole, says: words);
     }
 
     /// <summary>
@@ -1184,11 +1186,11 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>The row of a waiting (or just answered) call. Called under the thread's lock.</summary>
-    private static void PostWaitingRow(ThreadEntry entry, long callSeq, ToolCallStatus status, string? tail, ToolCallDecision decision = ToolCallDecision.None, bool network = false, WhyLines? why = null)
+    private static void PostWaitingRow(ThreadEntry entry, long callSeq, ToolCallStatus status, string? tail, ToolCallDecision decision = ToolCallDecision.None, bool network = false, RowWords? says = null)
     {
         if (entry.OpenCalls.Values.FirstOrDefault(call => call.Seq == callSeq) is OpenToolCall open)
         {
-            PostOpenRow(entry, open, open.Row(status, tail, decision, network) with { Why = why });
+            PostOpenRow(entry, open, open.Row(status, tail, decision, network) with { Why = says?.Lines, Opened = says?.Opened });
         }
     }
 

@@ -1,9 +1,12 @@
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
 using Saffron.Contracts.Changes;
 using Saffron.Contracts.Commits;
 using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Commits;
 using Saffron.UI.Controls;
+using Saffron.UI.Design;
 using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
 using Shouldly;
@@ -30,6 +33,8 @@ public sealed class PullRequestPanelTests : IDisposable
     private const string Message = "Put model calls behind a Provider\n\nCore asks the provider for its models.";
 
     private static readonly ThreadId Thread = new("0123456789abcdef0123456789abcdef");
+
+    private static readonly string[] LinkThenHint = ["div:pull request draft offer", "button:Draft it", "span:pull request hint"];
 
     private static readonly IReadOnlyList<ChangedFile> OneFile = [new("1", ChangeKind.Modified, "src/core/session.ts")];
 
@@ -155,6 +160,65 @@ public sealed class PullRequestPanelTests : IDisposable
         _harness.World.CommitDrafts.Asked.Count.ShouldBe(hasChanges ? 1 : 0);
         _harness.Ui.Run(() => _panel.PullRequestHint).ShouldBe(CommitSentences.DraftingPullRequest);
         _harness.World.PullRequests.DraftHold.SetResult();
+    }
+
+    /// <summary>DQ-533: with nothing to commit there is no "Draft a message", so "Draft it" stands beside "Not drafted yet." and starts the pull request's text alone.</summary>
+    [Fact]
+    public async Task With_nothing_to_commit_draft_it_starts_the_pull_requests_text_alone()
+    {
+        _harness.World.PullRequests.DraftHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _harness.Ui.Post(_panel.HoldDrafts);
+        await ShowAsync(NothingToCommit(OnGitHub with { On = true }, somethingToPush: true));
+        _harness.Ui.Run(() => (_panel.PullRequestHint, _panel.ShowsPullRequestDraftOffer, _panel.ShowsPullRequestHint)).ShouldBe(("Not drafted yet.", true, false));
+
+        _harness.Ui.Post(() => _panel.DraftPullRequestCommand.Execute(null));
+
+        await _harness.World.PullRequests.DraftStarted.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        _harness.Ui.Run(() => (_panel.ShowsPullRequestDraftOffer, _panel.ShowsPullRequestHint)).ShouldBe((false, true));
+        _harness.World.CommitDrafts.Asked.ShouldBeEmpty();
+        _harness.World.PullRequests.DraftHold.SetResult();
+    }
+
+    /// <summary>DQ-533: the panel draws the link while the model offers it, and the plain sentence otherwise.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_link_beside_not_drafted_yet_is_drawn_only_while_it_is_offered(bool hasChanges)
+    {
+        _harness.Ui.Post(_panel.HoldDrafts);
+        await ShowAsync(hasChanges ? WithChanges(OnGitHub with { On = true }) : NothingToCommit(OnGitHub with { On = true }, somethingToPush: true));
+        CommitView view = _harness.Ui.Run(() =>
+        {
+            PopoverHeightTests.Prepare();
+            return new CommitView { BindingContext = _panel };
+        });
+
+        bool[] drawn = _harness.Ui.Run(() => LinkThenHint.Select(id => IsDrawn(view, id)).ToArray());
+
+        drawn.ShouldBe([!hasChanges, !hasChanges, hasChanges]);
+    }
+
+    private static bool IsDrawn(CommitView view, string id)
+    {
+        for (Element? at = view.GetVisualTreeDescendants().OfType<VisualElement>().Single(each => DesignId.GetId(each) == id); at is not null && at != view; at = at.Parent)
+        {
+            if (at is VisualElement { IsVisible: false })
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>DQ-533: with something to commit the text is made from the commit's message, so "Draft a message" starts both and there is no second link.</summary>
+    [Fact]
+    public async Task With_something_to_commit_the_one_link_is_draft_a_message()
+    {
+        _harness.Ui.Post(_panel.HoldDrafts);
+        await ShowAsync(WithChanges(OnGitHub with { On = true }));
+
+        _harness.Ui.Run(() => (_panel.ShowsDraftOffer, _panel.PullRequestHint, _panel.ShowsPullRequestDraftOffer, _panel.ShowsPullRequestHint)).ShouldBe((true, "Not drafted yet.", false, true));
     }
 
     public static TheoryData<string> PanelCommands => [.. typeof(CommitViewModel).GetProperties()

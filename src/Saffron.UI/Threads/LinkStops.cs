@@ -166,6 +166,8 @@ internal sealed class LinkStops : Layout
                 Rect place = request.Boxes is { } boxes && index < boxes.Count
                     ? new Rect(bounds.X + boxes[index].X, bounds.Y + boxes[index].Y, boxes[index].Width, boxes[index].Height)
                     : bounds;
+                Tooltip.SetUnder(view._stops[index], request.Lasts is { } lasts && index < lasts.Count
+                    ? new Rect(bounds.X + lasts[index].X - place.X, 0, lasts[index].Width, bounds.Y + lasts[index].Y + lasts[index].Height - place.Y) : null);
                 IView stop = view._stops[index];
                 _ = stop.Measure(place.Width, place.Height);
                 stop.Arrange(place);

@@ -1,7 +1,13 @@
 using System.Security.Cryptography;
+using System.Text.Json;
+using Saffron.Contracts.Commits;
+using Saffron.Contracts.Connections;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Commits;
+using Saffron.Core.Connections;
+using Saffron.Core.Git;
 using Saffron.Core.Projects;
 using Saffron.Core.Storage;
 using Saffron.Core.Workflows;
@@ -340,6 +346,162 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
         (await Settings.SetCommandAsync(_projectId, "", "build", "mine", Token)).ShouldBeNull();
         (await _fixture.Store.ReadSettingAsync("workspace.my_checkout." + _projectId, Token)).ShouldBeNull();
     }
+
+    // --- DQ-502 and DQ-503
+
+    [Theory]
+    [InlineData(WorktreeUnavailable.NotARepository, false)]
+    [InlineData(WorktreeUnavailable.NoCommits, true)]
+    [InlineData(WorktreeUnavailable.GitMissing, true)]
+    public async Task Only_a_folder_git_says_is_no_repository_is_shown_as_none(WorktreeUnavailable reason, bool repository)
+    {
+        await StartAndAddAsync();
+        _fixture.Git.NotUsable[Project] = new NotUsable(reason, "code");
+
+        (await Settings.ReadAsync(_projectId, Token)).ShouldNotBeNull().IsRepository.ShouldBe(repository);
+    }
+
+    [Fact]
+    public async Task What_goes_with_a_project_is_shown_and_is_gone_once_it_is_removed()
+    {
+        await StartAndAddAsync();
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, false, false, false, Draft: false));
+
+        await _fixture.Engine.ReviewRules.SetAsync(_projectId, [new ReviewRequirement("reviewer", "ok == true")], Token);
+        string[] prefixes = [ReviewRuleService.SettingPrefix, HooksAnswers.SettingPrefix, PushSwitches.SettingPrefix, PushSwitches.PullRequestPrefix, PushSwitches.DraftPrefix];
+        foreach (string prefix in prefixes[1..])
+        {
+            await WriteAsync(new SetSetting(prefix + _projectId, "true", DateTimeOffset.UnixEpoch));
+        }
+
+        string[] kept = [.. prefixes, PushSwitches.MyCheckoutPrefix];
+        foreach (string prefix in kept)
+        {
+            await WriteAsync(new SetSetting(prefix + "another", "true", DateTimeOffset.UnixEpoch));
+        }
+
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, ReviewRule: true, false, false, Choices: true, Draft: false));
+
+        (await _fixture.Engine.Workspace.RemoveProjectAsync(_projectId, Token)).ShouldBe(RemoveProjectResult.Removed);
+
+        foreach (string prefix in prefixes)
+        {
+            (await _fixture.Store.ReadSettingAsync(prefix + _projectId, Token)).ShouldBeNull(prefix);
+        }
+
+        // Another project's stay as they were.
+        foreach (string prefix in kept)
+        {
+            (await _fixture.Store.ReadSettingAsync(prefix + "another", Token)).ShouldBe("true", prefix);
+        }
+    }
+
+    [Fact]
+    public async Task Refusing_a_suggestion_is_no_rule_and_an_unreadable_rule_is_one()
+    {
+        await StartAndAddAsync();
+        await WriteAsync(new SetSetting(ReviewRuleService.SettingPrefix + _projectId, """{"answered":"x"}""", DateTimeOffset.UnixEpoch));
+        (await BelongingsAsync()).ReviewRule.ShouldBeFalse();
+
+        await WriteAsync(new SetSetting(ReviewRuleService.SettingPrefix + _projectId, "{", DateTimeOffset.UnixEpoch));
+        (await BelongingsAsync()).ReviewRule.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task An_accepted_connections_file_is_something_you_accepted()
+    {
+        await StartAndAddAsync();
+        await WriteAsync(new AcceptProjectConnections(new AcceptedConnectionsFile(_projectId, "digest", new byte[] { 1 }), [], DateTimeOffset.UnixEpoch));
+
+        (await BelongingsAsync()).Accepted.ShouldBeTrue();
+    }
+
+    /// <summary>Infosec, M-1: each by itself, also one that was set back.</summary>
+    [Theory]
+    [InlineData("workspace.my_checkout.", "true")]
+    [InlineData("workspace.my_checkout.", "false")]
+    [InlineData("commit.hooks.", "\"skip\"")]
+    [InlineData("commit.push.", "true")]
+    [InlineData("commit.pull_request.", "true")]
+    [InlineData("commit.draft.", "true")]
+    public async Task Any_one_choice_kept_for_a_project_is_said_to_go(string prefix, string json)
+    {
+        await StartAndAddAsync();
+        await WriteAsync(new SetSetting(prefix + "another", json, DateTimeOffset.UnixEpoch));
+        (await BelongingsAsync()).Choices.ShouldBeFalse();
+
+        await WriteAsync(new SetSetting(prefix + _projectId, json, DateTimeOffset.UnixEpoch));
+
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, false, false, Choices: true, Draft: false));
+    }
+
+    [Fact]
+    public async Task Own_commands_and_accepted_ones_are_said_to_go_and_detected_ones_are_not()
+    {
+        await StartAndAddAsync();
+        await Settings.SetCommandAsync(_projectId, "", "build", "mine", Token);
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(OwnCommands: true, false, false, false, false, Draft: false));
+
+        await Settings.ClearCommandAsync(_projectId, "", "build", Token);
+        await WriteAsync(new AcceptAgentProjectCommands(_projectId, "agent-hash"));
+
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, Accepted: true, false, false, Draft: false));
+    }
+
+    /// <summary>Infosec's L-3: only whether there is one. It is read as last typed, also just after it was.</summary>
+    [Fact]
+    public async Task A_message_not_sent_is_said_to_go_and_goes()
+    {
+        await StartAndAddAsync();
+        ProjectSource source = new(_projectId);
+        await _fixture.Engine.Workspace.SaveDraftAsync(new ScratchpadSource(), "elsewhere", Token);
+        (await BelongingsAsync()).Draft.ShouldBeFalse();
+
+        await _fixture.Engine.Workspace.SaveDraftAsync(source, "half a thought", Token);
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, false, false, false, Draft: true));
+
+        await _fixture.Engine.Workspace.SaveDraftAsync(source, string.Empty, Token);
+        (await BelongingsAsync()).Draft.ShouldBeFalse();
+
+        await _fixture.Engine.Workspace.SaveDraftAsync(source, "half a thought", Token);
+        await _fixture.Engine.Workspace.RemoveProjectAsync(_projectId, Token);
+        (await _fixture.Store.ReadDraftAsync("project:" + _projectId, Token)).ShouldBeNullOrEmpty();
+        (await _fixture.Store.ReadDraftAsync("scratchpad", Token)).ShouldBe("elsewhere");
+    }
+
+    /// <summary>Infosec, M-1: only the list that Saffron keeps is read. The keychain isn't asked, so nothing can prompt for one.</summary>
+    [Theory]
+    [InlineData(ConnectionValues.SettingPrefix, "/TOKEN")]
+    [InlineData(SignIns.SettingPrefix, "")]
+    public async Task A_value_or_a_sign_in_kept_for_its_connection_is_said_to_go(string prefix, string name)
+    {
+        await StartAndAddAsync();
+        await WriteAsync(new SetSetting(prefix + SignIns.KeyOf(new ConnectionRef("another", "notes")).Id + name, "{", DateTimeOffset.UnixEpoch));
+        await WriteAsync(new SetSetting(prefix + SignIns.KeyOf(ConnectionRef.User("notes")).Id + name, "{", DateTimeOffset.UnixEpoch));
+        await _fixture.RestartAsync();
+        (await BelongingsAsync()).ConnectionValues.ShouldBeFalse();
+
+        await WriteAsync(new SetSetting(prefix + SignIns.KeyOf(new ConnectionRef(_projectId, "notes")).Id + name, "{", DateTimeOffset.UnixEpoch));
+        await _fixture.RestartAsync();
+
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, false, ConnectionValues: true, false, Draft: false));
+    }
+
+    /// <summary>The id the user typed for a service goes too; that a server once asked for a sign-in is nothing the user gave.</summary>
+    [Theory]
+    [InlineData("my-id", true)]
+    [InlineData(null, false)]
+    public async Task A_sign_in_that_is_not_there_counts_by_the_id_the_user_gave(string? clientId, bool counts)
+    {
+        await StartAndAddAsync();
+        SignIns.Row row = new("https://a.example/mcp", HasEntry: false, Owed: false, Needed: true, null, null, null, clientId, clientId is null ? null : "https://a.example/mcp", clientId is null ? null : "https://b.example", null);
+        await WriteAsync(new SetSetting(SignIns.SettingPrefix + SignIns.KeyOf(new ConnectionRef(_projectId, "notes")).Id, JsonSerializer.Serialize(row, SignInRowJson.Default.Row), DateTimeOffset.UnixEpoch));
+        await _fixture.RestartAsync();
+
+        (await BelongingsAsync()).ConnectionValues.ShouldBe(counts);
+    }
+
+    private Task<ProjectBelongings> BelongingsAsync() => _fixture.Engine.Workspace.ReadBelongingsAsync(_projectId, Token);
 
     private IThreadService Threads => _fixture.Engine.Threads;
 

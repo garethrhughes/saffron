@@ -27,8 +27,7 @@ public sealed class WaitingRequestBarTests : IDisposable
     public void Dispose()
     {
         KeyboardFocus.LeaveInPlatform = null;
-        _thread.Dispose();
-        _harness.Dispose();
+        _harness.End(_thread);
     }
 
     private async Task<ContentButton> ShownAsync()

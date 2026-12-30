@@ -222,6 +222,10 @@ internal sealed class ReviewRuleService(IThreadStore store, Func<string, string?
         : ReviewRequirements.Parse(requirement, out string? problem) is null ? problem
         : null;
 
+    /// <summary>The user set this project's rule, readable or not. Looks in Saffron's own store alone.</summary>
+    internal async Task<bool> IsSetAsync(string projectId, CancellationToken cancellationToken) =>
+        await LoadAsync(projectId, cancellationToken).ConfigureAwait(false) is not (null or { Reviewers: null }, true);
+
     private async Task<(StoredRule? Rule, bool Readable)> LoadAsync(string projectId, CancellationToken cancellationToken)
     {
         string? json = await store.ReadSettingAsync(SettingPrefix + projectId, cancellationToken).ConfigureAwait(false);

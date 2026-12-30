@@ -489,6 +489,22 @@ public sealed class ProjectConnectionTurnTests : IAsyncDisposable
         Offered().ToList()[^1].ShouldBeEmpty();
     }
 
+    /// <summary>Infosec, M-1: the user stopped using the file and kept the values. Nothing is accepted any more, and they still go with the project.</summary>
+    [Fact]
+    public async Task Values_kept_after_the_file_is_no_longer_used_are_said_to_go_with_the_project()
+    {
+        await StartAsync();
+        string digest = await AcceptAsync(Theirs, ConnectionSwitch.Allow);
+        (await _fixture.Engine.Workspace.ReadBelongingsAsync(_projectId, Token)).ShouldBe(new ProjectBelongings(false, false, Accepted: true, ConnectionValues: false, false, Draft: false));
+        (await Page.SaveValueAsync(digest, Notes, "TOKEN", new SecretText(Mark), Token)).ShouldBe(ConnectionChange.Done);
+
+        (await Files.StopUsingAsync(_projectId, deleteValues: false, Token)).ShouldBe(ConnectionChange.Done);
+
+        (await _fixture.Engine.Workspace.ReadBelongingsAsync(_projectId, Token)).ShouldBe(new ProjectBelongings(false, false, Accepted: false, ConnectionValues: true, false, Draft: false));
+        (await _fixture.Engine.Workspace.RemoveProjectAsync(_projectId, Token)).ShouldBe(RemoveProjectResult.Removed);
+        _fixture.Secrets.Peek(ConnectionValues.KeyOf(Notes, "TOKEN")).ShouldBeNull();
+    }
+
     [Fact]
     public async Task What_was_accepted_and_given_is_so_after_a_restart()
     {

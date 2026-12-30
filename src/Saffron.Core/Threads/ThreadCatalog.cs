@@ -109,11 +109,12 @@ internal sealed class ConnectionCall(long seq, Storage.ConnectionToolKey key)
     public string? Problem { get; set; }
 }
 
-/// <summary>What Saffron says of a command in its row: all of it, which the opened row shows, and the lines drawn under the row.</summary>
-internal sealed record RowWords(string Whole, WhyLines Lines)
+/// <summary>What Saffron says of a command in its row: all of it, the lines drawn under the row, and what the opened row shows; null for one that opens to its output.</summary>
+internal sealed record RowWords(string Whole, WhyLines Lines, WhyOpened? Opened)
 {
     /// <summary>What refused it, with the detail only the user is told.</summary>
-    public static RowWords Of(string reason, Commands.RefusalDetail? detail) => new(Commands.SandboxMessages.For(reason, detail), Commands.RefusalLines.For(reason, detail));
+    public static RowWords Of(string reason, Commands.RefusalDetail? detail) => new(Commands.SandboxMessages.For(reason, detail), Commands.RefusalLines.For(reason, detail),
+        new WhyOpened(Commands.SandboxMessages.For(reason), Commands.RefusalLines.Apart(reason, detail)));
 
     /// <summary>Its name alone: a log or an exception must never hold a path.</summary>
     public override string ToString() => nameof(RowWords);

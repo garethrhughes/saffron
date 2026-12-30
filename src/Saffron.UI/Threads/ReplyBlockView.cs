@@ -183,7 +183,7 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown, IDrawsSelection
         }
     }
 
-    /// <summary>"Copied" lies over the table (DQ-367): it is made for the first table that is copied, and takes no room.</summary>
+    /// <summary>"Copied" stands beside the table, or over one with no room beside it (DQ-367, DQ-518): it is made for the first table that is copied, and takes no room.</summary>
     private void ShowCopied()
     {
         if (_row is { IsCopied: true } && _copied is null)
@@ -400,7 +400,11 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown, IDrawsSelection
                 if (view._copied is { IsVisible: true } copied)
                 {
                     Size size = ((IView)copied).Measure(inner.Width, double.PositiveInfinity);
-                    ((IView)copied).Arrange(new Rect(inner.Right - Metrics.ReplyTable.CopiedRight - size.Width, inner.Y + Metrics.ReplyTable.CopiedTop, size.Width, size.Height));
+                    double beside = inner.X + (view._row?.TableLayout?.Width ?? inner.Width) + Metrics.ReplyTable.CopiedGap;
+
+                    // Outside the table where the table leaves it room (DQ-518), else at the right end of the row.
+                    double x = beside + size.Width <= inner.Right ? beside : inner.Right - Metrics.ReplyTable.CopiedRight - size.Width;
+                    ((IView)copied).Arrange(new Rect(x, inner.Y + Metrics.ReplyTable.CopiedTop, size.Width, size.Height));
                 }
             }
 

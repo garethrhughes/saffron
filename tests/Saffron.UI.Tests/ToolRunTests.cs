@@ -33,8 +33,7 @@ public sealed class ToolRunTests : IDisposable
 
     public void Dispose()
     {
-        _thread.Dispose();
-        _harness.Dispose();
+        _harness.End(_thread);
     }
 
     [Fact]

@@ -589,6 +589,11 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
     /// <inheritdoc />
     public async Task RemoveProjectAsync(string projectId)
     {
+        if (!await RemovingProjects.AskAsync(_workspace, Dialogs, _services.Ui, Projects.FirstOrDefault(project => project.Id == projectId)).ConfigureAwait(false))
+        {
+            return;
+        }
+
         RemoveProjectResult result = await Task.Run(() => _workspace.RemoveProjectAsync(projectId, CancellationToken.None)).ConfigureAwait(false);
         if (result is not (RemoveProjectResult.Removed or RemoveProjectResult.RemovedValuesLeft))
         {

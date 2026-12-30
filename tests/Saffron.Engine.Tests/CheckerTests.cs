@@ -1241,7 +1241,8 @@ public sealed class CheckerTests : IAsyncDisposable
         await _world.RunAsync("echo second");
 
         CheckRequest asked = Fixture.Provider.CheckRequests.ShouldHaveSingleItem();
-        foreach (string told in (string[])[tail, .. lines, socket.Name, "held.sock", "canaryd", "424242", "as the model saw it"])
+        WhyOpened opened = Row("echo first").Opened.ShouldNotBeNull();
+        foreach (string told in (string[])[tail, .. lines, opened.Told, opened.Apart!, socket.Name, "held.sock", "canaryd", "424242", "as the model saw it"])
         {
             (asked.Message + asked.Instructions).ShouldNotContain(told);
         }

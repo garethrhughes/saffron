@@ -54,16 +54,30 @@ public sealed class ReplyBlockViewTests : IDisposable
             .ShouldBe([("Image: ", true, TextDecorations.None), ("plan", false, TextDecorations.None), (" (https://example.test/a)", true, TextDecorations.None), (" x", false, TextDecorations.None)]);
     }
 
-    /// <summary>An image's text ends with its address already (AC-3): where links can't be opened it isn't there twice.</summary>
+    private static readonly TextSpan Address = new(" (https://example.test/a)", SpanStyle.Quiet | SpanStyle.Code);
+
+    /// <summary>An image's address is after it already (AC-3): where links can't be opened it isn't there twice.</summary>
     [Fact]
     public void An_images_address_is_there_once()
     {
         TextLink image = Link with { Title = null };
 
-        TextOf(TextIn(Shown(new TextBlock(TextBlockKind.Paragraph, [new TextSpan("Image: ", SpanStyle.Quiet), new TextSpan("a cat (https://example.test/a)", Link: image)]))))
-            .ShouldBe("Image: a cat (https://example.test/a)");
-        TextOf(TextIn(Shown(new TextBlock(TextBlockKind.Paragraph, [new TextSpan("Image: ", SpanStyle.Quiet), new TextSpan("a cat (https://example.test/a)", Link: Link)]))))
-            .ShouldBe("Image: a cat (https://example.test/a) (\"T\")", "its title is still told");
+        TextOf(TextIn(Shown(new TextBlock(TextBlockKind.Paragraph, [new TextSpan("Image: ", SpanStyle.Quiet), new TextSpan("a cat", Link: image), Address, new TextSpan(" x")]))))
+            .ShouldBe("Image: a cat (https://example.test/a) x");
+        TextOf(TextIn(Shown(new TextBlock(TextBlockKind.Paragraph, [new TextSpan("Image: ", SpanStyle.Quiet), new TextSpan("a cat", Link: Link), Address]))))
+            .ShouldBe("Image: a cat (\"T\") (https://example.test/a)", "its title is still told");
+    }
+
+    /// <summary>DQ-515: in Geist Mono 12, quieter, and no link: only the words are underlined.</summary>
+    [Fact]
+    public void An_images_address_is_quiet_literal_text_after_its_link()
+    {
+        ReplyBlockView view = Shown(new TextBlock(TextBlockKind.Paragraph, [new TextSpan("Image: ", SpanStyle.Quiet), new TextSpan("plan", Link: Link), Address]));
+        view.Resources = new ResourceDictionary { ["Color.TextSecondary"] = Colors.Olive };
+
+        Span address = TextIn(view).FormattedText!.Spans[^1];
+        (address.Text, address.FontFamily, address.FontSize, address.TextColor, address.TextDecorations).ShouldBe((Address.Text, Fonts.GeistMono400, 12, Colors.Olive, TextDecorations.None));
+        ReplyText.LinksIn([new TextSpan("plan", Link: Link), Address]).Single().Text.ShouldBe("plan");
     }
 
     /// <summary>DQ-361, DQ-364, DQ-366: border-color can hardly be seen in flexoki; the lines between a table's rows keep it.</summary>
@@ -566,11 +580,31 @@ public sealed class ReplyBlockViewTests : IDisposable
         KeyboardStop.Offer(Right).ShouldBeFalse();
     }
 
-    /// <summary>Feature 0047, DQ-367 and G-S17: over the table at its top right, saying nothing of what was copied, and moving nothing.</summary>
+    /// <summary>DQ-518: beside a table narrower than its row, 8 from the table's own edge, so that it never covers a header's word.</summary>
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void Copied_stands_beside_a_table_that_leaves_it_room(double lacks, bool isBeside)
+    {
+        AgentBlockRow row = new(2, 0, Table()) { IsCopied = true };
+        ReplyBlockView view = Show(new ReplyBlockView(TextBlockKind.Table), row);
+        CopiedMark mark = view.OfType<CopiedMark>().Single();
+        ReplyTableFrame frame = view.OfType<ReplyTableFrame>().Single();
+        double around = view.Width - frame.Frame.Width;
+        double table = row.TableLayout!.Width;
+
+        LayOut(view, table + 8 + mark.Frame.Width - lacks + around);
+
+        row.TableLayout.Width.ShouldBe(table, "as wide as its words");
+        mark.Frame.X.ShouldBe(isBeside ? frame.Frame.X + table + 8 : frame.Frame.Right - 8 - mark.Frame.Width, 0.001);
+        mark.Frame.Y.ShouldBe(frame.Frame.Y + 7);
+    }
+
+    /// <summary>Feature 0047, DQ-367 and G-S17: over the table at its top right where the table leaves no room, saying nothing of what was copied, and moving nothing.</summary>
     [Fact]
     public void Copied_lies_over_the_tables_corner_while_its_row_says_so()
     {
-        AgentBlockRow row = new(2, 0, Table());
+        AgentBlockRow row = new(2, 0, WideTable());
         ReplyBlockView view = Show(new ReplyBlockView(TextBlockKind.Table), row);
         double height = view.Frame.Height;
         view.OfType<CopiedMark>().ShouldBeEmpty("most tables are never copied");

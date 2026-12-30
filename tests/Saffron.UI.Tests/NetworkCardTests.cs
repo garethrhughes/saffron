@@ -192,14 +192,44 @@ public sealed class NetworkCardTests
         Tree(view).OfType<Label>().Single(label => DesignId.GetId(label) == TranscriptRowTemplate.CardReasonId).Text.ShouldBe("List it");
     }
 
-    /// <summary>What the frame leaves out stays: where it starts, and a note on the last commit's file.</summary>
+    /// <summary>DQ-513: where it starts, then the note on the last commit's file: one quiet line right under the command, and nowhere else on the card.</summary>
     [Fact]
-    public void The_start_folder_and_a_note_on_the_last_commit_stay()
+    public void Where_it_starts_and_the_note_on_the_last_commit_are_one_line_under_the_command()
     {
-        View view = Bound(Row(startFolder: "src/web", rule: "This line is not in the last commit's commands.yml."));
+        const string Note = "This line is not in the last commit's commands.yml.";
+        ApprovalCardRow row = Row(startFolder: "src/web", rule: Note);
+        View view = Bound(row);
 
-        Drawn(view, TranscriptRowTemplate.CardStartFolderId).ShouldBe([RunSentences.StartsIn("src/web")]);
-        Tree(view).OfType<Label>().ShouldContain(label => label.IsVisible && label.Text == "This line is not in the last commit's commands.yml.");
+        WrapRow line = Tree(view).OfType<WrapRow>().Single(part => DesignId.GetId(part) == TranscriptRowTemplate.CardUnderCommandId);
+        Label[] labels = [.. line.Children.OfType<Label>()];
+        labels.Select(label => (Said(label), label.IsVisible)).ShouldBe([("In src/web/", true), (Note, true)]);
+        labels[0].FormattedText!.Spans.Select(span => (span.Text, span.FontFamily == Fonts.GeistMono400)).ShouldBe([("In ", false), ("src/web/", true)]);
+        line.Spacing.ShouldBe(14);
+        ((Layout)line.Parent).IndexOf(line).ShouldBeLessThan(((Layout)line.Parent).IndexOf(Tree(view).OfType<Label>().Single(label => DesignId.GetId(label) == TranscriptRowTemplate.CardLeadId)));
+        Tree(view).OfType<Label>().Count(label => label.Text == Note).ShouldBe(1);
+        row.RuleSentence.ShouldBeEmpty();
+
+        // It is read, selected and copied where it stands.
+        Saffron.UI.Selecting.CardTexts.Of(row).Parts.Select(part => part.Text).Take(5).ShouldBe(["The agent wants to run a command", "npm ci", "In src/web/", Note, "This command asks for the network."]);
+    }
+
+    [Theory]
+    [InlineData(null, "", false)]
+    [InlineData("src/web", "", true)]
+    [InlineData(null, "This project has no commit to check this line against.", true)]
+    public void The_line_under_the_command_is_there_only_with_something_to_say(string? startFolder, string rule, bool shown) =>
+        Tree(Bound(Row(startFolder: startFolder, rule: rule))).OfType<WrapRow>().Single(part => DesignId.GetId(part) == TranscriptRowTemplate.CardUnderCommandId).IsVisible.ShouldBe(shown);
+
+    /// <summary>Another card keeps its sentence, and its rule with the shield.</summary>
+    [Fact]
+    public void An_ordinary_card_keeps_its_own_lines()
+    {
+        ApprovalCardRow row = new(
+            new ApprovalCard(5, 4, "Bash", ToolKind.Command, "ls", null, "Every command asks first in this thread.", ApprovalOfferKind.Exact, OfferLabel: null, 0) { StartFolder = "src/web" },
+            (_, _) => Task.CompletedTask, new TestKeyboard());
+
+        (row.StartFolderLine, row.CommitNote, row.RuleSentence).ShouldBe(("Starts in src/web", "", "Every command asks first in this thread."));
+        Tree(Bound(row)).OfType<Label>().Single(label => DesignId.GetId(label) == TranscriptRowTemplate.CardStartFolderId).Text.ShouldBe("Starts in src/web");
     }
 
     [Fact]

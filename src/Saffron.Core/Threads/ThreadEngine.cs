@@ -2251,6 +2251,8 @@ internal sealed partial class ThreadEngine(
             Note = ran?.Note,
             Covered = ran?.Covered?.Lines is { } covered ? [.. covered] : null,
             NotCovered = ran?.Covered?.NotLines is { } notCovered ? [.. notCovered] : null,
+            Told = says?.Opened?.Told,
+            Apart = says?.Opened?.Apart,
         };
         ValueTask written;
         using (entry.Enter())
@@ -2267,7 +2269,7 @@ internal sealed partial class ThreadEngine(
             entry.CommandResults.Remove(result.CallId);
             entry.FinishedCalls++;
             open = open with { Run = open.Run is CommandRun run ? CommandRuns.Ended(run, payload) : null };
-            Post(entry, new ItemReplaced(open.Row(EventProjection.StatusOf(outcome), tail, decision, network, registries) with { FileCheck = check, Why = says?.Lines, Note = ran?.Note, Covered = ran?.Covered, Checker = EventProjection.NoteOf(answered, open.Run), CanRunAgain = open.Run is not null && CommandRuns.RanIn(payload) is not null }));
+            Post(entry, new ItemReplaced(open.Row(EventProjection.StatusOf(outcome), tail, decision, network, registries) with { FileCheck = check, Why = says?.Lines, Opened = says?.Opened, Note = ran?.Note, Covered = ran?.Covered, Checker = EventProjection.NoteOf(answered, open.Run), CanRunAgain = open.Run is not null && CommandRuns.RanIn(payload) is not null }));
             List<WriteOp> ops = [new AppendEvent(stored)];
             if (made is not null)
             {

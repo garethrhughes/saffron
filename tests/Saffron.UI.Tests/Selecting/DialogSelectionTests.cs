@@ -54,6 +54,8 @@ public sealed class DialogSelectionTests : IDisposable
     {
         KeyboardFocus.LeaveInPlatform = null;
         KeyboardFocus.IsInTextInPlatform = null;
+        KeyboardFocus.FieldInPlatform = null;
+        KeyboardFocus.HolderInPlatform = null;
         KeyboardFocus.GiveToFieldInPlatform = null;
         KeyboardFocus.IsInPlatform = null;
         _harness.Ui.Run(() =>
@@ -114,8 +116,8 @@ public sealed class DialogSelectionTests : IDisposable
 
             The branch saffron/notes goes to GitHub.
 
-            • one reason
-            • another reason
+            - one reason
+            - another reason
 
             Hooks are left out.
 
@@ -143,11 +145,15 @@ public sealed class DialogSelectionTests : IDisposable
         _shown.Do(() => _harness.Dialogs.FocusMoved(1));
         (await CopyAllAsync()).ShouldBe(said);
 
-        // With the keys in it, both are the field's own.
+        // With the keys in it, both are the password field's own, which copies nothing.
         KeyboardFocus.IsInTextInPlatform = static () => true;
+        KeyboardFocus.FieldInPlatform = static () => FieldWithKeys.Password;
         _shown.Key(KeyModifiers.Primary, "A").ShouldBeFalse();
+        int copies = _harness.Copied.Count;
         _shown.Key(KeyModifiers.Primary, "C").ShouldBeFalse();
+        _harness.Copied.Count.ShouldBe(copies);
         KeyboardFocus.IsInTextInPlatform = null;
+        KeyboardFocus.FieldInPlatform = null;
 
         // From the title over the field to the buttons.
         _shown.Drag(_shown.PointOf("GitHub"), OnButton(1));
@@ -158,6 +164,110 @@ public sealed class DialogSelectionTests : IDisposable
         // As Markdown, and nothing of it in what a menu or a name says.
         _shown.Do(() => _host.Selection!.ToString()!.ShouldNotContain(Canary));
         _harness.Copied.ShouldAllBe(copy => !copy.Contains(Canary, StringComparison.Ordinal));
+    }
+
+    /// <summary>DQ-492: as in the thread, Ctrl+C is the field's when something in it is selected, and the dialog's selection has it otherwise.</summary>
+    [Theory]
+    [InlineData(FieldWithKeys.Selected, false)]
+    [InlineData(FieldWithKeys.Password, false)]
+    [InlineData(FieldWithKeys.NothingSelected, true)]
+    [InlineData(FieldWithKeys.None, true)]
+    public async Task Ctrl_C_in_a_field_is_the_fields_only_when_something_in_it_is_selected(FieldWithKeys field, bool isTheDialogs)
+    {
+        _ = Ask(Token);
+        _shown.Drag(_shown.PointOf("GitHub"), _shown.PointOf("GitHub", 6));
+        KeyboardFocus.IsInTextInPlatform = () => field != FieldWithKeys.None;
+        KeyboardFocus.FieldInPlatform = () => field;
+
+        if (isTheDialogs)
+        {
+            (await _shown.CopyAsync()).ShouldBe("GitHub");
+        }
+        else
+        {
+            _shown.Key(KeyModifiers.Primary, "C").ShouldBeFalse();
+            _harness.Copied.ShouldBeEmpty();
+        }
+    }
+
+    /// <summary>DQ-494: at the foot it would lie over a button of a tall dialog.</summary>
+    [Fact]
+    public async Task The_notice_of_a_copy_stands_at_the_upper_edge_of_the_window()
+    {
+        _ = Ask(new DialogRequest(
+            "Paste this?", [new DialogRun("rm\\u{200B}")], [], [new DialogButton("No", DialogButtonKind.Ghost)], 0, 0, Text: DialogText.Of("rm\u200b -r")));
+        await CopyAllAsync();
+        _shown.Settle();
+
+        CopyNotice notice = _harness.Ui.Run(() => ((IVisualTreeElement)_host).GetVisualTreeDescendants().OfType<CopyNotice>().Single());
+
+        _harness.Ui.Run(() => (notice.IsVisible, notice.Y)).ShouldBe((true, 12));
+        _harness.Ui.Run(() => _host.Selection!.Notice).ShouldContain(SelectionSentences.TextHoldsCodes);
+    }
+
+    // ---- Tab goes on from a pressed text (DQ-539) ----
+
+    private string Stop => _harness.Ui.Run(() => _harness.Dialogs switch
+    {
+        { FieldFocused: true } => "field",
+        { CheckFocused: true } => "check",
+        { FocusedFinding: >= 0 and int finding } => $"finding {finding}",
+        { FocusIndex: >= 0 and int button } => $"button {button}",
+        _ => "text",
+    });
+
+    [Theory]
+    [InlineData("The branch", false, "finding 0")]
+    [InlineData("The branch", true, "button 1")]
+    [InlineData("It was refused", false, "button 0")]
+    [InlineData("It was refused", true, "check")]
+    public void Tab_goes_to_the_next_stop_after_the_pressed_text_and_back_to_the_one_before(string pressed, bool isBack, string expected)
+    {
+        _ = Ask(Push with { Problem = "It was refused." });
+        _shown.Do(() => _harness.Dialogs.FocusMoved(1));
+
+        _shown.Press(_shown.PointOf(pressed));
+        _shown.Release();
+        Stop.ShouldBe("button 1", "a press gives the keyboard to nothing");
+        _shown.Key(isBack ? KeyModifiers.Shift : KeyModifiers.None, "Tab").ShouldBeTrue();
+
+        Stop.ShouldBe(expected);
+    }
+
+    /// <summary>Once: from then on Tab goes on from what has the keyboard, and so it does when that has moved since the press.</summary>
+    [Fact]
+    public void Tab_goes_on_from_what_has_the_keyboard_once_it_has_moved()
+    {
+        object holder = new();
+        KeyboardFocus.HolderInPlatform = () => holder;
+        _ = Ask(Push with { Problem = "It was refused." });
+        _shown.Press(_shown.PointOf("It was refused"));
+        _shown.Release();
+        _shown.Key(KeyModifiers.None, "Tab");
+        Stop.ShouldBe("button 0");
+        _shown.Key(KeyModifiers.None, "Tab");
+        Stop.ShouldBe("button 1");
+
+        _shown.Press(_shown.PointOf("The branch"));
+        _shown.Release();
+        holder = new object();
+        _shown.Key(KeyModifiers.Shift, "Tab");
+        Stop.ShouldBe("button 0");
+    }
+
+    /// <summary>No key of it answers: only the keyboard goes there.</summary>
+    [Fact]
+    public void Tab_from_a_pressed_text_answers_nothing_and_its_field_comes_first()
+    {
+        Task<DialogAnswer> answer = Ask(Token);
+        _shown.Do(() => _harness.Dialogs.FocusMoved(1));
+        _shown.Press(_shown.PointOf("needs a token"));
+        _shown.Release();
+
+        _shown.Key(KeyModifiers.None, "Tab");
+
+        Stop.ShouldBe("field");
+        answer.IsCompleted.ShouldBeFalse();
     }
 
     [Fact]
@@ -236,8 +346,8 @@ public sealed class DialogSelectionTests : IDisposable
     }
 
     [Theory]
-    [InlineData("one reason", "\u2022 one reason")]
-    [InlineData("another reason", "\u2022 another reason")]
+    [InlineData("one reason", "- one reason")]
+    [InlineData("another reason", "- another reason")]
     public async Task Three_presses_take_the_point_that_was_pressed(string pressed, string line)
     {
         _ = Ask(Push);
@@ -284,11 +394,12 @@ public sealed class DialogSelectionTests : IDisposable
         _ = Ask(new DialogRequest(
             path, [], [], [new DialogButton("Close", DialogButtonKind.Ghost)], 0, 0, DialogWidth.File, LiteralTitle: true, File: new DialogFile(FileViewSentences.LinesOf("# Plan\n\n  two\n")), TitleMark: "Read-only"));
 
-        string copied = await CopyAllAsync();
-
+        // All of it is the file alone (DQ-495); the path can be dragged over.
+        (await CopyAllAsync()).ShouldBe("# Plan\n\n  two");
         string title = _shown.Drawn[0];
         title.Length.ShouldBeLessThan(path.Length);
-        copied.ShouldBe(title + "\n\n# Plan\n\n  two");
+        _shown.Drag(_shown.PointOf(title), _shown.PointOf("two", 3));
+        (await _shown.CopyAsync()).ShouldBe(title + "\n\n# Plan\n\n  two");
     }
 
     [Fact]

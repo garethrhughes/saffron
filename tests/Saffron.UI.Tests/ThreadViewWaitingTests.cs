@@ -42,8 +42,7 @@ public sealed class ThreadViewWaitingTests : IDisposable
     public void Dispose()
     {
         KeyboardStop.Reset();
-        _thread.Dispose();
-        _harness.Dispose();
+        _harness.End(_thread);
     }
 
     [Theory]

@@ -4,7 +4,7 @@ namespace Saffron.Contracts.Workspace;
 
 /// <summary>
 /// One project's settings, as Settings, Projects shows and changes them (feature 0047, round D; ADR 0074 point 10): its commands and where its new threads run. All of
-/// it is Saffron's own store: nothing here writes into the project's folder, runs a command or an agent, or accepts a file or an agent's commands. A thread that has
+/// it is Saffron's own store: nothing here writes into the project's folder, runs a command or an agent (git is asked whether it is a repository), or accepts a file or an agent's commands. A thread that has
 /// started keeps its copy.
 /// </summary>
 /// <remarks>Each call answers with the settings as they then are, or null when the project is no longer there. A change that could not be saved throws and changes nothing.</remarks>
@@ -52,6 +52,9 @@ public sealed record ProjectSettings(
     public IReadOnlyList<ProjectPartRow> Parts { get; init; } = [];
 
     public ProjectPartsNotes Notes { get; init; } = ProjectPartsNotes.None;
+
+    /// <summary>False when git says that the folder is no repository, where New worktree can't be chosen (DQ-502). True when that couldn't be told.</summary>
+    public bool IsRepository { get; init; } = true;
 }
 
 /// <summary>A folder of the project with project files of its own (feature 0051, AC-24).</summary>

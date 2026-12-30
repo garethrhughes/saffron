@@ -207,20 +207,16 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
     }
 
     /// <summary>The model line above a reply's first block (ThreadSingle, DQ-17): "Claude" 12px, then "· sonnet" in Geist Mono 11.</summary>
-    private sealed class ModelLineRowView : ContentView
+    private sealed class ModelLineRowView : SaidView
     {
-        private readonly Label _family = new() { VerticalOptions = LayoutOptions.Center };
-        private readonly Label _model = new() { VerticalOptions = LayoutOptions.Center };
+        private readonly SelectableLabel _family = DividerWords("Color.TextSecondary");
+        private readonly SelectableLabel _model = DividerMono();
         private ModelLineRow? _row;
 
         public ModelLineRowView()
         {
-            _family.SetDynamicResource(StyleProperty, TextStyles.Caption);
-            _family.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
-            _model.SetDynamicResource(StyleProperty, TextStyles.Mono11);
-            _model.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
             AutomationProperties.SetIsInAccessibleTree(this, true);
-            Content = new HorizontalStackLayout { Spacing = Metrics.Streaming.ModelWordGap, Children = { _family, _model } };
+            Content = new HorizontalStackLayout { Spacing = Metrics.Streaming.ModelWordGap, Children = { Part(DividerTexts.Words, _family), Part(DividerTexts.More, _model) } };
             Padding = new Thickness(Metrics.Transcript.PaddingHorizontal, 0, Metrics.Transcript.PaddingHorizontal, Metrics.Streaming.ModelLineGap);
         }
 
@@ -245,8 +241,7 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
 
         private void Show()
         {
-            _family.Text = _row?.Family ?? string.Empty;
-            _model.Text = _row?.Model ?? string.Empty;
+            Say(_row);
             SemanticProperties.SetDescription(this, _row?.AccessibleName);
         }
     }

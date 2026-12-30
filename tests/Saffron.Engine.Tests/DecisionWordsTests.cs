@@ -105,6 +105,7 @@ public sealed class DecisionWordsTests : IAsyncDisposable
         // Feature 0047, D-2: the row draws Saffron's own sentence, never what the agent is told; opened, it shows that.
         live.Why.ShouldBe(new WhyLines("Saffron makes commits and pushes itself. Agents can't."));
         live.Tail.ShouldBe(PermissionMessages.GitPublish);
+        live.Opened.ShouldBe(new WhyOpened(PermissionMessages.GitPublish, "Saffron makes commits and pushes itself."));
         later.ToolCalls.ShouldHaveSingleItem().ShouldBe(live);
         _fixture.Column("SELECT json_extract(payload_json, '$.outcome') FROM event WHERE kind = 'tool_result'").ShouldBe(["refused"]);
     }
@@ -122,8 +123,9 @@ public sealed class DecisionWordsTests : IAsyncDisposable
 
         ToolCallItem refused = view.ToolCalls.ShouldHaveSingleItem();
         refused.Status.ShouldBe(ToolCallStatus.Refused);
-        refused.Why.ShouldBe(new WhyLines("Saffron couldn't tell what this command does with git, so it didn't run it."));
+        refused.Why.ShouldBe(new WhyLines("Saffron couldn't tell what this does with git, so it didn't run it."));
         refused.Tail.ShouldBe(PermissionMessages.GitUnsure);
+        refused.Opened.ShouldBe(new WhyOpened(PermissionMessages.GitUnsure));
     }
 
     [Fact]

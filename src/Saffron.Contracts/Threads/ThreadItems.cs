@@ -399,6 +399,9 @@ public sealed record ToolCallItem(
     /// </summary>
     public string? Note { get; init; }
 
+    /// <summary>With <see cref="Why"/>, what the opened row says; null for a row from before it was kept, whose <see cref="Tail"/> has it.</summary>
+    public WhyOpened? Opened { get; init; }
+
     /// <summary>Feature 0047, DQ-276: for a search with a filter, its two parts as they are drawn; null for any other call.</summary>
     public SearchShown? Search { get; init; }
 
@@ -508,6 +511,17 @@ public sealed record WhyLines(string First, string? Second = null)
 {
     /// <summary>Its name alone: a log or an exception must never hold a path.</summary>
     public override string ToString() => nameof(WhyLines);
+}
+
+/// <summary>
+/// What the opened row of a command Saffron didn't run says (DQ-534): the text the agent was told, whole, and apart from it what of <see cref="WhyLines"/> and of the
+/// refusal isn't in that text. The second is the user's only, as <see cref="WhyLines"/> are, and is never said to have been read by the agent.
+/// </summary>
+/// <param name="Apart">Null when the agent's text has every fact.</param>
+public sealed record WhyOpened(string Told, string? Apart = null)
+{
+    /// <summary>Its name alone: a log or an exception must never hold a path.</summary>
+    public override string ToString() => nameof(WhyOpened);
 }
 
 /// <summary>What Saffron puts before a server's own words in a call's tail; Saffron's own words are without it (features 0039 and 0047, DQ-297 to DQ-302).</summary>

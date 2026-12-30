@@ -280,6 +280,12 @@ public sealed record ToolResultPayload(
 
     /// <summary>With <see cref="Covered"/>.</summary>
     public string[]? NotCovered { get; init; }
+
+    /// <summary>Feature 0047, DQ-534: with <see cref="Why"/>, the text the agent was told; left out for a command that ran, and on every result written before it.</summary>
+    public string? Told { get; init; }
+
+    /// <summary>With <see cref="Told"/>, what the user alone is told: like <see cref="Why"/>, nothing that builds a prompt reads it.</summary>
+    public string? Apart { get; init; }
 }
 
 /// <summary>One folder and the line that runs in it, as a check of several projects asks (feature 0051, AC-13). Confidential: never logged.</summary>

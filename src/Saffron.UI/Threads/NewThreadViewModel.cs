@@ -36,6 +36,9 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     private readonly ThreadServices _services;
     private readonly IWorkspaceService _workspace;
     private readonly DraftSaves _saves;
+
+    // The user chose to remove the project: its message goes with it, so nothing more of it is saved (infosec's L-3 on feature 0047, round I).
+    private volatile bool _isRemoving;
     private readonly Lock _draftGate = new();
     private IReadOnlyList<ProjectRow> _projects = [];
     private WorkspaceOptions? _options;
@@ -775,7 +778,34 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
             return;
         }
 
-        RemoveProjectResult result = await Task.Run(() => _workspace.RemoveProjectAsync(source.ProjectId, CancellationToken.None)).ConfigureAwait(false);
+        if (!await RemovingProjects.AskAsync(_workspace, _services.Dialogs, _services.Ui, _projects.FirstOrDefault(project => project.Id == source.ProjectId), Composer.Text.Length > 0).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        RemoveProjectResult? result = null;
+        lock (_draftGate)
+        {
+            // Inside the gate: a save is either one that is waited for below, or is not made.
+            _isRemoving = true;
+        }
+
+        try
+        {
+            result = await Task.Run(async () =>
+            {
+                await _saves.Last(source).ConfigureAwait(false);
+                return await _workspace.RemoveProjectAsync(source.ProjectId, CancellationToken.None).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (result is null or RemoveProjectResult.HasThreads)
+            {
+                _services.Ui.Post(SaveWhatIsTyped);
+            }
+        }
+
         if (result is RemoveProjectResult.Removed or RemoveProjectResult.RemovedValuesLeft)
         {
             await Task.Run(() => _workspace.SelectAsync(new NewThreadSelected(new ScratchpadSource()), CancellationToken.None)).ConfigureAwait(false);
@@ -785,6 +815,28 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         {
             // In the window, as this form goes with the project (feature 0040, AC-23).
             _services.Ui.Post(() => _ = _services.Dialogs.ShowAsync(ConnectionSentences.ValuesLeftDialog()));
+        }
+    }
+
+    /// <summary>The project is still there: what was typed is saved as it would have been.</summary>
+    private void SaveWhatIsTyped()
+    {
+        // Here and not before: a form let go meanwhile saves once, below or as it goes.
+        _isRemoving = false;
+        if (_disposed)
+        {
+            if (_draftSettled)
+            {
+                FlushDraft();
+            }
+            else
+            {
+                KeepTyped();
+            }
+        }
+        else if (_draftSettled)
+        {
+            SaveDraftSoon(Composer.Text);
         }
     }
 
@@ -845,7 +897,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     /// <summary>What was typed in a form that is let go before the stored draft was seen.</summary>
     private void KeepTyped()
     {
-        if (Composer.Text is { Length: > 0 } typed)
+        if (!_isRemoving && Composer.Text is { Length: > 0 } typed)
         {
             Save(() => KeepWithStoredAsync(typed));
         }
@@ -871,6 +923,11 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     {
         lock (_draftGate)
         {
+            if (_isRemoving)
+            {
+                return;
+            }
+
             string? draft = _pendingDraft;
             _pendingDraft = null;
             _draftTimer?.Dispose();

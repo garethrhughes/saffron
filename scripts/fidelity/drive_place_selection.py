@@ -80,8 +80,11 @@ if PLACE == "changes":
     xinput.key("a", ("Control",))
     time.sleep(0.4)
     whole = copied()
-    check("Ctrl+A takes the panel, with its files, and nothing of the thread",
-          whole is not None and "src/providers/provider.ts" in whole and whole.endswith("  if (!model) throw new UnknownModel()") and "@@" not in whole and thread["text"] not in whole, whole)
+    lines = (whole or "").split("\n")
+    # Each file's name once: over its lines, and not in the list's rows too (DQ-488).
+    files = ("src/core/session.ts", "src/providers/provider.ts", "test/providers/contract.cancel.test.ts")
+    check("Ctrl+A takes the diff alone, each file under its name, and nothing of the thread",
+          lines[0] == files[0] and [sum(name in line for line in lines) for name in files] == [1, 1, 1] and "@@" not in whole and thread["text"] not in whole, (whole or "")[-500:])
     picture("changes-all")
 
 elif PLACE == "stages":
@@ -134,7 +137,7 @@ elif PLACE == "file":
     xinput.key("a", ("Control",))
     time.sleep(0.4)
     got = copied()
-    check("Ctrl+A takes it to its end, also what is out of view", got is not None and got.endswith("43. Contract test 40: the provider reports usage"), (got or "")[-80:])
+    check("Ctrl+A takes the file alone, to its end, also what is out of view", got is not None and got.startswith("# Provider interface") and got.endswith("43. Contract test 40: the provider reports usage"), (got or "")[-80:])
     lets_go("and Escape lets go of that", DIALOG)
 
     # Past the lower edge the text goes on under the pointer.
@@ -309,6 +312,10 @@ elif PLACE == "token":
     told = wait_for(lambda t: DIALOG not in t["ids"], 5)
 
 elif PLACE == "large":
+    # A file this long comes folded (feature 0050, AC-13): its header, the lowest that has its name, opens it.
+    told = wait_for(lambda t: sum("fixtures.generated.ts" in one["text"] for one in t["texts"]) > 1)
+    named = max((one for one in told["texts"] if "fixtures.generated.ts" in one["text"]), key=lambda one: one["box"][1])
+    xinput.click(*middle(named["box"]))
     told = wait_for(lambda t: len(t["texts"]) > 40, 60)
     told = still()
     x, y, w, h = told["ids"]["aside:Changes"]

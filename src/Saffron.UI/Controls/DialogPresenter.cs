@@ -846,6 +846,28 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
         }
     }
 
+    /// <summary>Tab after a press on the dialog's text (DQ-539).</summary>
+    /// <param name="stop">Among the field, the findings, the checkbox and the buttons; -1 for a link of the text, which the host gives the keyboard to.</param>
+    internal bool GoFromText(int stop)
+    {
+        if (Current is not { } request || HasMenu?.Invoke() == true || !HasTheKeyboard())
+        {
+            return false;
+        }
+
+        if (stop < 0)
+        {
+            TextFocusMoved();
+        }
+        else
+        {
+            GoTo(request, stop);
+        }
+
+        MovedByKey?.Invoke();
+        return true;
+    }
+
     /// <summary>
     /// Left and Right go from button to button, Up and Down between what is over them, one after the other, and the first of them; no arrow goes round or leaves the dialog. In the
     /// field Left and Right are the field's.

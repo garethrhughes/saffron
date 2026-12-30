@@ -276,6 +276,26 @@ public sealed class SelectableLabelTests
         LabelPartsCannotBePressed.IndexAt(handler.PlatformView, boxes[0].X + 1, boxes[0].Y + 2).ShouldBe(3);
     }
 
+    /// <summary>DQ-517: and where it ends, which is the same place for one on a single line.</summary>
+    [Fact]
+    public void A_part_that_wraps_ends_on_its_last_line()
+    {
+        const int width = 160;
+        string link = string.Concat(Enumerable.Repeat("0123456789", 20));
+        SelectableLabelHandler handler = Handler(new Label { LineBreakMode = LineBreakMode.CharacterWrap, Text = "to " + link + " end" });
+        handler.PlatformView.SetWrap(true);
+        handler.PlatformView.SetWrapMode(Pango.WrapMode.Char);
+        Allocate(handler.PlatformView, width);
+        TextPartBoxesRequest request = new(width, [new TextPart(3, link.Length), new TextPart(0, 2)]);
+
+        handler.Invoke(TextPartBoxesRequest.Command, request);
+
+        TextPartBox last = request.Lasts.ShouldNotBeNull()[0];
+        (last.X, last.Y > 3 * last.Height).ShouldBe((0, true));
+        LabelPartsCannotBePressed.IndexAt(handler.PlatformView, last.X + last.Width - 1, last.Y + (last.Height / 2)).ShouldBe(3 + link.Length - 1);
+        request.Lasts[1].ShouldBe(request.Boxes.ShouldNotBeNull()[1]);
+    }
+
     /// <summary>A reply's text is never markup unescaped, a link's words neither (AC-13a), and GTK has no link of its own to open.</summary>
     [Fact]
     public void An_underlined_link_is_text_that_gtk_knows_no_link_in()

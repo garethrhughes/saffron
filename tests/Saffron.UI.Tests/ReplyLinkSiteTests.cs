@@ -282,6 +282,39 @@ public sealed class ReplyLinkSiteTests : IDisposable
         }
     }
 
+    /// <summary>DQ-517: under the last line of a link that wraps, and centred on what is on that line, so that it never lies over the link; its ring stays on the first.</summary>
+    [Fact]
+    public void The_site_of_a_link_that_wraps_stands_under_its_last_line()
+    {
+        const int Words = 150;
+        ReplyBlockView view = Show(new TextBlock(TextBlockKind.Paragraph, [new TextSpan(new string('b', 60)), new TextSpan(new string('w', Words), Link: One), new TextSpan(" on")]));
+        ContentButton stop = StopsIn(view)[0];
+        int fits = (int)(TextIn(view).Width / LaidOut.CharacterWidth);
+        int last = (60 + Words - 1) / fits;
+        last.ShouldBeGreaterThan(0);
+
+        Rect under = Tooltip.GetUnder(stop).ShouldNotBeNull();
+        stop.Height.ShouldBe(LaidOut.LineHeight);
+        (under.Y, under.Bottom).ShouldBe((0, (last + 1) * LaidOut.LineHeight));
+        (stop.X + under.X, under.Width).ShouldBe((0, (60 + Words - (last * fits)) * LaidOut.CharacterWidth));
+
+        // The layer stands it there.
+        ((Grid)view.Parent).Children.Remove(view);
+        Grid window = [view, _layer];
+        _held.Add(window);
+        LaidOut.Attach(window);
+        Rect anchor = TooltipLayer.AnchorBox(stop, window).ShouldNotBeNull();
+        (anchor.Bottom - PopoverPosition.BoxIn(stop, window)!.Value.Y, anchor.Width).ShouldBe((under.Height, under.Width));
+    }
+
+    [Fact]
+    public void The_site_of_a_link_on_one_line_stands_under_all_of_it()
+    {
+        ContentButton stop = StopsIn(Show(TwoLinks))[0];
+
+        Tooltip.GetUnder(stop).ShouldBe(new Rect(0, 0, stop.Width, stop.Height));
+    }
+
     /// <summary>What streams above or into the thread can move the row with nothing scrolled.</summary>
     [Fact]
     public void A_row_that_moves_takes_the_site_with_it()

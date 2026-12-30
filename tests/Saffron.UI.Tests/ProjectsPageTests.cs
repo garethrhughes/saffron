@@ -145,6 +145,54 @@ public sealed class ProjectsPageTests : IDisposable
         Ui.Run(() => Row(name).Text).ShouldBe(text);
     }
 
+    /// <summary>DQ-500, infosec's words: said for a file's or an agent's line alone, as a detected one is filled in. The sentence on what a saved line is stays.</summary>
+    [Theory]
+    [InlineData("deploy", true)]
+    [InlineData("test", true)]
+    [InlineData("check", false)]
+    [InlineData("build", false)]
+    [InlineData("lint", false)]
+    public async Task An_empty_field_for_a_line_that_is_not_yours_says_why_it_is_empty(string name, bool says)
+    {
+        await OpenAsync("saffron");
+        ProjectsView view = Ui.Run(() =>
+        {
+            PopoverHeightTests.Prepare();
+            return new ProjectsView { BindingContext = _page };
+        });
+
+        Ui.Post(() => Row(name).EditCommand.Execute(null));
+
+        string[] shown = Ui.Run(() => Texts(view));
+        shown.Contains("It starts empty, as that line isn't yours. What you save here counts as yours: no thread asks you to accept it first.").ShouldBe(says);
+        shown.ShouldContain("One line, used in place of any other of this name from the next thread on. Agents are told it, and you can allow it for a thread.");
+    }
+
+    /// <summary>DQ-502: no list where there is nothing to choose.</summary>
+    [Fact]
+    public async Task A_folder_that_is_no_repository_says_my_checkout_as_text_and_has_no_list()
+    {
+        _settings.Put(new ProjectSettings("notes", [], WorkspaceKind.Worktree, FileProblem: null, HasAcceptance: false) { IsRepository = false });
+        ProjectsView view = Ui.Run(() =>
+        {
+            PopoverHeightTests.Prepare();
+            return new ProjectsView { BindingContext = _page };
+        });
+
+        await Ui.RunAsync(_page.RefreshAsync);
+
+        Ui.Run(() => _page.Projects.Select(project => (project.HasPlaces, project.ChoosePlaceCommand.CanExecute(null))).ToArray()).ShouldBe([(true, true), (true, false), (false, false)]);
+        string[] shown = Ui.Run(() => Texts(view));
+        shown.Count(text => text == "New worktree needs a git repository.").ShouldBe(1);
+        shown.Count(text => text == "My checkout").ShouldBe(1);
+        shown.Count(text => text == "New worktree").ShouldBe(2);
+    }
+
+    // What the page draws: each label whose own and whose parents' IsVisible hold.
+    private static string[] Texts(ProjectsView view) => [.. ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<Label>().Where(Drawn).Select(label => label.Text)];
+
+    private static bool Drawn(Element? element) => element is not VisualElement drawn || (drawn.IsVisible && Drawn(drawn.Parent));
+
     [Fact]
     public async Task A_refused_line_says_why_and_stays_in_the_field()
     {
@@ -206,7 +254,7 @@ public sealed class ProjectsPageTests : IDisposable
     {
         await Ui.RunAsync(_page.RefreshAsync);
         _harness.World.Workspace.OnRemoveProject = _ => throw new IOException("disk");
-        Task asked = Ui.Run(() => _page.Projects[2].RemoveCommand.ExecuteAsync(null));
+        Task asked = await AskedToRemoveAsync();
 
         Ui.Post(() => _harness.Dialogs.Choose(1));
         await asked;
@@ -309,13 +357,99 @@ public sealed class ProjectsPageTests : IDisposable
     public async Task Remove_asks_once_and_cancel_has_the_focus(int button, bool removed)
     {
         await Ui.RunAsync(_page.RefreshAsync);
-        Task asked = Ui.Run(() => _page.Projects[2].RemoveCommand.ExecuteAsync(null));
+        Task asked = await AskedToRemoveAsync();
 
         Ui.Run(() => (_harness.Dialogs.Current!.Title, _harness.Dialogs.Current.FocusedButton)).ShouldBe(("Remove notes from Saffron?", 0));
         Ui.Post(() => _harness.Dialogs.Choose(button));
         await asked;
 
         _harness.World.Workspace.RemovedProjects.ShouldBe(removed ? ["notes"] : []);
+    }
+
+    /// <summary>DQ-503, and infosec's M-1: what goes is named, all of it, and nothing that isn't there.</summary>
+    [Theory]
+    [InlineData(false, false, false, false, false, false)]
+    [InlineData(true, false, false, false, false, false, "Your own commands for it")]
+    [InlineData(false, true, false, false, false, false, "Its review rule")]
+    [InlineData(false, false, true, false, false, false, "What you accepted for it")]
+    [InlineData(false, false, false, true, false, false, "The values and sign-ins you gave its connections")]
+    [InlineData(false, false, false, false, true, false, "Its choices for new threads, git hooks, pushes and pull requests")]
+    [InlineData(false, false, false, false, false, true, "The message you haven't sent")]
+    public async Task Remove_names_what_goes_and_leaves_out_what_is_not_there(bool own, bool rule, bool accepted, bool values, bool choices, bool draft, params string[] points)
+    {
+        await Ui.RunAsync(_page.RefreshAsync);
+        _harness.World.Workspace.Belongings["notes"] = new ProjectBelongings(own, rule, accepted, values, choices, draft);
+
+        Task asked = await AskedToRemoveAsync();
+
+        DialogRequest dialog = Ui.Run(() => _harness.Dialogs.Current!);
+        dialog.Points.ShouldBe(points);
+        string.Concat(dialog.Body.Select(run => run.Text)).ShouldBe(points.Length == 0 ? "The folder and its files stay." : "The folder and its files stay. What goes:");
+        dialog.Buttons.Select(button => (button.Text, button.Kind)).ShouldBe([("Cancel", DialogButtonKind.Ghost), ("Remove", DialogButtonKind.Danger)]);
+        dialog.FocusedButton.ShouldBe(0);
+        Ui.Post(() => _harness.Dialogs.Choose(0));
+        await asked;
+    }
+
+    /// <summary>The review of round I: nothing was there at the first look, then a rule and an acceptance were set, and the page couldn't be read again. The dialog never says the old answer.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Remove_never_goes_by_an_earlier_look(bool canBeRead)
+    {
+        await Ui.RunAsync(_page.RefreshAsync);
+        _harness.World.Workspace.Belongings["notes"] = new ProjectBelongings(false, ReviewRule: true, Accepted: true, false, false, Draft: false);
+        _harness.World.Workspace.BelongingsFail = !canBeRead;
+        _settings.FailsCall = "read";
+        await Ui.RunAsync(_page.RefreshAsync);
+        Ui.Run(() => _page.Projects[2].Problem).ShouldBe("Couldn't read this project's settings.");
+
+        Task asked = await AskedToRemoveAsync();
+
+        string[] all =
+        [
+            "Your own commands for it", "Its review rule", "What you accepted for it", "The values and sign-ins you gave its connections",
+            "Its choices for new threads, git hooks, pushes and pull requests", "The message you haven't sent",
+        ];
+        Ui.Run(() => _harness.Dialogs.Current!.Points).ShouldBe(canBeRead ? all[1..3] : all);
+        Ui.Post(() => _harness.Dialogs.Choose(0));
+        await asked;
+    }
+
+    [Fact]
+    public async Task Remove_pressed_before_the_page_was_read_names_what_there_is()
+    {
+        TaskCompletionSource hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.HoldNext = hold;
+        _harness.World.Workspace.Belongings["notes"] = new ProjectBelongings(false, ReviewRule: true, Accepted: true, false, false, Draft: false);
+        Task refreshed = Ui.Run(_page.RefreshAsync);
+        await _settings.Held.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        Task asked = await AskedToRemoveAsync();
+
+        Ui.Run(() => _harness.Dialogs.Current!.Points).ShouldBe(["Its review rule", "What you accepted for it"]);
+        Ui.Post(() => _harness.Dialogs.Choose(0));
+        await asked;
+        hold.SetResult();
+        await refreshed;
+    }
+
+    /// <summary>What couldn't be read is not said to be absent.</summary>
+    [Fact]
+    public async Task Remove_names_all_of_it_when_what_goes_could_not_be_read()
+    {
+        await Ui.RunAsync(_page.RefreshAsync);
+        _harness.World.Workspace.BelongingsFail = true;
+
+        Task asked = await AskedToRemoveAsync();
+
+        Ui.Run(() => _harness.Dialogs.Current!.Points).ShouldBe(
+        [
+            "Your own commands for it", "Its review rule", "What you accepted for it", "The values and sign-ins you gave its connections",
+            "Its choices for new threads, git hooks, pushes and pull requests", "The message you haven't sent",
+        ]);
+        Ui.Post(() => _harness.Dialogs.Choose(0));
+        await asked;
     }
 
     [Fact]
@@ -537,6 +671,14 @@ public sealed class ProjectsPageTests : IDisposable
     private static ProjectCommandRow Row(string name, string line, ProjectCommandOrigin origin, string folder) => new(name, line, origin, IsAccepted: true) { Folder = folder };
 
     private static ProjectSettings With(params ProjectPartRow[] parts) => new("notes", [], WorkspaceKind.Worktree, FileProblem: null, HasAcceptance: false) { Parts = parts };
+
+    /// <summary>Remove… was pressed on "notes" and the dialog is there.</summary>
+    private async Task<Task> AskedToRemoveAsync()
+    {
+        Task asked = Ui.Run(() => _page.Projects[2].RemoveCommand.ExecuteAsync(null));
+        await Ui.Until(() => _harness.Dialogs.Current is not null);
+        return asked;
+    }
 
     private static ProjectRow Project(string id, int threads, ProjectAvailability availability = ProjectAvailability.Available) => new(
         id, id, [.. Enumerable.Range(0, threads).Select(index => new ThreadRow(new ThreadId($"{id}-{index}"), "A thread", ThreadState.Done, ThreadStateReason.None))],

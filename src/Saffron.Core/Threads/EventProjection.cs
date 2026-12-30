@@ -589,6 +589,7 @@ public static class EventProjection
                 Why = payload.Why switch { [var first] => new WhyLines(first), [var first, var second, ..] => new WhyLines(first, second), _ => null },
                 Note = call.Kind == ToolKind.Command ? payload.Note : null,
                 Covered = call.Kind == ToolKind.Command && (payload.Covered ?? payload.NotCovered) is not null ? new CheckCovered(payload.Covered ?? [], payload.NotCovered ?? []) : null,
+                Opened = payload.Told is string told ? new WhyOpened(Commands.OutputText.Clean(told, complete: true), payload.Apart is string apart ? Commands.OutputText.Clean(apart, complete: true) : null) : null,
                 CallEnd = call.Kind == ToolKind.Connection ? ThreadEngine.CallEndOf(tail) : ConnectionCallEnd.None,
                 Checker = NoteOf(payload.Checker, call.Run),
                 FileCheck = payload.Check switch { LoadsName => FileCheckResult.Loads, DoesNotLoadName => FileCheckResult.DoesNotLoad, _ => FileCheckResult.None },

@@ -1,0 +1,35 @@
+{
+ "frame": "A pull request's text not drafted yet (RunAnswers, a sheet)",
+ "title": "with nothing to commit, \"Draft it\" stands beside \"Not drafted yet.\" under the pull request's fields.",
+ "viewport": {
+  "w": 960,
+  "h": 640
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "textarea",
+   "label": "pull request body",
+   "x": 571,
+   "y": 438,
+   "w": 373,
+   "h": 88
+  },
+  {
+   "tag": "div",
+   "label": "pull request draft offer",
+   "x": 571,
+   "y": 532.4,
+   "w": 373,
+   "h": 17
+  },
+  {
+   "tag": "button",
+   "label": "Draft it",
+   "x": 666,
+   "y": 532.4,
+   "w": 40,
+   "h": 17
+  }
+ ]
+}

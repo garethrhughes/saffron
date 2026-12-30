@@ -17,6 +17,8 @@ Settings › Projects lets the user type a project's build, test, lint, install 
 | Whether a repository's file or an agent's set was accepted | internal | the user's Accept | to ask once for each content | the user | `saffron.db`, table `project_commands_state` | Withdraw acceptance, new with this page, or removing the project | a hash, never logged |
 | Where new threads of a project work | internal | the user | the default of a new thread | the user | `saffron.db`, table `setting` | until changed, or the project is removed | none needed |
 
+**Addition, round I (2026-12-29, completed 2026-12-30), accepted by the owner (Gareth Hughes, 2026-12-30: "Yes"):** Removing a project, from Settings or from the new-thread form, also deletes what Settings and the Commit panel kept by its id: the review rule, the answer about git hooks, and the push, pull request and draft switches. All are internal, and they were left in `saffron.db` before. Those of a project removed before this version stay there until the database is deleted: each is the setting, when it was last changed, and the project's id, which Saffron made and which holds the time the project was added. The project's name and path are not kept with them. A review rule left there has the names of its reviewers, which can be the project's own agents, the conditions they must meet, and the SHA-256 of the last suggestion that was answered. A dialog now asks first in both places. It names, where there are any, the user's own commands, the review rule, what the user accepted, the values and sign-ins given to the project's connections, its choices for new threads, git hooks, pushes and pull requests, and a message not sent. The values and sign-ins were deleted already (features 0040 and 0043), but were not named. Two things that go are not named: what is left of a sign-in after the user signed out (addresses and the project's name, no access), and the SHA-256 of a suggestion the user refused where no rule was set. Nothing new is kept or sent.
+
 ## Necessity and proportionality
 
 - **Why this data:** a project whose commands Saffron can't detect needs one that the user names, without a file in the repository.
@@ -60,6 +62,7 @@ legal review needed
 - **Decision:** proceed with conditions
 - **Conditions:** infosec's criteria D-S1 to D-S10 pass
 - **Decided by:** Gareth Hughes, 2026-12-28 ("1. yes"), asked whether a command typed in Settings may be told to the project's agents, and so to their provider. He was told that a password or key typed into a command would reach the provider and that Saffron doesn't look for secrets; that the command is kept in Saffron's own database, never in the repository; and that threads already begun keep the old one
+- **The addition of round I:** accepted by Gareth Hughes, 2026-12-30 ("Yes", asked whether removing a project may delete everything Saffron keeps about it, with the dialog naming it first)
 
 ## Review
 

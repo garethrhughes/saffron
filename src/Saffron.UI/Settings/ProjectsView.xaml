@@ -69,7 +69,11 @@
                                                        TextColor="{DynamicResource Color.Warn}" VerticalOptions="Center" IsVisible="{Binding IsMissing}" />
                                                 <Label Grid.Column="4" Text="{x:Static s:ProjectSentences.NewThreadsIn}" Style="{StaticResource Text.Caption}" WidthRequest="{x:Static d:Metrics+ProjectsPage.PlaceLabelWidth}"
                                                        TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
-                                                <c:ContentButton Grid.Column="5" Variant="CardGhost" Clicked="OnChoosePlace" Command="{Binding ChoosePlaceCommand}" VerticalOptions="Center"
+                                                <VerticalStackLayout Grid.Column="5" Spacing="{x:Static d:Metrics+ProjectsPage.TextGap}" VerticalOptions="Center" IsVisible="{Binding HasOnePlace}" d:DesignId.Id="{Binding Name, StringFormat='div:one place {0}'}">
+                                                    <Label Text="{x:Static t:PlaceSentences.MyCheckout}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+                                                    <Label Text="{x:Static s:ProjectSentences.NeedsARepository}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" />
+                                                </VerticalStackLayout>
+                                                <c:ContentButton Grid.Column="5" Variant="CardGhost" Clicked="OnChoosePlace" Command="{Binding ChoosePlaceCommand}" VerticalOptions="Center" IsVisible="{Binding HasPlaces}"
                                                                  d:DesignId.Id="{Binding PlaceName, StringFormat='button:{0}'}" SemanticProperties.Description="{Binding PlaceName}">
                                                     <c:ContentButton.Triggers>
                                                         <DataTrigger TargetType="c:ContentButton" Binding="{Binding IsMissing}" Value="True">
@@ -185,6 +189,7 @@
                                                                                                                        TextColor="{DynamicResource Color.TitleInk}" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
                                                                                                                        c:ControlClasses.Class="{x:Static c:ControlClasses.RuleField}" SemanticProperties.Description="{Binding FieldName}" />
                                                                                                             </Grid>
+                                                                                                            <Label Text="{x:Static s:ProjectSentences.StartsEmpty}" IsVisible="{Binding SaysWhyEmpty}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
                                                                                                             <Label Text="{x:Static s:ProjectSentences.OwnLine}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
                                                                                                             <Label Text="{Binding OwnCheckNote}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding HasOwnCheckNote}" />
                                                                                                             <Label Text="{Binding Problem}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Danger}" IsVisible="{Binding HasProblem}" />
