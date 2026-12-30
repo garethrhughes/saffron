@@ -562,6 +562,36 @@ public sealed class SandboxProbeTests : IDisposable
     }
 
     [Fact]
+    public async Task A_parts_command_writes_in_a_sibling_folder_and_not_in_the_git_folder()
+    {
+        // Feature 0051, AC-33 test 1: only where it starts is the part's; what it can write is the thread's own policy's.
+        Directory.CreateDirectory(Path.Combine(_rig.Work, "web"));
+        Directory.CreateDirectory(Path.Combine(_rig.Work, "api"));
+
+        CommandResult result = await _rig.Runner.RunInFolderAsync(
+            _rig.Policy, "pwd; echo x > ../api/made.txt; echo x > ../.git/made.txt || echo RO", "web", Wait, new CommandWatch(new CommandOutput(), null, null), TestContext.Current.CancellationToken);
+
+        result.FolderGone.ShouldBeFalse();
+        result.Kept.ShouldStartWith(Path.Combine(_rig.Work, "web") + "\n");
+        result.Kept.ShouldEndWith("RO\n");
+        File.Exists(Path.Combine(_rig.Work, "api", "made.txt")).ShouldBeTrue();
+        File.Exists(Path.Combine(_rig.Work, ".git", "made.txt")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Nothing_runs_for_a_part_whose_folder_a_link_stands_in_for()
+    {
+        Directory.CreateDirectory(Path.Combine(_rig.Work, "api"));
+        Directory.CreateSymbolicLink(Path.Combine(_rig.Work, "web"), Path.Combine(_rig.Work, "api"));
+
+        CommandResult result = await _rig.Runner.RunInFolderAsync(
+            _rig.Policy, "touch ran.txt", "web", Wait, new CommandWatch(new CommandOutput(), null, null), TestContext.Current.CancellationToken);
+
+        result.FolderGone.ShouldBeTrue();
+        File.Exists(Path.Combine(_rig.Work, "api", "ran.txt")).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task A_stray_write_does_not_change_the_folder_line()
     {
         CommandResult result = await _rig.ShAsync($"echo '{CommandRunner.DirectoryMarker}/etc' >&3; echo \"{CommandRunner.DirectoryMarker}/usr\" >&2; true");

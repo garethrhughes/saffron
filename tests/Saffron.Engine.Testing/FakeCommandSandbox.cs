@@ -49,6 +49,20 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         }
     }
 
+    /// <summary>What each program the engine starts, the self-test aside, was started with, in order.</summary>
+    public IReadOnlyList<IReadOnlyList<string>> Arguments
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _arguments];
+            }
+        }
+    }
+
+    private readonly List<IReadOnlyList<string>> _arguments = [];
+
     /// <summary>
     /// When set, every program the engine starts, the self-test aside, is reported to have exited with this code whatever its own status:
     /// 0 as .NET's <c>Process.ExitCode</c> once did for a shell that exited 1 (feature 0028, round 5).
@@ -171,6 +185,10 @@ public sealed class FakeCommandSandbox : ICommandSandbox
             {
                 SelfTests++;
                 SelfTestHiddenPaths = [.. arguments.Skip(3)];
+            }
+            else
+            {
+                _arguments.Add([.. arguments]);
             }
         }
 
