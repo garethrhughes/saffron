@@ -44,6 +44,15 @@ The guard is not the lock; the sandbox is (ADR 0081). What it calls plain must s
 - **AC-9** A refusal gives its own cause and what to do, one of a fixed set of sentences, for the agent and in the user's row. Such as: "The text you are writing mentions git. Write the file with your file tools instead.", "Run git in a command of its own: this one sets a variable." It quotes nothing of the command. The causes have a fixed order, publishing first. The advice to use file tools goes only to an agent that has them, never for a file that steers git, and says not to put git commands in a script.
 - **AC-10** Every refused form of `GitGuardTests` stays refused, but for a named list that AC-6 frees; real git with a stand-in pager, external diff and `~/.gitconfig` (written by name, by a copy, by a build) runs none of them; the test that runs real bash with a stand-in for git covers the new forms, both ways.
 
+**As built (2026-12-30; on a local branch, waits for its reviews):**
+
+- The first reading is `GitGuard`, the options `GitOptions`, the second reading `GitGuard.List.cs`, the causes `GitGuard.Causes.cs`. The tests are `GitOptionsGuardTests`, `GitOptionTablesTests`, `GitListTests`, `GitCauseTests`, `GitSettingsPinTests` and `GitBesideTests`.
+- Freed of `GitGuardTests`' refused forms, by name in `FreedInAList`: `echo git`; `grep -rn "git push" docs/`; `cd x && git log -p`; `cd sub && git status`; `cat .git/config; git status`; `ls x/.git && git log`; `{ git status; }`.
+- A `cd` is also refused beside git when a link takes it out of the working folder as it stands when the command is judged.
+- The pin is laid where every command starts (`CommandRunner`). The version is that of the git Saffron found, and counts only when that is `/usr/bin/git` or `/bin/git` and nothing comes before it on the sandbox's search path. Otherwise git counts as older than 2.32.
+- Still refused, though harmless: `> /dev/null` with a blank after the `>` in a list (`>/dev/null` is read); a line break between the parts; a mention in git's own arguments (`git log --grep git`, `git diff -- src/hub`); `git remote` and `git reflog` in a list.
+- The words of the refusals are provisional, for the designer.
+
 ## 3. The tool home and the runtime folder (piece 3)
 
 - **AC-11** `DOTNET_CLI_HOME` and `XDG_RUNTIME_DIR` name `/run/saffron/home` and `/run/saffron/runtime`, each the user's alone, empty at each command, on a file system no other command sees. `/run/saffron` itself, where the registry socket is, is neither. Builds, restores and a throwaway database's sockets work as before.

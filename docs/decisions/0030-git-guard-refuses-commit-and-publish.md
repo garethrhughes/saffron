@@ -193,3 +193,23 @@ and so holds those forms fixed. By hand, 3,534 commands newly let through, made 
 each in bash with a stand-in `git`, and none reached it; of those the first version let through, 329 did. The build programs themselves were not started with a stand-in, so what is said of their
 arguments is from how they read them. The random comparison made for the first version is no evidence for any of this: it did not
 build the forms that got through.
+
+## Amendment 2 (accepted on record, 2026-12-30): a table for each subcommand, and git in a list
+
+Feature [0054](../features/0054-fewer-wasted-commands.md), AC-6a to AC-10; [0091](0091-a-threads-tmp-is-kept-and-plain-git-may-stand-in-a-list.md) points 5 and 6.
+
+1. **Each subcommand has a table of its own** (`GitOptions`): the options it may carry and what each takes. Every word before `--` is read.
+   A value given as a word of its own may not start with `-`, and a format may not ask for a signature. The tables are compared with the installed git by
+   `GitOptionTablesTests`.
+2. **A second reading.** The first is as it was. A command it refuses only for a `cd`, a mention of git or the name of a file that steers it is read whole
+   by `ShellWords`. It is plain when every part is a `cd` to one written-out folder that stays in the working folder with links followed, a listed git
+   command, a reading form ([0072](0072-allow-reading-and-builds-for-a-thread.md)) or a known build. One `{ …; }` of listed git commands, alone, may
+   write to a path under `/tmp/`. Everything else is refused as before.
+3. **Git's user settings are pinned to an empty file** for a run of a command the guard calls plain (`GIT_CONFIG_GLOBAL`, git 2.32). `.gitconfig` and `.config/git` are among the names
+   that steer git. Where the sandbox's git isn't the system's own at 2.32 or later, only reading forms and such a `cd` may stand beside it: there a command such as
+   `npm test; git status`, plain until now, is refused.
+4. **A refusal has a cause** (`GitCause`), in one order with publishing first, and one fixed sentence each for the agent and for the user's row.
+5. **On a Mac** the reason a `cd` is safe must be checked again: on Linux every run has git's repository pinned
+   ([0090](0090-commands-on-a-mac-run-in-a-seatbelt-sandbox.md)).
+
+Plain still never means allowed, and the guard is still not the lock.

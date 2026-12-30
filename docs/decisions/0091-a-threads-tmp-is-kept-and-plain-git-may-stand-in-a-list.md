@@ -1,7 +1,7 @@
 # 0091 — A thread's /tmp is kept, and plain git may stand in a list
 
 **Date:** 2026-12-30
-**Status:** Planned. The direction is the owner's ([0088](0088-the-fixes-from-the-first-real-run-come-before-slice-8.md), part 4, "Yes to all", 2026-12-29). Point 1 accepted by the owner (Gareth Hughes), 2026-12-30, as a security exception: "I don't want it to always come to me, defeats the point of the agent, I think sharing /tmp is fine, it's standard way to use a computer". The rest is on record, after infosec's design review.
+**Status:** Planned; points 5 and 6 are built, 2026-12-30 (feature 0054, piece 2; reviews to come). The direction is the owner's ([0088](0088-the-fixes-from-the-first-real-run-come-before-slice-8.md), part 4, "Yes to all", 2026-12-29). Point 1 accepted by the owner (Gareth Hughes), 2026-12-30, as a security exception: "I don't want it to always come to me, defeats the point of the agent, I think sharing /tmp is fine, it's standard way to use a computer". The rest is on record, after infosec's design review.
 **Amends:** [0038](0038-saffron-runs-commands-in-its-own-sandbox.md), 0040 and [0059](0059-the-sandbox-mounts-named-toolchain-folders-read-only.md) (an empty `/tmp` for every command; where the tool home is), 0030 (what may stand beside git).
 **Related:** feature [0054](../features/0054-fewer-wasted-commands.md); [0072](0072-allow-reading-and-builds-for-a-thread.md), [0081](0081-git-folders-in-the-working-folder-are-read-only.md), [0090](0090-commands-on-a-mac-run-in-a-seatbelt-sandbox.md).
 
