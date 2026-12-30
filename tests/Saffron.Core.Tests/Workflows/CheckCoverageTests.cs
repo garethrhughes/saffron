@@ -233,6 +233,71 @@ public sealed class CheckCoverageTests
         said.ShouldEndWith("\"p\uFFFD15/\" (Node) and 4 more, which have no check.");
     }
 
+    // --- AC-14, AC-15 and AC-20: a loop's round, and what the thread changed
+
+    [Fact]
+    public void A_project_that_was_not_run_this_round_is_neither_covered_nor_without_a_check()
+    {
+        ProjectCommandSet set = Set([Top, Api, Web], null, "", "api", "web");
+        ProjectLook look = new(PartsLookState.Whole) { Parts = [Top, Api, Web], NotKnown = [new("api/x", "api"), new("web/ui", "web")], Known = [new("src", "")] };
+
+        CheckCoverage coverage = CheckCoverage.Of(set, [Ran("web", 0)], look, round: new CheckRound(["", "api"], "Every project's check last ran before the change.", Changed("web/a.js")))!;
+
+        coverage.Covered.ShouldBe(["Covered: web/."]);
+        coverage.NotCovered.ShouldBe(["Not run this round: the top folder, api/.", "Every project's check last ran before the change.", "Not known to be covered: web/ui/, a member of web's workspace."]);
+    }
+
+    [Fact]
+    public void One_that_passed_before_on_the_same_files_is_covered_and_said_apart()
+    {
+        CheckCoverage coverage = CheckCoverage.Of(Set([Api, Web], null, "api", "web"), [Ran("api", 1), Ran("web", 0) with { Earlier = true }], null, round: new CheckRound([], "never said", null, FilesChanged: true))!;
+
+        coverage.Covered.ShouldBe(["Passed before, on the same files: web.", "Covered: web/.", "Ran for: api/."]);
+        coverage.NotCovered.ShouldBe(["Files changed while the check ran."]);
+    }
+
+    [Fact]
+    public void What_the_thread_changed_and_no_check_covers_is_said()
+    {
+        ProjectCommandSet set = Set([Top, Api with { LeftOut = true }, Web], null, "web");
+        CheckChanges changes = CheckChanges.Of([.. Entries("App.cs", "api/a.go", "web/a.js", "web/examples/b.js", "web/dist/c.js")], string.Empty, ["", "api", "web"]);
+
+        string[] first = ["Not covered: api/ (Go), left out in Settings.", "Not covered: the top folder (.NET), which has no check.", "Not covered: the top folder (.NET), api/ (Go), which this thread changed."];
+        CheckRound round = new([], string.Empty, changes);
+        CheckCoverage.Of(set, [Ran("web", 0)], null, round: round)!.NotCovered.ShouldBe([.. first, "Not covered: web/dist/, web/examples/, folders Saffron skips, which this thread changed."]);
+
+        // A folder's name the thread keeps nothing of is the user's alone.
+        CheckCoverage.Of(set, [Ran("web", 0)], null, forAgents: true, round)!.NotCovered.ShouldBe([.. first, "Not covered: 2 folders Saffron skips, which this thread changed."]);
+    }
+
+    [Theory]
+    [InlineData(1, "1 changed file belongs to no project.")]
+    [InlineData(3, "3 changed files belong to no project.")]
+    public void Changed_files_of_no_project_are_counted(int count, string said)
+    {
+        CheckChanges changes = CheckChanges.Of([.. Entries([.. Enumerable.Range(0, count).Select(index => $"{index}.txt")])], string.Empty, ["api", "web"]);
+
+        CheckCoverage.Of(Set([Api, Web], null, "api", "web"), [Ran("api", 0), Ran("web", 0)], null, round: new CheckRound([], string.Empty, changes))!.NotCovered.ShouldBe([said]);
+    }
+
+    /// <summary>AC-4 and AC-18: of a project of one part, a member that may not be covered is said once the thread has changed it, and nothing else of the changes is.</summary>
+    [Fact]
+    public void Of_a_project_of_one_part_only_a_changed_member_is_said()
+    {
+        ProjectCommandSet set = Set([Top], ProjectPartsLook.Whole with { Members = [new("packages/api", ""), new("packages/ui", "")] }, "");
+        ProjectLook look = new(PartsLookState.Whole) { Parts = [Top], NotKnown = [new("packages/api", ""), new("packages/ui", "")] };
+
+        CheckCoverage.Of(set, [Ran("", 0)], look, round: new CheckRound([], string.Empty, Changed("packages/api/a.js", "examples/b.js", "c.js")))!.NotCovered
+            .ShouldBe(["Not known to be covered: packages/api/, a member of the top folder's workspace."]);
+        CheckCoverage.Of(set, [Ran("", 0)], look, round: new CheckRound([], string.Empty, Changed("examples/b.js", "c.js"))).ShouldBeNull();
+        CheckCoverage.Of(set, [Ran("", 0)], look, round: new CheckRound([], string.Empty, null)).ShouldBeNull();
+    }
+
+    private static CheckChanges Changed(params string[] paths) => CheckChanges.Of([.. Entries(paths)], string.Empty, ["", "api", "web"]);
+
+    private static IEnumerable<Saffron.Core.Git.ChangedEntry> Entries(params string[] paths) =>
+        paths.Select(path => new Saffron.Core.Git.ChangedEntry(Saffron.Core.Git.RawChange.Modified, "", "", "", "", System.Text.Encoding.UTF8.GetBytes(path)));
+
     private static CheckPart Ran(string folder, int code) => new(folder, "node", CheckPartEnd.Exited, code);
 
     private static ProjectCommand Check(string folder, ProjectCommandSource source) => new("check", "x", source, true) { Folder = folder };

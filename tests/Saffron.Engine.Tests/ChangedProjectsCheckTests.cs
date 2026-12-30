@@ -4,6 +4,7 @@ using Saffron.Contracts.Workspace;
 using Saffron.Core.Git;
 using Saffron.Core.Projects;
 using Saffron.Core.Providers;
+using Saffron.Core.Workflows;
 using Saffron.Engine.Testing;
 using Shouldly;
 using Xunit;
@@ -153,6 +154,7 @@ public sealed class ChangedProjectsCheckTests : IAsyncDisposable
     [InlineData("too large")]
     [InlineData("cut")]
     [InlineData("late")]
+    [InlineData("left out at the start")]
     public async Task When_what_changed_can_not_be_told_all_of_them_run(string why)
     {
         Parts("api", "web");
@@ -162,8 +164,15 @@ public sealed class ChangedProjectsCheckTests : IAsyncDisposable
             Fixture.Git.FailNextCapture(SnapshotCodes.GitFailed);
         }
 
+        if (why == "left out at the start")
+        {
+            // Such a file can be deleted, or made small, with nothing left to show it.
+            Fixture.Git.Skips = new SnapshotSkips(TooLarge: 1, Nested: 0, Other: 0);
+        }
+
         await RunAsync(() =>
         {
+            Fixture.Git.Skips = SnapshotSkips.None;
             Write("web/page.js");
             switch (why)
             {
@@ -427,6 +436,97 @@ public sealed class ChangedProjectsCheckTests : IAsyncDisposable
 
         Order().ShouldBe(["api", "api"]);
         Summaries().Single().ShouldBe("1 of 2 projects ran: api passed. Covered: api/. Not covered: web/ (Node), which has no check. Not covered: web/ (Node), which this thread changed.");
+    }
+
+    /// <summary>What had passed did so on other files than these, so an answer about the rest is not enough; and the answer isn't used for what it wasn't asked about.</summary>
+    [Fact]
+    public async Task Files_that_change_while_the_question_waits_make_all_of_them_be_asked_about()
+    {
+        Parts("api", "infra", "web");
+        Flow(Reviewed);
+        await using ThreadView view = await StartAsync(ApprovalAnswer.AllowOnce, () => Write("web/page.js"), () => { });
+        await AnswerAsync(await CardAsync(view), ApprovalAnswer.AllowOnce);
+        ApprovalCard rest = await CardAsync(view);
+        Write("web/page.js", "by the user");
+        await AnswerAsync(rest, ApprovalAnswer.AllowOnce);
+
+        ApprovalCard all = await CardAsync(view);
+        all.Lines.Select(line => line.Folder).ShouldBe(["api", "infra", "web"]);
+        Order().ShouldBe(["api", "infra", "web", "web"]);
+        await AnswerAsync(all, ApprovalAnswer.AllowOnce);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        Order().ShouldBe(["api", "infra", "web", "web", "api", "infra", "web"]);
+        Summaries()[^1].ShouldBe("3 of 3 projects ran: api passed, infra passed, web passed. Covered: api/, infra/, web/.");
+        ToolCallItem closed = (await RowsAsync())[^2];
+        (closed.Status, closed.Run!.State).ShouldBe((ToolCallStatus.Failed, CommandState.NotStarted));
+        closed.Tail.ShouldBe("Files changed before this could start, so every project's check runs.");
+    }
+
+    [Fact]
+    public async Task Paused_as_it_runs_again_only_that_run_begins_again_and_its_row_is_one()
+    {
+        // The run before the loop's end holds until it is stopped; the one after a Retry doesn't.
+        string held = Path.Combine(Fixture.Root, "held");
+        Part("api", $"echo api >> '{OrderFile}'; if [ $(grep -c api '{OrderFile}') = 2 ]; then mkfifo '{held}'; cat '{held}'; fi");
+        Parts("web");
+        ThreadView view = await StartAsync(() => Write("web/page.js"));
+        await view.WaitWhileAtWorkAsync(seen => seen.ToolCalls.Count == 3 && seen.ToolCalls[^1].Run is { State: CommandState.Running });
+
+        await Threads.PauseAsync(_thread, Token);
+        await view.WaitForStateAsync(ThreadState.Stopped);
+        (await Threads.RetryAsync(_thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await view.DisposeAsync();
+        await using (view = Fixture.Observe(_thread))
+        {
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        Order().Count(line => line == "web").ShouldBe(2);
+        Fixture.Provider.Requests.Count.ShouldBe(2);
+        StageRow[] rows = [.. (await StagesAsync()).Sections.SelectMany(section => section.Rows).Where(row => row.Step == "tests")];
+        rows.Select(row => (row.Mark, row.Note)).ShouldBe([(StageMark.Done, null), (StageMark.Done, StagesFold.CheckAgainNote)]);
+    }
+
+    [Fact]
+    public async Task One_more_round_after_it_failed_checks_what_changed_and_what_failed_there()
+    {
+        Part("api", $"echo api >> '{OrderFile}'; ! grep -q broken ../web/page.js");
+        Parts("infra", "web");
+        Write("web/page.js");
+        Flow(Loop.Replace("max_rounds: 3", "max_rounds: 1", StringComparison.Ordinal));
+
+        await using ThreadView view = await StartAsync(() => Write("web/page.js", "broken"), () => Write("web/page.js", "whole"));
+        await view.WaitForStateAsync(ThreadState.NeedsYou);
+        (await Threads.AnswerRoundsAsync(_thread, view.Rounds!.RequestSeq, RoundsAnswer.OneMoreRound, note: null, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        Order().ShouldBe(["api", "infra", "web", "web", "api", "infra", "api", "web", "infra"]);
+        Rounds().ShouldBe(["1", "1", "2", "2"]);
+        Summaries()[2].ShouldContain("Not run this round: infra/. Every project's check last ran in round 1.");
+    }
+
+    /// <summary>A stored cursor that says a step runs again which is no check of a loop: the thread fails closed.</summary>
+    [Fact]
+    public async Task A_cursor_that_runs_again_what_is_no_check_is_not_read()
+    {
+        Parts("api", "web");
+        Flow(Reviewed);
+        ThreadView view = await StartAsync(ApprovalAnswer.AllowOnce, () => Write("web/page.js"), () => { });
+        await AnswerAsync(await CardAsync(view), ApprovalAnswer.AllowOnce);
+        await CardAsync(view);
+        await view.DisposeAsync();
+        await Fixture.CloseAsync();
+        Column("SELECT json_extract(cursor, '$.check_again') FROM thread_workflow").ShouldBe(["1"]);
+        Fixture.Execute("UPDATE thread_workflow SET cursor = json_set(cursor, '$.frames[1].i', 0)");
+        await Fixture.StartAsync();
+
+        await using ThreadView after = Fixture.Observe(_thread);
+        await after.WaitForStateAsync(ThreadState.Failed);
+        (await Threads.RetryAsync(_thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await after.WaitForAsync(seen => seen.Items.OfType<RunErrorItem>().Count() == 2);
+        Column("SELECT json_extract(payload_json, '$.kind') FROM event WHERE kind = 'error' ORDER BY seq").ShouldContain("workflow_copy_unreadable");
+        Order().ShouldBe(["api", "web", "web"]);
     }
 
     private void Parts(params string[] folders) => Array.ForEach(folders, folder => Part(folder, $"echo {folder} >> '{OrderFile}'"));

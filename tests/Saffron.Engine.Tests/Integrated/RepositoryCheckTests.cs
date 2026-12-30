@@ -140,6 +140,44 @@ public sealed class RepositoryCheckTests : IAsyncDisposable
         written.ShouldNotContain("canary");
     }
 
+    /// <summary>AC-32 and AC-33, test 8: Build with review as it is shipped. The run before the loop's end comes after the review, so what it writes isn't reviewed.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Build_with_review_runs_all_of_them_before_its_end_and_its_review_counts_only_while_none_of_them_changed_a_file(bool writes)
+    {
+        MakeRepository();
+        Fixture.SaffronRoot = Path.Combine(AppContext.BaseDirectory, "defaults");
+        if (writes)
+        {
+            // backend/'s test adds to a file of the repository each time.
+            Write("backend/package.json", """{ "scripts": { "test": "x" } }""");
+            Write("backend/runs.txt", "0\n");
+            _world.Commit("a test that writes");
+            string npm = Path.Combine(_world.Root, "programs", "npm");
+            StandInExecutable.Write(npm, (await File.ReadAllTextAsync(npm, Token)).Replace("echo 'ok 1 - fine'", "if [ -e runs.txt ]; then echo again >> runs.txt; fi\necho 'ok 1 - fine'", StringComparison.Ordinal));
+        }
+
+        Fixture.Provider.Enqueue(Turn(folder => File.WriteAllText(Path.Combine(folder, "mcp", "mended"), "1\n")));
+        Fixture.Provider.Enqueue(FakeTurn.Returning("""{"verdict":"pass","summary":"Reviewed: fine.","findings":[]}"""));
+        await _world.StartAsync();
+        await _detected.Task.WaitAsync(Token);
+        ThreadId thread = (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Make it", new Placement(WorkspaceKind.Worktree, "main"), "workflow:build-with-review", AgentOrigin.Saffron, Token))
+            .ShouldBeOfType<ThreadStarted>().Id;
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+        (await _world.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
+        (await _world.Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.None);
+        await view.WaitWhileAtWorkAsync(seen => seen.Header?.PublishStep is not null);
+
+        string[] round = writes ? ["backend", "mcp"] : ["mcp"];
+        string[] all = ["dotnet", .. Nodes];
+        File.ReadAllLines(_starts).ShouldBe([.. all, .. round, .. all.Except(["mcp"])]);
+        Fixture.Provider.Requests.Count.ShouldBe(2);
+        (await Fixture.Engine.Commits.ReadStateAsync(thread, Token)).Review.Met.ShouldBe(!writes);
+    }
+
     /// <summary>AC-33, test 2: the thread's branch begins at a commit from before a project was there.</summary>
     [Fact]
     public async Task A_worktree_whose_commit_lacks_a_project_never_runs_it_and_says_so()

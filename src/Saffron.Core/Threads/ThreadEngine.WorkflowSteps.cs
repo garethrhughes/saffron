@@ -616,7 +616,7 @@ internal sealed partial class ThreadEngine
                 return null;
             }
 
-            if (last.Skips != SnapshotSkips.None)
+            if (first.Skips != SnapshotSkips.None || last.Skips != SnapshotSkips.None)
             {
                 ChangesNotTold(logger, "left_out");
                 return null;
