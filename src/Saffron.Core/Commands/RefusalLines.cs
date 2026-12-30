@@ -100,6 +100,7 @@ internal static class RefusalLines
         GitCause.Form => new("Saffron can't tell that this use of git only reads, so it didn't run it."),
         GitCause.Group => new("It has a group or a test beside git, so Saffron didn't run it."),
         GitCause.Unreadable => new("Saffron couldn't read what this would run, so it didn't run it."),
+        GitCause.Flow => new("It has an if, a loop or a sum beside git, so Saffron didn't run it."),
         GitCause.OldGit => new("Saffron can't keep this computer's git from reading other settings.", "The system's own git, 2.32 or later, can."),
         GitCause.Folder => new("Saffron couldn't tell which folder git would run in, so it didn't run it."),
         GitCause.Beside => new("It has git beside something Saffron can't be sure of, so it didn't run."),

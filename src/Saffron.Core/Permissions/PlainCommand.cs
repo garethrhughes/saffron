@@ -59,6 +59,37 @@ internal sealed partial class PlainCommand
         return reader.List(inner: false) && reader.SetsOnlyOrdinaryNames() && reader._commands.TrueForAll(reader.IsListed) && reader._hasTestOrGroup;
     }
 
+    /// <summary>
+    /// Feature 0054 (rule (b)): whether <paramref name="command"/>, which has git in it, is read whole and every command in it is a listed one, git in a form that
+    /// <paramref name="isPlainGit"/> knows, a <c>for</c> or a <c>read</c> that sets only names nothing else reads, or a plain <c>set</c>. No <c>cd</c> and no assignment.
+    /// </summary>
+    /// <param name="isPlainGit">Told each word's text, and whether it expands or globs.</param>
+    public static bool IsReadBesideGit(string command, Func<IReadOnlyList<(string Text, bool Expands, bool Globs)>, bool> isPlainGit)
+    {
+        PlainCommand reader = new(command);
+        return reader.List(inner: false) && reader._commands.TrueForAll(words => words[0].Written switch
+        {
+            "git" => isPlainGit([.. words.Select(word => (word.Text, word.Expands, word.Globs))]),
+            "for" => words.Count >= 3 && words[2].Written == "in" && IsUnreadName(words[1].Written),
+            "read" => IsPlainRead(words),
+            "IFS=" => IsPlainRead([.. words.Skip(1)]),
+            "set" => SetBesideGit().IsMatch(string.Join(' ', words.Skip(1).Select(word => word.Written))),
+            "cd" => false,
+            _ => !AnyAssignment().IsMatch(words[0].Written) && reader.IsListed(words),
+        });
+    }
+
+    /// <summary><c>read -r name …</c>, with a <c>-d ''</c> or without.</summary>
+    private static bool IsPlainRead(IReadOnlyList<Word> words)
+    {
+        string[] written = [.. words.Select(word => word.Written)];
+        return written is ["read", "-r", "-d", "''", _, ..] ? written.Skip(4).All(IsUnreadName) : written is ["read", "-r", _, ..] && written.Skip(2).All(IsUnreadName);
+    }
+
+    /// <summary>A variable's name that no shell, git or package tool reads as a setting.</summary>
+    private static bool IsUnreadName(string written) =>
+        OrdinaryName().IsMatch(written) && !SpecialNames.Contains(written) && !written.EndsWith("_proxy", StringComparison.Ordinal);
+
     /// <param name="Written">The word as it stands in the command, to see an assignment or a keyword by.</param>
     /// <param name="Text">What is written in it, without the quotes; an expansion adds nothing.</param>
     /// <param name="Splits">It may become no word or several: an expansion outside quotes that is not a number, or <c>"$@"</c>.</param>
@@ -411,7 +442,7 @@ internal sealed partial class PlainCommand
     /// or a plain pattern taken off it (<c>#</c>, <c>##</c>, <c>%</c>, <c>%%</c>). Never <c>@</c>, <c>!</c>, <c>:=</c>, a subscript or an offset.
     /// </summary>
     [GeneratedRegex(@"\G\{((?<number>#[A-Za-z_][A-Za-z0-9_]*|\?|#|PIPESTATUS\[[0-9]{1,3}\])|([A-Za-z_][A-Za-z0-9_]*|[0-9]+)((:?[-+]|##?|%%?)[A-Za-z0-9_./*]*)?)\}", RegexOptions.CultureInvariant)]
-    private static partial Regex Braced();
+    internal static partial Regex Braced();
 
     [GeneratedRegex(@"\G[A-Za-z_][A-Za-z0-9_]*", RegexOptions.CultureInvariant)]
     private static partial Regex Name();
@@ -560,11 +591,15 @@ internal sealed partial class PlainCommand
 
     /// <summary>A format of text and the usual conversions; never one that starts as an option, nor <c>%n</c>, which names a variable.</summary>
     [GeneratedRegex(@"^(?!-)([^%]|%%|%[-+ 0#]*([1-9][0-9]*)?(\.[0-9]+)?[sbqdiuxXofeEgGc])*\z", RegexOptions.CultureInvariant)]
-    private static partial Regex PlainFormat();
+    internal static partial Regex PlainFormat();
 
     /// <summary><c>set -e</c>, <c>-u</c> and <c>-o pipefail</c>: never <c>-x</c>, which expands PS4.</summary>
     [GeneratedRegex(@"^(-[eu]+|-[eu]*o pipefail)( (-[eu]+|-[eu]*o pipefail))*\z", RegexOptions.CultureInvariant)]
     private static partial Regex PlainSet();
+
+    /// <summary>Beside git: what stops a script sooner or later, or shows it, turned on or off, and nothing else of <c>set</c>.</summary>
+    [GeneratedRegex(@"^([-+][eux]+|[-+][eux]*o (errexit|nounset|xtrace|pipefail))( ([-+][eux]+|[-+][eux]*o (errexit|nounset|xtrace|pipefail)))*\z", RegexOptions.CultureInvariant)]
+    internal static partial Regex SetBesideGit();
 
     [GeneratedRegex(@"^-[bcdefghknprstuwxzGLNOS]\z", RegexOptions.CultureInvariant)]
     private static partial Regex UnaryTest();

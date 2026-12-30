@@ -201,9 +201,14 @@ Feature [0054](../features/0054-fewer-wasted-commands.md), AC-6a to AC-10; [0091
 1. **Each subcommand has a table of its own** (`GitOptions`): the options it may carry and what each takes. Every word before `--` is read.
    A value given as a word of its own may not start with `-`, and a format may not ask for a signature. The tables are compared with the installed git by
    `GitOptionTablesTests`.
-2. **A second reading.** The first is as it was, but for what changes the shell beside git: it is seen behind a reserved word too (`!`, `if`, `then`,
-   `do`, `while`, `time`); `for`, `select`, `case`, `coproc`, `read`, `trap`, `printf -v` and their like count; of `set`, only `-e`, `-u`, `-x` and `-o pipefail` may stand there; and an
-   expansion that assigns, or a name that starts `GIT_` or `GH_`, is refused unless a list holds it as text. A command it refuses only for a `cd`, a mention of git or the name of a file that steers it is read whole
+2. **Two readings, both positive.** The first calls a command plain only when nothing in it sets a variable, changes the shell or names a `GIT_` or `GH_` variable, and one of these holds.
+   (a) It is straight: no reserved word but `!` and `time`, no test, no arithmetic, no `${…}` but the plain forms, and every argument of a bash builtin written out (but for `echo`, `:`, `true`,
+   `false`, `pwd` and `wait $!`). Other programs may be given anything.
+   (b) `PlainCommand` reads it whole and lists every command in it, or the command is git in a plain form, a `for`, a `read -r` (with `-d ''`, after `IFS=`) or a `set`; the names set are lower-case
+   ones that nothing reads as a setting. So a loop or an `if` may stand beside git when all it runs is known. In both, `set` may only turn `e`, `u`, `x` and `pipefail` on or off.
+   Text whose end bash and the reader might see at different places (a backslash in `$'…'`, a comment or a nested quote in `$(…)`) is unreadable.
+   A positive rule replaced a list of what changes the shell, which leaked at each review.
+   The second: a command it refuses only for a `cd`, a mention of git or the name of a file that steers it is read whole
    by `ShellWords`. It is plain when every part is a `cd` to one written-out folder that stays in the working folder with links followed, a listed git
    command, a reading form ([0072](0072-allow-reading-and-builds-for-a-thread.md)) or a known build. One `{ …; }` of listed git commands, alone, may
    write to a path under `/tmp/`. Everything else is refused as before.
@@ -213,7 +218,6 @@ Feature [0054](../features/0054-fewer-wasted-commands.md), AC-6a to AC-10; [0091
 4. **A refusal has a cause** (`GitCause`), in one order with publishing first, and one fixed sentence each for the agent and for the user's row.
 5. **On a Mac** the reason a `cd` is safe must be checked again: on Linux every run has git's repository pinned
    ([0090](0090-commands-on-a-mac-run-in-a-seatbelt-sandbox.md)).
-
    The same goes for a `cd` that is skipped or fails: `StaysInside` counts it as taken, so a later `cd ..` may lead above the working folder. On
    Linux git's repository, work tree and settings are pinned whatever the folder, and the sandbox shows only the folders it was given.
 6. **A command that only mentions git runs no git by its own words,** so a thread allowance, a rule or the approving agent may answer for it.

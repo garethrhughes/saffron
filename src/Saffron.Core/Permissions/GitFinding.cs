@@ -30,6 +30,9 @@ public enum GitCause
     /// <summary>A program's name, or the whole command, that Saffron can't read.</summary>
     Unreadable,
 
+    /// <summary>An <c>if</c>, a loop, arithmetic or an expansion with more in it than Saffron knows.</summary>
+    Flow,
+
     /// <summary>This git's settings can't be pinned, and more than reading stands beside it.</summary>
     OldGit,
 

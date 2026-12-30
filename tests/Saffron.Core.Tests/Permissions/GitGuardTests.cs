@@ -75,6 +75,11 @@ public sealed class GitGuardTests
     [InlineData("hub push")]
     [InlineData("glab mr create")]
     [InlineData("[ -d x ] && git push")]
+    [InlineData("time git push")]
+    [InlineData("! git push")]
+    [InlineData("if git push; then :; fi")]
+    [InlineData("for f in a; do git push; done")]
+    [InlineData("git ls-files | while read -r f; do git commit -m x; done")]
     [InlineData("if [ -d x ]; then ls; fi; { ls; git commit -m x; } > out.txt")]
     public void A_command_that_commits_or_publishes_is_refused_as_publish(string command)
     {
@@ -106,9 +111,6 @@ public sealed class GitGuardTests
     [InlineData("command git push")]
     [InlineData("builtin command git push")]
     [InlineData("sudo git push")]
-    [InlineData("time git push")]
-    [InlineData("! git push")]
-    [InlineData("if git push; then :; fi")]
     [InlineData("find . -exec git push \\;")]
     [InlineData("echo $(git rev-parse HEAD)")]
     [InlineData("echo `git rev-parse HEAD`")]

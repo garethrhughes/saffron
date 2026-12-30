@@ -119,12 +119,13 @@ public static partial class GitGuard
         int accounted = 0;
         foreach (IReadOnlyList<Word> simple in parsed.Commands)
         {
-            if (simple.Count == 0 || !simple[0].IsLiteral)
+            IReadOnlyList<Word> words = AfterReservedWords(simple);
+            if (words is not [{ IsLiteral: true } program, ..])
             {
                 continue;
             }
 
-            string name = LastPart(simple[0].Value);
+            string name = LastPart(program.Value);
             if (Forges.Contains(name))
             {
                 publish = true;
@@ -135,8 +136,8 @@ public static partial class GitGuard
                 accounted++;
 
                 // Review round 2: a path (./git, /usr/bin/git) may name another program than the git on PATH.
-                unsure |= simple[0].Value != "git";
-                switch (ClassifyGit(simple))
+                unsure |= program.Value != "git";
+                switch (ClassifyGit(words))
                 {
                     case GitGuardVerdict.Publish:
                         publish = true;
@@ -159,7 +160,8 @@ public static partial class GitGuard
         }
 
         bool alone = parsed.Commands.Count == 1 && parsed.Substitutions.Count == 0;
-        bool plain = !unsure && mentions == accounted && !ChangesFolder(parsed) && !NamesGitSteeringPath(command) && !NamesGitVariable(parsed) && !AssignsInAnExpansion(command);
+        bool plain = !unsure && mentions == accounted && !ChangesFolder(parsed) && !NamesGitSteeringPath(command) && !NamesGitVariable(parsed)
+            && (IsStraight(parsed) || PlainCommand.IsReadBesideGit(command, IsPlainGit));
         if ((plain && (alone || surroundings.PinsSettings)) || (!unsure && IsList(command, surroundings)) || IsGroup(command))
         {
             return new GitFinding(GitGuardVerdict.Plain);
@@ -168,6 +170,9 @@ public static partial class GitGuard
         bool wouldDoWithANewerGit = plain || (!unsure && IsList(command, surroundings with { PinsSettings = true }));
         return new GitFinding(GitGuardVerdict.Unsure, wouldDoWithANewerGit ? GitCause.OldGit : CauseOf(command, parsed, surroundings));
     }
+
+    private static bool IsPlainGit(IReadOnlyList<(string Text, bool Expands, bool Globs)> words) =>
+        ClassifyGit([.. words.Select(word => new Word(word.Text, word.Expands, word.Globs, IsAssignment: false))]) == GitGuardVerdict.Plain;
 
     /// <summary>Rules 4 and 5, then step 3, for a simple command whose command word is git.</summary>
     private static GitGuardVerdict ClassifyGit(IReadOnlyList<Word> words)
@@ -293,10 +298,21 @@ public static partial class GitGuard
     private static readonly HashSet<string> StateBuiltins = new(StringComparer.Ordinal)
     {
         "export", "declare", "typeset", "readonly", "local", "unset", "source", ".", "hash", "alias", "enable", "builtin",
-        "command", "shopt", "eval", "exec", "function", "pushd", "popd", "read", "mapfile", "readarray", "getopts", "let", "trap", "compgen", "complete", "compopt", "bind", "fc", "history",
+        "command", "shopt", "eval", "exec", "function", "pushd", "popd", "mapfile", "readarray", "getopts", "let", "trap", "compgen", "complete", "compopt", "bind", "fc", "history",
+    };
 
-        // Not builtins: what each of them runs or assigns isn't in its first word.
-        "for", "select", "case", "coproc",
+    /// <summary>What only <see cref="PlainCommand.IsReadBesideGit"/> may find beside git: control flow, tests, and <c>read</c>.</summary>
+    private static readonly HashSet<string> FlowWords = new(StringComparer.Ordinal)
+    {
+        "if", "then", "elif", "else", "fi", "while", "until", "do", "done", "for", "select", "case", "esac", "coproc", "[", "[[", "test", "read",
+    };
+
+    /// <summary>The builtins that change nothing git reads when their arguments are written out. Of the rest, <c>echo</c>, <c>:</c>, <c>true</c>, <c>false</c> and
+    /// <c>pwd</c> may be given anything, <c>cd</c> has rules of its own, and the others are <see cref="StateBuiltins"/> or <see cref="FlowWords"/>.</summary>
+    private static readonly HashSet<string> WrittenOutBuiltins = new(StringComparer.Ordinal)
+    {
+        "bg", "break", "caller", "continue", "dirs", "disown", "exit", "fg", "help", "jobs", "kill", "logout", "printf", "return", "set", "shift", "suspend", "times", "type", "ulimit",
+        "umask", "unalias", "wait",
     };
 
     /// <summary>
@@ -309,7 +325,8 @@ public static partial class GitGuard
         foreach (IReadOnlyList<Word> simple in parsed.Commands)
         {
             IReadOnlyList<Word> words = AfterReservedWords(simple);
-            if (words.Count > 0 && (Shell.IsAssignment(words[0].Value) || StateBuiltins.Contains(words[0].Value) || ChangesShellStateByItsArguments(words)))
+            if (words.Count > 0 && ((Shell.IsAssignment(words[0].Value) && words is not [{ Value: "IFS=" }, { Value: "read" }, ..]) || StateBuiltins.Contains(words[0].Value)
+                || (words[0].Value == "set" && !SetsPlainly(words))))
             {
                 return true;
             }
@@ -317,6 +334,29 @@ public static partial class GitGuard
 
         return false;
     }
+
+    private static bool SetsPlainly(IReadOnlyList<Word> words) =>
+        words.All(word => word.IsLiteral) && PlainCommand.SetBesideGit().IsMatch(string.Join(' ', words.Skip(1).Select(word => word.Value)));
+
+    /// <summary>
+    /// Rule (a) of feature 0054 (infosec, M-1): commands one after the other, with no control flow but <c>!</c> and <c>time</c>, no test, no arithmetic, no
+    /// expansion but the plain ones, and every builtin's arguments written out. So nothing here sets a variable, and what a file or a variable holds is given
+    /// only to other programs.
+    /// </summary>
+    private static bool IsStraight(Parsed parsed) => !parsed.Evaluates && parsed.Commands.All(simple =>
+    {
+        IReadOnlyList<Word> words = AfterReservedWords(simple);
+        return simple.SkipLast(words.Count).Concat(words.Take(1)).All(word => !FlowWords.Contains(word.Value)) && words is not [{ Value: "IFS=" }, ..]
+            && (words.Count == 0 || !WrittenOutBuiltins.Contains(words[0].Value) || HasPlainArguments(words[0].Value, [.. words.Skip(1)]));
+    });
+
+    private static bool HasPlainArguments(string builtin, IReadOnlyList<Word> arguments) => builtin switch
+    {
+        "wait" => arguments is [{ Value: "$!" }] || arguments.All(word => word.IsLiteral && !word.Value.StartsWith('-')),
+        "jobs" => arguments.All(word => word.IsLiteral && !word.Value.StartsWith('-')),
+        "printf" => arguments.Count > 0 && arguments.All(word => word.IsLiteral) && PlainCommand.PlainFormat().IsMatch(arguments[0].Value),
+        _ => arguments.All(word => word.IsLiteral),
+    };
 
     /// <summary>
     /// A simple command without the reserved words before its command word (<c>!</c>, <c>if</c>, <c>then</c>, <c>time -p</c>; infosec over feature 0054, M-1). The one
@@ -335,26 +375,6 @@ public static partial class GitGuard
         return [.. simple.Skip(first)];
     }
 
-    /// <summary>A builtin that changes the shell only in some of its forms.</summary>
-    private static bool ChangesShellStateByItsArguments(IReadOnlyList<Word> words)
-    {
-        IReadOnlyList<Word> arguments = [.. words.Skip(1)];
-        return words[0].Value switch
-        {
-            // Only what stops a script sooner or shows it: -e, -u, -x and -o pipefail.
-            "set" => !arguments.All(word => word.IsLiteral) || !HarmlessSet().IsMatch(string.Join(' ', arguments.Select(word => word.Value))),
-            "printf" => arguments is [{ IsLiteral: false }, ..] || arguments is [{ Value: ['-', 'v', ..] }, ..],
-            "wait" or "jobs" => arguments.Any(word => word.Globs || word.Value.StartsWith('-')),
-
-            // A subscript is arithmetic, and so is each side of [[ -eq ]]: both can assign.
-            "test" or "[" or "[[" => arguments.Any(word => word.Value is "-v" or "-R" || (word.Value.Contains('=', StringComparison.Ordinal) && word.Value is not ("=" or "==" or "!=" or "=~"))),
-            _ => false,
-        };
-    }
-
-    [System.Text.RegularExpressions.GeneratedRegex("^(-[eux]+|-[eux]*o pipefail)( (-[eux]+|-[eux]*o pipefail))*$")]
-    private static partial System.Text.RegularExpressions.Regex HarmlessSet();
-
     /// <summary>A program's name after a reserved word that isn't written out: braces and substitutions can make a builtin of it.</summary>
     private static bool HasUnreadableAfterReservedWords(Parsed parsed) => parsed.Commands.Any(simple =>
         AfterReservedWords(simple) is [{ IsLiteral: false, Value: not ("[" or "[[") }, ..] words && words.Count < simple.Count);
@@ -363,53 +383,10 @@ public static partial class GitGuard
     private static bool ChangesFolder(Parsed parsed) => parsed.Commands.Any(simple => AfterReservedWords(simple) is [{ Value: ChangeFolder }, ..]);
 
     /// <summary>A command but git's own with a word that is or holds the name of a variable git or <c>gh</c> reads. Only a list may hold one beside git, as text.</summary>
-    private static bool NamesGitVariable(Parsed parsed) => parsed.Commands.Any(simple => simple[0] is not { IsLiteral: true, Value: "git" } && simple.Any(word => GitVariableName().IsMatch(word.Value)));
+    private static bool NamesGitVariable(Parsed parsed) => parsed.Commands.Any(simple => AfterReservedWords(simple) is not [{ IsLiteral: true, Value: "git" }, ..] && simple.Any(word => GitVariableName().IsMatch(word.Value)));
 
     [System.Text.RegularExpressions.GeneratedRegex("(^|[^A-Za-z0-9_])(GIT|GH)_[A-Za-z0-9]")]
     private static partial System.Text.RegularExpressions.Regex GitVariableName();
-
-    /// <summary>
-    /// An expansion or a redirect that can assign a variable or run commands in this shell: a <c>=</c> in <c>${…}</c>, <c>((…))</c> or <c>$[…]</c>, bash 5.3's
-    /// <c>${ …; }</c>, and <c>{name}&gt;</c>. Only a list may hold one beside git, as text.
-    /// </summary>
-    private static bool AssignsInAnExpansion(string command)
-    {
-        string text = Unquoted(command);
-        for (int index = 0; index + 1 < text.Length; index++)
-        {
-            (char open, char close) = (text[index], text[index + 1]) switch
-            {
-                ('(', '(') => ('(', ')'),
-                ('$', '[') => ('[', ']'),
-                ('$', '{') => ('{', '}'),
-                _ => default,
-            };
-            if (open == '{' && index + 2 < text.Length && text[index + 2] is ' ' or '\t' or '\n' or '|' or '(')
-            {
-                return true;
-            }
-
-            int depth = 0;
-            for (int at = index; open != default && at < text.Length; at++)
-            {
-                if (text[at] == '=')
-                {
-                    return true;
-                }
-
-                depth += text[at] == open ? 1 : text[at] == close ? -1 : 0;
-                if (depth == 0 && at > index)
-                {
-                    break;
-                }
-            }
-        }
-
-        return NamedDescriptor().IsMatch(text);
-    }
-
-    [System.Text.RegularExpressions.GeneratedRegex(@"\{[A-Za-z_][^{}\s]*\}[<>]")]
-    private static partial System.Text.RegularExpressions.Regex NamedDescriptor();
 
     /// <summary>A shell function definition, <c>name()</c> with or without the <c>function</c> keyword (review round 2).</summary>
     [System.Text.RegularExpressions.GeneratedRegex(@"(^|[\s;&|(){}])[A-Za-z_.][A-Za-z0-9_.:-]*[ \t]*\([ \t]*\)")]
@@ -543,10 +520,11 @@ public static partial class GitGuard
 
     /// <param name="Commands">The simple commands at top level and in <c>( … )</c> subshells, in order.</param>
     /// <param name="Substitutions">The text inside every <c>$( )</c>, backticks and process substitution, and every expanding here-document body.</param>
-    /// <param name="Malformed">An unclosed quote or substitution.</param>
+    /// <param name="Malformed">An unclosed quote or substitution, or one whose end isn't certain.</param>
     /// <param name="Bodies">The text of every here-document.</param>
     /// <param name="WritesFile">Output is redirected to a file that is not <c>/dev/null</c>.</param>
-    private sealed record Parsed(IReadOnlyList<IReadOnlyList<Word>> Commands, IReadOnlyList<string> Substitutions, bool Malformed, IReadOnlyList<string> Bodies, bool WritesFile);
+    /// <param name="Evaluates">An expansion that isn't one of <see cref="PlainCommand"/>'s, arithmetic, or a <c>{name}&gt;</c>: each can assign or run.</param>
+    private sealed record Parsed(IReadOnlyList<IReadOnlyList<Word>> Commands, IReadOnlyList<string> Substitutions, bool Malformed, IReadOnlyList<string> Bodies, bool WritesFile, bool Evaluates);
 
     /// <summary>
     /// A small bash-like lexer (section 6.2, step 2): quotes, backslashes, the operators <c>; &amp;&amp; || | &amp;</c>,
@@ -554,7 +532,7 @@ public static partial class GitGuard
     /// returned for the unreadable check; it does not need to agree with bash in full, only never to call a word plain
     /// when bash could read it as something else.
     /// </summary>
-    private sealed class Shell
+    private sealed partial class Shell
     {
         private readonly string _text;
         private readonly List<IReadOnlyList<Word>> _commands = [];
@@ -572,6 +550,7 @@ public static partial class GitGuard
         private Redirect _redirect;
         private bool _output;
         private bool _writesFile;
+        private bool _evaluates;
 
         private enum Redirect { None, Target, HereDocument, StrippedHereDocument }
 
@@ -581,7 +560,7 @@ public static partial class GitGuard
         {
             Shell shell = new(text);
             shell.Run();
-            return new Parsed(shell._commands, shell._substitutions, shell._malformed, shell._bodies, shell._writesFile);
+            return new Parsed(shell._commands, shell._substitutions, shell._malformed, shell._bodies, shell._writesFile, shell._evaluates);
         }
 
         private void Run()
@@ -609,6 +588,7 @@ public static partial class GitGuard
 
                         break;
                     case ';' or '(' or ')':
+                        _evaluates |= c == '(' && ContinuationsSkipped(_index + 1).StartsWith('(');
                         EndCommand();
                         _index++;
                         break;
@@ -727,8 +707,22 @@ public static partial class GitGuard
             return name.Length > 0 && name.All(ch => char.IsAsciiLetterOrDigit(ch) || ch == '_');
         }
 
+        /// <summary>The text from <paramref name="start"/>, without the line continuations it starts with: bash joins what is around them.</summary>
+        private ReadOnlySpan<char> ContinuationsSkipped(int start)
+        {
+            ReadOnlySpan<char> rest = _text.AsSpan(Math.Min(start, _text.Length));
+            while (rest.StartsWith("\\\n"))
+            {
+                rest = rest[2..];
+            }
+
+            return rest;
+        }
+
         private void StartRedirect()
         {
+            _evaluates |= _inWord && _value is ['{', ..] && _value[^1] == '}';
+
             // A word of digits right before the operator is a file descriptor, not an argument.
             bool descriptor = _inWord && !_quoted && !_expands && _value.Length > 0 && _value.ToString().All(char.IsAsciiDigit);
             if (descriptor)
@@ -763,6 +757,8 @@ public static partial class GitGuard
                 length = 2;
             }
 
+            // Bash joins an operator that a line continuation parts, which could make a here-document of it.
+            _malformed |= ContinuationsSkipped(_index + 1).Length < _text.Length - _index - 1 || ContinuationsSkipped(_index + length).Length < _text.Length - _index - length;
             _output = _text[_index] == '>';
             _index += length;
             _redirect = kind;
@@ -804,9 +800,12 @@ public static partial class GitGuard
             _bodies.Add(_text[start..end]);
             if (expands)
             {
+                // Bash joins a line that ends in a backslash to the next, which may be the one that would end the text; and before a quote a backslash is only text.
+                _malformed |= _text[start..end].Contains("\\\n", StringComparison.Ordinal) || _text[start..end].Contains("\\\"", StringComparison.Ordinal);
                 Parsed body = Parse("\"" + _text[start..end].Replace("\"", "\\\"", StringComparison.Ordinal) + "\"");
                 _substitutions.AddRange(body.Substitutions);
                 _malformed |= body.Malformed;
+                _evaluates |= body.Evaluates;
             }
         }
 
@@ -848,7 +847,7 @@ public static partial class GitGuard
                         _index += 2;
                         break;
                     case '$':
-                        Dollar();
+                        Dollar(quoted: true);
                         break;
                     case '`':
                         Backtick();
@@ -863,28 +862,36 @@ public static partial class GitGuard
             _malformed = true;
         }
 
-        private void Dollar()
+        private void Dollar(bool quoted = false)
         {
             _inWord = true;
             _expands = true;
             char next = _index + 1 < _text.Length ? _text[_index + 1] : '\0';
+
+            // A line continuation after the dollar joins it to what follows.
+            _evaluates |= next == '[' || ContinuationsSkipped(_index + 1).Length < _text.Length - _index - 1;
             switch (next)
             {
                 case '(':
+                    _evaluates |= ContinuationsSkipped(_index + 2).StartsWith('(');
                     _index++;
                     Substitute(')');
                     break;
                 case '{':
                     int close = _text.IndexOf('}', _index + 2);
                     _malformed |= close < 0;
+                    _evaluates |= !PlainCommand.Braced().IsMatch(_text, _index + 1);
                     _value.Append(close < 0 ? _text[_index..] : _text[_index..(close + 1)]);
                     _index = close < 0 ? _text.Length : close + 1;
                     break;
-                case '\'' or '"':
+                case '\'' or '"' when !quoted:
                     // $'…' and $"…": quoted text that bash transforms; never a literal.
                     _index++;
                     if (next == '\'')
                     {
+                        // A backslash in it can keep the quote after it from closing it.
+                        int first = _text.IndexOf('\'', _index + 1);
+                        _malformed |= first > 0 && _text.AsSpan(_index..first).Contains('\\');
                         SingleQuoted();
                     }
                     else
@@ -932,6 +939,7 @@ public static partial class GitGuard
                 depth += c == '(' ? 1 : 0;
                 if (c == closing && --depth == 0)
                 {
+                    _malformed |= !CertainEnd().IsMatch(_text[start.._index]);
                     _substitutions.Add(_text[start.._index]);
                     _value.Append(_text[(start - 1).._index]);
                     _index++;
@@ -945,6 +953,13 @@ public static partial class GitGuard
             _substitutions.Add(_text[Math.Min(start, _text.Length)..]);
             _index = _text.Length;
         }
+
+        /// <summary>
+        /// The text of a substitution whose end this reader and bash see at the same place: no backslash, backquote, comment, here-document or <c>case</c>, and in
+        /// double quotes no substitution of its own.
+        /// </summary>
+        [System.Text.RegularExpressions.GeneratedRegex(@"^(?!.*\bcase\b)('[^'\\]*'|""([^""\\`$]|\$(?![({]))*""|<(?!<)|[^'""\\`#<])*\z", System.Text.RegularExpressions.RegexOptions.Singleline)]
+        private static partial System.Text.RegularExpressions.Regex CertainEnd();
 
         private void Backtick()
         {

@@ -50,6 +50,7 @@ Permission GitBeside: This command runs or names git beside something Saffron ca
 Permission GitDir: The repository's git folder is out of an agent's reach in Saffron.
 Permission GitDirSearch: This search would reach a git folder, which is out of an agent's reach in Saffron. Name file types in it, as in **/*.cs, or search a folder that holds no git folder.
 Permission GitElsewhere: Run git without an option that points it at another folder, repository or setting, such as -C, --git-dir or -c.
+Permission GitFlow: Run git in a command of its own: this one has an if, a loop, arithmetic or a ${ } that Saffron can't be sure of.
 Permission GitFolder: Saffron can't tell which folder git would run in, so this did not run. Use cd with one folder of the project, written out, or run git in a command of its own.
 Permission GitForm: Saffron can't tell that this use of git only reads, so it did not run. Use a plain form, such as git status, git diff or git log.
 Permission GitGroup: Run git in a command of its own: this one has a { } group or a [ ] test.

@@ -221,6 +221,7 @@ public static class PermissionMessages
     public const string GitForm = "Saffron can't tell that this use of git only reads, so it did not run. Use a plain form, such as git status, git diff or git log.";
     public const string GitGroup = "Run git in a command of its own: this one has a { } group or a [ ] test.";
     public const string GitUnreadable = "Saffron can't read what this command runs, so it did not run. Write each program's name out, with no variable, pattern or eval in its place, and close every quote.";
+    public const string GitFlow = "Run git in a command of its own: this one has an if, a loop, arithmetic or a ${ } that Saffron can't be sure of.";
     public const string GitTooOld = "Saffron can't keep this computer's git from reading other settings, so it runs only beside reading commands. Run git in a command of its own.";
     public const string GitFolder = "Saffron can't tell which folder git would run in, so this did not run. Use cd with one folder of the project, written out, or run git in a command of its own.";
     public const string GitBeside = "This command runs or names git beside something Saffron can't be sure of, so it did not run. Run git in a command of its own. Beside it, on one line, may stand only cd, commands that read, and plain builds and tests.";
@@ -237,6 +238,7 @@ public static class PermissionMessages
         GitCause.Form => GitForm,
         GitCause.Group => GitGroup,
         GitCause.Unreadable => GitUnreadable,
+        GitCause.Flow => GitFlow,
         GitCause.OldGit => GitTooOld,
         GitCause.Folder => GitFolder,
         _ => GitBeside,

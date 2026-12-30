@@ -18,13 +18,14 @@ public static partial class GitGuard
         {
             _ when NamesGitSteeringPath(withoutBodies) => GitCause.SteeringFile,
             _ when WritesAboutGit(parsed) => GitCause.WrittenText,
-            _ when SetsGitVariable(command) || NamesGitVariable(parsed) || AssignsInAnExpansion(command)
-                || parsed.Commands.Any(simple => AfterReservedWords(simple) is [var first, ..] && Shell.IsAssignment(first.Value)) => GitCause.Variable,
+            _ when SetsGitVariable(command) || NamesGitVariable(parsed)
+                || parsed.Commands.Any(simple => AfterReservedWords(simple) is [var first, ..] && Shell.IsAssignment(first.Value) && first.Value != "IFS=") => GitCause.Variable,
             _ when ChangesShellState(parsed) || DefinesFunction().IsMatch(command) => GitCause.ShellState,
             _ when gits.Any(PointsElsewhere) => GitCause.Elsewhere,
             _ when gits.Any(words => ClassifyGit(words) != GitGuardVerdict.Plain && !words.Skip(1).Any(word => CountMentions(word.Value) > 0)) => GitCause.Form,
-            _ when parsed.Commands.Any(simple => GroupWords.Contains(simple[0].Value)) => GitCause.Group,
+            _ when parsed.Commands.Any(simple => AfterReservedWords(simple) is [var first, ..] && GroupWords.Contains(first.Value) && (first.Value != "[" || first == simple[0])) => GitCause.Group,
             _ when parsed.Malformed || HasUnreadableCommandWord(parsed, depth: 0) || HasUnreadableAfterReservedWords(parsed) => GitCause.Unreadable,
+            _ when parsed.Evaluates || parsed.Commands.Any(simple => FlowWords.Contains(simple[0].Value)) => GitCause.Flow,
             _ when !ChangesToWrittenFolders(parsed, surroundings) => GitCause.Folder,
             _ => GitCause.Beside,
         };

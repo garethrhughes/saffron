@@ -37,9 +37,35 @@ public sealed class GitShellStateTests : IDisposable
     [
         "read GIT_DIR < f", "read HOME < f", "ls | read HOME", "printf -v GIT_DIR x/repo", "printf -v HOME x", "printf '-v' HOME x", "mapfile HOME < f", "readarray -t HOME < f", "getopts a HOME", "let HOME=1",
         "for GIT_DIR in x/repo; do :; done", "for HOME in x; do ls; done", "select HOME in x; do break; done", "case x in x) ls;; esac", "coproc ls", "trap 'cd x' DEBUG", "trap ls EXIT",
-        "set -a", "set", "set -- a", "set +e", "set -o posix", "set -eo posix", "set -o", "set -o pipefail a", "set -euo", "set -e a", "set -k", "set -ea", "set -e$X", "set -o pipefail -a",
+        "set -a", "set", "set -- a", "set +a", "set +o posix", "set -e +a", "set -o posix", "set -eo posix", "set -o", "set -o pipefail a", "set -euo", "set -e a", "set -k", "set -ea", "set -e$X", "set -o pipefail -a",
         "wait -p HOME", "compgen -V HOME", "test -v 'a[PATH=1]'", "echo $((PATH=1))", "echo $(( ((1)), PATH=1 ))", "((x,PATH=1))", "echo $[PATH=1]", "echo ${XDG_CONFIG_HOME:=x}", "echo ${A=x}", "echo ${a[PATH=1]}",
         "echo \"${A:=x}\"", "echo ${ cd x; }", "echo \"${ unset HOME; }\"", "echo ${|cd x; }", "ls {PATH}>f", "ls {HOME}< f", "echo $\\\n((PATH=1))",
+
+        // Infosec's re-check: a builtin that is given what a file or a variable holds, a test and arithmetic.
+        "printf 'x%n' PATH", "printf '%n' $(cat f)", "printf '%s%n' a $A", "printf $A", "printf", "printf -- '%n' PATH", "printf '%s' \"$A\" && ./x", "wait $(cat f)", "wait $A", "jobs $(cat f)", "jobs $A",
+        "exit $A", "shift $A", "umask $A", "ulimit $A", "kill $A", "type $A", "times $A", "help $A", "dirs {-c,}", "if [ $(cat f) ]; then ls; fi", "if [[ -f x || 1 -eq PATH=1 ]]; then ls; fi",
+        "if [[ $(cat f) -eq 1 ]]; then ls; fi", "echo $(($(cat f)))", "echo $((1 + 2))", "echo $[1 + 2]", "[[ -f x ]]", "! [ -f x ]; ./x", "! test -f x; ./x", "test -f x && ./x", "[ -f x ] && ls", "if [ -f x ]; then ./x; fi", "((1))", "(\\\n(1))",
+        "echo $(\\\n(1))", "echo \"$\\\n((HOME=1))\"", "echo ${x:1}", "echo ${x@P}", "echo ${!x}", "echo ${x[1]}", "echo ${x/a/b}", "cat <<E\n$((HOME=1))\nE", "cat <<E\n${HOME:=x}\nE",
+
+        // In (b), with a loop beside git.
+        "for f in a; do [ $f ]; done", "for f in a; do [ \"$f\" \"$g\" ]; done", "for f in a; do [[ $f -eq 1 ]]; done", "for f in a; do echo $((f)); done", "for f in a; do echo ${x:f}; done",
+        "for f in a; do echo ${f@P}; done", "for f in a; do wait $f; done", "for f in a; do cd \"$f\"; done", "for f in a; do $f x; done", "for f in a; do git log \"$f\"; done", "for f in a; do ./x; done",
+        "for f in a; do timeout 5 $f; done", "for f in a; do printf \"$f\"; done", "for f in a; do printf '%n' x; done", "for f in a; do x=1; done", "for f in a; do x=1 ls; done", "for f in a; do { ls; }; done",
+        "for f in a; do time ls; done", "for f in a; do sh -c \"$f\"; done", "for f; do ls; done", "for f in a; do export f; done", "for f in a; do case $f in a) ls;; esac; done",
+        "ls | while read -r f; do [ $f ]; done", "ls | while read -r f; do wait $f; done", "ls | while read -r f; do cd \"$f\"; done", "ls | while read -r f; do git diff \"$f\"; done", "ls | while read -r f; do $f; done",
+        "ls | while read -r f; do echo $((f)); done", "ls | while read -r f; do ./x \"$f\"; done", "for PATH in a; do ls; done", "for IFS in a; do ls; done", "for http_proxy in a; do ls; done",
+        "for npm_config_x in a; do ls; done", "for histchars in a; do ls; done", "for auto_resume in a; do ls; done", "for 'f' in a; do ls; done", "for _f in a; do ls; done", "for fA in a; do ls; done",
+        "ls | while read -r PATH; do ls; done", "ls | while read -r IFS; do ls; done", "ls | while read -r a http_proxy; do ls; done", "ls | while read -r npm_config_x; do ls; done",
+        "ls | while read -r histchars; do ls; done", "ls | while read -r 'a[1]'; do ls; done", "ls | while read -r a[1]; do ls; done", "ls | while read -r $f; do ls; done", "ls | while read -r; do ls; done",
+        "ls | while read f; do ls; done", "ls | while read -r -a f; do ls; done", "ls | while read -r -d x f; do ls; done", "ls | while read -r -d '' ; do ls; done", "ls | while read -r -u 3 f; do ls; done",
+        "ls | while IFS=x read -r f; do ls; done", "ls | while IFS= HOME=x read -r f; do ls; done", "ls | while x= read -r f; do ls; done", "IFS=", "IFS= ls", "IFS= read", "IFS= PATH=x read -r f",
+
+        // What makes the end of a quote, a substitution or a text uncertain.
+        "echo \"a$\"; cd x; echo \"b\"", "echo \"$'\"; cd x; echo \"'\"", "echo $'\\''; cd x; echo $'\\''", "ls $(echo \"\\\"\") ; cd x; echo \")\" \"\"", "ls $(echo a # '\n); cd x; echo ' )'",
+        "ls $(cat <<E\n'\nE\n); cd x; echo ' )'", "ls $(echo \"$(echo \")\")\")", "ls $(case a in a) echo x;; esac)", "cat <<E\na\\\nE\ncat <<'X'\nE\ncd x\nX", "cat <<E\n\\\" '$((HOME=1))'\nE",
+
+        "cat <\\\n<E\n'\nE\ncd x\necho '",
+
         "echo GIT_DIR", "ls GIT_DIR | sort", "echo $GH_TOKEN", "./x GIT_CONFIG_GLOBAL",
     ];
 
@@ -71,14 +97,40 @@ public sealed class GitShellStateTests : IDisposable
     [InlineData("set -eu -o pipefail; git status")]
     [InlineData("! ls x; git status")]
     [InlineData("if true; then ls; fi; git status")]
+    [InlineData("set +e; npm test; git status")]
+    [InlineData("set -o errexit; ./build.sh; git status")]
+    [InlineData("set -euo pipefail +x -o nounset; ./build.sh; git status")]
+    [InlineData("if true; then set +e; fi; git status")]
+    [InlineData("./build.sh $A \"$(cat f)\"; git log")]
+    [InlineData("./build.sh \"${A:-x}\" ${A%.*}; git log")]
+    [InlineData("printf '%s\\n' a; ./build.sh; git log")]
+    [InlineData("./serve & wait $!; git diff -- \"$FILE\"")]
+    [InlineData("time ./build.sh; git status")]
+    [InlineData("! ./build.sh; git status")]
+    [InlineData("exit 1; ./x; git status")]
+    [InlineData("echo \"it's $5\" 'a ((b' \"((c\"; ./x; git status")]
+    [InlineData("for f in a b; do git log -- \"$f\"; done")]
+    [InlineData("for f in a b\ndo\n  git log --oneline -- \"$f\"\ndone")]
+    [InlineData("for f in *.cs; do wc -l $f; done; git status")]
+    [InlineData("for f in a b; do echo \"== $f\"; if [ -f \"$f\" ]; then git diff -- \"$f\" | head -5; fi; done")]
+    [InlineData("git ls-files | while read -r f; do cat \"$f\"; done")]
+    [InlineData("git ls-files \\\n  | while read -r f name; do cat \"$f\"; done")]
+    [InlineData("git ls-files | while IFS= read -r f; do cat \"$f\"; done")]
+    [InlineData("git ls-files -z | while IFS= read -r -d '' f; do cat \"$f\"; done")]
+    [InlineData("git ls-files -z | while read -r -d '' f; do printf '%s\\n' \"$f\"; done")]
+    [InlineData("if git diff --quiet; then echo clean; else git status; fi")]
+    [InlineData("if ! git diff --quiet; then git status; elif git rev-parse HEAD; then ls; fi")]
+    [InlineData("while git diff --quiet; do sleep 1; done; until git status; do sleep 1; done")]
+    [InlineData("! git diff --quiet")]
+    [InlineData("test -f x && ls; git status")]
+    [InlineData("if [ \"$A\" = b ]; then npm test; fi; git status")]
     [InlineData("if [ -f x ]; then ls; fi; git status")]
-    [InlineData("if [[ -f x ]]; then ls; elif [ \"$A\" = b ]; then cat x; fi; git status")]
     [InlineData("if test -f x; then npm test; else ls; fi\ngit diff --stat")]
     [InlineData("while true; do break; done; git status")]
     [InlineData("time npm test; git status")]
     [InlineData("printf 'x %s' -v; git status")]
     [InlineData("make & wait; git status")]
-    [InlineData("echo $((1 + 2)) ${A:-x} \"${A#y}\"; git log --format=%h")]
+    [InlineData("echo ${A:-x} \"${A#y}\"; git log --format=%h")]
     [InlineData("grep -rn GIT_DIR src; git status")]
     [InlineData("grep -rn '${A:=x}' src; git status")]
     [InlineData("git add GIT_NOTES.md && git status")]
@@ -114,10 +166,33 @@ public sealed class GitShellStateTests : IDisposable
     [InlineData("if [[ 'HOME=1' -eq 1 ]]; then ls; fi")]
     [InlineData("echo ${a[HOME=1]}")]
     [InlineData("echo x {HOME}>g")]
+    [InlineData("printf 'x%n' HOME")]
+    [InlineData("printf '%n' $(cat v)")]
+    [InlineData("wait -n $(cat p)")]
+    [InlineData("jobs $(cat j)")]
+    [InlineData("if [ $(cat t) ]; then ls; fi")]
+    [InlineData("if [[ -f x || 1 -eq HOME=1 ]]; then ls; fi")]
+    [InlineData("if [[ $(cat a) -eq 1 ]]; then ls; fi")]
+    [InlineData("echo $(($(cat a)))")]
+    [InlineData("for g in 'a[HOME=1]'; do test -v \"$g\"; done")]
+    [InlineData("for g in x; do cd \"$g\"; done")]
+    [InlineData("for g in HOME=1; do echo $((g)); done")]
+    [InlineData("echo \"a$\"; cd x; echo \"b\"")]
+    [InlineData("echo \"$'\"; cd x; echo \"'\"")]
+    [InlineData("ls $(echo \"\\\"\") ; cd x; echo \")\" \"\"")]
+    [InlineData("ls $(echo a # '\n); cd x; echo ' )'")]
+    [InlineData("cat <<E\na\\\nE\ncat <<'X'\nE\ncd x\ncat <<'X'\nX")]
+    [InlineData("cat <\\\n<E\n'\nE\ncd x\necho a # '")]
+    [InlineData("echo <<E\n\\\" '$((HOME=1))'\nE")]
     public void Real_bash_gives_the_git_after_it_other_surroundings(string change)
     {
         _ = Directory.CreateDirectory(Path.Combine(_folder.Repository, "x"));
         File.WriteAllText(Path.Combine(_folder.Repository, "f"), "x/repo\n");
+        foreach ((string name, string text) in ((string, string)[])[("v", "HOME"), ("p", "-p HOME"), ("j", "-x cd x"), ("t", "-v a[HOME=1]"), ("a", "HOME=1")])
+        {
+            File.WriteAllText(Path.Combine(_folder.Repository, name), text + "\n");
+        }
+
         foreach (string where in (string[])["programs", "r/bin"])
         {
             string program = Path.Combine(_folder.Root, where, "git");
@@ -127,8 +202,9 @@ public sealed class GitShellStateTests : IDisposable
         }
 
         string before = Seen("ls; git status");
-        Seen(change + "; git status").ShouldNotBe(before);
-        GitGuard.Check(change + "; git status").ShouldBe(GitGuardVerdict.Unsure);
+        string command = change + (change.Contains("\nE", StringComparison.Ordinal) ? "\n" : "; ") + "git status";
+        Seen(command).ShouldNotBe(before);
+        GitGuard.Check(command).ShouldBe(GitGuardVerdict.Unsure);
     }
 
     public void Dispose() => _folder.Dispose();
