@@ -1,7 +1,7 @@
 # 0054 — Fewer wasted commands
 
 **Date:** 2026-12-30
-**Status:** Planned. Infosec's design review (2026-12-30): REQUIRES CHANGES, 1 High, 9 Medium, 7 Low, all taken in below, AC-19 in a narrower form that infosec looks at again. Pieces 1 to 3 are no security exception; piece 4 waits for the owner.
+**Status:** Piece 1 built (2026-12-30), not yet reviewed; the rest planned. Infosec's design review (2026-12-30): REQUIRES CHANGES, 1 High, 9 Medium, 7 Low, all taken in below, AC-19 in a narrower form that infosec looks at again. Pieces 1 to 3 are no security exception; piece 4 waits for the owner.
 **Decision:** [ADR 0088](../decisions/0088-the-fixes-from-the-first-real-run-come-before-slice-8.md), part 4; [ADR 0091](../decisions/0091-a-threads-tmp-is-kept-and-plain-git-may-stand-in-a-list.md)
 
 ## Summary
@@ -15,6 +15,15 @@ Commands that did no harm were refused, and work was done twice. **It ends when*
 - **AC-3** An agent that has Write or Edit is told to make and change files with them, never with a command: no here-document, no `sed -i`, no script that writes them. The `run` tool's own text says the same. One without them is told nothing of it.
 - **AC-4** When a command of an agent ends in another folder than it began in, its result says: "The next command you ask for in this turn starts in `web/`, not in the project's top folder." Back at the top, it says that. The name is relative, one line, without hidden characters, at most 200 characters. It is the folder Saffron will start in, never one read from the output. One that can't be shown exactly as it is, holds a quote or a backtick, or is too long is called "another folder". Nothing is said when the folder didn't change, or in a workflow's `run` step.
 - **AC-5** A refused `cd` out of the working folder to `/tmp/…` says that full paths under `/tmp` work without `cd`.
+
+**As built (2026-12-30).**
+
+- **What it costs.** The preamble of a thread with the assistant and the default sites went from 315 to 412 words; an agent with no file tool that writes gets 62 of those 97. The `run` tool's text went from 286 to 304 words, or to 283 without such a tool. An agent with no command tool is told none of it.
+- **A project's command (AC-1).** Brackets, or a `cd` in the same line, match no allowance. So where commands are listed under folders, the words are now: first `cd` to its folder in a command of its own, then run its line exactly as written.
+- **Who has the file tools (AC-3).** The bridge is told with the run's list of tools (`changes_files`), left out when false.
+- **The folder (AC-4).** `NextFolder` works it out as the runner does, from the folder on disk, links followed. Of two commands asked for together, each says what holds as it ends, also when the other moved the folder. A folder in the project that is gone when its command ends counts as the top at once; one outside is still told by the next command, as in feature 0022.
+- **`/tmp` (AC-5).** Only for a `cd` or `pushd` whose written-out target is `/tmp` or in it. It doesn't say that files stay there. The user's row is unchanged.
+- **Issue #114.** Done, see feature [0005](0005-slice-2d-snapshots-and-diff.md), section 5.
 
 ## 2. Git in a list (piece 2)
 
