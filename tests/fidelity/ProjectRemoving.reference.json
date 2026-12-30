@@ -1,0 +1,43 @@
+{
+ "frame": "The dialog that removes a project (no frame)",
+ "title": "all six points that can go, with the two buttons under them.",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "div",
+   "label": "dialog",
+   "x": 500,
+   "y": 313.125,
+   "w": 440,
+   "h": 273
+  },
+  {
+   "tag": "ul",
+   "label": "dialog points",
+   "x": 521,
+   "y": 392.875,
+   "w": 398,
+   "h": 126
+  },
+  {
+   "tag": "button",
+   "label": "dialog Cancel",
+   "x": 766,
+   "y": 534.875,
+   "w": 69,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "dialog Remove",
+   "x": 843,
+   "y": 534.875,
+   "w": 76,
+   "h": 33
+  }
+ ]
+}

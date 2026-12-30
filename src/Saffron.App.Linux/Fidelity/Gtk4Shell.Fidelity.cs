@@ -120,7 +120,7 @@ public sealed partial class Gtk4Shell
                 shell.SelectedDestination = RailDestination.Settings;
                 if (shell.Settings?.Projects is { } projects)
                 {
-                    _ = OpenProjectAsync(projects);
+                    _ = options.FidelityFixture == Fixtures.ProjectRemoving ? AskToRemoveAsync(projects) : OpenProjectAsync(projects);
                 }
             }
             else if (world?.Screen == FixtureScreen.Connections)
@@ -334,6 +334,12 @@ public sealed partial class Gtk4Shell
         Saffron.UI.Settings.ProjectCommandItem lint = await WhenThereAsync(projects.Opened!.Commands, command => command.Name == "lint");
         lint.EditCommand.Execute(null);
         lint.Text = "dotnet format --verify-no-changes";
+    }
+
+    private static async Task AskToRemoveAsync(Saffron.UI.Settings.ProjectsSettingsViewModel projects)
+    {
+        await projects.RefreshAsync();
+        (await WhenThereAsync(projects.Projects, project => project.Id == Fixtures.RemovedProject)).RemoveCommand.Execute(null);
     }
 
     private static async Task<T> WhenThereAsync<T>(System.Collections.ObjectModel.ObservableCollection<T> items, Func<T, bool> isIt)

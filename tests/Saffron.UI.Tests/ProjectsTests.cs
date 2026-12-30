@@ -507,7 +507,7 @@ public sealed class PlacementChipTests : IDisposable
     public async Task Removing_from_the_form_asks_first_and_names_what_goes(bool fromComposer)
     {
         using Harness harness = new(Fixtures.Create(Fixtures.ProjectMissing)!);
-        harness.World.Workspace.Belongings["fragile"] = new ProjectBelongings(true, false, false, true, true);
+        harness.World.Workspace.Belongings["fragile"] = new ProjectBelongings(true, false, false, true, true, Draft: false);
         using NewThreadViewModel form = new(harness.Services, harness.World.Workspace, new ProjectSource("fragile"));
         harness.Ui.Post(() => form.SetProjects(harness.World.Workspace.Snapshot.Projects));
 
@@ -521,6 +521,55 @@ public sealed class PlacementChipTests : IDisposable
         await removing;
         harness.World.Workspace.RemovedProjects.ShouldBeEmpty();
         harness.World.Workspace.Selections.ShouldBeEmpty();
+    }
+
+    /// <summary>Infosec's L-3: a message typed just now is named though it isn't saved yet, whether or not the stored one was seen, and nothing of it is saved once the project is gone.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Removing_from_the_form_names_the_message_in_it_and_leaves_none_behind(bool isSettled)
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ProjectMissing)!);
+        ProjectSource fragile = new("fragile");
+        NewThreadViewModel form = new(harness.Services, harness.World.Workspace, fragile);
+        harness.Ui.Post(() => form.SetProjects(harness.World.Workspace.Snapshot.Projects));
+        if (isSettled)
+        {
+            harness.Ui.Post(() => form.Apply(new NewThreadState(fragile, new ThreadLocation(ThreadLocationKind.Project, "fragile"), string.Empty, new ComposerState(SendBlock.None, []), 0)));
+        }
+
+        harness.Ui.Post(() => form.Composer.Text = "half a thought");
+        Task removing = harness.Ui.Run(() => form.RemoveProjectCommand.ExecuteAsync(null));
+        await harness.Ui.Until(() => harness.Services.Dialogs.Current is not null);
+        harness.Ui.Run(() => harness.Services.Dialogs.Current!.Points).ShouldBe(["The message you haven't sent"]);
+        harness.Ui.Post(() => harness.Services.Dialogs.Choose(1));
+        await removing;
+        harness.Ui.Post(form.Dispose);
+        await harness.Ui.Run(() => form.DraftSave);
+
+        harness.World.Workspace.RemovedProjects.ShouldBe(["fragile"]);
+        harness.World.Workspace.Drafts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_message_is_saved_as_before_when_its_project_could_not_be_removed()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ProjectMissing)!);
+        harness.World.Workspace.OnRemoveProject = _ => throw new IOException("disk");
+        ProjectSource fragile = new("fragile");
+        NewThreadViewModel form = new(harness.Services, harness.World.Workspace, fragile);
+        harness.Ui.Post(() => form.SetProjects(harness.World.Workspace.Snapshot.Projects));
+        harness.Ui.Post(() => form.Apply(new NewThreadState(fragile, new ThreadLocation(ThreadLocationKind.Project, "fragile"), string.Empty, new ComposerState(SendBlock.None, []), 0)));
+        harness.Ui.Post(() => form.Composer.Text = "half a thought");
+
+        Task removing = harness.Ui.Run(() => form.RemoveProjectCommand.ExecuteAsync(null));
+        await harness.Ui.Until(() => harness.Services.Dialogs.Current is not null);
+        harness.Ui.Post(() => harness.Services.Dialogs.Choose(1));
+        await Should.ThrowAsync<IOException>(() => removing);
+        harness.Ui.Post(form.Dispose);
+        await harness.Ui.Run(() => form.DraftSave);
+
+        harness.World.Workspace.Drafts.ShouldBe([new DraftCall(fragile, "half a thought")]);
     }
 
     /// <summary>Feature 0040, AC-23: the project is gone all the same, so the form goes too, and what is left is said.</summary>

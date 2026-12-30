@@ -9,8 +9,9 @@ namespace Saffron.UI.Workspace;
 internal static class RemovingProjects
 {
     /// <summary>What goes is read at the press. Where that couldn't be read, all there can be is named: nothing is said to be absent that wasn't looked for.</summary>
+    /// <param name="hasMessage">A new thread's form for it has text, which may not be saved yet.</param>
     /// <returns>True when the user chose Remove.</returns>
-    public static async Task<bool> AskAsync(IWorkspaceService workspace, DialogPresenter dialogs, IUiDispatcher ui, ProjectRow? project)
+    public static async Task<bool> AskAsync(IWorkspaceService workspace, DialogPresenter dialogs, IUiDispatcher ui, ProjectRow? project, bool hasMessage = false)
     {
         if (project is null)
         {
@@ -24,10 +25,10 @@ internal static class RemovingProjects
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
-            goes = new ProjectBelongings(OwnCommands: true, ReviewRule: true, Accepted: true, ConnectionValues: true, Choices: true);
+            goes = new ProjectBelongings(OwnCommands: true, ReviewRule: true, Accepted: true, ConnectionValues: true, Choices: true, Draft: true);
         }
 
-        DialogRequest question = ProjectSentences.RemoveDialog(project.Name, Points(goes));
+        DialogRequest question = ProjectSentences.RemoveDialog(project.Name, Points(goes with { Draft = goes.Draft || hasMessage }));
         return await dialogs.ShowFromAnyThreadAsync(ui, question).ConfigureAwait(false) != question.CancelButton;
     }
 
@@ -37,6 +38,7 @@ internal static class RemovingProjects
         {
             (goes.OwnCommands, ProjectSentences.OwnCommands), (goes.ReviewRule, ProjectSentences.ItsRule), (goes.Accepted, ProjectSentences.WhatYouAccepted),
             (goes.ConnectionValues, ProjectSentences.ConnectionValues), (goes.Choices, ProjectSentences.Choices),
+            (goes.Draft, ProjectSentences.Draft),
         }.Where(each => each.Item1).Select(each => each.Item2),
     ];
 }

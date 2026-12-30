@@ -368,16 +368,17 @@ public sealed class ProjectsPageTests : IDisposable
 
     /// <summary>DQ-503, and infosec's M-1: what goes is named, all of it, and nothing that isn't there.</summary>
     [Theory]
-    [InlineData(false, false, false, false, false)]
-    [InlineData(true, false, false, false, false, "Your own commands for it")]
-    [InlineData(false, true, false, false, false, "Its review rule")]
-    [InlineData(false, false, true, false, false, "What you accepted for it")]
-    [InlineData(false, false, false, true, false, "The values and sign-ins you gave its connections")]
-    [InlineData(false, false, false, false, true, "Its choices for new threads, git hooks, pushes and pull requests")]
-    public async Task Remove_names_what_goes_and_leaves_out_what_is_not_there(bool own, bool rule, bool accepted, bool values, bool choices, params string[] points)
+    [InlineData(false, false, false, false, false, false)]
+    [InlineData(true, false, false, false, false, false, "Your own commands for it")]
+    [InlineData(false, true, false, false, false, false, "Its review rule")]
+    [InlineData(false, false, true, false, false, false, "What you accepted for it")]
+    [InlineData(false, false, false, true, false, false, "The values and sign-ins you gave its connections")]
+    [InlineData(false, false, false, false, true, false, "Its choices for new threads, git hooks, pushes and pull requests")]
+    [InlineData(false, false, false, false, false, true, "The message you haven't sent")]
+    public async Task Remove_names_what_goes_and_leaves_out_what_is_not_there(bool own, bool rule, bool accepted, bool values, bool choices, bool draft, params string[] points)
     {
         await Ui.RunAsync(_page.RefreshAsync);
-        _harness.World.Workspace.Belongings["notes"] = new ProjectBelongings(own, rule, accepted, values, choices);
+        _harness.World.Workspace.Belongings["notes"] = new ProjectBelongings(own, rule, accepted, values, choices, draft);
 
         Task asked = await AskedToRemoveAsync();
 
@@ -397,7 +398,7 @@ public sealed class ProjectsPageTests : IDisposable
     public async Task Remove_never_goes_by_an_earlier_look(bool canBeRead)
     {
         await Ui.RunAsync(_page.RefreshAsync);
-        _harness.World.Workspace.Belongings["notes"] = new ProjectBelongings(false, ReviewRule: true, Accepted: true, false, false);
+        _harness.World.Workspace.Belongings["notes"] = new ProjectBelongings(false, ReviewRule: true, Accepted: true, false, false, Draft: false);
         _harness.World.Workspace.BelongingsFail = !canBeRead;
         _settings.FailsCall = "read";
         await Ui.RunAsync(_page.RefreshAsync);
@@ -408,7 +409,7 @@ public sealed class ProjectsPageTests : IDisposable
         string[] all =
         [
             "Your own commands for it", "Its review rule", "What you accepted for it", "The values and sign-ins you gave its connections",
-            "Its choices for new threads, git hooks, pushes and pull requests",
+            "Its choices for new threads, git hooks, pushes and pull requests", "The message you haven't sent",
         ];
         Ui.Run(() => _harness.Dialogs.Current!.Points).ShouldBe(canBeRead ? all[1..3] : all);
         Ui.Post(() => _harness.Dialogs.Choose(0));
@@ -420,7 +421,7 @@ public sealed class ProjectsPageTests : IDisposable
     {
         TaskCompletionSource hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _settings.HoldNext = hold;
-        _harness.World.Workspace.Belongings["notes"] = new ProjectBelongings(false, ReviewRule: true, Accepted: true, false, false);
+        _harness.World.Workspace.Belongings["notes"] = new ProjectBelongings(false, ReviewRule: true, Accepted: true, false, false, Draft: false);
         Task refreshed = Ui.Run(_page.RefreshAsync);
         await _settings.Held.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
 
@@ -445,7 +446,7 @@ public sealed class ProjectsPageTests : IDisposable
         Ui.Run(() => _harness.Dialogs.Current!.Points).ShouldBe(
         [
             "Your own commands for it", "Its review rule", "What you accepted for it", "The values and sign-ins you gave its connections",
-            "Its choices for new threads, git hooks, pushes and pull requests",
+            "Its choices for new threads, git hooks, pushes and pull requests", "The message you haven't sent",
         ]);
         Ui.Post(() => _harness.Dialogs.Choose(0));
         await asked;

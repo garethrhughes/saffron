@@ -10,6 +10,20 @@ public static partial class Fixtures
     /// <summary>The project the Projects fixture opens.</summary>
     public const string OpenedProject = ProjectSaffron;
 
+    /// <summary>The dialog that removes a project, with all it can have to name (feature 0047, round I).</summary>
+    public const string ProjectRemoving = "project-removing";
+
+    /// <summary>The project it asks about: it has no threads.</summary>
+    public const string RemovedProject = "old-site";
+
+    private static FakeWorld WithProjectToRemove(TimeProvider? time)
+    {
+        FakeWorld world = Connected(time, FixtureScreen.Projects);
+        world.Workspace.Publish(new WorkspaceReset(world.Workspace.Snapshot with { Projects = [new ProjectRow(RemovedProject, RemovedProject, [], DisplayPath: "~/code/old-site", CanRemove: true)] }));
+        world.Workspace.BelongingsFail = true;
+        return world;
+    }
+
     private static FakeWorld WithProjectCommands(TimeProvider? time)
     {
         FakeWorld world = Connected(time, FixtureScreen.Projects);

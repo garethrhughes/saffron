@@ -365,7 +365,7 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
     public async Task What_goes_with_a_project_is_shown_and_is_gone_once_it_is_removed()
     {
         await StartAndAddAsync();
-        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, false, false, false));
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, false, false, false, Draft: false));
 
         await _fixture.Engine.ReviewRules.SetAsync(_projectId, [new ReviewRequirement("reviewer", "ok == true")], Token);
         string[] prefixes = [ReviewRuleService.SettingPrefix, HooksAnswers.SettingPrefix, PushSwitches.SettingPrefix, PushSwitches.PullRequestPrefix, PushSwitches.DraftPrefix];
@@ -380,7 +380,7 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
             await WriteAsync(new SetSetting(prefix + "another", "true", DateTimeOffset.UnixEpoch));
         }
 
-        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, ReviewRule: true, false, false, Choices: true));
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, ReviewRule: true, false, false, Choices: true, Draft: false));
 
         (await _fixture.Engine.Workspace.RemoveProjectAsync(_projectId, Token)).ShouldBe(RemoveProjectResult.Removed);
 
@@ -432,7 +432,7 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
 
         await WriteAsync(new SetSetting(prefix + _projectId, json, DateTimeOffset.UnixEpoch));
 
-        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, false, false, Choices: true));
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, false, false, Choices: true, Draft: false));
     }
 
     [Fact]
@@ -440,12 +440,33 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
     {
         await StartAndAddAsync();
         await Settings.SetCommandAsync(_projectId, "build", "mine", Token);
-        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(OwnCommands: true, false, false, false, false));
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(OwnCommands: true, false, false, false, false, Draft: false));
 
         await Settings.ClearCommandAsync(_projectId, "build", Token);
         await WriteAsync(new AcceptAgentProjectCommands(_projectId, "agent-hash"));
 
-        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, Accepted: true, false, false));
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, Accepted: true, false, false, Draft: false));
+    }
+
+    /// <summary>Infosec's L-3: only whether there is one. It is read as last typed, also just after it was.</summary>
+    [Fact]
+    public async Task A_message_not_sent_is_said_to_go_and_goes()
+    {
+        await StartAndAddAsync();
+        ProjectSource source = new(_projectId);
+        await _fixture.Engine.Workspace.SaveDraftAsync(new ScratchpadSource(), "elsewhere", Token);
+        (await BelongingsAsync()).Draft.ShouldBeFalse();
+
+        await _fixture.Engine.Workspace.SaveDraftAsync(source, "half a thought", Token);
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, false, false, false, Draft: true));
+
+        await _fixture.Engine.Workspace.SaveDraftAsync(source, string.Empty, Token);
+        (await BelongingsAsync()).Draft.ShouldBeFalse();
+
+        await _fixture.Engine.Workspace.SaveDraftAsync(source, "half a thought", Token);
+        await _fixture.Engine.Workspace.RemoveProjectAsync(_projectId, Token);
+        (await _fixture.Store.ReadDraftAsync("project:" + _projectId, Token)).ShouldBeNullOrEmpty();
+        (await _fixture.Store.ReadDraftAsync("scratchpad", Token)).ShouldBe("elsewhere");
     }
 
     /// <summary>Infosec, M-1: only the list that Saffron keeps is read. The keychain isn't asked, so nothing can prompt for one.</summary>
@@ -463,7 +484,7 @@ public sealed class ProjectCommandSettingsTests : IAsyncDisposable
         await WriteAsync(new SetSetting(prefix + SignIns.KeyOf(new ConnectionRef(_projectId, "notes")).Id + name, "{", DateTimeOffset.UnixEpoch));
         await _fixture.RestartAsync();
 
-        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, false, ConnectionValues: true, false));
+        (await BelongingsAsync()).ShouldBe(new ProjectBelongings(false, false, false, ConnectionValues: true, false, Draft: false));
     }
 
     /// <summary>The id the user typed for a service goes too; that a server once asked for a sign-in is nothing the user gave.</summary>
