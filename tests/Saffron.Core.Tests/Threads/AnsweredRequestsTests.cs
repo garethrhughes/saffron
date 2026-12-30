@@ -32,6 +32,9 @@ public sealed class AnsweredRequestsTests
         EventKinds.Decision,
         JsonSerializer.Serialize(new DecisionPayload("c", request, allowed ? "allow" : "deny", by, null, null, 0, null, Network: network) { Checker = answer }, EventJson.Default.DecisionPayload), call);
 
+    private static RequestPayload Left(string reason, string site) =>
+        new("c", "run", "approval", PermissionRules.Network, "network", null) { Checker = CheckerOutcomes.LeftToUser, CheckerReason = reason, CheckerModel = "m-" + reason, Sites = [site] };
+
     private IReadOnlyList<AnsweredRequest> Answers() => AnsweredRequests.Of(_events);
 
     private AnsweredRequest Only() => Answers().ShouldHaveSingleItem();
@@ -137,7 +140,7 @@ public sealed class AnsweredRequestsTests
     public void The_users_answer_to_a_network_request_says_what_it_opened(bool network, NetworkOpened opened)
     {
         long call = Call("npm install left-pad");
-        Decide(call, PermissionBy.User, request: Request(call, new RequestPayload("c", "run", "approval", PermissionRules.Network, "network", null) { Sites = [] }), network: network);
+        Decide(call, PermissionBy.User, request: Request(call, new RequestPayload("c", "run", "approval", PermissionRules.Network, "network", null) { NoSites = NoSitesCodes.NoneRead }), network: network);
 
         (Only().AskedForNetwork, Only().Opened, Only().Sites.Count, Only().CameToYou).ShouldBe((true, opened, 0, false));
     }
@@ -150,6 +153,147 @@ public sealed class AnsweredRequestsTests
         Decide(Call(Download), PermissionBy.Checker, answer: new CheckedPayload(true, "Fine.", Network: true) { Sites = ["stored.example.com"] });
 
         Answers().ShouldAllBe(answer => answer.Sites.Single() == "stored.example.com");
+    }
+
+    [Fact]
+    public void Two_requests_open_at_once_keep_their_own_reason_and_sites_whichever_is_answered_first()
+    {
+        long first = Call("curl -q https://a.example.com");
+        long second = Call("curl -q https://b.example.com");
+        long firstAsked = Request(first, Left("first", "a.example.com"));
+        long secondAsked = Request(second, Left("second", "b.example.com"));
+        Decide(second, PermissionBy.User, allowed: false, request: secondAsked, network: false);
+        Decide(first, PermissionBy.User, request: firstAsked, network: true);
+
+        Answers().Select(answer => (answer.CallSeq, answer.Allowed, answer.Reason, answer.Model, answer.Sites.Single())).ShouldBe(
+            [(second, false, "second", "m-second", "b.example.com"), (first, true, "first", "m-first", "a.example.com")]);
+    }
+
+    [Fact]
+    public void An_answer_whose_request_is_not_there_is_listed_without_it()
+    {
+        Decide(Call("make"), PermissionBy.User, request: 99);
+
+        (Only().Asked, Only().By, Only().Allowed, Only().CameToYou, Only().Reason).ShouldBe(("make", AnswerGiver.You, true, false, null));
+    }
+
+    [Fact]
+    public void An_answer_that_names_another_calls_request_has_nothing_of_it()
+    {
+        long asked = Request(Call(Download), Left("first", "a.example.com"));
+        Decide(Call("make"), PermissionBy.User, request: asked);
+
+        (Only().Asked, Only().CameToYou, Only().Reason, Only().Model, Only().AskedForNetwork, Only().Sites.Count).ShouldBe(("make", false, null, null, false, 0));
+    }
+
+    /// <summary>What a model said counts only in a decision of the approving agent's that went the way it says.</summary>
+    [Theory]
+    [InlineData(PermissionBy.User, true, true)]
+    [InlineData(PermissionBy.Checker, true, false)]
+    [InlineData(PermissionBy.Checker, false, true)]
+    public void A_models_answer_that_does_not_fit_its_decision_is_left_out(string by, bool allowed, bool said)
+    {
+        Decide(Call("make"), by, allowed, answer: new CheckedPayload(said, "Its words.", Network: true) { Model = "exact-1", Sites = ["a.example.com"] });
+
+        (Only().Allowed, Only().Reason, Only().Model, Only().ModelNotNamed, Only().Sites.Count, Only().Opened).ShouldBe((allowed, null, null, false, 0, NetworkOpened.Nothing));
+    }
+
+    /// <summary>With its details left out, a yes of the approving agent's to a download still isn't said to have opened nothing.</summary>
+    [Fact]
+    public void An_approving_agents_yes_to_the_network_opened_sites_whatever_else_is_known()
+    {
+        Add(EventKinds.Decision, """{"call_id":"c","outcome":"allow","by":"checker","rule":"ask:network","note_chars":0}""", Call(Download));
+
+        (Only().AskedForNetwork, Only().Opened, Only().Sites.Single()).ShouldBe((true, NetworkOpened.Sites, "docs.example.com"));
+    }
+
+    [Theory]
+    [InlineData("maybe")]
+    [InlineData("")]
+    [InlineData("Allow")]
+    public void An_outcome_that_is_neither_yes_nor_no_is_not_listed(string outcome)
+    {
+        Add(EventKinds.Decision, JsonSerializer.Serialize(new DecisionPayload("c", null, outcome, PermissionBy.User, null, null, 0, null), EventJson.Default.DecisionPayload), Call("make"));
+
+        Answers().ShouldBeEmpty();
+    }
+
+    /// <summary>What is stored was cleaned as it was written; it is cleaned again as it is read, since the file is on the user's disk.</summary>
+    [Fact]
+    public void A_stored_model_reason_and_site_are_cleaned_as_they_are_read()
+    {
+        string[] sites = ["a\u202E.example.com", "Docs.Example.com", "*.example.com", "https://b.example.com", "", "ok.example.com"];
+        Decide(Call(Download), PermissionBy.Checker, answer: new CheckedPayload(true, "a\u202Eb\nc", Network: true) { Model = "m\u202E1", Sites = sites });
+        long left = Call(Download);
+        Decide(left, PermissionBy.User, request: Request(left, Left("a\u202Eb\nc", "x") with { CheckerModel = "m\u202E1", Sites = sites }), network: false);
+
+        Answers().Count.ShouldBe(2);
+        Answers().ShouldAllBe(answer => answer.Reason == "a\\u{202E}b c" && answer.Model == "m\\u{202E}1" && answer.Sites.Single() == "ok.example.com");
+    }
+
+    [Theory]
+    [InlineData(NoSitesCodes.NoneRead, false)]
+    [InlineData(NoSitesCodes.NotRead, true)]
+    public void No_sites_is_told_from_sites_Saffron_could_not_read(string code, bool notRead)
+    {
+        long call = Call(Download);
+        Decide(call, PermissionBy.User, request: Request(call, new RequestPayload("c", "run", "approval", Asked, "exact", null) { NoSites = code }));
+
+        (Only().AskedForNetwork, Only().Sites.Count, Only().SitesNotRead).ShouldBe((true, 0, notRead));
+    }
+
+    [Fact]
+    public void An_older_request_for_the_network_is_told_by_its_rule()
+    {
+        long call = Call("npm install left-pad");
+        Decide(call, PermissionBy.User, request: Request(call, new RequestPayload("c", "run", "approval", PermissionRules.Network, "network", null)));
+
+        Only().AskedForNetwork.ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// The text of an older event isn't always the command: only its target is to hand, its input was cut, or a hidden character is drawn as a code. No site is ever named from
+    /// such a text, by a row or by the list.
+    /// </summary>
+    [Theory]
+    [InlineData("not to hand")]
+    [InlineData("cut")]
+    [InlineData("holds codes")]
+    [InlineData("whole")]
+    public void No_site_is_read_from_a_text_that_is_not_the_command(string how)
+    {
+        string command = how == "holds codes" ? "curl -q -A 'a\u202Eb' https://docs.example.com/page" : Download;
+        string? input = how == "not to hand" ? null : JsonSerializer.Serialize(new Dictionary<string, string> { ["command"] = command });
+        long call = Add(EventKinds.ToolCall, JsonSerializer.Serialize(new ToolCallPayload("c", "run", "runs", command, "allowed", 1, input, InputTruncated: how == "cut"), EventJson.Default.ToolCallPayload));
+        ToolCallItem row = (ToolCallItem)EventProjection.ToItem(_events[^1])!;
+        CheckedPayload said = new(true, "Fine.", Network: true);
+        Decide(call, PermissionBy.Checker, answer: said);
+        Add(EventKinds.ToolResult, JsonSerializer.Serialize(new ToolResultPayload("c", "succeeded", 0, string.Empty, false, 0) { Checker = said }, EventJson.Default.ToolResultPayload), call);
+
+        string? named = how == "whole" ? "docs.example.com" : null;
+        EventProjection.WithResult(row, _events[^1]).Checker!.Hosts.ShouldBe(named);
+        Only().Sites.SingleOrDefault().ShouldBe(named);
+        Only().AskedIsWhole.ShouldBe(how is "whole" or "holds codes");
+    }
+
+    [Fact]
+    public void A_connections_call_is_of_that_kind()
+    {
+        long call = Add(EventKinds.ToolCall, JsonSerializer.Serialize(new ToolCallPayload("c", "notes__find", "runs", "notes \u00B7 find", "allowed", 2, "{}", false) { Connection = "notes" }, EventJson.Default.ToolCallPayload));
+        Decide(call, PermissionBy.ConnectionSwitch);
+
+        (Only().Kind, Only().Asked, Only().AskedIsWhole, Only().AskedHoldsCodes).ShouldBe((ToolKind.Connection, "notes \u00B7 find", false, false));
+    }
+
+    [Theory]
+    [InlineData("notes \u00B7 fi\u202End", "notes \u00B7 fi\\u{202E}nd", true)]
+    [InlineData("notes \u00B7 a\\u{202E}", "notes \u00B7 a\\u{202E}", false)]
+    public void A_target_with_a_hidden_character_says_that_it_holds_codes(string target, string shown, bool holds)
+    {
+        long call = Add(EventKinds.ToolCall, JsonSerializer.Serialize(new ToolCallPayload("c", "notes__find", "other", target, "allowed", 2, "{}", false) { Connection = "notes" }, EventJson.Default.ToolCallPayload));
+        Decide(call, PermissionBy.User);
+
+        (Only().Asked, Only().AskedHoldsCodes).ShouldBe((shown, holds));
     }
 
     /// <summary>AC-3: a row, too, has the sites that were stored, and those of the command's text only when none were.</summary>
@@ -220,6 +364,7 @@ public sealed class AnsweredRequestsTests
             Only().ToString(), answer.ToString(),
             new RequestPayload("c", "run", "approval", Asked, "exact", [Canary]) { CheckerReason = Canary, CheckerModel = Canary, Sites = [Canary] }.ToString(),
             new DecisionPayload("c", null, "deny", PermissionBy.User, null, null, 1, Canary) { Checker = answer }.ToString(),
+            new ToolResultPayload("c", "failed", 9, Canary, false, 0, Canary, Reached: [Canary], Refused: [Canary]) { Checker = answer, Folder = Canary, Note = Canary, Told = Canary, Apart = Canary }.ToString(),
         ];
 
         texts.ShouldAllBe(text => !text.Contains(Canary, StringComparison.Ordinal));

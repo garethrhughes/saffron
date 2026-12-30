@@ -901,13 +901,20 @@ internal sealed partial class ThreadEngine
     private static bool IsAnswered(string? outcome) => outcome is CheckerOutcomes.LeftToUser or CheckerOutcomes.RefusedStep;
 
     /// <summary>
-    /// Feature 0056, AC-3: the sites a command that asks for the network asks for, as the approving agent's route reads them, whoever decides; empty when there are none it can
-    /// read, null for a command that doesn't ask for it.
+    /// Feature 0056, AC-3: the sites a command that asks for the network asks for, as the approving agent's route reads them, whoever decides; or why there are none, one of
+    /// <see cref="NoSitesCodes"/>. Neither for a command that doesn't ask for it.
     /// </summary>
-    private IReadOnlyList<string>? SitesAskedFor(PermissionRequest request, PermissionEvaluation evaluation) =>
-        request.Command is not string command || !AsksForNetwork(request, evaluation) ? null
-        : command.Length > ApprovalRouting.LongestCommand ? []
-        : Sorted(NetworkCommand.Hosts(command, ProgramLookup.Resolves) ?? []);
+    private (IReadOnlyList<string>? Sites, string? None) SitesAskedFor(PermissionRequest request, PermissionEvaluation evaluation) =>
+        request.Command is not string command || !AsksForNetwork(request, evaluation) ? (null, null)
+        : command.Length > ApprovalRouting.LongestCommand ? (null, NoSitesCodes.NotRead)
+        : NetworkCommand.Hosts(command, ProgramLookup.Resolves) is { } hosts ? (Sorted(hosts), null)
+        : (null, ShellWords.Parts(command) is null ? NoSitesCodes.NotRead : NoSitesCodes.NoneRead);
+
+    /// <summary>Feature 0056, AC-4: for a request the approving agent wasn't looked to for, that the user was asked while the switch was on; null while it is off. Its card says nothing of it.</summary>
+    private static string? NotLookedTo(ThreadEntry entry, RunStepAsk? runStep) =>
+        entry.Checker is null ? null
+        : runStep is { IsAlwaysTheUsers: true } ? CheckerOutcomes.SeveralProjects
+        : CheckerOutcomes.NotLookedTo;
 
     /// <summary>Sites as they are stored: canonical already, and in one order whatever the command's was.</summary>
     private static IReadOnlyList<string> Sorted(IReadOnlyList<string> hosts) => [.. hosts.Order(StringComparer.Ordinal)];

@@ -1,5 +1,8 @@
+using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Commands;
+using Saffron.Core.Connections;
+using Saffron.Core.Permissions;
 using Saffron.Core.Providers;
 using Saffron.Core.Threads;
 using Saffron.Engine.Testing;
@@ -164,21 +167,38 @@ public sealed class AnswerRecordsTests : IAsyncDisposable
     [Theory]
     [InlineData(true, Download, """["docs.example.com"]""")]
     [InlineData(false, Download, """["docs.example.com"]""")]
-    [InlineData(false, "npm install left-pad", "[]")]
-    public async Task A_network_request_of_the_users_keeps_the_sites_it_asked_for_and_its_card_has_them(bool on, string command, string sites)
+    [InlineData(false, "npm install left-pad", "absent", "none_read")]
+    [InlineData(false, "curl -q https://$SITE/page", "absent", "not_read")]
+    [InlineData(true, "curl -q https://$SITE/page", "absent", "not_read")]
+    public async Task A_network_request_of_the_users_keeps_the_sites_it_asked_for_and_its_card_has_them(bool on, string command, string sites, string none = "absent")
     {
         _world.Answers(CheckerWorld.Said("ask_user"));
         await _world.StartAsync(on: on);
 
         (Task<CommandReply> reply, ApprovalCard card) = await _world.CardAsync(command, network: true);
 
-        Kept("request", "$.sites").ShouldBe([sites]);
-        string.Join(",", card.Sites!).ShouldBe(sites == "[]" ? string.Empty : "docs.example.com");
+        (Kept("request", "$.sites").Single(), Kept("request", "$.no_sites").Single()).ShouldBe((sites, none));
+        string.Join(",", card.Sites!).ShouldBe(sites == "absent" ? string.Empty : "docs.example.com");
         await _world.AnswerAsync(card, ApprovalAnswer.Deny);
         await reply;
         AnsweredRequest answer = (await AnswersAsync()).ShouldHaveSingleItem();
         (answer.Allowed, answer.AskedForNetwork, answer.Opened, string.Join(",", answer.Sites), answer.CameToYou).ShouldBe(
             (false, true, NetworkOpened.Nothing, string.Join(",", card.Sites!), on));
+        answer.SitesNotRead.ShouldBe(none == "not_read");
+    }
+
+    /// <summary>One longer than the approving agent's route reads is read for nobody.</summary>
+    [Theory]
+    [InlineData(4000, "docs.example.com")]
+    [InlineData(4001, "")]
+    public async Task A_command_too_long_to_read_keeps_no_sites_and_says_so(int length, string sites)
+    {
+        string command = "curl -q https://docs.example.com/page && echo ";
+        await _world.StartAsync(on: false);
+
+        (_, ApprovalCard card) = await _world.CardAsync(command + new string('a', length - command.Length), network: true);
+
+        (string.Join(",", card.Sites!), Kept("request", "$.no_sites").Single()).ShouldBe((sites, sites.Length == 0 ? "not_read" : "absent"));
     }
 
     [Fact]
@@ -225,6 +245,70 @@ public sealed class AnswerRecordsTests : IAsyncDisposable
         (await AnswersAsync()).Select(Line).ShouldBe(before);
 
         static string Line(AnsweredRequest answer) => $"{answer.Asked} {answer.By} {answer.Allowed} {answer.Reason}";
+    }
+
+    /// <summary>"Left to you" has every request that came to the user while the switch was on, also those that are never the approving agent's. Their cards say no more than before.</summary>
+    [Theory]
+    [InlineData(true, "connection_call", "not_looked_to")]
+    [InlineData(false, "absent", "absent")]
+    public async Task A_request_that_is_never_the_approving_agents_says_that_it_came_to_the_user(bool on, string connection, string other)
+    {
+        Fixture.HomeDirectory = Path.Combine(Fixture.Root, "home");
+        Fixture.ConnectionServers = _ => new FakeConnectionServers();
+        WorkflowFiles.Write(
+            Path.Combine(Fixture.HomeDirectory, AppIdentity.GlobalFolderName, ConnectionsFile.FileName),
+            "connections:\n  notes:\n    command: /opt/server\n    agents: [assistant]\n    tools:\n      find: ask\n");
+        _world.Answers(CheckerWorld.Said("allow"));
+        await _world.StartAsync(on: on);
+        ITurnHost host = await _world.HostAsync();
+
+        Task called = host.CallConnectionToolAsync(new PermissionRequest("n1", "notes__find", ToolEffect.Other, string.Empty, "{}", ToolVerdict.Allowed, null, null, PermissionFlags.None), Token).AsTask();
+        await DenyAsync(called);
+        await DenyAsync(host.RequestPermissionAsync(FakeAsk.Command("p1", "echo hi").Request, Token).AsTask());
+
+        _world.Codes().ShouldBe([connection, other]);
+        Fixture.Provider.CheckRequests.ShouldBeEmpty();
+        (await AnswersAsync()).Select(answer => (answer.Kind, answer.CameToYou, answer.Why, answer.Allowed)).ShouldBe([(ToolKind.Connection, on, null, false), (ToolKind.Command, on, null, false)]);
+    }
+
+    private long _denied;
+
+    private async Task DenyAsync(Task asked)
+    {
+        await _world.View.WaitWhileAtWorkAsync(seen => seen.Approval is ApprovalCard card && card.RequestSeq > _denied);
+        ApprovalCard card = _world.View.Approval!;
+        _denied = card.RequestSeq;
+        card.Checker.ShouldBeNull();
+        await _world.AnswerAsync(card, ApprovalAnswer.Deny);
+        await asked;
+    }
+
+    /// <summary>An answer is shown a moment before it is committed, so what is on its way is waited for before the list is read.</summary>
+    [Fact]
+    public async Task The_list_is_read_only_once_what_is_on_its_way_is_stored()
+    {
+        InterceptingStore? store = null;
+        Fixture.WrapStore = inner => store = new InterceptingStore(inner);
+        await _world.StartAsync(on: false);
+        List<string> order = [];
+        store!.HoldRead = kinds =>
+        {
+            if (kinds == AnsweredRequests.Kinds)
+            {
+                order.Add("read");
+            }
+
+            return null;
+        };
+        store.BeforeFlush = () =>
+        {
+            order.Add("flush");
+            return Task.CompletedTask;
+        };
+
+        await AnswersAsync();
+
+        order.ShouldBe(["flush", "read"]);
     }
 
     [Fact]

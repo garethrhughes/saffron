@@ -33,6 +33,10 @@ public enum NetworkOpened
 }
 
 /// <summary>One request of a thread that was answered (feature 0056, AC-4), read from what is stored. A workflow's own questions are none.</summary>
+/// <remarks>
+/// An Allow of the user's that Saffron voided, as a check's lines were no longer those they were shown, isn't one: nothing ran by it, and it is stored as a rule of Saffron's own.
+/// Listed, it would say either that the user allowed what never ran, or that they refused it.
+/// </remarks>
 /// <param name="CallSeq">The call's seq: its row in the thread.</param>
 /// <param name="At">When it was answered.</param>
 /// <param name="Asked">The command, or the call's target, as its row draws it.</param>
@@ -49,7 +53,10 @@ public sealed record AnsweredRequest(long CallSeq, DateTimeOffset At, ToolKind K
 
     public CheckerCardReason? Why { get; init; }
 
-    /// <summary>The exact model that answered, or that left it to the user, as its provider named it; every one if it named several. Null when none did, or it isn't known.</summary>
+    /// <summary>
+    /// The exact model that answered, or that left it to the user, as its provider named it; every one if it named several. With a <see cref="Why"/> of
+    /// <see cref="CheckerCardReason.ConfirmModel"/> or <see cref="CheckerCardReason.ModelFailed"/>, the model that is about, whose answer didn't count. Null when none was named, or it isn't known.
+    /// </summary>
     public string? Model { get; init; }
 
     /// <summary>A model answered and its provider didn't say which. False too for an answer from before this was kept.</summary>
@@ -60,8 +67,11 @@ public sealed record AnsweredRequest(long CallSeq, DateTimeOffset At, ToolKind K
 
     public bool AskedForNetwork { get; init; }
 
-    /// <summary>The sites it asked for, whatever became of it; empty when it named none Saffron could read.</summary>
+    /// <summary>The sites it asked for, whatever became of it; empty when it named none Saffron could read, or <see cref="SitesNotRead"/>.</summary>
     public IReadOnlyList<string> Sites { get; init; } = [];
+
+    /// <summary>Saffron couldn't read the command for its sites, so it may name some.</summary>
+    public bool SitesNotRead { get; init; }
 
     public NetworkOpened Opened { get; init; }
 

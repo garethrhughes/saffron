@@ -322,6 +322,8 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         ApprovalCard card = await CardAsync(view);
 
         (Fixture.Provider.CheckRequests.Count, card.Lines.Count, card.Checker).ShouldBe((0, 2, null));
+        _world.Codes().ShouldBe(["several_projects", "several_projects"]);
+        (await Threads.ReadAnswersAsync(_thread, Token)).Select(answer => (answer.CameToYou, answer.Why, answer.By)).ShouldBe([(true, null, AnswerGiver.You)]);
     }
 
     /// <summary>Infosec N-1: an agent that deletes all but one of the projects doesn't change who is asked.</summary>

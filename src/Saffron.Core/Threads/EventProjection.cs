@@ -613,10 +613,13 @@ public static class EventProjection
 
     /// <summary>
     /// The sites a network request asked for (feature 0056, AC-3): the stored ones, and only for an event from before they were stored, those in the command's text, of which one
-    /// that isn't there whole names none.
+    /// that isn't there whole names none. One stored in any other form than Saffron stores them in is left out.
     /// </summary>
     internal static IReadOnlyList<string> SitesOf(IReadOnlyList<string>? stored, CommandRun? run) =>
-        stored ?? (run is { IsWhole: true, HoldsCodes: false } ? Permissions.NetworkCommand.Hosts(run.Text, static _ => true) : null) ?? [];
+        stored?.Where(IsCanonical).ToList() ?? (run is { IsWhole: true, HoldsCodes: false } ? Permissions.NetworkCommand.Hosts(run.Text, static _ => true) : null) ?? [];
+
+    private static bool IsCanonical(string? site) =>
+        site is not null && !site.Contains('*', StringComparison.Ordinal) && Commands.Registry.RegistryHosts.Check(site).Entry == site;
 
     private const string LoadsName = "loads";
     private const string DoesNotLoadName = "does_not_load";

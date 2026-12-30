@@ -317,6 +317,9 @@ public sealed class CheckerTests : IAsyncDisposable
         await _world.View.WaitWhileAtWorkAsync(view => view.Approval is not null);
         _world.Codes().ShouldBe(["changed"]);
 
+        // Feature 0056, AC-2: nor are its words kept, which no card shows.
+        Fixture.Column("SELECT count(*) FROM event WHERE kind = 'request' AND (json_extract(payload_json, '$.checker_reason') IS NOT NULL OR json_extract(payload_json, '$.checker_model') IS NOT NULL)").ShouldBe(["0"]);
+
         // And the next one waits until the user confirms the model.
         (_, ApprovalCard card) = (0, _world.View.Approval!);
         await _world.AnswerAsync(card, ApprovalAnswer.Deny);

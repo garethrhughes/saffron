@@ -286,6 +286,9 @@ public sealed record ToolResultPayload(
 
     /// <summary>With <see cref="Told"/>, what the user alone is told: like <see cref="Why"/>, nothing that builds a prompt reads it.</summary>
     public string? Apart { get; init; }
+
+    /// <summary>How it ended alone: a log or an exception must never hold output, a path or a reason.</summary>
+    public override string ToString() => $"{nameof(ToolResultPayload)} {Outcome}";
 }
 
 /// <summary>One folder and the line that runs in it, as a check of several projects asks (feature 0051, AC-13). Confidential: never logged.</summary>
@@ -438,17 +441,33 @@ public sealed record RequestPayload(
     /// </summary>
     public string? CheckerReason { get; init; }
 
-    /// <summary>With <see cref="CheckerReason"/>, the model that gave it, as <see cref="CheckedPayload.Model"/>.</summary>
+    /// <summary>
+    /// With <see cref="CheckerReason"/>, the model that gave it, as <see cref="CheckedPayload.Model"/>. Where the card asks for a yes to another model or says that one failed Saffron's
+    /// test, that model, as the card names it; left out when it has no name.
+    /// </summary>
     public string? CheckerModel { get; init; }
 
     /// <summary>
-    /// Feature 0056, AC-3: for a command that asks for the network, the sites it asks for, as <see cref="CheckedPayload.Sites"/> are; empty when it names none that Saffron can read. Left out for any other,
-    /// and on every request written before it.
+    /// Feature 0056, AC-3: for a command that asks for the network, the sites it asks for, as <see cref="CheckedPayload.Sites"/> are; never empty: <see cref="NoSites"/> says why there are none.
+    /// Left out for any other, and on every request written before it.
     /// </summary>
     public IReadOnlyList<string>? Sites { get; init; }
 
+    /// <summary>For a command that asks for the network and has no <see cref="Sites"/>, why: one of <see cref="NoSitesCodes"/>.</summary>
+    public string? NoSites { get; init; }
+
     /// <summary>Its rule alone: a log or an exception must never hold a command's words, a reason or a site.</summary>
     public override string ToString() => $"{nameof(RequestPayload)} {Rule}";
+}
+
+/// <summary>Why a request for the network has no sites (feature 0056, AC-3).</summary>
+public static class NoSitesCodes
+{
+    /// <summary>Saffron could take the command apart, and it names no site in a form Saffron reads.</summary>
+    public const string NoneRead = "none_read";
+
+    /// <summary>Saffron couldn't read the command, or it is longer than Saffron reads: it may name some.</summary>
+    public const string NotRead = "not_read";
 }
 
 /// <summary>A <c>checker_switched</c> (feature 0046, AC-1): the user turned the checker on or off for the thread, or confirmed another model.</summary>
@@ -480,7 +499,8 @@ public sealed record AllowancePayload(string Allowance)
 /// <param name="Kind">Null for a tool call's decision; <c>rounds_exhausted</c> for a loop's.</param>
 /// <param name="Network">
 /// Feature 0024, AC-6: for the user's answer to a command that asked for the network, whether they granted it (Allow with
-/// network) or not (Run without network, Deny); left out for any other. Granted, it was the whole network.
+/// network) or not (Run without network, Deny); left out for any other. Granted, it was the whole network, and <c>true</c> keeps
+/// that meaning: a yes to anything less is never written so, but in a field of its own.
 /// </param>
 public sealed record DecisionPayload(string? CallId, long? RequestSeq, string Outcome, string By, string? Rule, string? Scope, int NoteChars, string? Note, string? Kind = null, bool? Network = null)
 {

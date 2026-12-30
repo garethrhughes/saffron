@@ -34,24 +34,27 @@ internal static class AnsweredRequests
     public static IReadOnlyList<AnsweredRequest> Of(IEnumerable<StoredEvent> events)
     {
         ArgumentNullException.ThrowIfNull(events);
-        Dictionary<long, ToolCallPayload> calls = [];
-        Dictionary<long, RequestPayload> requests = [];
+
+        // Only what an answer that is listed needs is parsed: most calls of a thread are files read and written, with their contents.
+        Dictionary<long, StoredEvent> before = [];
         List<AnsweredRequest> answers = [];
         foreach (StoredEvent stored in events)
         {
-            switch (stored.Kind)
+            if (stored.Kind is EventKinds.ToolCall or EventKinds.Request)
             {
-                case EventKinds.ToolCall when Read(stored, EventJson.Default.ToolCallPayload) is ToolCallPayload call:
-                    calls[stored.Seq] = call;
-                    break;
-                case EventKinds.Request when Read(stored, EventJson.Default.RequestPayload) is RequestPayload request:
-                    requests[stored.Seq] = request;
-                    break;
-                case EventKinds.Decision when stored.RefSeq is long callSeq
-                    && Read(stored, EventJson.Default.DecisionPayload) is { Kind: null } decision
-                    && TryPlace(decision.By, out AnswerGiver? giver) && giver is AnswerGiver by:
-                    answers.Add(AnswerOf(stored.At, callSeq, by, decision, calls.GetValueOrDefault(callSeq), decision.RequestSeq is long asked ? requests.GetValueOrDefault(asked) : null));
-                    break;
+                before[stored.Seq] = stored;
+            }
+            else if (stored is { Kind: EventKinds.Decision, RefSeq: long callSeq }
+                && Read(stored, EventJson.Default.DecisionPayload) is { Outcome: ThreadEngine.Allow or ThreadEngine.Deny } decision
+                && TryPlace(decision.By, out AnswerGiver? giver) && giver is AnswerGiver by)
+            {
+                ToolCallPayload? call = before.GetValueOrDefault(callSeq) is { Kind: EventKinds.ToolCall } called ? Read(called, EventJson.Default.ToolCallPayload) : null;
+
+                // A request of another call's says nothing of this one.
+                RequestPayload? request = decision.RequestSeq is long asked && before.GetValueOrDefault(asked) is { Kind: EventKinds.Request } question && question.RefSeq == callSeq
+                    ? Read(question, EventJson.Default.RequestPayload)
+                    : null;
+                answers.Add(AnswerOf(stored.At, callSeq, by, decision, call, request));
             }
         }
 
@@ -61,30 +64,37 @@ internal static class AnsweredRequests
     private static AnsweredRequest AnswerOf(DateTimeOffset at, long callSeq, AnswerGiver by, DecisionPayload decision, ToolCallPayload? call, RequestPayload? request)
     {
         ToolKind kind = call is null ? ToolKind.Other : EventProjection.KindOf(call);
+        string target = call?.Target ?? string.Empty;
 
         // An input in a blob isn't read for a list: the call's target stands for it, and its row has the rest.
-        CommandRun? run = kind == ToolKind.Command ? CommandRuns.Asked(call!.Input, call.Target, CommandActor.Agent, actorName: null, call.InputTruncated) : null;
+        CommandRun? run = kind == ToolKind.Command ? CommandRuns.Asked(call!.Input, target, CommandActor.Agent, actorName: null, call.InputTruncated) : null;
+        string shown = run?.Text ?? Text.ServerText.OnOneLine(target);
         bool allowed = decision.Outcome == ThreadEngine.Allow;
-        CheckedPayload? answer = decision.Checker;
-        bool network = answer?.Network == true || decision.Network is not null || request?.Sites is not null || request?.Rule == PermissionRules.Network;
-        IReadOnlyList<string> sites = network ? EventProjection.SitesOf(answer?.Sites ?? request?.Sites, run) : [];
+        bool isAgents = by == AnswerGiver.ApprovingAgent;
+
+        // The model's words count only in its own decision, and only when that went the way they say.
+        CheckedPayload? answer = isAgents && decision.Checker is CheckedPayload said && said.Allowed == allowed ? said : null;
+        bool network = answer?.Network == true || decision.Network is not null || (isAgents && decision.Rule == PermissionRules.Network)
+            || request is { Sites: not null } or { NoSites: not null } or { Rule: PermissionRules.Network };
         string? model = answer?.Model ?? request?.CheckerModel;
-        return new AnsweredRequest(callSeq, at, kind, run?.Text ?? Text.ServerText.OnOneLine(call?.Target ?? string.Empty), allowed, by)
+        string? named = CommandRules.ReasonForDisplay(model);
+        return new AnsweredRequest(callSeq, at, kind, shown, allowed, by)
         {
             AskedIsWhole = run?.IsWhole == true,
-            AskedHoldsCodes = run?.HoldsCodes == true,
+            AskedHoldsCodes = run?.HoldsCodes ?? shown != target,
             CameToYou = request?.Checker is not null,
             Why = request?.Checker is string outcome ? CheckerOutcomes.CardReason(outcome) : null,
-            Model = string.IsNullOrEmpty(model) ? null : model,
-            ModelNotNamed = model?.Length == 0,
-            Reason = answer?.Reason ?? request?.CheckerReason,
+            Model = named,
+            ModelNotNamed = model is not null && named is null,
+            Reason = CommandRules.ReasonForDisplay(answer?.Reason ?? request?.CheckerReason),
             AskedForNetwork = network,
-            Sites = sites,
+            Sites = network && request?.NoSites is null ? EventProjection.SitesOf(answer?.Sites ?? request?.Sites, run) : [],
+            SitesNotRead = request?.NoSites == NoSitesCodes.NotRead,
 
             // The approving agent never opens the whole network, and the user's yes always does.
             Opened = !allowed ? NetworkOpened.Nothing
                 : decision.Network == true ? NetworkOpened.Everything
-                : answer?.Network == true ? NetworkOpened.Sites
+                : isAgents && network ? NetworkOpened.Sites
                 : NetworkOpened.Nothing,
         };
     }

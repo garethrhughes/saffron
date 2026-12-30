@@ -223,7 +223,11 @@ internal sealed partial class ThreadEngine
                     StoredEvent asked = NewEvent(
                         entry, EventKinds.Request,
                         JsonSerializer.Serialize(
-                            new RequestPayload(call.CallId, PermissionRules.ConnectionAllowanceName, ApprovalReason, rule, Snake(nameof(ApprovalOfferKind.None)), null), EventJson.Default.RequestPayload),
+                            new RequestPayload(call.CallId, PermissionRules.ConnectionAllowanceName, ApprovalReason, rule, Snake(nameof(ApprovalOfferKind.None)), null)
+                            {
+                                Checker = entry.Checker is null ? null : CheckerOutcomes.ConnectionCall,
+                            },
+                            EventJson.Default.RequestPayload),
                         stepExecutionId, refSeq: open.Seq);
                     if (accepts is not null)
                     {
