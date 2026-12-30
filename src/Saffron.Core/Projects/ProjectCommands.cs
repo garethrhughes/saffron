@@ -99,14 +99,14 @@ public sealed class ProjectCommandSet
             _byName.TryAdd(command.Name, command);
         }
 
-        CheckIsLeftOut = IsCheckLeftOut();
+        Checks = ChecksOf();
 
         OrderedDictionary<string, string> lines = new(StringComparer.Ordinal);
         OrderedDictionary<string, string> listed = new(StringComparer.Ordinal);
         List<ProjectCommand> toAccept = [];
         foreach (ProjectCommand command in _byName.Values)
         {
-            if (command.Name != StartingCheck.Command || !CheckIsLeftOut)
+            if (command.Name != StartingCheck.Command || (Checks.Count > 0 && ReferenceEquals(Checks[0], command)))
             {
                 lines.Add(command.Name, command.Line);
             }
@@ -119,6 +119,12 @@ public sealed class ProjectCommandSet
             {
                 toAccept.Add(command);
             }
+        }
+
+        if (Checks.Count > 0)
+        {
+            // Another folder's, where the top one has none that runs.
+            lines.TryAdd(StartingCheck.Command, Checks[0].Line);
         }
 
         Lines = lines;
@@ -142,23 +148,48 @@ public sealed class ProjectCommandSet
     public ProjectCommand? OwnCheck => Find(StartingCheck.Command) is { Source: ProjectCommandSource.User or ProjectCommandSource.Repository } own ? own : null;
 
     /// <summary>
-    /// Feature 0051, AC-24: the top folder's check isn't run, since the user left the top folder out. A check of the project's own still is, unless
-    /// every part is left out: then the project has no check. The command is listed all the same.
+    /// The checks a run of <c>project.commands.check</c> runs, in the parts' order (feature 0051, AC-12): the project's own alone (AC-11), or each part's that the user didn't leave
+    /// out. None when every part is left out, or none has a check.
     /// </summary>
-    public bool CheckIsLeftOut { get; }
+    public IReadOnlyList<ProjectCommand> Checks { get; }
+
+    /// <summary>What <see cref="Checks"/> would run but for the folders that weren't in the thread's folder when it started: they are not covered, and never lost (AC-16).</summary>
+    public IEnumerable<ProjectCommand> ChecksHere => Checks.Where(check => Parts.Look?.Absent.Contains(check.Folder, StringComparer.Ordinal) != true);
 
     /// <summary>Feature 0051, AC-8: whether any part has a check, one left out too; while one has, <c>command-finder</c> doesn't run.</summary>
     public bool AnyPartHasCheck => All.Any(command => command.Name == StartingCheck.Command);
 
-    private bool IsCheckLeftOut() =>
-        EveryPartIsLeftOut || (OwnCheck is null && Parts.Parts.Any(part => part.Folder == ProjectPart.Top && part.LeftOut));
+    private IReadOnlyList<ProjectCommand> ChecksOf()
+    {
+        if (EveryPartIsLeftOut)
+        {
+            return [];
+        }
+
+        if (OwnCheck is ProjectCommand own)
+        {
+            return [own];
+        }
+
+        HashSet<string> leftOut = [.. Parts.Parts.Where(part => part.LeftOut || part.PastCap).Select(part => part.Folder)];
+        List<ProjectCommand> checks = [.. All.Where(command => command.Name == StartingCheck.Command && !leftOut.Contains(command.Folder)).DistinctBy(command => command.Folder, StringComparer.Ordinal)];
+        List<string> order = [.. Parts.Parts.Select(part => part.Folder)];
+        return [.. checks.OrderBy(check => check.Folder == ProjectPart.Top ? -1 : order.IndexOf(check.Folder))];
+    }
+
+    /// <summary>This set for a thread whose folder doesn't have the parts <paramref name="absent"/> names, at its start.</summary>
+    public ProjectCommandSet WithAbsent(IReadOnlyList<string> absent) =>
+        new(All, RepositoryFile, Parts with { Look = (Parts.Look ?? ProjectPartsLook.Whole) with { Absent = absent } }) { AgentSet = AgentSet, FileCommands = FileCommands };
+
+    /// <summary>The user left the top folder out: Saffron looks for no check there.</summary>
+    public bool TopIsLeftOut => Parts.Parts.Any(part => part.Folder == ProjectPart.Top && part.LeftOut);
 
     /// <summary>Feature 0051, AC-24: the user left every folder out, so the project has no check, its own neither.</summary>
     public bool EveryPartIsLeftOut => Parts.Parts.Any(part => !part.PastCap) && Parts.Parts.All(part => part.PastCap || part.LeftOut);
 
     /// <summary>
     /// Each name's line in the top folder, whatever its source: what <c>project.commands.&lt;name&gt;</c> runs, which means the top folder
-    /// (feature 0051, AC-13).
+    /// (feature 0051, AC-13). <c>check</c> is here while a part's check runs, with the first one's line: a run of it runs <see cref="Checks"/>.
     /// </summary>
     public IReadOnlyDictionary<string, string> Lines { get; }
 

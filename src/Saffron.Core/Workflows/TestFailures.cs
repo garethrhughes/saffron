@@ -17,6 +17,22 @@ public enum RanLess
     Tests,
 }
 
+/// <summary>How much an output reports results for (issue #60), as numbers, so that two runs are compared without either's output (feature 0051, AC-17).</summary>
+/// <param name="Suites">Test assemblies, packages, binaries, files or runs.</param>
+/// <param name="NodeTests">Tests of Node's own runner.</param>
+/// <param name="PlatformTests">Tests of the testing platform.</param>
+public readonly record struct TestCounts(int Suites, int NodeTests, int PlatformTests)
+{
+    /// <summary>What <paramref name="output"/> reports; null when reading it ran out of time.</summary>
+    public static TestCounts? Of(string output) => TestFailures.CountsOf(output);
+
+    /// <summary>Whether, and in what, this reports less than <paramref name="baseline"/> did.</summary>
+    public RanLess LessThan(TestCounts baseline) =>
+        Suites < baseline.Suites ? RanLess.Suites
+        : NodeTests < baseline.NodeTests || PlatformTests < baseline.PlatformTests ? RanLess.Tests
+        : RanLess.No;
+}
+
 /// <summary>
 /// The failing tests a check's output names (feature 0028, AC-2; ADR 0069, point 2), and whether that is known to be all of
 /// them. Saffron never guesses a pass, so the names are <see cref="Known"/> only when the output accounts for every failure:
@@ -73,18 +89,7 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
     {
         ArgumentNullException.ThrowIfNull(own);
         ArgumentNullException.ThrowIfNull(baseline);
-        try
-        {
-            Reading now = Read(own);
-            Reading before = Read(baseline);
-            return now.Suites < before.Suites ? RanLess.Suites
-                : now.NodeTests < before.NodeTests || now.PlatformTests < before.PlatformTests ? RanLess.Tests
-                : RanLess.No;
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            return RanLess.Suites;
-        }
+        return TestCounts.Of(own) is TestCounts now && TestCounts.Of(baseline) is TestCounts before ? now.LessThan(before) : RanLess.Suites;
     }
 
     /// <summary>
@@ -109,6 +114,20 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
     /// than its baseline stopped early, and is not judged against it (<see cref="LessThan"/>).
     /// </summary>
     internal static int SuitesOf(string output) => Read(output).Suites;
+
+    internal static TestCounts? CountsOf(string output)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        try
+        {
+            Reading read = Read(output);
+            return new TestCounts(read.Suites, read.NodeTests, read.PlatformTests);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>Infosec LOW-1: a pattern that runs out of time reads as unknown, never as a crash or a guess.</summary>
     internal static TestFailures UnknownOnTimeout(Func<TestFailures> read)

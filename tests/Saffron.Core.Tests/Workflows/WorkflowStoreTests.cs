@@ -299,9 +299,9 @@ public sealed class WorkflowStoreTests : IDisposable
 
     /// <summary>Code review of feature 0051: with several folders a missing commands.yml isn't why there is no check to run.</summary>
     [Theory]
-    [InlineData("web", false, false, null, "Runs project.commands.check, and this project's check is in another folder: for now a workflow runs the top folder's only.")]
-    [InlineData("web", false, false, "format: x\n", "Runs project.commands.check, and this project's check is in another folder: for now a workflow runs the top folder's only.")]
-    [InlineData("", true, false, null, "Runs project.commands.check, and the top folder is left out of this project's check in Settings.")]
+    [InlineData("web", false, true, null, "Runs project.commands.check, and every folder that has a check is left out of this project's check in Settings.")]
+    [InlineData("web", false, true, "format: x\n", "Runs project.commands.check, and every folder that has a check is left out of this project's check in Settings.")]
+    [InlineData("", true, false, null, "Runs project.commands.check, and every folder that has a check is left out of this project's check in Settings.")]
     [InlineData("", true, true, null, "Runs project.commands.check, and every folder is left out of this project's check in Settings.")]
     [InlineData("web", true, true, "check: make check\n", "Runs project.commands.check, and every folder is left out of this project's check in Settings.")]
     public async Task A_check_that_cannot_run_for_the_projects_folders_is_refused_with_that_reason(string checkIn, bool topOut, bool webOut, string? file, string reason)

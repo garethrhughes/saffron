@@ -58,9 +58,36 @@ public sealed class ProjectCommandPartsTests
 
         ProjectCommandSet set = Set(parts, new StoredProjectCommand("check", "make all", source));
 
-        set.CheckIsLeftOut.ShouldBe(leftOut);
+        set.Checks.Count.ShouldBe(leftOut ? 0 : 1);
         set.Lines.ContainsKey("check").ShouldBe(!leftOut);
         set.Find("check").ShouldNotBeNull();
+    }
+
+    /// <summary>AC-11, AC-12: which checks run.</summary>
+    [Fact]
+    public void Each_parts_check_that_isn_t_left_out_runs_in_the_parts_order()
+    {
+        ProjectPart[] parts = [new("", PartKinds.Dotnet), new("api", PartKinds.Go) { LeftOut = true }, new("mcp", PartKinds.Node), new("web", PartKinds.Node), new("z", PartKinds.Node) { PastCap = true }];
+        StoredProjectCommand[] commands = [Detected("web", "check", "npm test"), Detected("mcp", "check", "npm run a"), Users("mcp", "check", "make mine"), Detected("api", "check", "go test ./..."), Detected("", "test", "dotnet test")];
+
+        ProjectCommandSet set = Set(parts, commands);
+
+        set.Checks.Select(check => (check.Folder, check.Line)).ShouldBe([("mcp", "make mine"), ("web", "npm test")]);
+        set.Lines["check"].ShouldBe("make mine", "a workflow's run of the check has one to run");
+        Set(parts, [.. commands, Detected("", "check", "dotnet test")]).Checks.Select(check => check.Folder).ShouldBe(["", "mcp", "web"]);
+        Set(parts, [.. commands, Users("", "check", "make all")]).Checks.Select(check => check.Line).ShouldBe(["make all"]);
+        set.WithAbsent(["mcp"]).ChecksHere.Select(check => check.Folder).ShouldBe(["web"]);
+        set.WithAbsent(["mcp"]).Checks.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public void A_look_with_folders_not_there_is_read_back_as_it_was_written()
+    {
+        ProjectPartsLook look = ProjectPartsLook.Whole with { Absent = ["web", "a b"] };
+
+        ProjectPartsLook.Read(look.Write()).ShouldBe(look);
+        look.ShouldNotBe(ProjectPartsLook.Whole);
+        ProjectPartsLook.Read("""{"state":"Whole"}""")!.Absent.ShouldBeEmpty("one from before");
     }
 
     [Fact]

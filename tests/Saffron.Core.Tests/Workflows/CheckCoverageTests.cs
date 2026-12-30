@@ -1,0 +1,138 @@
+using Saffron.Core.Projects;
+using Saffron.Core.Workflows;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Core.Tests.Workflows;
+
+/// <summary>Feature 0051, AC-18, AC-20 and AC-21: which projects a check covered, and which it didn't.</summary>
+public sealed class CheckCoverageTests
+{
+    private static readonly ProjectPart Top = new("", PartKinds.Dotnet);
+    private static readonly ProjectPart Web = new("web", PartKinds.Node);
+    private static readonly ProjectPart Api = new("api", PartKinds.Go);
+
+    [Fact]
+    public void Only_a_part_whose_own_check_passed_is_covered()
+    {
+        CheckCoverage coverage = Of(Set([Top, Api, Web]), [Ran("", 0), Ran("api", 1), Ran("web", 0)]);
+
+        coverage.Covered.ShouldBe(["Covered: the top folder, web/.", "Ran for: api/."]);
+        coverage.NotCovered.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void One_past_its_time_ran_and_one_lost_did_not()
+    {
+        CheckCoverage coverage = Of(Set([Top, Api, Web]), [new CheckPart("api", "go", CheckPartEnd.TimedOut, null), new CheckPart("web", "node", CheckPartEnd.Lost, null), new CheckPart("", "dotnet", CheckPartEnd.Lost, null)]);
+
+        coverage.Covered.ShouldBe(["Ran for: api/."]);
+        coverage.NotCovered.ShouldBe(["web is gone or can't be used, so it wasn't checked.", "The top folder is gone or can't be used, so it wasn't checked."]);
+    }
+
+    [Fact]
+    public void Every_part_that_did_not_run_is_named_with_why()
+    {
+        ProjectPart[] parts = [Top, Api with { LeftOut = true }, new("gone", "node"), new("infra", "make+node"), new("past", "node") { PastCap = true }, Web];
+        ProjectCommandSet set = Set(parts, ProjectPartsLook.Whole with { Over = 3, Absent = ["gone"] }, "web", "gone");
+
+        CheckCoverage coverage = Of(set, [Ran("web", 0)]);
+
+        coverage.NotCovered.ShouldBe(
+        [
+            "Not covered: api/ (Go), left out in Settings.",
+            "Not covered: gone/ (Node), which isn't in this thread's folder.",
+            "Not covered: the top folder (.NET), infra/ (Make, Node), which have no check.",
+            "Not covered: past/ (Node) and 2 more, more than Saffron takes.",
+        ]);
+        CheckCoverage.CountOf(set).ShouldBe(8);
+    }
+
+    [Fact]
+    public void A_project_of_one_part_that_is_checked_whole_says_nothing_more()
+    {
+        CheckCoverage.Of(Set([Top], null, ""), [Ran("", 0)], new ProjectLook(PartsLookState.Whole) { Parts = [Top], NotKnown = [new("a", "")] }).ShouldBeNull();
+        CheckCoverage.Of(Set([Top], null, ""), [Ran("", 0)], null).ShouldBeNull();
+        CheckCoverage.Of(ProjectCommandSet.Empty, [Ran("", 0)], null).ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_project_that_is_there_now_and_not_among_the_threads_is_named()
+    {
+        ProjectLook look = new(PartsLookState.Whole) { Parts = [Top, new("tools", "node")] };
+
+        CheckCoverage coverage = CheckCoverage.Of(Set([Top], null, ""), [Ran("", 0)], look)!;
+
+        coverage.Covered.ShouldBe(["Covered: the top folder."]);
+        coverage.NotCovered.ShouldBe(["Not covered: tools/ (Node), not among this thread's projects."]);
+    }
+
+    [Theory]
+    [InlineData(PartsLookState.Cut, "This folder has more files than Saffron lists, so it didn't look for other projects.")]
+    [InlineData(PartsLookState.Late, "Looking for other projects took too long, so there may be some that weren't checked.")]
+    [InlineData(PartsLookState.Failed, "Saffron couldn't look for other projects, so there may be some that weren't checked.")]
+    public void A_look_that_was_cut_is_said(PartsLookState state, string said) =>
+        CheckCoverage.Of(Set([Top], null, ""), [Ran("", 0)], new ProjectLook(state) { Parts = [Top] })!.NotCovered.ShouldBe([said]);
+
+    [Fact]
+    public void The_projects_own_check_covers_nobody_knows_what()
+    {
+        ProjectCommandSet set = new([new ProjectCommand("check", "make all", ProjectCommandSource.User, true)], null, new ThreadProjectParts([Top, Api, Web], ProjectPartsLook.Whole));
+
+        CheckCoverage coverage = Of(set, [Ran("", 0)]);
+
+        coverage.Covered.ShouldBeEmpty();
+        coverage.NotCovered.ShouldBe(["This is the project's own check. Saffron found 3 projects here, and can't tell which of them it covers."]);
+        CheckCoverage.Of(new([new ProjectCommand("check", "make all", ProjectCommandSource.User, true)], null, new ThreadProjectParts([Top], null)), [Ran("", 0)], null).ShouldBeNull();
+        CheckCoverage.Of(new([new ProjectCommand("check", "make all", ProjectCommandSource.Repository, true)], null, new ThreadProjectParts([Web], null)), [Ran("", 0)], null)!.NotCovered[0].ShouldContain("found 1 project here");
+    }
+
+    [Fact]
+    public void A_member_is_covered_only_by_the_detected_check_of_the_part_that_names_it()
+    {
+        ProjectLook look = new(PartsLookState.Whole) { Parts = [Top, Web], Known = [new("src/a", ""), new("src/b", ""), new("web/x", "web")] };
+
+        Of(Set([Top, Web], null, "", "web"), [Ran("", 0), Ran("web", 0)], look).NotCovered.ShouldBeEmpty();
+        Of(Set([Top with { LeftOut = true }, Web], null, "web"), [Ran("web", 0)], look).NotCovered.ShouldContain("Not covered: src/a/, src/b/, members of the top folder's workspace.");
+        ProjectCommandSet replaced = new(
+            [Check("", ProjectCommandSource.Detected), Check("web", ProjectCommandSource.User)], null, new ThreadProjectParts([Top, Web], ProjectPartsLook.Whole));
+        Of(replaced, [Ran("", 0), Ran("web", 0)], look).NotCovered.ShouldBe(["Not covered: web/x/, a member of web's workspace."]);
+    }
+
+    [Fact]
+    public void A_folder_whose_tests_the_part_above_may_run_is_not_known_to_be_covered()
+    {
+        ProjectLook look = new(PartsLookState.Whole) { Parts = [Top, Web], NotKnown = [new("web/a", "web"), new("py/x", "py") { IsBelowPytest = true }], MoreNotKnown = 2 };
+
+        Of(Set([Top, Web], null, "", "web"), [Ran("", 0), Ran("web", 0)], look).NotCovered.ShouldBe(
+            ["Not known to be covered: web/a/, a member of web's workspace.", "Not known to be covered: py/x/ and 2 more, below a folder that runs pytest."]);
+    }
+
+    [Fact]
+    public void The_tests_of_a_kind_that_the_detected_check_leaves_out_are_named()
+    {
+        ProjectLook look = new(PartsLookState.Whole) { Parts = [Top, Web], Untested = [new("", "node+python", "x"), new("web", "make", "another line")] };
+
+        Of(Set([Top, Web], null, "", "web"), [Ran("", 0), Ran("web", 0)], look).NotCovered.ShouldBe(["Not covered: the Node and Python tests in the top folder."]);
+    }
+
+    [Fact]
+    public void A_long_list_is_counted_and_a_name_is_drawn_safe()
+    {
+        ProjectPart[] parts = [Top, .. Enumerable.Range(0, 20).Select(index => new ProjectPart($"p\u202E{index:00}", "node"))];
+
+        string said = Of(Set(parts, null, ""), [Ran("", 0)]).NotCovered.ShouldHaveSingleItem();
+
+        said.ShouldStartWith("Not covered: p\uFFFD00/ (Node), p\uFFFD01/ (Node), ");
+        said.ShouldEndWith("p\uFFFD15/ (Node) and 4 more, which have no check.");
+    }
+
+    private static CheckPart Ran(string folder, int code) => new(folder, "node", CheckPartEnd.Exited, code);
+
+    private static ProjectCommand Check(string folder, ProjectCommandSource source) => new("check", "x", source, true) { Folder = folder };
+
+    private static ProjectCommandSet Set(ProjectPart[] parts, ProjectPartsLook? look = null, params string[] checks) =>
+        new([.. (checks.Length == 0 ? [] : checks).Select(folder => Check(folder, ProjectCommandSource.Detected))], null, new ThreadProjectParts(parts, look ?? ProjectPartsLook.Whole));
+
+    private static CheckCoverage Of(ProjectCommandSet set, CheckPart[] ran, ProjectLook? look = null) => CheckCoverage.Of(set, ran, look)!;
+}

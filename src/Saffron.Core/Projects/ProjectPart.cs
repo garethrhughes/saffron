@@ -97,11 +97,17 @@ public sealed record ProjectPartsLook(PartsLookState State, int Over = 0, int To
     /// <summary>The look at a thread's start failed or took too long, so the thread took the parts found before (AC-5).</summary>
     public bool KeptFromBefore { get; init; }
 
+    /// <summary>
+    /// In a thread's copy: the folders of the parts that weren't usable in the thread's own folder when it started (AC-16), so they were never there to be lost. Not in a
+    /// project's own, nor in a copy from before piece 2.
+    /// </summary>
+    public IReadOnlyList<string> Absent { get; init; } = [];
+
     public bool Equals(ProjectPartsLook? other) =>
         other is not null && (State, Over, TooDeep, Skipped, NotText, NotThere, Unread, MoreMembers, KeptFromBefore) == (other.State, other.Over, other.TooDeep, other.Skipped, other.NotText, other.NotThere, other.Unread, other.MoreMembers, other.KeptFromBefore)
-        && Members.SequenceEqual(other.Members);
+        && Members.SequenceEqual(other.Members) && Absent.SequenceEqual(other.Absent, StringComparer.Ordinal);
 
-    public override int GetHashCode() => HashCode.Combine(State, Over, TooDeep, Skipped, NotText + NotThere + Unread, Members.Count + MoreMembers, KeptFromBefore);
+    public override int GetHashCode() => HashCode.Combine(State, Over, TooDeep, Skipped, NotText + NotThere + Unread, Members.Count + MoreMembers + Absent.Count, KeptFromBefore);
 
     /// <summary>As stored; the same look always gives the same text.</summary>
     public string Write() => JsonSerializer.Serialize(this, PartsJson.Default.ProjectPartsLook);
