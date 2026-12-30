@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using Saffron.Core.Commands;
@@ -18,6 +17,12 @@ internal sealed record TemporaryLimits
     public int MostDepth { get; init; } = 256;
 
     public TimeSpan MostTime { get; init; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>How long one try at deleting one folder may take: a program that did not end could add to it for ever, and the next try goes on from there.</summary>
+    public TimeSpan MostDeleting { get; init; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>How long deleting a thread waits for its folder to be deleted, which goes on after that.</summary>
+    public TimeSpan MostWaiting { get; init; } = TimeSpan.FromSeconds(5);
 }
 
 /// <summary>
@@ -25,16 +30,12 @@ internal sealed record TemporaryLimits
 /// background. What cannot be deleted is tried again with the next, and at the next start. Anything a command can leave is dealt with by descriptors and raw names, and no
 /// link is ever followed. Nothing about a path is logged.
 /// </summary>
-internal sealed partial class ThreadTemporaries(ILogger logger)
+internal sealed partial class ThreadTemporaries(ILogger logger, TemporaryLimits limits, TimeProvider time)
 {
     private const string Gone = ".gone-";
     private const uint OwnerOnly = 0x1C0; // 0700
 
-    /// <summary>How long one try at one folder may take: a program that did not end could add to it for ever, and the next try goes on from there.</summary>
-    private static readonly TimeSpan MostDeleting = TimeSpan.FromMinutes(1);
-
     private readonly Lock _gate = new();
-    private readonly Lock _deleting = new();
     private Task _deleted = Task.CompletedTask;
 
     /// <summary>For tests: completes when everything put out of the way until now has been deleted, or has failed to be.</summary>
@@ -113,19 +114,63 @@ internal sealed partial class ThreadTemporaries(ILogger logger)
         }
     }
 
-    /// <summary>Deletes <paramref name="folder"/> and everything put out of the way of it; false when any is left.</summary>
-    public bool Delete(string folder)
+    /// <summary>
+    /// Puts <paramref name="folder"/> out of the way and deletes it, with everything put out of the way of it before. False when any is left once it has been waited for as long
+    /// as that may take: the deletion goes on.
+    /// </summary>
+    public async Task<bool> DeleteAsync(string folder)
     {
         string root = Path.GetDirectoryName(folder)!;
         byte[] name = Encoding.UTF8.GetBytes(Path.GetFileName(folder));
+        bool IsIts(byte[] each) => each.AsSpan().SequenceEqual(name) || (each.AsSpan().StartsWith(name) && IsGone(each));
         try
         {
-            return DeleteWhere(root, each => each.AsSpan().SequenceEqual(name) || (each.AsSpan().StartsWith(name) && IsGone(each))) == 0;
+            if (Posix.Lstat(folder) is not null && !PutAside(root, Path.GetFileName(folder)))
+            {
+                NotPutAside(logger);
+                return false;
+            }
+
+            if (!HasAny(root, IsIts))
+            {
+                // Nothing to wait for another deletion for.
+                return true;
+            }
+
+            try
+            {
+                await DeleteAside(root).WaitAsync(limits.MostWaiting, time).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                return false;
+            }
+
+            return !HasAny(root, IsIts);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
             return false;
         }
+    }
+
+    private static bool HasAny(string root, Func<byte[], bool> chosen)
+    {
+        if (Posix.Lstat(root) is null)
+        {
+            return false;
+        }
+
+        using Posix.FolderEntries entries = Posix.FolderEntries.Open(Posix.FromRoot, Encoding.UTF8.GetBytes(root)) ?? throw new IOException("A folder could not be opened.");
+        while (entries.Next() is byte[] name)
+        {
+            if (chosen(name))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool PutAside(string root, string name)
@@ -163,7 +208,7 @@ internal sealed partial class ThreadTemporaries(ILogger logger)
                     {
                         left = DeleteWhere(root, IsGone);
                     }
-#pragma warning disable CA1031 // Whatever stopped it, the folders are out of every command's reach, and are deleted at the next start.
+#pragma warning disable CA1031 // Whatever stopped it, the folders are out of every command's reach, and it is tried again at the next start.
                     catch (Exception)
 #pragma warning restore CA1031
                     {
@@ -202,23 +247,14 @@ internal sealed partial class ThreadTemporaries(ILogger logger)
             }
         }
 
-        if (names.Count == 0)
-        {
-            // Nothing to wait for another deletion for.
-            return 0;
-        }
-
-        lock (_deleting)
-        {
-            return names.Count(name => !DeleteTree(entries.Descriptor, name, Stopwatch.GetTimestamp()));
-        }
+        return names.Count(name => !DeleteTree(entries.Descriptor, name, time.GetTimestamp()));
     }
 
     /// <summary>
     /// Deletes one entry and all in it. Each folder in it is first moved up to its top, so that a tree of any depth takes two descriptors and no path is ever longer than one
     /// name. False when something could not be deleted, or a program goes on adding to it.
     /// </summary>
-    private static bool DeleteTree(int parent, byte[] name, long started)
+    private bool DeleteTree(int parent, byte[] name, long started)
     {
         if (Posix.LstatAt(parent, name) is not EntryStat entry)
         {
@@ -244,20 +280,22 @@ internal sealed partial class ThreadTemporaries(ILogger logger)
             {
                 (any, removed) = (false, false);
                 top.Rewind();
-                while (Stopwatch.GetElapsedTime(started) < MostDeleting && top.Next() is byte[] inside)
+                while (IsInTime(started) && top.Next() is byte[] inside)
                 {
                     any = true;
-                    removed |= DeleteOne(top.Descriptor, inside);
+                    removed |= DeleteOne(top.Descriptor, inside, started);
                 }
             }
-            while (any && removed && Stopwatch.GetElapsedTime(started) < MostDeleting);
+            while (any && removed && IsInTime(started));
         }
 
         return Posix.Remove(parent, name, isFolder: true);
     }
 
+    private bool IsInTime(long started) => time.GetElapsedTime(started) < limits.MostDeleting;
+
     /// <summary>Deletes one entry at the top of a tree, its own folders moved beside it; false when it is still there.</summary>
-    private static bool DeleteOne(int top, byte[] name)
+    private bool DeleteOne(int top, byte[] name, long started)
     {
         if (Posix.LstatAt(top, name) is not EntryStat entry)
         {
@@ -277,7 +315,7 @@ internal sealed partial class ThreadTemporaries(ILogger logger)
                 return false;
             }
 
-            while (folder.Next() is byte[] inside)
+            while (IsInTime(started) && folder.Next() is byte[] inside)
             {
                 if (Posix.LstatAt(folder.Descriptor, inside) is not EntryStat found)
                 {
@@ -302,7 +340,7 @@ internal sealed partial class ThreadTemporaries(ILogger logger)
     [LoggerMessage(EventId = 7011, Level = LogLevel.Warning, Message = "A thread's temporary folder could not be put out of the way")]
     private static partial void NotPutAside(ILogger logger);
 
-    [LoggerMessage(EventId = 7012, Level = LogLevel.Warning, Message = "Temporary folders not deleted yet: {Count}. They are deleted later, at the next start at the latest")]
+    [LoggerMessage(EventId = 7012, Level = LogLevel.Warning, Message = "Temporary folders not deleted yet: {Count}. It is tried again with the next one and at the next start")]
     private static partial void NotDeleted(ILogger logger, int count);
 }
 
@@ -311,6 +349,10 @@ internal sealed partial class KeptTemporary(string folder, ThreadTemporaries fol
 {
     private const uint OwnerOnly = 0x1C0; // 0700
     private const uint SetIds = 0xC00; // 06000
+
+    /// <summary>How many folders bwrap may fail to bind for one command: then none can be bound here, and the thread's later commands have an empty <c>/tmp</c>.</summary>
+    private const int MostSpoiled = 2;
+
     private const uint Permissions = 0xFFF;
 
     private readonly Lock _gate = new();
@@ -319,6 +361,7 @@ internal sealed partial class KeptTemporary(string folder, ThreadTemporaries fol
 
     // Used only while the thread's folder is held.
     private bool _usable;
+    private int _spoiled;
     private bool _inUse;
     private LeftOver _left;
 
@@ -345,7 +388,7 @@ internal sealed partial class KeptTemporary(string folder, ThreadTemporaries fol
 
     /// <summary>
     /// The folder to bind for the command about to start; null when it is to have an empty <c>/tmp</c>. What is there from before this run of the app, or could not be
-    /// replaced, or stopped bwrap, is never given.
+    /// replaced, or stopped bwrap, is never given; nor any once two of them stopped the same command.
     /// </summary>
     public string? Begin(bool inTheWay)
     {
@@ -353,7 +396,8 @@ internal sealed partial class KeptTemporary(string folder, ThreadTemporaries fol
         _left = LeftOver.NotKnown;
         if (!inTheWay && !(_usable && IsThere()))
         {
-            _usable = folders.Renew(folder);
+            _usable = false;
+            _usable = _spoiled < MostSpoiled && folders.Renew(folder);
         }
 
         _inUse = !inTheWay && _usable;
@@ -369,10 +413,19 @@ internal sealed partial class KeptTemporary(string folder, ThreadTemporaries fol
     public void Left(LeftOver left) => _left = left;
 
     /// <summary>bwrap could not bind it: another takes its place at the next start.</summary>
-    public void Spoiled() => _usable = false;
+    public void Spoiled()
+    {
+        _usable = false;
+        _spoiled++;
+    }
 
     public override void Ended(bool mayHaveRun)
     {
+        if (_spoiled < MostSpoiled)
+        {
+            _spoiled = 0;
+        }
+
         if (!_inUse)
         {
             return;
@@ -385,6 +438,9 @@ internal sealed partial class KeptTemporary(string folder, ThreadTemporaries fol
             return;
         }
 
+        // Not to be given again until it is known to be clean, whatever happens from here on.
+        bool usable = _usable;
+        _usable = false;
         long started = time.GetTimestamp();
         TemporaryNote? why = _left == LeftOver.Nothing ? Cleaned(started) : TemporaryNote.ReplacedNotEnded;
         if (why is TemporaryNote replaced)
@@ -397,6 +453,10 @@ internal sealed partial class KeptTemporary(string folder, ThreadTemporaries fol
 
             long milliseconds = (long)time.GetElapsedTime(started).TotalMilliseconds;
             Replaced(logger, replaced, milliseconds);
+        }
+        else
+        {
+            _usable = usable;
         }
     }
 

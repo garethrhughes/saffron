@@ -60,8 +60,11 @@ public sealed class KeptTemporaryTests : IAsyncDisposable
 
         ThreadTemporary?[] given = [.. Commands().Select(policy => policy.Temporary)];
         given.Select(each => each is null).ShouldBe([false, true, false, false, true, false]);
+        Fixture.CommandSandbox.SelfTests.ShouldBeGreaterThan(0);
         given.OfType<FakeTemporary>().Distinct().ShouldHaveSingleItem().Folder.ShouldBe(Fixture.Paths.TemporaryDirectory(thread.Value));
-        Fixture.CommandSandbox.Started.Except(Commands()).ShouldAllBe(selfTest => selfTest.Temporary == null);
+        List<SandboxPolicy> selfTests = [.. Fixture.CommandSandbox.Started.Where(policy => policy.WorkingDirectory.EndsWith("sandbox-check", StringComparison.Ordinal))];
+        selfTests.Count.ShouldBe(Fixture.CommandSandbox.SelfTests);
+        selfTests.ShouldAllBe(selfTest => selfTest.Temporary == null);
     }
 
     [Fact]
@@ -199,6 +202,24 @@ public sealed class KeptTemporaryTests : IAsyncDisposable
         kept.Commands.ShouldBe([false, true]);
     }
 
+    /// <summary>Infosec L-1: nothing that fails at a command's end leaves what it wrote there uncleaned.</summary>
+    [Fact]
+    public async Task It_is_told_of_the_end_even_when_what_is_told_before_it_fails()
+    {
+        CommandRunner runner = new(new FakeCommandSandbox(), NullLogger.Instance);
+        FakeTemporary kept = new("/data/tmp/t");
+        SandboxPolicy policy = new(Fixture.Root, [], [], new Dictionary<string, string> { ["PATH"] = "/usr/bin:/bin" }) { Temporary = kept, Repositories = new Failing() };
+
+        await Should.ThrowAsync<InvalidOperationException>(() => runner.RunAsync(policy, "exit 0", Fixture.Root, Patience.Limit, null, Token));
+
+        kept.Commands.ShouldBe([true]);
+    }
+
+    private sealed class Failing : ThreadRepositories
+    {
+        public override void Ended(bool byItself) => throw new InvalidOperationException("It failed.");
+    }
+
     [Fact]
     public async Task What_is_left_from_before_is_swept_before_any_command_can_run()
     {
@@ -237,7 +258,8 @@ public sealed class KeptTemporaryTests : IAsyncDisposable
         await _world.RunAsync("sh /tmp/marker-7f3a.sh");
 
         Fixture.Provider.CheckRequests.Count.ShouldBe(2);
-        Fixture.Provider.CheckRequests.ShouldAllBe(request => !request.Message.Contains("No agent wrote", StringComparison.Ordinal));
+        Fixture.Provider.CheckRequests.ShouldAllBe(request => !request.Message.Contains("No agent wrote", StringComparison.Ordinal)
+            && request.Message.Contains("Saffron doesn't know whether an agent wrote a file the command names.", StringComparison.Ordinal));
         await _world.EndAsync();
         _world.Log().ShouldNotContain("marker-7f3a");
     }

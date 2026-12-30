@@ -142,7 +142,9 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     internal TimeProvider Time { get; init; } = TimeProvider.System;
 
     /// <summary>The kept <c>/tmp</c> folders on disk (feature 0054, AC-14).</summary>
-    internal ThreadTemporaries Temporaries { get; } = new(logger);
+    internal ThreadTemporaries Temporaries => LazyInitializer.EnsureInitialized(ref _temporaries, () => new(logger, TemporaryLimits, Time))!;
+
+    private ThreadTemporaries? _temporaries;
 
     /// <summary>How much of git a command's folders may hold; a test sets less.</summary>
     internal GitFolderLimits GitLimits { get; init; } = new();
@@ -537,7 +539,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
     public Task SweepTemporaries(string root) => Temporaries.Sweep(root);
 
-    public bool DeleteTemporary(string folder) => Temporaries.Delete(folder);
+    public Task<bool> DeleteTemporaryAsync(string folder) => Temporaries.DeleteAsync(folder);
 
     /// <summary>
     /// Feature 0054, AC-16: whether the command is shown or denied anything at, in or around <c>/tmp</c>, the sandbox's own root aside: a project there, say. A link there is

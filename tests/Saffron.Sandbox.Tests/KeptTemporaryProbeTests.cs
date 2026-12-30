@@ -224,11 +224,16 @@ public sealed class KeptTemporaryProbeTests : IDisposable
         File.SetUnixFileMode(precious, UnixFileMode.UserRead | UnixFileMode.UserExecute | UnixFileMode.UserWrite | UnixFileMode.SetGroup);
 
         await KeptAsync(sandbox, kept, $"ln -s '{precious}' /tmp/out; ln -s '{_rig.Database}' /tmp/db; mkdir /tmp/d; ln -s '{precious}' /tmp/d/out");
-        string next = await KeptAsync(sandbox, kept, $"cat /tmp/out/file /tmp/db 2>/dev/null; ln hello.txt /tmp/hard 2>/dev/null && echo crossed; touch /tmp/t; ln /tmp/t ./hard 2>/dev/null && echo crossed; echo end");
+        kept.TakeReplaced().ShouldBeNull();
+        string next = await KeptAsync(
+            sandbox, kept,
+            "[ -L /tmp/out ] && [ -L /tmp/db ] && [ -L /tmp/d/out ] && echo links; cat /tmp/out/file /tmp/db 2>/dev/null; [ -s hello.txt ] && echo there; "
+            + "ln hello.txt /tmp/hard 2>/dev/null && echo crossed; touch /tmp/t; ln /tmp/t ./hard 2>/dev/null && echo crossed; ln /tmp/t /tmp/same && echo linked; echo end");
 
-        next.ShouldBe("end\n");
+        next.ShouldBe("links\nthere\nlinked\nend\n");
+        kept.TakeReplaced().ShouldBeNull();
         File.GetUnixFileMode(precious).HasFlag(UnixFileMode.SetGroup).ShouldBeTrue();
-        sandbox.DeleteTemporary(_folder).ShouldBeTrue();
+        (await sandbox.DeleteTemporaryAsync(_folder)).ShouldBeTrue();
         (File.Exists(Path.Combine(precious, "file")), File.Exists(_rig.Database), Directory.GetFileSystemEntries(_root).Length).ShouldBe((true, true, 0));
     }
 
@@ -300,6 +305,85 @@ public sealed class KeptTemporaryProbeTests : IDisposable
 
         (await KeptAsync(sandbox, kept, "echo ran | tee /tmp/note"), given).ShouldBe(("ran\n", 2));
         (await KeptAsync(sandbox, kept, Look)).ShouldBe("note\nran\nend\n");
+    }
+
+    /// <summary>Infosec L-3: a folder bwrap can never bind refuses one command, not every one of the thread.</summary>
+    [Fact]
+    public async Task One_that_stops_the_sandbox_twice_is_given_up_and_the_next_command_has_an_empty_one()
+    {
+        LinuxCommandSandbox sandbox = new(_log, TestRunner.Sources(HostSocketSources.System)) { TemporaryGiven = Directory.Delete };
+        ThreadTemporary kept = sandbox.NewTemporary(_folder);
+
+        (await RunAsync(sandbox, kept, "echo ran")).SandboxFailure.ShouldBe(SandboxReasons.StartFailed);
+
+        for (int next = 0; next < 2; next++)
+        {
+            (await KeptAsync(sandbox, kept, Look + "; touch /tmp/x"), kept.Without).ShouldBe(("end\n", TemporaryNote.NotMade));
+        }
+    }
+
+    /// <summary>Infosec L-1: whatever goes wrong once a command has ended, a folder that was not cleaned is given to nobody.</summary>
+    [Fact]
+    public async Task One_whose_cleaning_never_came_to_an_end_is_not_given_again()
+    {
+        Broken clock = new();
+        LinuxCommandSandbox sandbox = Sandbox(time: clock);
+        ThreadTemporary kept = sandbox.NewTemporary(_folder);
+        await KeptAsync(sandbox, kept, "echo clean > /tmp/note");
+        clock.IsBroken = true;
+        await Should.ThrowAsync<InvalidOperationException>(() => RunAsync(sandbox, kept, "mkfifo /tmp/p"));
+        clock.IsBroken = false;
+
+        (await KeptAsync(sandbox, kept, Look)).ShouldBe("end\n");
+    }
+
+    /// <summary>Infosec L-2: a folder of many entries, not only a tree of many folders, is left when the time is up; the next try goes on from there.</summary>
+    [Fact]
+    public async Task A_try_at_deleting_stops_inside_a_folder_when_its_time_is_up_and_the_next_finishes_it()
+    {
+        string many = Directory.CreateDirectory(Path.Combine(_folder, "many")).FullName;
+        for (int file = 0; file < 100; file++)
+        {
+            await File.WriteAllTextAsync(Path.Combine(many, file.ToString(System.Globalization.CultureInfo.InvariantCulture)), string.Empty, Stop);
+        }
+
+        (await Sandbox(new TemporaryLimits { MostDeleting = TimeSpan.FromSeconds(20) }, new Slow()).DeleteTemporaryAsync(_folder)).ShouldBeFalse();
+        Directory.Exists(_folder).ShouldBeFalse();
+        Directory.GetFiles(_root, "*", SearchOption.AllDirectories).Length.ShouldBeInRange(1, 99);
+        _log.Entries.ShouldContain(entry => entry.Id.Id == 7012);
+
+        (await Sandbox().DeleteTemporaryAsync(_folder)).ShouldBeTrue();
+        Directory.GetFileSystemEntries(_root).ShouldBeEmpty();
+    }
+
+    /// <summary>Infosec L-2: deleting a thread does not wait for as long as a deletion takes.</summary>
+    [Fact]
+    public async Task Deleting_a_threads_waits_only_so_long_and_it_is_out_of_reach_meanwhile()
+    {
+        Directory.CreateDirectory(Path.Combine(_folder, "d"));
+        using Held clock = new();
+        LinuxCommandSandbox sandbox = Sandbox(new TemporaryLimits { MostWaiting = TimeSpan.Zero }, clock);
+
+        (await sandbox.DeleteTemporaryAsync(_folder)).ShouldBeFalse();
+        (Directory.Exists(_folder), Directory.GetFileSystemEntries(_root).Length).ShouldBe((false, 1));
+        clock.LetGo();
+        await sandbox.Temporaries.Deleted;
+
+        (await sandbox.DeleteTemporaryAsync(_folder)).ShouldBeTrue();
+        Directory.GetFileSystemEntries(_root).ShouldBeEmpty();
+    }
+
+    /// <summary>Any user may make this one device since Linux 5.8: nothing answers behind it.</summary>
+    [Fact]
+    public async Task A_device_is_removed_after_the_command()
+    {
+        LinuxCommandSandbox sandbox = Sandbox();
+        ThreadTemporary kept = sandbox.NewTemporary(_folder);
+
+        string made = await KeptAsync(sandbox, kept, "mknod /tmp/w c 0 0 2>/dev/null; [ -c /tmp/w ] && echo made; echo end");
+
+        Assert.SkipUnless(made.StartsWith("made", StringComparison.Ordinal), "No device can be made in the sandbox here.");
+        (await KeptAsync(sandbox, kept, Look), kept.TakeReplaced()).ShouldBe(("end\n", null));
     }
 
     /// <summary>
@@ -386,6 +470,29 @@ public sealed class KeptTemporaryProbeTests : IDisposable
         string logged = string.Join('\n', _log.Entries.Select(entry => entry.Message).Concat(runs.Entries.Select(entry => entry.Message)));
         logged.ShouldContain("replaced: ReplacedTooMuch");
         (logged.Contains(marker, StringComparison.Ordinal), logged.Contains(_rig.Root, StringComparison.Ordinal)).ShouldBe((false, false));
+    }
+
+    private sealed class Broken : TimeProvider
+    {
+        public bool IsBroken { get; set; }
+
+        public override long GetTimestamp() => IsBroken ? throw new InvalidOperationException("The clock is broken.") : base.GetTimestamp();
+    }
+
+    /// <summary>Whoever looks at the clock waits until it is let go.</summary>
+    private sealed class Held : TimeProvider, IDisposable
+    {
+        private readonly ManualResetEventSlim _go = new();
+
+        public void LetGo() => _go.Set();
+
+        public override long GetTimestamp()
+        {
+            _go.Wait(SandboxRig.HangGuard).ShouldBeTrue();
+            return base.GetTimestamp();
+        }
+
+        public void Dispose() => _go.Dispose();
     }
 
     /// <summary>Each look at the clock finds a second gone.</summary>

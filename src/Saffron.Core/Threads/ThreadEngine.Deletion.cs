@@ -484,7 +484,7 @@ internal sealed partial class ThreadEngine
         }
 
         // 4f. Its kept /tmp (feature 0054, AC-14).
-        bool temporaryGone = commands.DeleteTemporary(paths.TemporaryDirectory(threadId));
+        bool temporaryGone = await commands.DeleteTemporaryAsync(paths.TemporaryDirectory(threadId)).ConfigureAwait(false);
         if (!temporaryGone)
         {
             FilesNotRemoved(logger, threadId, "temporary folder", nameof(IOException));

@@ -146,13 +146,13 @@ public sealed class FakeCommandSandbox : ICommandSandbox
     /// <summary>Each folder a deleted thread's was asked to be deleted from.</summary>
     public List<string> DeletedTemporaries { get; } = [];
 
-    /// <summary>What <see cref="DeleteTemporary"/> answers.</summary>
+    /// <summary>What <see cref="DeleteTemporaryAsync"/> answers.</summary>
     public bool DeletesTemporaries { get; set; } = true;
 
-    public bool DeleteTemporary(string folder)
+    public Task<bool> DeleteTemporaryAsync(string folder)
     {
         DeletedTemporaries.Add(folder);
-        return DeletesTemporaries;
+        return Task.FromResult(DeletesTemporaries);
     }
 
     private void Note(string happened)

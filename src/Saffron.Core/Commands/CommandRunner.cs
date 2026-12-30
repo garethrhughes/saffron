@@ -322,8 +322,8 @@ public sealed partial class CommandRunner
     /// <summary><see cref="ICommandSandbox.SweepTemporaries"/>.</summary>
     public Task SweepTemporaries(string root) => _sandbox?.SweepTemporaries(root) ?? Task.CompletedTask;
 
-    /// <summary><see cref="ICommandSandbox.DeleteTemporary"/>.</summary>
-    public bool DeleteTemporary(string folder) => _sandbox?.DeleteTemporary(folder) ?? true;
+    /// <summary><see cref="ICommandSandbox.DeleteTemporaryAsync"/>.</summary>
+    public Task<bool> DeleteTemporaryAsync(string folder) => _sandbox?.DeleteTemporaryAsync(folder) ?? Task.FromResult(true);
 
     /// <summary>The timeout a call asked for, in milliseconds: the default when absent or not positive, at most <see cref="LongestTimeout"/>.</summary>
     public static TimeSpan TimeoutFrom(double? milliseconds) =>
@@ -657,13 +657,18 @@ public sealed partial class CommandRunner
         }
         finally
         {
-            await Closed(proxy).ConfigureAwait(false);
+            try
+            {
+                await Closed(proxy).ConfigureAwait(false);
 
-            // ADR 0081: while the folder is held, so nothing of another command is taken for this one's.
-            policy.Repositories?.Ended(byItself);
-
-            // Feature 0054, AC-15: likewise, so the next command finds /tmp clean, however this one ended.
-            policy.Temporary?.Ended(mayHaveRun);
+                // ADR 0081: while the folder is held, so nothing of another command is taken for this one's.
+                policy.Repositories?.Ended(byItself);
+            }
+            finally
+            {
+                // Feature 0054, AC-15: likewise, so the next command finds /tmp clean, however this one ended and whatever failed above.
+                policy.Temporary?.Ended(mayHaveRun);
+            }
         }
 
         RegistryTally? registry = proxy?.Tally();

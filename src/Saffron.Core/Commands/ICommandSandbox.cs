@@ -160,8 +160,11 @@ public interface ICommandSandbox
     /// </summary>
     Task SweepTemporaries(string root) => Task.CompletedTask;
 
-    /// <summary>Deletes a thread's kept <c>/tmp</c> made in <paramref name="folder"/>, and what was replaced of it; false when something of it is left.</summary>
-    bool DeleteTemporary(string folder) => true;
+    /// <summary>
+    /// Puts a thread's kept <c>/tmp</c> made in <paramref name="folder"/> out of every command's reach and deletes it, with what was replaced of it. False when something of
+    /// it is left, or it takes long: it goes on, and is tried again at the next start.
+    /// </summary>
+    Task<bool> DeleteTemporaryAsync(string folder) => Task.FromResult(true);
 
     /// <summary>
     /// The reason in <see cref="SandboxReasons"/> that a sandbox which failed before its program ran reported on its
