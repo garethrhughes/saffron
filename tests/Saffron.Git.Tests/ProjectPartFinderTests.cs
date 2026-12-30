@@ -557,6 +557,40 @@ public sealed class ProjectPartFinderTests : IDisposable
             [("svc/package.json", """{ "scripts": { "lint": "x" } }"""), ("svc/x/pytest.ini", ""), ("svc/x/tests/test_a.py", "x")], [("svc/pytest.ini", ""), ("svc/y/tests/test_b.py", "x")]))
         .ShouldBe(["Covered: svc/x/.", "Not covered: svc/ (Node), which has no check.", "Not covered: svc/y/ (Python), not among this thread's projects."]);
 
+    /// <summary>Code review of 83f4f37f: neither does what names a project from above make it a member. Each way in: named by all its files, by one of two, and with nothing but tests.</summary>
+    [Theory]
+    [InlineData("web/package.json", null, "package.json", "Node")]
+    [InlineData("web/package.json", "web/Makefile", "package.json", "Node")]
+    [InlineData("web/web.Tests.csproj", null, "App.slnx", ".NET")]
+    [InlineData("web/tests/test_a.py", null, "pytest.ini", "Python")]
+    public async Task A_project_with_a_check_of_its_own_is_no_member_of_what_names_it_from_above(string marker, string? other, string added, string kind)
+    {
+        string text = added switch
+        {
+            "package.json" => """{ "scripts": { "test": "x" }, "workspaces": ["web"] }""",
+            "App.slnx" => "<Solution><Project Path=\"web/web.Tests.csproj\" /></Solution>",
+            _ => string.Empty,
+        };
+
+        (await CoverageAfterAsync([(marker, marker.EndsWith("json", StringComparison.Ordinal) ? Node : "<Project />"), .. other is null ? [] : new[] { (other, "all:\n\tx\n") }], [(added, text)]))
+            .ShouldBe(["Covered: web/.", $"Not covered: the top folder ({kind}), not among this thread's projects."]);
+    }
+
+    /// <summary>Code review of 83f4f37f: Saffron knows which folders go with a project whose check is the user's or an agent's, and can't tell whether that line covers them.</summary>
+    [Theory]
+    [InlineData(ProjectCommandSource.User)]
+    [InlineData(ProjectCommandSource.Agent)]
+    public async Task The_members_of_a_project_with_a_check_that_isnt_Saffrons_are_named(ProjectCommandSource source) =>
+        (await CoverageAfterAsync(
+            [("web/package.json", """{ "scripts": { "test": "npm test --workspaces" }, "workspaces": ["lib"] }"""), ("web/lib/package.json", Node), ("api/go.mod", "module x")], [], source))
+        .ShouldBe(["Covered: api/, web/.", "Not known to be covered: web/lib/, a member of web's workspace."]);
+
+    /// <summary>Code review of 83f4f37f: pytest from further up still goes there, whatever was put between.</summary>
+    [Fact]
+    public async Task Tests_below_a_pytest_that_ran_are_not_known_to_be_covered_with_another_pytest_ini_put_between() =>
+        (await CoverageAfterAsync([("pytest.ini", ""), ("a/b/tests/test_a.py", "x"), ("web/package.json", Node)], [("a/pytest.ini", "")])).ShouldBe(
+            ["Covered: the top folder, web/.", "Not covered: a/ (Python), not among this thread's projects.", "Not known to be covered: a/b/, below a folder that runs pytest."]);
+
     /// <summary>Folders made to fill the cap can't push the thread's own out of the look.</summary>
     [Fact]
     public async Task A_threads_own_projects_are_looked_at_past_the_cap() =>
@@ -566,13 +600,13 @@ public sealed class ProjectPartFinderTests : IDisposable
         .ShouldContain("Not covered: the Python tests in zoo/.");
 
     /// <summary>What a check says once <paramref name="added"/> is on the disk, of the lines detected before that, each of which passed.</summary>
-    private async Task<string[]> CoverageAfterAsync((string Path, string Text)[] start, (string Path, string Text)[] added)
+    private async Task<string[]> CoverageAfterAsync((string Path, string Text)[] start, (string Path, string Text)[] added, ProjectCommandSource ofWeb = ProjectCommandSource.Detected)
     {
         string repository = Repository(start);
         ProjectCommandDetector detector = await DetectorAsync();
         ProjectCommandDetection detected = await detector.DetectAsync(repository, Token);
         ProjectCommandSet kept = new(
-            [.. detected.Commands.Select(command => new ProjectCommand(command.Name, command.Line, ProjectCommandSource.Detected, Accepted: true) { Folder = command.Folder })],
+            [.. detected.Commands.Select(command => new ProjectCommand(command.Name, command.Line, command.Folder == "web" ? ofWeb : ProjectCommandSource.Detected, Accepted: true) { Folder = command.Folder })],
             repositoryFile: null, new ThreadProjectParts(detected.Parts, detected.Look));
         foreach ((string path, string text) in added)
         {

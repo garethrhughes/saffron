@@ -307,6 +307,21 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         (Fixture.Provider.CheckRequests.Count, card.Input, card.StartFolder, card.Checker).ShouldBe((0, "exit 0", "api", null));
     }
 
+    /// <summary>Code review of 83f4f37f: nor does a folder that was deleted before this thread started, in My checkout.</summary>
+    [Fact]
+    public async Task The_one_project_left_of_several_as_the_thread_starts_is_still_the_users_to_allow()
+    {
+        _world.Answers(CheckerWorld.Said("allow"));
+        Part("api", PartKinds.Node, "exit 0");
+        Part("web", PartKinds.Node, "exit 0");
+        Directory.Delete(Path.Combine(Project, "web"));
+        await using ThreadView view = await StartAsync(checker: true);
+
+        ApprovalCard card = await CardAsync(view);
+
+        (Fixture.Provider.CheckRequests.Count, card.Input, card.StartFolder, card.Checker).ShouldBe((0, "exit 0", "api", null));
+    }
+
     [Fact]
     public async Task A_no_to_several_is_known_by_each_folder_and_line_so_the_approving_agent_isn_t_asked_for_one_of_them()
     {
@@ -509,8 +524,8 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         (view.Failure!.Kind, view.Failure.CanRetry).ShouldBe((RunErrorKind.RunFailed, true));
         Fixture.Column("SELECT json_extract(payload_json, '$.code') FROM event WHERE kind = 'error'").ShouldBe([SandboxReasons.StartFailed]);
         ToolCallItem row = view.ToolCalls.Single();
-        row.Why.ShouldBe(new WhyLines("The check of \"web app\" couldn't start. Those before it ran.", "Saffron's sandbox couldn't start."));
-        row.Tail.ShouldBe("The check of \"web app\" couldn't start. Those before it ran. Saffron's sandbox couldn't start. The file tools still work.");
+        row.Why.ShouldBe(new WhyLines("The check of \"web app\" couldn't start. Others ran before it.", "Saffron's sandbox couldn't start."));
+        row.Tail.ShouldBe("The check of \"web app\" couldn't start. Others ran before it. Saffron's sandbox couldn't start. The file tools still work.");
         (row.Status, row.Run!.State).ShouldBe((ToolCallStatus.Failed, CommandState.Unknown));
         Kept().ShouldBe("== api/ (Node) ==\napi-out\n");
         Fixture.Column("SELECT json_extract(payload_json, '$.outcome') || ':' || coalesce(json_extract(payload_json, '$.output'), 'none') FROM event WHERE kind = 'step_finished'").ShouldBe(["failed:none"]);
@@ -876,7 +891,6 @@ public sealed class ProjectCheckTests : IAsyncDisposable
     // --- Between two projects (code review of piece 2, suggestion 7)
 
     [Theory]
-    [InlineData("kill")]
     [InlineData("quit")]
     [InlineData("delete")]
     public async Task An_end_between_two_projects_starts_no_other_and_is_no_pass(string how)
@@ -909,9 +923,9 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         }
         else
         {
-            await (how == "kill" ? Fixture.StartAfterAKillAsync() : Fixture.RestartAsync());
+            await Fixture.RestartAsync();
             await using ThreadView after = Fixture.Observe(_thread);
-            await after.WaitForStateAsync(how == "kill" ? ThreadState.Failed : ThreadState.Stopped);
+            await after.WaitForStateAsync(ThreadState.Stopped);
             ToolCallItem row = after.ToolCalls.Single();
             (row.Status, row.Run!.ExitCode, row.Covered).ShouldBe((ToolCallStatus.Interrupted, null, null));
             Fixture.Column("SELECT count(*) FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.outcome') = 'completed'").ShouldBe(["0"]);

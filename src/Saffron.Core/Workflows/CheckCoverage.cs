@@ -172,20 +172,25 @@ public sealed record CheckCoverage(IReadOnlyList<string> Covered, IReadOnlyList<
         HashSet<string> detected = [.. set.Checks.Where(check => check.Source == ProjectCommandSource.Detected).Select(check => check.Folder).Where(ranIn.Contains)];
 
         // What goes with a part where nothing ran is run by nobody, whatever its files say.
-        PartMember[] untested = [.. look.Known.Where(member => !detected.Contains(member.Of)), .. look.NotKnown.Where(member => !ranIn.Contains(member.Of))];
+        PartMember[] untested = [.. look.Known.Where(member => !detected.Contains(member.Of)), .. look.NotKnown.Where(member => !MayHaveRun(member))];
         HashSet<string> atStart = [.. set.Parts.Look?.Members.Select(member => member.Folder) ?? []];
 
         // The thread keeps the names of those not known to be covered, and none of those a check covers: only the first are known to be in the last commit.
         Name("Not covered", untested, 0, notKept ?? 0);
 
         // Of a project of one part this is only said of a changed one (AC-4, AC-18): here, one its line may not take in since what is beside it changed.
-        PartMember[] notKnown = [.. look.NotKnown.Where(member => ranIn.Contains(member.Of) && (!isAlone || (look.Changed.Contains(member.Of) && !atStart.Contains(member.Folder))))];
+        PartMember[] notKnown = [.. look.NotKnown.Where(member => MayHaveRun(member) && (!isAlone || (look.Changed.Contains(member.Of) && !atStart.Contains(member.Folder))))];
         Name("Not known to be covered", notKnown, isAlone ? 0 : look.MoreNotKnown, 0);
 
         foreach (UntestedKinds left in look.Untested.Where(left => detected.Contains(left.Folder)))
         {
             warnings.Add($"{(left.IsKnown ? "Not covered" : "Not known to be covered")}: the {PartKinds.Shown(left.Kinds).Replace(", ", " and ", StringComparison.Ordinal)} tests in {FolderName(left.Folder)}.");
         }
+
+        // Tests below a pytest: the nearest one may not have run, and one from further up still goes there.
+        bool MayHaveRun(PartMember member) => ranIn.Contains(member.Of)
+            || (member.IsBelowPytest && set.Checks.Any(check => ranIn.Contains(check.Folder) && check.Line.Contains("pytest", StringComparison.Ordinal)
+                && (check.Folder.Length == 0 || member.Folder.StartsWith(check.Folder + "/", StringComparison.Ordinal))));
 
         void Name(string lead, PartMember[] members, int more, int others)
         {

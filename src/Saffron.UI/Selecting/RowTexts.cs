@@ -107,7 +107,7 @@ internal static class CallTexts
     public const int Reason = 17;
 
     /// <summary>What of it only the user is told.</summary>
-    public const int ReasonApart = 15;
+    public const int ReasonApart = 18;
 
     /// <summary>What stands under the box of an opened output, after any line of it, and before <see cref="TextPlace.End"/>.</summary>
     public const int Foot = int.MaxValue - 1;

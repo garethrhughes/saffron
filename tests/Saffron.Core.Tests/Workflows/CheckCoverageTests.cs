@@ -66,6 +66,18 @@ public sealed class CheckCoverageTests
         CheckCoverage.Of(Set([Top], null, ""), [Ran("", 0)], cut with { State = PartsLookState.Late })!.NotCovered.Count.ShouldBe(1);
     }
 
+    /// <summary>Code review of 83f4f37f: of a repository of one part only what came since the thread started is said, beside a line that isn't the one that would be detected now.</summary>
+    [Fact]
+    public void Of_one_part_only_the_members_that_were_not_there_at_the_start_are_said()
+    {
+        ProjectPartsLook start = ProjectPartsLook.Whole with { Members = [new("a", "")] };
+        ProjectLook look = new(PartsLookState.Whole) { Parts = [Top], NotKnown = [new("a", ""), new("b", "")], Changed = [""] };
+
+        Of(Set([Top], start, ""), [Ran("", 0)], look).NotCovered.ShouldBe(["Not known to be covered: b/, a member of the top folder's workspace."]);
+        CheckCoverage.Of(Set([Top], start, ""), [Ran("", 0)], look with { NotKnown = [new("a", "")] }).ShouldBeNull();
+        CheckCoverage.Of(Set([Top], start, ""), [Ran("", 0)], look with { Changed = [] }).ShouldBeNull();
+    }
+
     [Fact]
     public void A_check_of_a_folder_with_no_project_that_Saffron_knows_counts_and_leaves_the_others_said()
     {

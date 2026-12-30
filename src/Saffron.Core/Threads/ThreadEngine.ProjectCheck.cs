@@ -82,7 +82,7 @@ internal sealed partial class ThreadEngine
             SayInRow(entry, callId, RowWords.Of(check.Reason, check.Detail));
         }
 
-        RunStepAsk asked = AskOf(entry, run, here) with { IsAlwaysTheUsers = parts.Count > 1 };
+        RunStepAsk asked = AskOf(entry, run, here) with { IsAlwaysTheUsers = set.Checks.Count > 1 };
         PermissionRequest request = here is [var only]
             ? new(callId, CommandTool, ToolEffect.Runs, TargetOf(only.Line), CommandInput(only.Line), ToolVerdict.Allowed, only.Line, Reason: null, PermissionFlags.None)
             : new(callId, CommandTool, ToolEffect.Runs, string.Create(CultureInfo.InvariantCulture, $"check in {here.Count} projects"), LinesInput(here), ToolVerdict.Allowed, Command: null, Reason: null, PermissionFlags.None);
@@ -245,7 +245,7 @@ internal sealed partial class ThreadEngine
         }
 
         WhyLines why = RefusalLines.For(reason, printed.Detail);
-        string which = $"The check of {CheckCoverage.ProjectName(part.Folder)} couldn't start. Those before it ran.";
+        string which = $"The check of {CheckCoverage.ProjectName(part.Folder)} couldn't start. Others ran before it.";
         SayInRow(entry, callId, new RowWords(string.Join(' ', [which, why.First, .. why.Second is string more ? [more] : Array.Empty<string>()]), new WhyLines(which, why.First), Opened: null));
         await CloseToolCallAsync(entry, stepExecutionId, new ToolResult(callId, ToolOutcome.Failed, string.Empty, OmittedBlocks: 0)).ConfigureAwait(false);
         RunStepEnded(logger, "not_started", exitCode: -1, outputChars: 0);
