@@ -46,9 +46,6 @@ internal static class NetworkCommand
         "Accept", "Accept-Encoding", "Accept-Language", "Cache-Control", "If-Modified-Since", "If-None-Match", "User-Agent",
     };
 
-    /// <summary>Names that mean the local network. <see cref="RegistryHosts"/> refuses this computer's own.</summary>
-    private static readonly string[] LocalSuffixes = [".local", ".localdomain", ".internal", ".intranet", ".corp", ".lan", ".home", ".home.arpa", ".test"];
-
     /// <param name="systemProgram">Whether a program is found in the system's own folders (<see cref="SystemPrograms"/>).</param>
     /// <returns>The hosts in their canonical ASCII form, each once, in order; never empty.</returns>
     public static IReadOnlyList<string>? Hosts(string command, Func<string, bool> systemProgram)
@@ -214,7 +211,7 @@ internal static class NetworkCommand
         string host = authority.EndsWith(Port, StringComparison.Ordinal) ? authority[..^Port.Length] : authority;
         if (!host.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '.')
             || RegistryHosts.Check(host).Entry is not string canonical
-            || LocalSuffixes.Any(suffix => canonical.EndsWith(suffix, StringComparison.Ordinal))
+            || RegistryHosts.IsLocalName(canonical)
             || !IsReadable(after))
         {
             return null;

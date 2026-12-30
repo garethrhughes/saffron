@@ -476,7 +476,7 @@ public static class SandboxMessages
     /// in them, a line break among them, is drawn as U+FFFD, so they can neither end the quotes nor begin a line. Where they
     /// stand protects nothing by itself: a name can hold a sentence (infosec, issue #31).
     /// </summary>
-    private static string Quoted(string theirs) =>
+    internal static string Quoted(string theirs) =>
         "'" + string.Concat(Text.HiddenCharacters.Replace(theirs).Select(character => QuoteMarks.Contains(character, StringComparison.Ordinal) ? Text.HiddenCharacters.Replacement : character)) + "'";
 
     /// <summary><paramref name="what"/> and a path, whole; or cut at its end and said to be, never in the middle, which could read as another file's.</summary>
