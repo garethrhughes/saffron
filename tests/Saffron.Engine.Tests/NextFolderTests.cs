@@ -81,6 +81,16 @@ public sealed class NextFolderTests : IAsyncDisposable
     public async Task One_that_ended_in_a_folder_outside_that_only_it_could_see_is_still_said_to_have_ended_outside() =>
         (await RunAsync($"trap - EXIT; printf '\n{CommandRunner.DirectoryMarker}/not-there/x\n' >&10; echo one", "echo two")).ShouldBe(["one", CommandRunner.StartedOverNote + "\ntwo"]);
 
+    /// <summary>Infosec of piece 1, L-1: no path holds a NUL, so a folder line with one is no folder line, and the command keeps its result.</summary>
+    [Fact]
+    public async Task A_forged_line_with_a_NUL_loses_no_result_and_the_next_command_runs()
+    {
+        (await RunAsync($"trap - EXIT; printf '\\n{CommandRunner.DirectoryMarker}/a\\0b\\n' >&10; echo one", "echo two")).ShouldBe(["one", "two"]);
+
+        _fixture.Column("SELECT count(*) FROM event WHERE kind = 'tool_result' AND json_extract(payload_json, '$.outcome') = 'succeeded'").ShouldBe(["2"]);
+        _fixture.Column("SELECT count(*) FROM event WHERE payload_json LIKE '%' || char(34) || 'one' || '%'").ShouldBe(["1"]);
+    }
+
     [Fact]
     public async Task One_that_ended_in_a_folder_it_removed_says_that_the_next_starts_at_the_top() =>
         (await RunAsync("mkdir -p web && cd web && echo one", "rmdir \"$PWD\" && echo two", "echo three")).ShouldBe([In("web") + "one", AtTheTop + "two", "three"]);
@@ -150,7 +160,7 @@ public sealed class NextFolderTests : IAsyncDisposable
             {
                 foreach ((PermissionRequest request, TaskCompletionSource<CommandReply> reply) in requests.Zip(replies))
                 {
-                    _ = Task.Run(async () => reply.TrySetResult(await host.RunCommandAsync(request, timeout: null, cancellationToken)), cancellationToken);
+                    _ = Task.Run(() => AskAsync(host, request, reply, cancellationToken), cancellationToken);
                     int asked = Array.IndexOf(requests, request) + 1;
                     await _fixture.CommittedAsync(() => _fixture.Column("SELECT count(*) FROM event WHERE kind = 'request'")[0] == $"{asked}", $"{asked} requests");
                 }
@@ -162,7 +172,7 @@ public sealed class NextFolderTests : IAsyncDisposable
             if (!together)
             {
                 turn.Emit(new ToolCallStarted(request.CallId, request.Tool, request.Effect, request.Target, request.InputJson, request.Verdict));
-                turn.Host(async (host, cancellationToken) => reply.TrySetResult(await host.RunCommandAsync(request, timeout: null, cancellationToken)));
+                turn.Host((host, cancellationToken) => AskAsync(host, request, reply, cancellationToken));
             }
 
             turn.Host(async (_, _) => await reply.Task);
@@ -189,6 +199,20 @@ public sealed class NextFolderTests : IAsyncDisposable
 
         await view.WaitForStateAsync(ThreadState.Done);
         return [.. told];
+    }
+
+    /// <summary>A command that gives no result fails the test that waits for it.</summary>
+    private static async Task AskAsync(ITurnHost host, PermissionRequest request, TaskCompletionSource<CommandReply> reply, CancellationToken cancellationToken)
+    {
+        try
+        {
+            reply.TrySetResult(await host.RunCommandAsync(request, timeout: null, cancellationToken));
+        }
+        catch (Exception failure)
+        {
+            reply.TrySetException(failure);
+            throw;
+        }
     }
 
     /// <summary>Allows the request after the one numbered <paramref name="last"/>, and gives its number.</summary>
