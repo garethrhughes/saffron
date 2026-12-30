@@ -232,13 +232,13 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
 
     // --- how to run commands and change files (feature 0054, AC-1 to AC-3)
 
-    private const string Folders = "Use paths from the project's top folder rather than cd: a cd stays in effect for your next commands in this turn, and the result says so. "
-        + "When only one command needs another folder, use brackets: (cd web && ls).";
+    private const string Folders = "Use paths from the project's top folder, not cd: a cd stays in effect for the turn, as the result says. "
+        + "When one command needs another folder, give it the path (ls web); keep brackets, (cd web && ...), for programs that take no path.";
 
-    private const string GitAlone = " Run git in a command of its own, or in a list of plain commands, with no variable, function, $(...) or here-document.";
+    private const string GitAlone = " Run git alone, or in a list of plain commands, without variables, functions, $(...) or here-documents.";
 
-    private const string FilesWithTools = " Make and change files with your file tools, never with a command (no here-document, sed -i or script that writes them): the user reads each "
-        + "command before it runs, and must read all of it.";
+    private const string FilesWithTools = " Make and change files with your file tools, never with a command (no here-document, sed -i or script that writes them): "
+        + "a command that must be approved has to be read whole.";
 
     [Fact]
     public void An_agent_that_runs_commands_and_changes_files_is_told_how_in_one_paragraph() =>
@@ -261,9 +261,9 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
 
     /// <summary>The preamble goes with every turn, so what it says of this stays short.</summary>
     [Fact]
-    public void What_it_says_of_how_to_run_commands_is_at_most_100_words() =>
+    public void What_it_says_of_how_to_run_commands_is_at_most_93_words() =>
         (SaffronPreamble.For(null, new PreambleContext([], null) { RunsCommands = true, ChangesFiles = true }).Split(' ').Length - SaffronPreamble.For(null, new PreambleContext([], null)).Split(' ').Length)
-            .ShouldBeInRange(1, 100);
+            .ShouldBeInRange(1, 93);
 
     [Theory]
     [InlineData("[Read, Grep, Glob, Edit, Write, Bash]", true, true)]

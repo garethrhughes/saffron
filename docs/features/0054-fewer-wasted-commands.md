@@ -18,10 +18,11 @@ Commands that did no harm were refused, and work was done twice. **It ends when*
 
 **As built (2026-12-30).**
 
-- **What it costs.** The preamble of a thread with the assistant and the default sites went from 315 to 412 words; an agent with no file tool that writes gets 62 of those 97. The `run` tool's text went from 286 to 304 words, or to 283 without such a tool. An agent with no command tool is told none of it.
+- **What it costs.** The preamble of a thread with the assistant and the default sites went from 315 to 408 words; an agent with no file tool that writes gets 61 of those 93. The `run` tool's text went from 286 to 304 words, or to 283 without such a tool. An agent with no command tool is told none of it.
+- **One command elsewhere (AC-1).** Agents are told to give it the path first: brackets match no allowance, so they lead to more questions.
 - **A project's command (AC-1).** Brackets, or a `cd` in the same line, match no allowance. So where commands are listed under folders, the words are now: first `cd` to its folder in a command of its own, then run its line exactly as written.
 - **Who has the file tools (AC-3).** The bridge is told with the run's list of tools (`changes_files`), left out when false.
-- **The folder (AC-4).** `NextFolder` works it out as the runner does, from the folder on disk, links followed. Of two commands asked for together, each says what holds as it ends, also when the other moved the folder. A folder in the project that is gone when its command ends counts as the top at once; one outside is still told by the next command, as in feature 0022.
+- **The folder (AC-4).** `NextFolder` works it out as the runner does, from the folder on disk, links followed. Of two commands asked for together, each says what holds as it ends, also when the other moved the folder. A folder in the project that is gone when its command ends counts as the top at once; one outside is still told by the next command, as in feature 0022. A folder line with a NUL, which only a forged one has, is ignored, so the command keeps its result.
 - **`/tmp` (AC-5).** Only for a `cd` or `pushd` whose written-out target is `/tmp` or in it. It doesn't say that files stay there. The user's row is unchanged.
 - **Issue #114.** Done, see feature [0005](0005-slice-2d-snapshots-and-diff.md), section 5.
 

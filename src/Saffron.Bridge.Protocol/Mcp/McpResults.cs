@@ -85,7 +85,7 @@ public static class McpResults
 
     /// <summary>For an agent that has a file tool that writes (feature 0054, AC-3); another is told nothing of it.</summary>
     private const string ChangeFilesWithTools =
-        " Make and change files with Write and Edit, never with a command: no here-document, `sed -i` or script that writes them.";
+        " Make and change files with your file tools, never with a command: no here-document, `sed -i` or script that writes them.";
 
     private const string RunUntilFiles =
         "Runs a shell command (bash) on the user's machine and returns its output.\n\n"

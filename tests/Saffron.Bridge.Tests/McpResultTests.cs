@@ -102,7 +102,7 @@ public sealed class McpResultTests
     public void The_run_tool_sends_an_agent_that_has_the_file_tools_to_them_to_change_files()
     {
         RunSays(changesFiles: true).ShouldContain(
-            "To read or search files, prefer the Read, Grep and Glob tools. Make and change files with Write and Edit, never with a command: no here-document, `sed -i` or script "
+            "To read or search files, prefer the Read, Grep and Glob tools. Make and change files with your file tools, never with a command: no here-document, `sed -i` or script "
             + "that writes them.\n\nQuote paths");
     }
 

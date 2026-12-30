@@ -57,7 +57,7 @@ public sealed class BridgeHostTests
 
         await bridge.SendAsync("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
 
-        (await bridge.ReceiveAsync())["result"]!["tools"]![1]!["description"]!.GetValue<string>().Contains("Write and Edit", StringComparison.Ordinal).ShouldBe(changes);
+        (await bridge.ReceiveAsync())["result"]!["tools"]![1]!["description"]!.GetValue<string>().Contains("with your file tools", StringComparison.Ordinal).ShouldBe(changes);
     }
 
     [Fact]
