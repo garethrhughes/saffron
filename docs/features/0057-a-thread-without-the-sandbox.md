@@ -62,7 +62,7 @@ A rule for all of it: with the sandbox off, no command but a push, a pull reques
 | # | Piece | Needs |
 |---|---|---|
 | 1 | An agent's commits (AC-1 to 3) | nothing |
-| 2 | The switch's state and storage (AC-4 to 6); migration 0024 | 0056's pieces 1 and 2 |
+| 2 | The switch's state and storage (AC-4, 4a, 5, 6); migration 0024 | 0056's pieces 1 and 2 |
 | 3 | The host (AC-9 to 13) | nothing |
 | 4 | What is asked (AC-14 to 20) | 2, 3; 0056's piece 5 |
 | 5 | Steps, checks and texts (AC-21 to 23) | 4 |
