@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-31
 **Status:** Accepted by the owner (Gareth Hughes), 2026-12-31: "Yes to all 5" (points 1 to 6; point 4 is a security exception). Points 7 to 9 are on record. Infosec's design review, 2026-12-31: REQUIRES CHANGES, taken into the brief. Points 10 to 12 and the residual risk are with the owner. Not built.
-**Amends:** [0072](0072-allow-reading-and-builds-for-a-thread.md) point 1 (an allowance comes only from a card), [0086](0086-a-small-agent-answers-approvals.md) points 5, 7 and 8, [0068](0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md) points 1, 7 and 9 (what the agent sees of a refused site; a yes opens the whole network), and feature [0046](../features/0046-a-small-agent-answers-approvals.md) AC-6, AC-15 and AC-16.
+**Amends:** [0072](0072-allow-reading-and-builds-for-a-thread.md) point 1 (an allowance comes only from a card), [0086](0086-a-small-agent-answers-approvals.md) points 5, 7 and 8, [0068](0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md) points 1, 7 and 9 (what the agent sees of a refused site; a yes opens the whole network), and feature [0046](../features/0046-a-small-agent-answers-approvals.md) AC-6, AC-6a (sites are now stored), AC-15 and AC-16.
 **Feature:** [0056](../features/0056-the-approving-agent.md) · **Direction:** [0088](0088-the-fixes-from-the-first-real-run-come-before-slice-8.md), points 4 and 5
 
 ## Context
@@ -13,7 +13,7 @@ The owner, 2026-12-30: "I don't want it to always come to me, defeats the point 
 ## Decision
 
 1. **While the approving agent is on and can answer, plain reading and known builds and tests run without asking it or the user.** The forms are 0072's. Turning the switch on is what gives this, and it ends when the switch goes off. It isn't an allowance the user gave, and is never shown or stored as one.
-2. **So do the project's own listed commands,** once the user has accepted them and they are in the last commit. A project's own workflow step still asks once in the thread first (R-067).
+2. **So do the project's own listed commands,** A repository's need the user's acceptance and the last commit; those an agent named, the acceptance; those Saffron found or the user wrote, neither. A project's own workflow step still asks once in the thread first (R-067).
 3. **A command the user denied in the thread still comes back to them,** that exact command in that start folder. A message such as "don't run the tests" is not judged for what points 1 and 2 cover.
 4. **Any program may be given the network by the approving agent, for the sites the asking agent names.** Those and the user's own list open, through Saffron's proxy, for that one command; never the whole network. Saffron no longer has to be able to read the whole command. An install script can so send project files to a named site, unseen: a security exception.
 5. **The user's yes opens only the named sites too.** The whole network is a separate choice on the card.
