@@ -208,6 +208,11 @@ public sealed class ChangedProjectsCheckTests : IAsyncDisposable
 
         Order().ShouldBe(["api", "web", "api", "web", "api", "web"]);
         Rounds().ShouldBe(["1", "1"]);
+        Summaries().ShouldBe(
+        [
+            "2 of 2 projects ran: api passed, web passed. Covered: api/, web/.",
+            "2 of 2 projects ran: api passed, web passed. Covered: api/, web/. Saffron couldn't tell whether files changed while the check ran.",
+        ]);
     }
 
     [Fact]

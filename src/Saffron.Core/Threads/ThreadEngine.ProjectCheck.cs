@@ -145,7 +145,7 @@ internal sealed partial class ThreadEngine
             }
 
             look = Later(look, await LookForProjectsAsync(folder.WorkingDirectory, set, turn.Token).ConfigureAwait(false));
-            round = round with { FilesChanged = again && before is not null && after is not null && !string.Equals(before, after, StringComparison.Ordinal) };
+            round = round with { FilesChanged = !again ? false : before is null || after is null ? null : !string.Equals(before, after, StringComparison.Ordinal) };
             return await CloseCheckAsync(entry, turn, run, stepExecutionId, callId, set, look, Whole(ended), round).ConfigureAwait(false);
         }
 

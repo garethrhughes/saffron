@@ -8,8 +8,8 @@ namespace Saffron.Core.Workflows;
 /// <param name="NotRun">The projects a loop's round left out: neither covered nor without a check.</param>
 /// <param name="LastWhole">With <paramref name="NotRun"/>: when every project's check last ran, as a sentence.</param>
 /// <param name="Changes">What the thread changed; null when that can't be told, and then nothing is said of it.</param>
-/// <param name="FilesChanged">The files weren't the same after the last project of the loop's last check as before the first.</param>
-public sealed record CheckRound(IReadOnlyList<string> NotRun, string LastWhole, CheckChanges? Changes, bool FilesChanged = false)
+/// <param name="FilesChanged">The files weren't the same after the last project of the loop's last check as before the first; null when that can't be told.</param>
+public sealed record CheckRound(IReadOnlyList<string> NotRun, string LastWhole, CheckChanges? Changes, bool? FilesChanged = false)
 {
     public override string ToString() => $"{nameof(CheckRound)} {{ {NotRun.Count}, {FilesChanged} }}";
 }
@@ -152,9 +152,9 @@ public sealed record CheckCoverage(IReadOnlyList<string> Covered, IReadOnlyList<
             }
         }
 
-        if (round is { FilesChanged: true })
+        if (round is { FilesChanged: not false })
         {
-            warnings.Add("Files changed while the check ran.");
+            warnings.Add(round.FilesChanged == true ? "Files changed while the check ran." : "Saffron couldn't tell whether files changed while the check ran.");
         }
 
         if (isAlone && warnings.Count == 0)

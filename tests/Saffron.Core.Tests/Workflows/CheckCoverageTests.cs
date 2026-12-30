@@ -256,6 +256,14 @@ public sealed class CheckCoverageTests
         coverage.NotCovered.ShouldBe(["Files changed while the check ran."]);
     }
 
+    /// <summary>Infosec of ce897a38, L-1.</summary>
+    [Fact]
+    public void That_it_can_not_be_told_whether_files_changed_is_said()
+    {
+        CheckCoverage.Of(Set([Api, Web], null, "api", "web"), [Ran("api", 0), Ran("web", 0)], null, round: new CheckRound([], string.Empty, null, FilesChanged: null))!.NotCovered
+            .ShouldBe(["Saffron couldn't tell whether files changed while the check ran."]);
+    }
+
     [Fact]
     public void What_the_thread_changed_and_no_check_covers_is_said()
     {
