@@ -294,6 +294,26 @@ public sealed class GitToolTests : IDisposable
     }
 
     [Fact]
+    public async Task Inspecting_a_worktree_counts_the_commits_at_its_head_that_are_on_no_branch()
+    {
+        // Feature 0057, AC-3: a removal loses these; it leaves the ones on another branch.
+        (GitTool tool, RepositoryFacts facts) = await ProbedAsync();
+        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000000", "refs/heads/main", Token);
+        _sandbox.Commit(made.Path, "on the branch");
+        _sandbox.Git(made.Path, "checkout", "-q", "--detach");
+        (await tool.InspectAsync(made, Token)).CommitsOnNoBranch.ShouldBe(0);
+        _sandbox.Commit(made.Path, "one");
+        _sandbox.Commit(made.Path, "two");
+
+        WorktreeFacts looked = await tool.InspectAsync(made, Token);
+        _sandbox.Git(made.Path, "checkout", "-q", "-b", "kept");
+        WorktreeFacts named = await tool.InspectAsync(made, Token);
+
+        (looked.CommitsAhead, looked.CommitsOnNoBranch, looked.ChangesChecked).ShouldBe((1, 2, true));
+        (named.CommitsAhead, named.CommitsOnNoBranch).ShouldBe((1, 0));
+    }
+
+    [Fact]
     public async Task Removing_a_dirty_worktree_with_force_and_deleting_its_branch()
     {
         (GitTool tool, RepositoryFacts facts) = await ProbedAsync();

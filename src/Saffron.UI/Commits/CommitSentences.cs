@@ -497,6 +497,7 @@ public static class CommitSentences
         MergeWatchStatus.KeptHooksReachTree => MergedBut + "a git hook (hook.<name>.command) is set in the project's folder or its repository's own settings, or runs something in the project's folder or the worktree: the worktree is kept",
         MergeWatchStatus.KeptFiltersReachTree => MergedBut + "a filter in your git configuration (filter.<name>.clean) is somewhere an agent could change it, so Saffron didn't check the worktree for changes: it is kept",
         MergeWatchStatus.KeptSettingsInProject => MergedBut + "your git settings file, or a file it includes, is in the project, where an agent could change it, or is named in a way Saffron can't follow (such as ~name/). So Saffron didn't check the worktree for changes: it is kept",
+        MergeWatchStatus.KeptHeadElsewhere => MergedBut + "the worktree has commits that its branch doesn't: it is kept",
         MergeWatchStatus.CouldNotCheck => "Saffron couldn't check the pull request",
         MergeWatchStatus.Watching => "Watching for the merge",
         _ => string.Empty,

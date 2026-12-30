@@ -78,6 +78,10 @@ public static class GitCommands
     public static IReadOnlyList<string> CommitsAhead(string commonDirectory, string baseCommit, string branch) =>
         [NoPager, GitDir + commonDirectory, "rev-list", "--count", EndOfOptions, baseCommit + ".." + branch];
 
+    /// <summary>How many commits a detached <c>HEAD</c> has that no branch, tag or remote-tracking branch has, nor the thread's base (feature 0057, AC-3). Reads only.</summary>
+    public static IReadOnlyList<string> CommitsOnNoBranch(string gitDirectory, string baseCommit) =>
+        [NoPager, GitDir + gitDirectory, "rev-list", "--count", "HEAD", "--not", baseCommit, "--branches", "--tags", "--remotes"];
+
     public static IReadOnlyList<string> Unlock(string commonDirectory, string path) =>
         [NoPager, GitDir + commonDirectory, "worktree", "unlock", path];
 

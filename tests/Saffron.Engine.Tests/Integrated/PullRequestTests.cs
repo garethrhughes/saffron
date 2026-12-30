@@ -762,6 +762,22 @@ public sealed class PullRequestTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Commits_on_a_detached_head_keep_everything_after_the_merge_and_are_counted_before_a_deletion()
+    {
+        // Feature 0057, AC-3: the branch is where Saffron pushed it, and the work tree is clean.
+        Host.DefaultState = PullRequestState.Merged;
+        (ThreadId thread, PushMade pushed) = await OpenedAsync(removeWhenMerged: true);
+        string folder = _world.WorkingDirectory(thread);
+        _world.PlainGit(folder, "checkout", "-q", "--detach");
+        _world.PlainGit(folder, "-c", RealGitWorld.Identity, "-c", RealGitWorld.Email, "commit", "-q", "--allow-empty", "-m", "later");
+
+        await KeptAsync(thread, MergeWatchStatus.KeptHeadElsewhere);
+
+        (Directory.Exists(folder), LocalTip(pushed.Branch)).ShouldBe((true, pushed.Commit));
+        (await Fixture.Engine.Threads.DescribeDeletionAsync(thread, Token)).CommitsOnNoBranch.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task An_untracked_file_in_the_work_tree_keeps_everything()
     {
         Host.DefaultState = PullRequestState.Merged;

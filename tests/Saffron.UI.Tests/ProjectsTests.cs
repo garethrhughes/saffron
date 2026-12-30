@@ -901,6 +901,19 @@ public sealed class ThreadPlaceTests
             .ShouldBe(["Branch [saffron/readme-1a2b3c] has 1 commit that isn't on any other branch."]);
     }
 
+    [Theory]
+    [InlineData(0, 1, "The worktree has 1 commit that isn't on any branch.")]
+    [InlineData(0, 2, "The worktree has 2 commits that aren't on any branch.")]
+    [InlineData(1, 2, "The worktree has 1 change that isn't committed, and 2 commits that aren't on any branch.")]
+    [InlineData(3, 1, "The worktree has 3 changes that aren't committed, and 1 commit that isn't on any branch.")]
+    public void Commits_on_no_branch_are_counted_with_what_a_removal_loses(int changes, int commits, string row)
+    {
+        // Feature 0057, AC-3. The branch's own row stays: at most two are shown.
+        DeletionPrompt prompt = new(HasWorktree: true, "saffron/readme-1a2b3c", changes, CommitsAhead: 1, RepositoryReachable: true, "main") { CommitsOnNoBranch = commits };
+
+        PlaceSentences.DeleteWarnings(prompt).Select(Words).ShouldBe([row, "Branch [saffron/readme-1a2b3c] has 1 commit that isn't on any other branch."]);
+    }
+
     [Fact]
     public void A_worktree_saffron_did_not_check_says_its_changes_are_unknown()
     {

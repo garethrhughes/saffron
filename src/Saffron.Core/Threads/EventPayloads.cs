@@ -694,6 +694,9 @@ public static class WorktreeKeptReasons
 
     /// <summary>The worktree was not checked for changes, as the user's git settings file is in the project.</summary>
     public const string SettingsInProject = Git.WorktreeCodes.SettingsInProject;
+
+    /// <summary>The worktree's <c>HEAD</c> has commits its branch lacks (feature 0057, AC-3).</summary>
+    public const string HeadElsewhere = Git.WorktreeCodes.HeadElsewhere;
 }
 
 /// <summary>A review that covered a commit: the agent and its execution.</summary>

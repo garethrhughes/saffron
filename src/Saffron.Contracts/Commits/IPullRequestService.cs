@@ -266,6 +266,9 @@ public enum MergeWatchStatus
 
     /// <summary>Merged, and no shell is open, but a program works in the worktree, such as one that couldn't be ended with its tab (feature 0045, AC-5a): not an end, Saffron looks again each round.</summary>
     WaitsForProgram,
+
+    /// <summary>Merged, and the worktree has commits its branch lacks, made on another branch or on none (feature 0057, AC-3): everything kept.</summary>
+    KeptHeadElsewhere,
 }
 
 /// <param name="Problem">For <see cref="MergeWatchStatus.CouldNotCheck"/>: the code; else null.</param>

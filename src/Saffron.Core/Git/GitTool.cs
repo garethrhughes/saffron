@@ -91,6 +91,12 @@ public static class WorktreeCodes
 
     /// <summary>As <see cref="CommitCodes.ProgramLeftOut"/>.</summary>
     public const string ProgramLeftOut = CommitCodes.ProgramLeftOut;
+
+    /// <summary>
+    /// The worktree's <c>HEAD</c> is not on its branch and has commits the branch lacks, or that couldn't be told (feature 0057, AC-3): a removal after a merge, which looks at the
+    /// branch alone, keeps everything.
+    /// </summary>
+    public const string HeadElsewhere = "head_elsewhere";
 }
 
 /// <summary>What the delete prompt needs to know about a worktree (feature 0004, section 4.5).</summary>
@@ -106,6 +112,9 @@ public sealed record WorktreeFacts(bool Present, int UncommittedChanges, int Com
 
     /// <summary><see cref="WorktreeCodes.SettingsInProject"/>: the changes were not checked, and a removal deletes the folder without git and leaves the branch.</summary>
     public bool SettingsInProject { get; init; }
+
+    /// <summary>Commits at a detached <c>HEAD</c> that no branch, tag or remote-tracking branch has (feature 0057, AC-3): they are lost with the worktree.</summary>
+    public int CommitsOnNoBranch { get; init; }
 
     /// <summary>With <see cref="RemovalRefused"/>, the hook's setting, as <see cref="GitOperationException.Setting"/>.</summary>
     public string? RefusedSetting { get; init; }
@@ -170,7 +179,8 @@ public interface IGitTool
     /// <summary>
     /// The removal after a pull request's merge (feature 0036, AC-12; infosec M-1): never forced and never a direct deletion. Git removes
     /// the worktree only if it finds it clean itself (ignored files go with it); a worktree with changes, untracked files or a submodule,
-    /// a configuration Saffron refuses, a rewritten link or a repository that cannot be reached keeps everything, its lock put back. Once
+    /// a configuration Saffron refuses, a rewritten link, a repository that cannot be reached or a <c>HEAD</c> with commits its branch lacks
+    /// (<see cref="WorktreeCodes.HeadElsewhere"/>) keeps everything, its lock put back. Once
     /// removed, the branch is deleted only at <see cref="WorktreeRecord.BranchTip"/>.
     /// </summary>
     Task<GitOutcome> RemoveCleanAsync(WorktreeRecord worktree, CancellationToken cancellationToken);

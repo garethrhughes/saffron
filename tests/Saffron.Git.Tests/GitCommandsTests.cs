@@ -78,6 +78,11 @@ public sealed class GitCommandsTests
             "status", [.. GitCommands.Status(Admin, Worktree)],
             ["--no-pager", "--no-optional-locks", "--git-dir=" + Admin, "--work-tree=" + Worktree, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=all"]
         },
+        { "commits on no branch", [.. GitCommands.CommitsOnNoBranch(Common, Sha)], ["--no-pager", "--git-dir=" + Common, "rev-list", "--count", "HEAD", "--not", Sha, "--branches", "--tags", "--remotes"] },
+        {
+            "changed from head", [.. GitCommands.ChangedFromHead(Common, Top)],
+            ["--no-pager", "--no-optional-locks", "-C", Top, "--git-dir=" + Common, "--work-tree=" + Top, "diff-index", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "HEAD", "--"]
+        },
         { "commits ahead", [.. GitCommands.CommitsAhead(Common, Sha, "saffron/x-000000")], ["--no-pager", "--git-dir=" + Common, "rev-list", "--count", "--end-of-options", Sha + "..saffron/x-000000"] },
         { "unlock", [.. GitCommands.Unlock(Common, Worktree)], ["--no-pager", "--git-dir=" + Common, "worktree", "unlock", Worktree] },
         { "remove", [.. GitCommands.Remove(Common, Worktree)], ["--no-pager", "--git-dir=" + Common, "worktree", "remove", "--force", Worktree] },

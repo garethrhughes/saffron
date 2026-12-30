@@ -143,6 +143,49 @@ public sealed class RemoveCleanTests : IDisposable
         _sandbox.Git(repository, "branch", "--list", Branch).ShouldNotBeEmpty();
     }
 
+    // Feature 0057, AC-3: git finds a worktree clean wherever its HEAD is.
+
+    [Theory]
+    [InlineData("--detach")]
+    [InlineData("-b", "elsewhere")]
+    public async Task Commits_the_branch_lacks_keep_the_worktree_its_lock_and_its_branch(params string[] where)
+    {
+        (GitTool tool, WorktreeRecord made, string repository) = await MadeAsync();
+        _sandbox.Git(made.Path, ["checkout", "-q", .. where]);
+        _sandbox.Commit(made.Path, "by hand");
+        string head = _sandbox.Git(made.Path, "rev-parse", "HEAD").Trim();
+
+        GitOutcome outcome = await tool.RemoveCleanAsync(made, Token);
+
+        outcome.ShouldBe(new GitOutcome(WorktreeRemoved: false, BranchDeleted: false, WorktreeCodes.HeadElsewhere));
+        _sandbox.Git(made.Path, "rev-parse", "HEAD").Trim().ShouldBe(head);
+        KeptAndLocked(made, repository);
+    }
+
+    [Fact]
+    public async Task A_detached_head_that_holds_nothing_the_branch_lacks_is_removed()
+    {
+        (GitTool tool, WorktreeRecord made, _) = await MadeAsync();
+        _sandbox.Git(made.Path, "checkout", "-q", "--detach");
+
+        GitOutcome outcome = await tool.RemoveCleanAsync(made, Token);
+
+        (outcome, Directory.Exists(made.Path)).ShouldBe((new GitOutcome(WorktreeRemoved: true, BranchDeleted: true, Code: null), false));
+    }
+
+    [Fact]
+    public async Task A_head_that_cannot_be_compared_with_the_branch_keeps_the_worktree()
+    {
+        // A branch with no commit yet, and an empty folder: clean to git.
+        (GitTool tool, WorktreeRecord made, string repository) = await MadeAsync();
+        _sandbox.Git(made.Path, "checkout", "-q", "--orphan", "fresh");
+        _sandbox.Git(made.Path, "rm", "-q", "-r", "-f", ".");
+
+        (await tool.RemoveCleanAsync(made, Token)).ShouldBe(new GitOutcome(WorktreeRemoved: false, BranchDeleted: false, WorktreeCodes.HeadElsewhere));
+
+        KeptAndLocked(made, repository);
+    }
+
     /// <summary>A locked worktree on <see cref="Branch"/>, its branch tip given as the commit last pushed.</summary>
     private async Task<(GitTool Tool, WorktreeRecord Made, string Repository)> MadeAsync()
     {

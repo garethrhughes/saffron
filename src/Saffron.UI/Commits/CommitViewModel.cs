@@ -2022,7 +2022,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
         bool ended = opened?.Watch.Status is MergeWatchStatus.Removed or MergeWatchStatus.KeptBranchMoved or MergeWatchStatus.KeptWorkTreeChanged
             or MergeWatchStatus.KeptClosedUnmerged or MergeWatchStatus.KeptWatchExpired or MergeWatchStatus.KeptRemovalFailed
-            or MergeWatchStatus.KeptHooksReachTree or MergeWatchStatus.KeptFiltersReachTree or MergeWatchStatus.KeptSettingsInProject;
+            or MergeWatchStatus.KeptHooksReachTree or MergeWatchStatus.KeptFiltersReachTree or MergeWatchStatus.KeptSettingsInProject
+            or MergeWatchStatus.KeptHeadElsewhere;
         // With nowhere to push, the push's own row says why, once (DQ-249; CommitPanel, "No push here").
         bool nowhere = PullRequests is not null && opened is null && facts.Unavailable == PullRequestUnavailable.NoPushDestination;
         ShowsRemoveRow = reachable && (ShowsPullRequestRow || CanOfferOpen || opened is not null) && !ended && !nowhere;
