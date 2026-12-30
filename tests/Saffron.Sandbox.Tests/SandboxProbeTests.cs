@@ -591,6 +591,67 @@ public sealed class SandboxProbeTests : IDisposable
         File.Exists(Path.Combine(_rig.Work, "api", "ran.txt")).ShouldBeFalse();
     }
 
+    /// <summary>Code review of piece 2: Saffron's own look alone, before a sandbox is started.</summary>
+    [Fact]
+    public async Task For_a_link_in_a_parts_place_no_sandbox_is_started()
+    {
+        Directory.CreateSymbolicLink(Path.Combine(_rig.Work, "web"), Directory.CreateDirectory(Path.Combine(_rig.Work, "api")).FullName);
+        int started = 0;
+
+        CommandResult result = await RunInWebAsync(() => started++);
+
+        (result.FolderGone, started).ShouldBe((true, 0));
+    }
+
+    /// <summary>The shell's look alone, in the sandbox: the link takes the folder's place once Saffron has looked.</summary>
+    [Fact]
+    public async Task Nothing_runs_for_a_part_whose_folder_becomes_a_link_after_Saffrons_look()
+    {
+        string web = Directory.CreateDirectory(Path.Combine(_rig.Work, "web")).FullName;
+        string api = Directory.CreateDirectory(Path.Combine(_rig.Work, "api")).FullName;
+        int started = 0;
+
+        CommandResult result = await RunInWebAsync(() =>
+        {
+            started++;
+            Directory.Delete(web);
+            Directory.CreateSymbolicLink(web, api);
+        });
+
+        (result.FolderGone, started).ShouldBe((true, 1));
+        File.Exists(Path.Combine(api, "ran.txt")).ShouldBeFalse();
+    }
+
+    private Task<CommandResult> RunInWebAsync(Action starting) =>
+        new CommandRunner(new Starting(_rig.Sandbox, starting), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance).RunInFolderAsync(
+            _rig.Policy, "touch ran.txt", "web", Wait, new CommandWatch(new CommandOutput(), null, null), TestContext.Current.CancellationToken);
+
+    /// <summary>The real sandbox, with something done just before it starts a command.</summary>
+    private sealed class Starting(ICommandSandbox inner, Action starting) : ICommandSandbox
+    {
+        public bool NetworkRunsScopeAbstractSockets => inner.NetworkRunsScopeAbstractSockets;
+
+        public string SelfTestScript => inner.SelfTestScript;
+
+        public string? Unavailable() => inner.Unavailable();
+
+        public ISandboxProcess Start(SandboxPolicy policy, string program, IReadOnlyList<string> arguments, CancellationToken cancellationToken = default)
+        {
+            starting();
+            return inner.Start(policy, program, arguments, cancellationToken);
+        }
+
+        public string? ReasonFor(string controlText) => inner.ReasonFor(controlText);
+
+        public ToolchainRefusal? CheckToolchain(string folder, ToolchainRequest around) => inner.CheckToolchain(folder, around);
+
+        public IReadOnlyList<string> SelfTestMasked(SandboxPolicy policy) => inner.SelfTestMasked(policy);
+
+        public IReadOnlyList<string> NeverShownAround(string homeDirectory, IReadOnlyList<string> runtimeFolders) => inner.NeverShownAround(homeDirectory, runtimeFolders);
+
+        public IReadOnlyList<string> NotInsideAround(string homeDirectory) => inner.NotInsideAround(homeDirectory);
+    }
+
     [Fact]
     public async Task A_stray_write_does_not_change_the_folder_line()
     {

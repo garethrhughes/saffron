@@ -175,12 +175,14 @@ internal sealed partial class ThreadEngine
 
             if (result.SandboxFailure is string reason)
             {
-                return ([], await SandboxFailedAsync(entry, stepExecutionId, callId, result, reason).ConfigureAwait(false));
+                return ([], await (running.Began
+                    ? LaterPartFailedAsync(entry, stepExecutionId, callId, part, AsJoined(result), reason)
+                    : SandboxFailedAsync(entry, stepExecutionId, callId, result, reason)).ConfigureAwait(false));
             }
 
             if (result.StatusUnknown)
             {
-                return ([], await EndUnknownAsync(entry, stepExecutionId, callId, result with { Kept = running.Output.Kept(), KeptTruncated = running.Output.Truncated, TotalCharacters = running.Output.TotalCharacters }).ConfigureAwait(false));
+                return ([], await EndUnknownAsync(entry, stepExecutionId, callId, AsJoined(result)).ConfigureAwait(false));
             }
 
             if (result.Registry is not null)
@@ -214,6 +216,9 @@ internal sealed partial class ThreadEngine
         KeepCheck(ended);
         return (ended, null);
 
+        CommandResult AsJoined(CommandResult last) =>
+            last with { Kept = running.Output.Kept(), KeptTruncated = running.Output.Truncated, TotalCharacters = running.Output.TotalCharacters };
+
         void KeepCheck(IReadOnlyList<CheckPart> parts)
         {
             int? code = CheckOutput.CodeOf(parts);
@@ -225,6 +230,26 @@ internal sealed partial class ThreadEngine
                 FolderGone = !running.Began,
             });
         }
+    }
+
+    /// <summary>
+    /// A project's sandbox couldn't start once others before it had run: the step fails as any whose sandbox couldn't, and the row keeps what those printed. How the check ended isn't
+    /// known, so it never counts as passed.
+    /// </summary>
+    private async Task<TurnEnd> LaterPartFailedAsync(ThreadEntry entry, string stepExecutionId, string callId, PartToCheck part, CommandResult printed, string reason)
+    {
+        notices.SandboxRefused(reason);
+        lock (entry.Gate)
+        {
+            entry.CommandResults[callId] = printed with { SandboxFailure = null, Detail = null, ExitCode = null };
+        }
+
+        WhyLines why = RefusalLines.For(reason, printed.Detail);
+        string which = $"The check of {CheckCoverage.ProjectName(part.Folder)} couldn't start. Those before it ran.";
+        SayInRow(entry, callId, new RowWords(string.Join(' ', [which, why.First, .. why.Second is string more ? [more] : Array.Empty<string>()]), new WhyLines(which, why.First), Opened: null));
+        await CloseToolCallAsync(entry, stepExecutionId, new ToolResult(callId, ToolOutcome.Failed, string.Empty, OmittedBlocks: 0)).ConfigureAwait(false);
+        RunStepEnded(logger, "not_started", exitCode: -1, outputChars: 0);
+        return new Failed(RunErrorKind.RunFailed, Retryable: true, RetryAfter: null, reason);
     }
 
     private static CheckPart LostPart(PartToCheck part) => new(part.Folder, part.Kind, CheckPartEnd.Lost, ExitCode: null);

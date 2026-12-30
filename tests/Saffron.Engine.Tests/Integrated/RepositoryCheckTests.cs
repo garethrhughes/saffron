@@ -153,7 +153,7 @@ public sealed class RepositoryCheckTests : IAsyncDisposable
 
         File.ReadAllLines(_starts).ShouldNotContain("mcp");
         Fixture.Column("SELECT json_extract(payload_json, '$.output.exit_code') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'tests'").ShouldBe(["0"]);
-        view.ToolCalls[^1].Covered!.NotLines.ShouldContain("Not covered: mcp/ (Node), which isn't in this thread's folder.");
+        view.ToolCalls[^1].Covered!.NotLines.ShouldContain("Not covered: mcp/ (Node), which wasn't there when this thread started.");
     }
 
     /// <param name="before">A project that only the last commit has; the branch "before" is without it.</param>

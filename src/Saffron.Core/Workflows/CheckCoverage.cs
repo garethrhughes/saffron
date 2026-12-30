@@ -87,7 +87,7 @@ public sealed record CheckCoverage(IReadOnlyList<string> Covered, IReadOnlyList<
         HashSet<string> absent = [.. set.Parts.Look?.Absent ?? []];
         List<ProjectPart> pastCap = [.. rest.Where(part => part.PastCap)];
         Say(rest.Where(part => !part.PastCap && part.LeftOut), "left out in Settings", "left out in Settings");
-        Say(rest.Where(part => !part.PastCap && !part.LeftOut && absent.Contains(part.Folder)), "which isn't in this thread's folder", "which aren't in this thread's folder");
+        Say(rest.Where(part => !part.PastCap && !part.LeftOut && absent.Contains(part.Folder)), "which wasn't there when this thread started", "which weren't there when this thread started");
         Say(rest.Where(part => !part.PastCap && !part.LeftOut && !absent.Contains(part.Folder)), "which has no check", "which have no check");
         Say(pastCap, "more than Saffron takes", "more than Saffron takes", OverOf(set) - pastCap.Count);
         if (look is not null)
@@ -110,7 +110,9 @@ public sealed record CheckCoverage(IReadOnlyList<string> Covered, IReadOnlyList<
             Count(look.TooDeep, "folder with project files, too far down", "folders with project files, too far down");
             Count(look.Unread, "folder that Saffron couldn't read", "folders that Saffron couldn't read");
             Count(look.NotText, "folder whose name isn't text", "folders whose names aren't text");
-            if (look.State != PartsLookState.Whole)
+
+            // Of a project of one part this would be said at every check of a large repository, with nothing wrong; what the look did find is named above all the same.
+            if (look.State != PartsLookState.Whole && !(isAlone && look.State == PartsLookState.Cut))
             {
                 warnings.Add(look.State switch
                 {

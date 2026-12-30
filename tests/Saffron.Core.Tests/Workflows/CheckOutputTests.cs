@@ -274,6 +274,15 @@ public sealed class CheckOutputTests
             .ShouldBe(RunStepOutput.BaselineTypes.Keys);
     }
 
+    /// <summary>Code review of piece 2, Minor 3: a project that ran past its time leaves no code for the check, whatever failed before it.</summary>
+    [Fact]
+    public void A_time_out_after_another_failure_leaves_no_new_code()
+    {
+        JsonElement output = Of(2, Ran("api", 1, FailA), new CheckPart("web", "node", CheckPartEnd.TimedOut, null));
+
+        Code(RunStepOutput.WithBaseline(output, Of(2, Ran("api", 0), Ran("web", 0))), "new_exit_code").ShouldBeNull();
+    }
+
     private static CheckPart Ran(string folder, int code, string output = Passes) => new(folder, "node", CheckPartEnd.Exited, code) { Output = output };
 
     private static CheckPart Lost(string folder) => new(folder, "node", CheckPartEnd.Lost, null);

@@ -98,7 +98,18 @@ public sealed class FakeProjectCommandDetector : IProjectCommandDetector
         return LookGives(folder);
     }
 
-    public Task<bool> IsThereAsync(string folder, ProjectCommand command, CancellationToken cancellationToken) => Task.FromResult(IsThere(folder, command));
+    /// <summary>When it gives a task for a part's command, the look at that part waits for it: a test can act between two parts.</summary>
+    public Func<ProjectCommand, Task?>? IsThereHeld { get; set; }
+
+    public async Task<bool> IsThereAsync(string folder, ProjectCommand command, CancellationToken cancellationToken)
+    {
+        if (IsThereHeld?.Invoke(command) is Task held)
+        {
+            await held.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return IsThere(folder, command);
+    }
 
     private async Task<ProjectCommandDetection> GiveAsync(string projectRoot, CancellationToken cancellationToken)
     {

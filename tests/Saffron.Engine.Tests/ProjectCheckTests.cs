@@ -261,6 +261,19 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         (await Fixture.Store.ReadRulesAsync(_thread.Value, Token)).Single().Rule.Folder.ShouldBe("web");
     }
 
+    /// <summary>Code review of piece 2, Minor 3: no rule would be kept for the second, so none is offered, whichever comes first.</summary>
+    [Fact]
+    public async Task A_later_project_that_no_rule_can_be_kept_for_leaves_only_Allow_once()
+    {
+        Part("api", PartKinds.Node, "exit 0");
+        Part("we\u200Bb", PartKinds.Node, "exit 0");
+        await using ThreadView view = await StartAsync();
+
+        ApprovalCard card = await CardAsync(view);
+
+        (card.Lines.Count, card.Lines[0].MayHoldCodes, card.Offer).ShouldBe((2, false, ApprovalOfferKind.None));
+    }
+
     // --- The approving agent (ADR 0086)
 
     [Fact]
@@ -436,7 +449,7 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         await AnswerAsync(card, ApprovalAnswer.AllowOnce);
         await view.WaitForStateAsync(ThreadState.Done);
 
-        (Output("exit_code"), Output("summary")).ShouldBe(("0", "1 of 2 projects ran: api passed. Covered: api/. Not covered: web/ (Node), which isn't in this thread's folder."));
+        (Output("exit_code"), Output("summary")).ShouldBe(("0", "1 of 2 projects ran: api passed. Covered: api/. Not covered: web/ (Node), which wasn't there when this thread started."));
         (await Fixture.Store.ReadThreadProjectPartsAsync(_thread.Value, Token)).Look!.Absent.ShouldBe(["web"]);
     }
 
@@ -449,7 +462,7 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         await using ThreadView view = await StartAsync();
         await view.WaitForStateAsync(ThreadState.Done);
 
-        (Output("exit_code"), Output("summary")).ShouldBe(("1", "0 of 1 project ran. Not covered: web/ (Node), which isn't in this thread's folder."));
+        (Output("exit_code"), Output("summary")).ShouldBe(("1", "0 of 1 project ran. Not covered: web/ (Node), which wasn't there when this thread started."));
         Fixture.Column("SELECT count(*) FROM event WHERE kind = 'request'").ShouldBe(["0"]);
     }
 
@@ -471,6 +484,53 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         view.ToolCalls.Single().Tail.ShouldBe(CommandRunner.StatusUnknownNote);
         Fixture.CommandSandbox.Arguments.Count.ShouldBe(1);
         Fixture.Column("SELECT json_extract(payload_json, '$.outcome') || ':' || coalesce(json_extract(payload_json, '$.output'), 'none') FROM event WHERE kind = 'step_finished'").ShouldBe(["failed:none"]);
+    }
+
+    /// <summary>Code review of piece 2, Minor 2: the ones before it ran, and the row keeps what they printed.</summary>
+    [Fact]
+    public async Task Where_a_later_projects_sandbox_does_not_start_the_row_says_which_and_that_the_others_ran()
+    {
+        Part("api", PartKinds.Node, "echo api >> ../order; echo api-out");
+        Part("web app", PartKinds.Node, "echo web >> ../order");
+        Part("zoo", PartKinds.Node, "echo zoo >> ../order");
+        Fixture.CommandSandbox.OnStart = _ =>
+        {
+            if (Fixture.CommandSandbox.Arguments.Count == 1)
+            {
+                Fixture.CommandSandbox.OnStart = null;
+                Fixture.CommandSandbox.FailNextStart = SandboxReasons.StartFailed;
+            }
+        };
+        await using ThreadView view = await StartAsync();
+        await AnswerAsync(await CardAsync(view), ApprovalAnswer.AllowOnce);
+        await view.WaitForStateAsync(ThreadState.Failed);
+
+        Order().ShouldBe(["api"]);
+        (view.Failure!.Kind, view.Failure.CanRetry).ShouldBe((RunErrorKind.RunFailed, true));
+        Fixture.Column("SELECT json_extract(payload_json, '$.code') FROM event WHERE kind = 'error'").ShouldBe([SandboxReasons.StartFailed]);
+        ToolCallItem row = view.ToolCalls.Single();
+        row.Why.ShouldBe(new WhyLines("The check of \"web app\" couldn't start. Those before it ran.", "Saffron's sandbox couldn't start."));
+        row.Tail.ShouldBe("The check of \"web app\" couldn't start. Those before it ran. Saffron's sandbox couldn't start. The file tools still work.");
+        (row.Status, row.Run!.State).ShouldBe((ToolCallStatus.Failed, CommandState.Unknown));
+        Kept().ShouldBe("== api/ (Node) ==\napi-out\n");
+        Fixture.Column("SELECT json_extract(payload_json, '$.outcome') || ':' || coalesce(json_extract(payload_json, '$.output'), 'none') FROM event WHERE kind = 'step_finished'").ShouldBe(["failed:none"]);
+    }
+
+    /// <summary>With none before it that ran, nothing did.</summary>
+    [Fact]
+    public async Task Where_the_first_projects_sandbox_does_not_start_the_row_says_what_any_commands_says()
+    {
+        Part("api", PartKinds.Node, "echo api >> ../order");
+        Part("web", PartKinds.Node, "echo web >> ../order");
+        await using ThreadView view = await StartAsync();
+        ApprovalCard card = await CardAsync(view);
+        Fixture.CommandSandbox.FailNextStart = SandboxReasons.StartFailed;
+        await AnswerAsync(card, ApprovalAnswer.AllowOnce);
+        await view.WaitForStateAsync(ThreadState.Failed);
+
+        Order().ShouldBeEmpty();
+        view.ToolCalls.Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.StartFailed));
+        view.ToolCalls.Single().Run!.State.ShouldBe(CommandState.NotStarted);
     }
 
     [Fact]
@@ -775,6 +835,91 @@ public sealed class ProjectCheckTests : IAsyncDisposable
 
         (view.ToolCalls.Single().Run!.State, view.ToolCalls.Single().Run!.ExitCode).ShouldBe((CommandState.Exited, code));
         Kept().ShouldContain("api-out");
+    }
+
+    [Fact]
+    public async Task A_stop_while_the_result_is_written_ends_the_step_as_stopped_and_nothing_after_it_starts()
+    {
+        Part("api", PartKinds.Node, "exit 0");
+        Part("web", PartKinds.Node, "exit 0");
+        InterceptingStore? store = null;
+        Fixture.WrapStore = inner => store = new InterceptingStore(inner);
+        await using ThreadView view = await StartAsync();
+        ApprovalCard card = await CardAsync(view);
+        TaskCompletionSource writing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        store!.HoldWrite = command =>
+        {
+            if (!command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.ToolResult))
+            {
+                return null;
+            }
+
+            store.HoldWrite = null;
+            writing.TrySetResult();
+            return held.Task;
+        };
+        await AnswerAsync(card, ApprovalAnswer.AllowOnce);
+        await writing.Task.WaitAsync(Patience.Limit, Token);
+
+        // The turn is cancelled before the write goes on.
+        Task stopping = Threads.PauseAsync(_thread, Token);
+        held.SetResult();
+        await stopping;
+        await view.WaitForStateAsync(ThreadState.Stopped);
+
+        (view.ToolCalls.Single().Run!.State, view.ToolCalls.Single().Run!.ExitCode).ShouldBe((CommandState.Exited, 0));
+        Fixture.Column("SELECT json_extract(payload_json, '$.outcome') FROM event WHERE kind = 'step_finished'").ShouldNotContain("completed");
+        Fixture.Provider.Requests.ShouldBeEmpty();
+    }
+
+    // --- Between two projects (code review of piece 2, suggestion 7)
+
+    [Theory]
+    [InlineData("kill")]
+    [InlineData("quit")]
+    [InlineData("delete")]
+    public async Task An_end_between_two_projects_starts_no_other_and_is_no_pass(string how)
+    {
+        Part("api", PartKinds.Node, "echo api >> ../order; echo api-out");
+        Part("web", PartKinds.Node, "echo web >> ../order");
+        await using ThreadView view = await StartAsync();
+        ApprovalCard card = await CardAsync(view);
+        TaskCompletionSource between = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Fixture.CommandDetector.IsThereHeld = command =>
+        {
+            if (command.Folder != "web")
+            {
+                return null;
+            }
+
+            between.TrySetResult();
+            return held.Task;
+        };
+        await AnswerAsync(card, ApprovalAnswer.AllowOnce);
+        await between.Task.WaitAsync(Patience.Limit, Token);
+        Order().ShouldBe(["api"]);
+        if (how == "delete")
+        {
+            await Threads.DeleteAsync(_thread, Token);
+            await Fixture.Store.FlushAsync(Token);
+            Fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
+            Fixture.Column("SELECT count(*) FROM event").ShouldBe(["0"]);
+        }
+        else
+        {
+            await (how == "kill" ? Fixture.StartAfterAKillAsync() : Fixture.RestartAsync());
+            await using ThreadView after = Fixture.Observe(_thread);
+            await after.WaitForStateAsync(how == "kill" ? ThreadState.Failed : ThreadState.Stopped);
+            ToolCallItem row = after.ToolCalls.Single();
+            (row.Status, row.Run!.ExitCode, row.Covered).ShouldBe((ToolCallStatus.Interrupted, null, null));
+            Fixture.Column("SELECT count(*) FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.outcome') = 'completed'").ShouldBe(["0"]);
+        }
+
+        Order().ShouldBe(["api"]);
+        Fixture.CommandSandbox.Arguments.Count.ShouldBe(1);
+        Fixture.Provider.Requests.ShouldBeEmpty();
     }
 
     // --- The world

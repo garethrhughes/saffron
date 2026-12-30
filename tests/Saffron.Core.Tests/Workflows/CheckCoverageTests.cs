@@ -41,7 +41,7 @@ public sealed class CheckCoverageTests
         coverage.NotCovered.ShouldBe(
         [
             "Not covered: api/ (Go), left out in Settings.",
-            "Not covered: gone/ (Node), which isn't in this thread's folder.",
+            "Not covered: gone/ (Node), which wasn't there when this thread started.",
             "Not covered: the top folder (.NET), infra/ (Make, Node), which have no check.",
             "Not covered: past/ (Node) and 2 more, more than Saffron takes.",
         ]);
@@ -54,6 +54,16 @@ public sealed class CheckCoverageTests
         CheckCoverage.Of(Set([Top], null, ""), [Ran("", 0)], new ProjectLook(PartsLookState.Whole) { Parts = [Top], NotKnown = [new("a", "")] }).ShouldBeNull();
         CheckCoverage.Of(Set([Top], null, ""), [Ran("", 0)], null).ShouldBeNull();
         CheckCoverage.Of(ProjectCommandSet.Empty, [Ran("", 0)], null).ShouldBeNull();
+    }
+
+    /// <summary>Code review of piece 2, suggestion 5: nothing was wrong with the check, and every check of a large repository would say it.</summary>
+    [Fact]
+    public void A_look_that_was_cut_is_not_said_of_a_project_of_one_part()
+    {
+        ProjectLook cut = new(PartsLookState.Cut) { Parts = [Top] };
+        CheckCoverage.Of(Set([Top], null, ""), [Ran("", 0)], cut).ShouldBeNull();
+        CheckCoverage.Of(Set([Top], null, ""), [Ran("", 0)], cut with { Parts = [Top, Web] })!.NotCovered.ShouldBe(["Not covered: web/ (Node), not among this thread's projects."]);
+        CheckCoverage.Of(Set([Top], null, ""), [Ran("", 0)], cut with { State = PartsLookState.Late })!.NotCovered.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -82,7 +92,7 @@ public sealed class CheckCoverageTests
     [InlineData(PartsLookState.Late, "Looking for other projects took too long, so there may be some that weren't checked.")]
     [InlineData(PartsLookState.Failed, "Saffron couldn't look for other projects, so there may be some that weren't checked.")]
     public void A_look_that_was_cut_is_said(PartsLookState state, string said) =>
-        CheckCoverage.Of(Set([Top], null, ""), [Ran("", 0)], new ProjectLook(state) { Parts = [Top] })!.NotCovered.ShouldBe([said]);
+        CheckCoverage.Of(Set([Top, Web], null, "", "web"), [Ran("", 0), Ran("web", 0)], new ProjectLook(state) { Parts = [Top, Web] })!.NotCovered.ShouldBe([said]);
 
     [Fact]
     public void The_projects_own_check_covers_nobody_knows_what()
