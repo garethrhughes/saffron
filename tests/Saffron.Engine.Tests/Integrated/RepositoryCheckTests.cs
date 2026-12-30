@@ -1,0 +1,170 @@
+using System.Runtime.Versioning;
+using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.Core.Providers;
+using Saffron.Engine.Testing;
+using Saffron.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Engine.Tests.Integrated;
+
+/// <summary>
+/// Feature 0051, AC-30: a repository of six Node projects, one with a workspace, under a .NET solution, with an ignored folder and a submodule, through the engine with Saffron's
+/// real git and its own finder. The programs its checks run are stand-ins that note where they were started.
+/// </summary>
+[SupportedOSPlatform("linux")]
+[HostOnly(HostNeed.RealGit)]
+public sealed class RepositoryCheckTests : IAsyncDisposable
+{
+    private const string Built = """{"summary":"Made it."}""";
+    private const string Node = """{ "scripts": { "test": "x" } }""";
+    private static readonly string[] Nodes = ["backend", "frontend", "infra", "mcp", "scripts", "site"];
+
+    private readonly RealGitWorld _world = new(realDetector: true);
+    private readonly TaskCompletionSource _detected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly string _starts;
+
+    public RepositoryCheckTests()
+    {
+        Fixture.HomeDirectory = Path.Combine(_world.Root, "user");
+        Fixture.Signals.CommandsDetected = () => _detected.TrySetResult();
+        _starts = Path.Combine(_world.Root, "starts");
+        string programs = Path.Combine(_world.Root, "programs");
+        Directory.CreateDirectory(programs);
+
+        // Where it was started, below the thread's folder; and mcp/ has a test that fails until the agent mends it.
+        StandInExecutable.Write(Path.Combine(programs, "npm"), $"#!/bin/sh\n[ \"$1\" = test ] || exit 0\necho \"${{PWD##*/}}\" >> '{_starts}'\nif [ \"${{PWD##*/}}\" = mcp ] && [ ! -e mended ]; then echo 'not ok 1 - broken'; echo '# fail 1'; exit 1; fi\necho 'ok 1 - fine'\n");
+        StandInExecutable.Write(Path.Combine(programs, "dotnet"), $"#!/bin/sh\nif [ \"$1\" = test ]; then echo dotnet >> '{_starts}'; fi\n");
+        Fixture.CommandSandbox.Programs = programs;
+        WorkflowFiles.Agent(HomeRoot, "developer", "  summary: { type: text }\n");
+    }
+
+    private EngineFixture Fixture => _world.Fixture;
+
+    private string HomeRoot => Path.Combine(Fixture.HomeDirectory!, AppIdentity.GlobalFolderName);
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    public ValueTask DisposeAsync() => _world.DisposeAsync();
+
+    [Fact]
+    public async Task Every_round_checks_every_project_with_one_card_and_a_result_that_names_them()
+    {
+        MakeRepository();
+        Flow("steps:\n  - loop:\n      until: tests.exit_code == 0\n      max_rounds: 3\n      steps:\n        - agent: developer\n        - id: tests\n          run: project.commands.check\n          baseline: baseline\n");
+        Fixture.Provider.Enqueue(Turn(folder => File.WriteAllText(Path.Combine(folder, "frontend", "page.js"), "1\n")));
+        Fixture.Provider.Enqueue(Turn(folder => File.WriteAllText(Path.Combine(folder, "mcp", "mended"), "1\n")));
+        ThreadId thread = await StartAsync("main");
+        await using ThreadView view = Fixture.Observe(thread);
+
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+        ApprovalCard card = view.Approval!;
+        card.Lines.Select(line => line.Folder).ShouldBe(["", .. Nodes]);
+        card.Lines.Select(line => line.Kind).ShouldBe([".NET", .. Nodes.Select(_ => "Node")]);
+        card.Lines.Skip(1).ShouldAllBe(line => line.Line == "npm install --no-package-lock && npm test");
+        (await _world.Threads.AnswerAsync(thread, card.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
+        view.Gate!.CheckFailsIn.ShouldBe("1 of 7 projects: mcp/.");
+        (await _world.Threads.AnswerGateAsync(thread, view.Gate.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.None);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        // Before the change, and in each of the two rounds.
+        string[] all = ["dotnet", .. Nodes];
+        File.ReadAllLines(_starts).ShouldBe([.. all, .. all, .. all]);
+        Fixture.Column("SELECT count(*) FROM event WHERE kind = 'request' AND json_array_length(payload_json, '$.lines') = 7").ShouldBe(["1"]);
+        Fixture.Column("SELECT count(*) FROM event WHERE kind = 'request' AND json_extract(payload_json, '$.lines') IS NOT NULL").ShouldBe(["1"]);
+        string[] summaries = [.. Fixture.Column("SELECT json_extract(payload_json, '$.output.summary') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'tests' ORDER BY seq")];
+        summaries.Length.ShouldBe(2);
+        summaries[0].ShouldContain("Covered: the top folder, backend/, frontend/, infra/, scripts/, site/. Ran for: mcp/.");
+        summaries[1].ShouldContain("Covered: the top folder, backend/, frontend/, infra/, mcp/, scripts/, site/.");
+
+        // A member of site/'s workspace isn't known to run; what git ignores and a submodule are no projects of this repository.
+        ToolCallItem row = view.ToolCalls[^1];
+        row.Covered!.Lines.ShouldBe(["Covered: the top folder, backend/, frontend/, infra/, mcp/, scripts/, site/."]);
+        row.Covered.NotLines.ShouldBe(["Not known to be covered: site/packages/ui/, a member of site's workspace."]);
+    }
+
+    /// <summary>AC-33, test 2: the thread's branch begins at a commit from before a project was there.</summary>
+    [Fact]
+    public async Task A_worktree_whose_commit_lacks_a_project_never_runs_it_and_says_so()
+    {
+        MakeRepository(before: "mcp");
+        Flow("steps:\n  - agent: developer\n  - id: tests\n    run: project.commands.check\n");
+        Fixture.Provider.Enqueue(Turn(_ => { }));
+        ThreadId thread = await StartAsync("before");
+        await using ThreadView view = Fixture.Observe(thread);
+
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+        view.Approval!.Lines.Select(line => line.Folder).ShouldBe(["", .. Nodes.Where(folder => folder != "mcp")]);
+        (await _world.Threads.AnswerAsync(thread, view.Approval.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        File.ReadAllLines(_starts).ShouldNotContain("mcp");
+        Fixture.Column("SELECT json_extract(payload_json, '$.output.exit_code') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'tests'").ShouldBe(["0"]);
+        view.ToolCalls[^1].Covered!.NotLines.ShouldContain("Not covered: mcp/ (Node), which isn't in this thread's folder.");
+    }
+
+    /// <param name="before">A project that only the last commit has; the branch "before" is without it.</param>
+    private void MakeRepository(string? before = null)
+    {
+        _world.MakeRepository();
+        Write("App.slnx", "<Solution><Project Path=\"src/App.Tests/App.Tests.csproj\" /></Solution>");
+        Write("src/App.Tests/App.Tests.csproj", "<Project />");
+        foreach (string folder in Nodes.Where(folder => folder is not "site" && folder != before))
+        {
+            Write(folder + "/package.json", Node);
+        }
+
+        Write("site/package.json", """{ "scripts": { "test": "x" }, "workspaces": ["packages/*"] }""");
+        Write("site/packages/ui/package.json", Node);
+        Write("ignored/app/package.json", Node);
+        string inner = Path.Combine(_world.Root, "inner");
+        Directory.CreateDirectory(inner);
+        _world.PlainGit(inner, "init", "-q", "-b", "main");
+        File.WriteAllText(Path.Combine(inner, "package.json"), Node);
+        _world.PlainGit(inner, "add", "-A");
+        _world.PlainGit(inner, "-c", RealGitWorld.Identity, "-c", RealGitWorld.Email, "commit", "-q", "-m", "inner");
+        _world.PlainGit(_world.Repository, "-c", "protocol.file.allow=always", "submodule", "add", "-q", inner, "shared");
+        _world.Commit("projects");
+        if (before is not null)
+        {
+            _world.PlainGit(_world.Repository, "branch", "before");
+            Write(before + "/package.json", Node);
+            _world.Commit("another");
+        }
+    }
+
+    private void Write(string path, string text)
+    {
+        string file = Path.Combine(_world.Repository, path);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, text);
+    }
+
+    private void Flow(string steps) => WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), "name: Checked\n" + steps);
+
+    private async Task<ThreadId> StartAsync(string branch)
+    {
+        await _world.StartAsync();
+        await _detected.Task.WaitAsync(Token);
+        return (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Make it", new Placement(WorkspaceKind.Worktree, branch), "workflow:flow", Token)).ShouldBeOfType<ThreadStarted>().Id;
+    }
+
+    private FakeTurn Turn(Action<string> change)
+    {
+        FakeTurn turn = new FakeTurn().Session();
+        turn.Host((_, _) =>
+        {
+            change(Fixture.Provider.Requests[^1].WorkingDirectory);
+            return Task.CompletedTask;
+        });
+        foreach (ProviderEvent step in FakeTurn.Returning(Built).Steps.OfType<ProviderEvent>().Where(step => step is not SessionStarted))
+        {
+            turn.Emit(step);
+        }
+
+        return turn;
+    }
+}

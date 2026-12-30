@@ -82,6 +82,9 @@ public sealed class FakeCommandSandbox : ICommandSandbox
     /// </summary>
     public string? SignalOption { get; set; }
 
+    /// <summary>When set, a folder of stand-in programs that comes first in each program's PATH, the self-test aside: a test's own <c>npm</c>.</summary>
+    public string? Programs { get; set; }
+
     /// <summary>When set, the next program the engine starts, the self-test aside, does not start: the sandbox throws with this reason; then it is cleared.</summary>
     public string? FailNextStart { get; set; }
 
@@ -215,6 +218,11 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         foreach ((string name, string value) in policy.Environment)
         {
             info.Environment[name] = value;
+        }
+
+        if (!selfTest && Programs is string programs)
+        {
+            info.Environment["PATH"] = programs + ":" + policy.Environment.GetValueOrDefault("PATH");
         }
 
         OnStart?.Invoke(policy);

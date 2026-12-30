@@ -520,6 +520,21 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         Output("summary").ShouldEndWith(view.ToolCalls.Single().Covered!.NotLines.Single());
     }
 
+    /// <summary>AC-21: the report has the same facts, as a file outside the app.</summary>
+    [Fact]
+    public async Task The_report_says_what_was_covered_and_what_was_not()
+    {
+        Part("api", PartKinds.Go, "exit 0");
+        Part("web", PartKinds.Node, check: null);
+        Flow("steps:\n  - agent: developer\n  - id: tests\n    run: project.commands.check\n  - report:\n      from: all\n");
+        await using ThreadView view = await StartAsync(startsWithAgent: true, baseline: ApprovalAnswer.AlwaysAllow);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        string name = Fixture.Column("SELECT json_extract(payload_json, '$.path') FROM event WHERE kind = 'report_written'").Single();
+        string written = await File.ReadAllTextAsync(Path.Combine(Fixture.Paths.ReportDirectory(_thread.Value), name), Token);
+        written.ShouldContain("Covered: api/. Not covered: web/ (Node), which has no check.");
+    }
+
     [Fact]
     public async Task A_project_of_one_part_says_nothing_of_what_was_covered()
     {
