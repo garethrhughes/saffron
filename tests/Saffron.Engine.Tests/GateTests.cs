@@ -528,6 +528,7 @@ public sealed class GateTests : IAsyncDisposable
         ThreadId thread = await StartAsync();
         long asked = await AskedAsync(thread);
         await _fixture.Notifier.SentAsync(1, Token);
+        Task? deleted = null;
         _fixture.Notifier.BeforeSend = (sent, notification) =>
         {
             _fixture.Notifier.BeforeSend = null;
@@ -541,7 +542,7 @@ public sealed class GateTests : IAsyncDisposable
                     withdrawn.TrySetResult();
                 }
             };
-            _ = Threads.DeleteAsync(sent, Token);
+            deleted = Threads.DeleteAsync(sent, Token);
             Patience.Block(withdrawn.Task, "the delete withdrew the notification", Token);
         };
 
@@ -549,6 +550,9 @@ public sealed class GateTests : IAsyncDisposable
 
         _fixture.Notifier.Sent.Count.ShouldBe(2);
         _fixture.Notifier.Showing.ShouldBeEmpty();
+
+        // The delete is still removing the thread's folder, which the fixture removes too when the test ends.
+        await deleted.ShouldNotBeNull();
     }
 
     /// <summary>The next write that appends a <paramref name="kind"/> event fails: refused (0), as the store closes (1), or its channel closed (2).</summary>
