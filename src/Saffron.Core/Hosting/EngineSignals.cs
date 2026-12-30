@@ -73,6 +73,12 @@ public sealed class EngineSignals
     public Action? RequestTakenBack { get; set; }
 
     /// <summary>
+    /// A command is about to run without anyone being asked, and the rules are looked at once more under the thread's lock (feature 0056, AC-12). Awaited, so a test can turn the
+    /// switch off or answer another request in between.
+    /// </summary>
+    public Func<Task>? BeforeUnasked { get; set; }
+
+    /// <summary>
     /// A thread's notification is reserved and about to be sent, unless the switch is off or it was withdrawn meanwhile (feature 0037,
     /// AC-14): the engine waits for the task first. Only a test sets it, to answer, quit or turn the switch off in that window.
     /// </summary>

@@ -90,6 +90,11 @@ public sealed class CheckerSwitchViewModel(Func<CheckerChoice?, CancellationToke
             yield return PopoverItem.Note(problem);
         }
 
+        if (answers && state.LooksAtEverything)
+        {
+            yield return PopoverItem.Note(AnswerSentences.LooksAtEverything);
+        }
+
         yield return PopoverItem.Note(AnswerSentences.Explanation(state.Provider, state.Registries));
     }
 
@@ -108,7 +113,7 @@ public sealed class CheckerSwitchViewModel(Func<CheckerChoice?, CancellationToke
     private async Task TurnOnAsync(CheckerSwitch shown, Action close)
     {
         close();
-        if (_takeBack is not null || shown is { IsOn: true, NeedsYes: false } || shown.Now is not { Standing: not CheckerStanding.Failed } model)
+        if (_takeBack is not null || shown is { IsOn: true, NeedsYes: false, LooksAtEverything: false } || shown.Now is not { Standing: not CheckerStanding.Failed } model)
         {
             return;
         }
@@ -129,7 +134,7 @@ public sealed class CheckerSwitchViewModel(Func<CheckerChoice?, CancellationToke
                 warned = true;
             }
 
-            result = await SaveAsync(new CheckerChoice(model.Name, warned), mine.Token).ConfigureAwait(true);
+            result = await SaveAsync(new CheckerChoice(model.Name, warned) { Explanation = CheckerExplanations.Current }, mine.Token).ConfigureAwait(true);
             if (mine.IsCancellationRequested)
             {
                 return;

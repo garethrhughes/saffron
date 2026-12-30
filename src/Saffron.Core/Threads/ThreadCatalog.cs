@@ -47,6 +47,15 @@ internal sealed class PendingApproval(long requestSeq, long callSeq, string call
     /// <summary>The clock's timestamp when the user was asked.</summary>
     public long AskedAt { get; } = askedAt;
 
+    /// <summary>What its request's event says of the approving agent, one of <see cref="CheckerOutcomes"/>; null while it was off.</summary>
+    public string? CheckedAs { get; init; }
+
+    /// <summary>
+    /// Feature 0056, AC-13: for a command, reads again what the rules go by, and gives the rules as they then are, to be asked under the thread's lock, and whether what was read is
+    /// out of date by that moment. Null for a call that is no command.
+    /// </summary>
+    public Func<Task<Func<(Permissions.PermissionEvaluation Evaluation, bool OutOfDate)>>>? LookAgain { get; init; }
+
     /// <summary>What the call does, for All threads' sentence (feature 0037, AC-11).</summary>
     public Providers.ToolEffect Effect { get; } = effect;
 
@@ -308,6 +317,12 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
 
     /// <summary>How often the user said no to a command since the thread was loaded: a check under way when it goes up is of no use any more.</summary>
     public int UserDenials { get; set; }
+
+    /// <summary>Feature 0056, AC-10 to AC-10b: what the stored answers say against running a command unasked, as last read. Replaced, never changed. Under <see cref="Gate"/>.</summary>
+    public UnaskedHistory Unasked { get; set; } = UnaskedHistory.Empty;
+
+    /// <summary>The seq of the newest event that can change <see cref="Unasked"/> (<see cref="UnaskedHistory.Counts"/>), whether it is written yet or not. Under <see cref="Gate"/>.</summary>
+    public long LastAnswerSeq { get; set; }
 
     /// <summary>What each open call's row says of the checker, by call id: its answer, or null while it decides.</summary>
     public Dictionary<string, CheckedPayload?> CheckerNotes { get; } = new(StringComparer.Ordinal);

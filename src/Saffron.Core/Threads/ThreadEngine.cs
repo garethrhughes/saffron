@@ -131,6 +131,7 @@ internal sealed partial class ThreadEngine(
                 Notification = Notifications.NotificationSlots.EarlierRun,
                 NextSeq = last + 1,
                 LastEventSeq = last,
+                LastAnswerSeq = last,
                 LatestActivity = record.UpdatedAt,
             };
             // Feature 0034, AC-4 (feature 0023, infosec L-3): the commands it took when it started, never the project's as they are now.
@@ -161,7 +162,7 @@ internal sealed partial class ThreadEngine(
             entry.Allowances.UnionWith(await store.ReadAllowancesAsync(record.Id, cancellationToken).ConfigureAwait(false));
 
             // Feature 0046, AC-1: whether the user turned the checker on in it, and with which model.
-            entry.Checker = await store.ReadCheckerAsync(record.Id, cancellationToken).ConfigureAwait(false);
+            entry.Checker = await CheckerAtLoadAsync(record.Id, cancellationToken).ConfigureAwait(false);
 
             // Feature 0039, AC-8 and AC-18: the connections' tools it allows, and the calls of them that were cut off.
             foreach ((ConnectionToolKey key, string definition) in await store.ReadConnectionAllowancesAsync(record.Id, cancellationToken).ConfigureAwait(false))
@@ -774,6 +775,11 @@ internal sealed partial class ThreadEngine(
     {
         StoredEvent stored = new(entry.Id, entry.NextSeq++, stepExecutionId, kind, time.GetUtcNow(), payloadJson, blobRef, refSeq);
         Note(entry, stored);
+        if (UnaskedHistory.Counts(stored))
+        {
+            entry.LastAnswerSeq = stored.Seq;
+        }
+
         return stored;
     }
 

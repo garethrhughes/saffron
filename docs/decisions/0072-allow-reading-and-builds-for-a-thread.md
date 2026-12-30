@@ -6,6 +6,7 @@ residual risk this leaves (R-083) was accepted by the owner on 2026-12-18, after
 **Amends:** feature 0003 section 4.3 (Always allow stores the exact text of a plain command only; prefix rules deferred
 "until a positive allowlist of safe forms is designed"), and feature 0023 AC-11 (Allow for this thread, which covers the
 project's named commands only).
+**Amended by:** [0092](0092-what-the-approving-agent-answers-and-what-runs-without-it.md), which amends point 1: while the approving agent is on, both kinds run without an allowance (feature 0056).
 
 ## Context
 

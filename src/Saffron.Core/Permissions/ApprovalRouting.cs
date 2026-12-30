@@ -132,6 +132,10 @@ internal static class ApprovalRouting
             : new ApprovalRoute(UserAskReason.NetworkFormNotListed, []);
     }
 
+    /// <summary>Feature 0056, AC-9: what makes a command the user's whatever else is known of it, for what never comes here as nobody would be asked.</summary>
+    public static bool IsTheUsersByItsText(string command) =>
+        command.Length > LongestCommand || CommandRules.ForDisplay(command) != command || PublishForms.Matches(command) || SendForms.Matches(command);
+
     /// <summary>What makes it the user's, the network aside; null when nothing does.</summary>
     private static UserAskReason? UsersReason(ApprovalAsk ask) =>
         PlaceOf(ask.Rule) != Place.Checker ? UserAskReason.NotTheCheckers

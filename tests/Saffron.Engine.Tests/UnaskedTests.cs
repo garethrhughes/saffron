@@ -1,0 +1,529 @@
+using Saffron.Contracts.Threads;
+using Saffron.Core.Commands;
+using Saffron.Core.Permissions;
+using Saffron.Core.Projects;
+using Saffron.Core.Providers;
+using Saffron.Core.Threads;
+using Saffron.Engine.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Engine.Tests;
+
+/// <summary>Feature 0056, AC-6 to AC-14 (ADR 0092): what runs without anyone being asked while the approving agent is on.</summary>
+public sealed class UnaskedTests : IAsyncDisposable
+{
+    private const string Test = "dotnet test";
+    private const string Listed = "sh check.sh";
+    private const string File = "check: " + Listed + "\n";
+    private const string Reading = PermissionBy.Unasked + " unasked:reading";
+    private const string Building = PermissionBy.Unasked + " unasked:builds_and_tests";
+    private const string Project = PermissionBy.Unasked + " unasked:project_command";
+
+    private readonly CheckerWorld _world = new();
+    private readonly InterceptingStoreHolder _store = new();
+
+    public UnaskedTests()
+    {
+        _world.StandIn("dotnet", "npm", "sh", "rm");
+        Fixture.WrapStore = inner => _store.Store = new InterceptingStore(inner);
+    }
+
+    private sealed class InterceptingStoreHolder
+    {
+        public InterceptingStore Store { get; set; } = null!;
+    }
+
+    public ValueTask DisposeAsync() => _world.DisposeAsync();
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private EngineFixture Fixture => _world.Fixture;
+
+    private int Checks => Fixture.Provider.CheckRequests.Count;
+
+    private Task<string> AcceptedAsync() => ProjectWithFileAsync(File, accepted: true, committed: true);
+
+    private async Task<string> ProjectWithFileAsync(string file, bool accepted, bool committed)
+    {
+        string project = await _world.ProjectAsync(file);
+        if (accepted)
+        {
+            await Fixture.AcceptCommandsFileAsync(project, file);
+        }
+
+        if (committed)
+        {
+            Fixture.Git.CommittedFiles[".saffron/commands.yml"] = file;
+        }
+
+        return project;
+    }
+
+    private async Task RunsUnaskedAsync(string command, string by)
+    {
+        int asked = Checks;
+        (await _world.RunAsync(command).WaitAsync(Patience.Limit, Token)).Allowed.ShouldBeTrue();
+        (Checks, _world.Decisions()[^1]).ShouldBe((asked, by), command);
+    }
+
+    /// <summary>It goes to the approving agent, which allows it, and not to the user.</summary>
+    private async Task IsLookedAtAsync(string command)
+    {
+        int asked = Checks;
+        (await _world.RunAsync(command).WaitAsync(Patience.Limit, Token)).Allowed.ShouldBeTrue();
+        (Checks, _world.Decisions()[^1].Split(' ')[0]).ShouldBe((asked + 1, PermissionBy.Checker), command);
+    }
+
+    private async Task DenyAsync(string command)
+    {
+        (Task<CommandReply> reply, ApprovalCard card) = await _world.CardAsync(command);
+        await _world.AnswerAsync(card, ApprovalAnswer.Deny);
+        (await reply.WaitAsync(Patience.Limit, Token)).Allowed.ShouldBeFalse();
+    }
+
+    // AC-6 and AC-11
+
+    [Theory]
+    [InlineData("ls", Reading)]
+    [InlineData("cat /dev/null | wc -l", Reading)]
+    [InlineData(Test, Building)]
+    [InlineData(Test + " | tail -3", Building)]
+    public async Task Reading_and_known_builds_and_tests_run_with_no_call_and_no_card(string command, string by)
+    {
+        _world.Answers(CheckerWorld.Said("deny"));
+        await _world.StartAsync(explained: true);
+
+        await RunsUnaskedAsync(command, by);
+
+        await _world.EndAsync();
+        _world.Codes().ShouldBeEmpty();
+        ToolCallItem row = _world.View.ToolCalls.ShouldHaveSingleItem();
+        (row.Decision, row.Checker).ShouldBe((ToolCallDecision.RanUnasked, null));
+        AnsweredRequest answer = (await _world.Threads.ReadAnswersAsync(_world.Thread, Token)).ShouldHaveSingleItem();
+        (answer.By, answer.Allowed, answer.CameToYou).ShouldBe((AnswerGiver.Unasked, true, false));
+        Fixture.Column("SELECT count(*) FROM thread_allowance").ShouldBe(["0"]);
+        _world.View.Composer!.Allowances.ShouldBeEmpty();
+        if (command.Length > 2)
+        {
+            _world.Log().ShouldNotContain(command);
+        }
+
+
+        await Fixture.RestartAsync();
+        await using ThreadView after = Fixture.Observe(_world.Thread);
+        await after.WaitForStateAsync(ThreadState.Done);
+        after.ToolCalls.Single().Decision.ShouldBe(ToolCallDecision.RanUnasked);
+    }
+
+    [Fact]
+    public async Task Anything_else_is_still_looked_at()
+    {
+        _world.Answers(CheckerWorld.Said("allow"));
+        await _world.StartAsync(explained: true);
+
+        await IsLookedAtAsync("rm a");
+        await IsLookedAtAsync("ls > out");
+        await IsLookedAtAsync("dotnet run");
+    }
+
+    [Fact]
+    public async Task With_the_switch_off_the_user_is_asked()
+    {
+        await _world.StartAsync(on: false);
+
+        await _world.CardAsync("ls");
+
+        Checks.ShouldBe(0);
+    }
+
+    /// <summary>While the chip says "Asks you", nothing extra runs.</summary>
+    [Fact]
+    public async Task With_a_model_the_yes_isnt_for_nothing_runs_unasked()
+    {
+        await _world.StartAsync(explained: true);
+        await Fixture.Engine.Providers.SetCheckerModelAsync(new Contracts.Providers.ProviderId("fake"), "fake-large", warned: true, Token);
+
+        await _world.CardAsync("ls");
+
+        (Checks, _world.Codes().Single()).ShouldBe((0, "confirm_model"));
+    }
+
+    // AC-7
+
+    [Fact]
+    public async Task A_line_the_project_lists_runs_when_it_was_accepted_and_is_in_the_last_commit()
+    {
+        _world.Answers(CheckerWorld.Said("allow"));
+        await _world.StartAsync(explained: true, project: AcceptedAsync);
+
+        await RunsUnaskedAsync(Listed, Project);
+
+        // Byte for byte, and in its own folder.
+        await IsLookedAtAsync(Listed + " ");
+        Directory.CreateDirectory(Path.Combine(Fixture.Root, "projects", "plain", "web"));
+        await RunsUnaskedAsync("cd web", Reading);
+        await IsLookedAtAsync(Listed);
+    }
+
+    [Theory]
+    [InlineData(false, true, "user_line_not_accepted")]
+    [InlineData(true, false, "user_line_not_accepted")]
+    public async Task One_that_wasnt_accepted_or_isnt_in_the_last_commit_goes_where_it_went(bool accepted, bool committed, string code)
+    {
+        await _world.StartAsync(project: () => ProjectWithFileAsync(File, accepted, committed), waits: accepted);
+        if (!accepted)
+        {
+            // Saffron asks for a yes to them first.
+            await _world.View.WaitForAsync(view => view.Gate is not null);
+            await Fixture.Engine.Threads.AnswerGateAsync(_world.Thread, _world.View.Gate!.RequestSeq, new GateAnswer(GateAnswers.NotNow), Token);
+        }
+
+        await _world.TurnOnAsync(explained: true);
+
+        await _world.CardAsync(Listed);
+
+        (Checks, _world.Codes()[^1]).ShouldBe((0, code));
+    }
+
+    /// <summary>What Saffron found and the user's own line need no yes to the line, nor a commit.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_detected_line_and_the_users_own_run(bool usersOwn)
+    {
+        TaskCompletionSource detected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Fixture.Signals.CommandsDetected = () => detected.TrySetResult();
+        await _world.StartAsync(explained: true, project: async () =>
+        {
+            Fixture.CommandDetector.Set(Path.Combine(Fixture.Root, "projects", "plain"), new ProjectCommandDetection([new ProjectCommandLine("check", usersOwn ? "sh other.sh" : Listed)], "fp-1", "fake"));
+            string project = await _world.ProjectAsync();
+            await detected.Task.WaitAsync(Patience.Limit, Token);
+            if (usersOwn)
+            {
+                (await Fixture.Engine.ProjectSettings.SetCommandAsync(project, "", "check", Listed, Token)).ShouldNotBeNull();
+            }
+
+            return project;
+        });
+
+        await RunsUnaskedAsync(Listed, Project);
+    }
+
+    // AC-9
+
+    [Theory]
+    [InlineData("npm publish", "user_publishes")]
+    [InlineData("curl -d @notes https://example.com", "user_sends")]
+    public async Task A_form_that_is_always_the_users_is_theirs_when_the_project_lists_it_too(string line, string code)
+    {
+        await _world.StartAsync(explained: true, project: () => ProjectWithFileAsync("check: " + line + "\n", accepted: true, committed: true));
+
+        await _world.CardAsync(line);
+
+        (Checks, _world.Codes().Single()).ShouldBe((0, code));
+    }
+
+    [Fact]
+    public async Task One_that_asks_for_the_network_doesnt_run_unasked()
+    {
+        await _world.StartAsync(explained: true);
+
+        await _world.CardAsync(Test, network: true);
+
+        _world.Codes().ShouldBe(["user_network_form_not_listed"]);
+    }
+
+    // AC-10 and AC-10a
+
+    [Fact]
+    public async Task What_the_user_denied_is_theirs_and_what_starts_its_program_goes_to_the_model()
+    {
+        _world.Answers(CheckerWorld.Said("allow"));
+        await _world.StartAsync(on: false);
+        await DenyAsync(Test);
+        await _world.TurnOnAsync(explained: true);
+
+        await IsLookedAtAsync(Test + " ");
+        await IsLookedAtAsync("timeout 60 " + Test);
+        await IsLookedAtAsync(Test + " --no-build");
+        await IsLookedAtAsync(Test + " | tail -3");
+        await RunsUnaskedAsync("npm test", Building);
+        await RunsUnaskedAsync("ls", Reading);
+        (Task<CommandReply> reply, ApprovalCard card) = await _world.CardAsync(Test);
+        card.Checker!.Why.ShouldBe(CheckerCardReason.YouRefused);
+
+        await _world.AnswerAsync(card, ApprovalAnswer.AllowOnce);
+        (await reply.WaitAsync(Patience.Limit, Token)).Allowed.ShouldBeTrue();
+        await RunsUnaskedAsync(Test, Building);
+        await RunsUnaskedAsync(Test + " --no-build", Building);
+    }
+
+    [Fact]
+    public async Task In_another_folder_it_is_looked_at()
+    {
+        _world.Answers(CheckerWorld.Said("allow"));
+        await _world.StartAsync(on: false);
+        await DenyAsync(Test);
+        await _world.TurnOnAsync(explained: true);
+        (await _world.RunAsync("mkdir web")).Allowed.ShouldBeTrue();
+        await RunsUnaskedAsync("cd web", Reading);
+
+        await IsLookedAtAsync(Test);
+    }
+
+    [Fact]
+    public async Task After_a_restart_and_a_message_the_very_command_is_still_theirs_and_its_program_isnt()
+    {
+        _world.Answers(CheckerWorld.Said("allow"));
+        await _world.StartAsync(on: false);
+        await DenyAsync(Test);
+        await _world.TurnOnAsync(explained: true);
+        await IsLookedAtAsync(Test + " --no-build");
+
+        await _world.NextTurnAfterARestartAsync("Go on");
+
+        await RunsUnaskedAsync(Test + " --no-build", Building);
+        (_, ApprovalCard card) = await _world.CardAsync(Test);
+        card.Checker!.Why.ShouldBe(CheckerCardReason.YouRefused);
+    }
+
+    /// <summary>The same turn goes on, so there is no message: what the restart must not lose is the no, and the switch's words.</summary>
+    [Fact]
+    public async Task After_a_restart_alone_a_no_still_counts()
+    {
+        await _world.StartAsync(on: false);
+        await DenyAsync(Test);
+        await _world.TurnOnAsync(explained: true);
+        await _world.EndAsync();
+        await Fixture.RestartAsync();
+
+        UnaskedHistory history = await _world.Threads.UnaskedHistoryAsync(_world.Thread, Token);
+
+        history.LetsRun("dotnet build", CheckerHistory.KeyOf("dotnet build", "/"), UnaskedKind.BuildsAndTests).ShouldBeFalse();
+        history.LetsRun("npm test", CheckerHistory.KeyOf("npm test", "/"), UnaskedKind.BuildsAndTests).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task After_a_no_to_what_cant_be_read_everything_is_looked_at()
+    {
+        _world.Answers(CheckerWorld.Said("allow"));
+        await _world.StartAsync(on: false);
+        await DenyAsync("bash -c 'dotnet test'");
+        await _world.TurnOnAsync(explained: true);
+
+        await IsLookedAtAsync("ls");
+        await IsLookedAtAsync("npm test");
+    }
+
+    /// <summary>An allowance the user gave on a card is unchanged: it is theirs, and comes first.</summary>
+    [Fact]
+    public async Task What_the_user_allowed_for_the_thread_still_runs_by_that()
+    {
+        await _world.StartAsync(on: false);
+        (Task<CommandReply> reply, ApprovalCard card) = await _world.CardAsync("cat /dev/null");
+        await _world.AnswerAsync(card, ApprovalAnswer.AllowForThread);
+        await reply;
+        await _world.TurnOnAsync(explained: true);
+
+        await RunsUnaskedAsync("ls", "thread_allowance allowance:reading");
+        await RunsUnaskedAsync(Test, Building);
+    }
+
+    // AC-10b
+
+    [Fact]
+    public async Task After_the_model_refused_a_command_builds_and_tests_are_looked_at_until_it_allows_one()
+    {
+        _world.Answers(CheckerWorld.Said("deny", "No."));
+        await _world.StartAsync(explained: true, project: AcceptedAsync);
+        (await _world.RunAsync("rm a")).Allowed.ShouldBeFalse();
+        await RunsUnaskedAsync("ls", Reading);
+
+        _world.Answers(CheckerWorld.Said("allow"));
+        await IsLookedAtAsync("rm b");
+        await IsLookedAtAsync(Listed);
+
+        await RunsUnaskedAsync(Test, Building);
+        await RunsUnaskedAsync(Listed, Project);
+        _world.Codes().ShouldBeEmpty();
+    }
+
+    // AC-12
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_switch_turned_off_or_a_no_just_before_it_runs_wins(bool no)
+    {
+        _world.Answers(CheckerWorld.Said("allow"));
+        await _world.StartAsync(on: false);
+        (Task<CommandReply> first, ApprovalCard card) = await _world.CardAsync("ls | sort > out");
+        await _world.TurnOnAsync(explained: true);
+        int times = 0;
+        Fixture.Signals.BeforeUnasked = async () =>
+        {
+            if (++times == 1)
+            {
+                await (no ? (Task)_world.AnswerAsync(card, ApprovalAnswer.Deny) : _world.Threads.SetCheckerAsync(_world.Thread, choice: null, Token));
+            }
+        };
+
+        if (no)
+        {
+            // What was denied can't be read, so nothing runs unasked: it goes to the model, not to the user.
+            await IsLookedAtAsync("ls");
+            (await first.WaitAsync(Patience.Limit, Token)).Allowed.ShouldBeFalse();
+        }
+        else
+        {
+            Task<CommandReply> second = _world.RunAsync("ls");
+            await _world.AnswerAsync(card, ApprovalAnswer.AllowOnce);
+            await _world.View.WaitWhileAtWorkAsync(view => view.Approval?.Input == "ls");
+            (Checks, second.IsCompleted).ShouldBe((0, false));
+        }
+
+        times.ShouldBe(1);
+    }
+
+    // AC-13
+
+    [Fact]
+    public async Task Cards_that_wait_are_settled_as_the_user_turns_it_on_and_the_others_stay()
+    {
+        await _world.StartAsync(on: false);
+        Task<CommandReply> reading = _world.RunAsync("ls");
+        await _world.View.WaitWhileAtWorkAsync(view => view.Approval is not null);
+        Task<CommandReply> removing = _world.RunAsync("rm a");
+        Task<CommandReply> testing = _world.RunAsync(Test);
+        await _world.View.WaitWhileAtWorkAsync(view => view.Approval?.MoreWaiting == 2);
+        ApprovalCard first = _world.View.Approval!;
+
+        await _world.TurnOnAsync(explained: true);
+
+        ((await reading.WaitAsync(Patience.Limit, Token)).Allowed, (await testing.WaitAsync(Patience.Limit, Token)).Allowed, removing.IsCompleted, Checks).ShouldBe((true, true, false, 0));
+        _world.Decisions().Order(StringComparer.Ordinal).ShouldBe([Building, Reading]);
+        Fixture.Column("SELECT count(*) FROM event WHERE kind = 'decision' AND json_extract(payload_json, '$.request_seq') IS NOT NULL").ShouldBe(["2"]);
+        await _world.View.WaitWhileAtWorkAsync(view => view.Approval is { Input: "rm a", MoreWaiting: 0 });
+
+        // A Deny that comes too late: it ran, and the row says so.
+        (await _world.AnswerAsync(first, ApprovalAnswer.Deny)).ShouldBe(AnswerResult.NotPending);
+        ToolCallItem row = _world.View.ToolCalls.Single(call => call.Target == "ls");
+        row.Decision.ShouldBe(ToolCallDecision.RanUnasked);
+        (await _world.Threads.ReadAnswersAsync(_world.Thread, Token)).ShouldAllBe(answer => answer.By == AnswerGiver.Unasked && answer.Allowed);
+    }
+
+    [Fact]
+    public async Task A_card_for_what_the_user_denied_before_stays()
+    {
+        await _world.StartAsync(on: false);
+        await DenyAsync("ls");
+        await _world.CardAsync("ls");
+
+        await _world.TurnOnAsync(explained: true);
+
+        _world.Decisions().ShouldBe(["user "]);
+        _world.View.Approval.ShouldNotBeNull().Input.ShouldBe("ls");
+    }
+
+    /// <summary>What the model left to the user, or refused, stays theirs when they turn the switch on once more.</summary>
+    [Fact]
+    public async Task A_card_the_model_left_to_the_user_stays()
+    {
+        _world.Answers(CheckerWorld.Said("ask_user"));
+        await _world.StartAsync();
+        (Task<CommandReply> reply, _) = await _world.CardAsync("ls");
+
+        await _world.TurnOnAsync(explained: true);
+
+        (_world.View.Approval?.Input, reply.IsCompleted, _world.Codes().Single()).ShouldBe(("ls", false, "left_to_user"));
+        await RunsUnaskedAsync("ls", Reading);
+    }
+
+    [Fact]
+    public async Task No_card_is_settled_because_a_model_can_be_used_again_by_itself()
+    {
+        await _world.StartAsync(explained: true);
+        Contracts.Providers.ProviderId provider = new("fake");
+        await Fixture.Engine.Providers.SetCheckerModelAsync(provider, "fake-large", warned: true, Token);
+        (Task<CommandReply> reply, _) = await _world.CardAsync("ls");
+
+        await Fixture.Engine.Providers.SetCheckerModelAsync(provider, "fake-default", warned: false, Token);
+
+        await RunsUnaskedAsync("ls", Reading);
+        reply.IsCompleted.ShouldBeFalse();
+
+        // Their own yes does.
+        await _world.TurnOnAsync(explained: true);
+        (await reply.WaitAsync(Patience.Limit, Token)).Allowed.ShouldBeTrue();
+    }
+
+    /// <summary>Turned on while the store has the request in hand: nobody else would settle it.</summary>
+    [Fact]
+    public async Task A_card_whose_request_was_being_saved_as_it_was_turned_on_is_settled_too()
+    {
+        await _world.StartAsync(on: false);
+        TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _store.Store.HoldWritten = write =>
+        {
+            if (!write.Ops.OfType<Core.Storage.AppendEvent>().Any(op => op.Event.Kind == EventKinds.Request))
+            {
+                return null;
+            }
+
+            asked.TrySetResult();
+            return held.Task;
+        };
+        Task<CommandReply> reply = _world.RunAsync("ls");
+        await asked.Task.WaitAsync(Patience.Limit, Token);
+
+        await _world.TurnOnAsync(explained: true);
+        reply.IsCompleted.ShouldBeFalse();
+        held.SetResult();
+
+        (await reply.WaitAsync(Patience.Limit, Token)).Allowed.ShouldBeTrue();
+        _world.Decisions().ShouldBe([Reading]);
+    }
+
+    // AC-14
+
+    [Fact]
+    public async Task In_a_thread_turned_on_before_the_words_said_so_the_model_looks_at_everything_until_it_is_turned_on_again()
+    {
+        _world.Answers(CheckerWorld.Said("allow"));
+        await _world.StartAsync();
+        await IsLookedAtAsync("ls");
+        _world.View.Composer!.Checker!.LooksAtEverything.ShouldBeTrue();
+
+        await _world.TurnOnAsync(explained: true);
+
+        await RunsUnaskedAsync("ls", Reading);
+        await _world.View.WaitForAsync(view => view.Composer?.Checker is { IsOn: true, LooksAtEverything: false });
+        Fixture.Column("SELECT coalesce(json_extract(payload_json, '$.explanation'), 'absent') FROM event WHERE kind = 'checker_switched' ORDER BY seq").ShouldBe(["absent", "1"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Which_words_it_was_turned_on_under_is_known_after_a_restart(bool explained)
+    {
+        _world.Answers(CheckerWorld.Said("allow"));
+        await _world.StartAsync(explained: explained);
+
+        await _world.NextTurnAfterARestartAsync("Go on");
+
+        await (explained ? RunsUnaskedAsync("ls", Reading) : IsLookedAtAsync("ls"));
+    }
+
+    /// <summary>A form that says it told more than any words say is taken for the words there are.</summary>
+    [Fact]
+    public async Task A_new_thread_starts_with_the_words_of_its_form()
+    {
+        await _world.StartAsync(checker: CheckerWorld.Explained with { Explanation = 99 }, on: false);
+
+        await RunsUnaskedAsync("ls", Reading);
+
+        _world.Threads.CheckerIn(_world.Thread)!.Explanation.ShouldBe(CheckerExplanations.Current);
+    }
+}

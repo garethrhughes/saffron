@@ -46,6 +46,7 @@ public sealed partial class CheckerSwitchPlacementTests
         Callers(new CalledMethod(Choice, "<Clone>$")).ShouldBeEmpty();
         Callers(new CalledMethod(Choice, "set_Warned")).ShouldBeEmpty();
         Callers(new CalledMethod(Choice, "set_Model")).ShouldBeEmpty();
+        Callers(new CalledMethod(Choice, "set_Explanation")).ShouldBe(["Saffron.UI.Threads.CheckerSwitchViewModel"]);
         Callers(new CalledMethod(Service, "StartAsync"), withChecker).ShouldBe(["Saffron.UI.Threads.NewThreadViewModel"]);
         Callers(new CalledMethod(Engine, "StartAsync"), withChecker).ShouldBeEmpty();
         Callers(new CalledMethod(Service, "SetCheckerAsync")).ShouldBe(["Saffron.UI.Threads.ThreadViewModel"]);

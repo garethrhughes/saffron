@@ -469,6 +469,9 @@ public static class RunSentences
 
         // A project's command allowed for the thread (feature 0023, AC-11; DQ-230), or one a thread allowance covered (feature 0031, AC-4).
         ToolCallDecision.AllowedForThread or ToolCallDecision.AllowedByThreadAllowance => "allowed for this thread · ",
+
+        // PLACEHOLDER (DQ-588): nobody was asked, so it doesn't say that anybody allowed it (feature 0056, AC-11).
+        ToolCallDecision.RanUnasked => "ran without asking · ",
         _ => string.Empty,
     };
 
@@ -518,8 +521,8 @@ public static class RunSentences
     /// <summary>What the bar over the whole window says of that card (feature 0050, AC-6a).</summary>
     public static string HowManyCommands(int count) => count == 1 ? "1 command" : string.Create(CultureInfo.InvariantCulture, $"{count} commands");
 
-    /// <summary>What accepting does, under the card's title (DQ-237).</summary>
-    public const string AcceptCommandsBody = "Accepted commands are listed to this project's agents and can be allowed for a thread.";
+    /// <summary>What accepting does, under the card's title (DQ-237; its last sentence is a PLACEHOLDER, feature 0056, AC-14).</summary>
+    public const string AcceptCommandsBody = "Accepted commands are listed to this project's agents and can be allowed for a thread. While a model answers for you, they run without asking.";
 
     /// <summary>What Not now does, by the buttons (DQ-237, in infosec's words): a workflow still runs a command that isn't accepted, asking (ADR 0074, point 7).</summary>
     public const string NotNowLeaves = "Not now leaves them unlisted. A workflow can still run them, asking you each time, and the next thread asks you again.";

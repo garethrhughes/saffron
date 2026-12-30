@@ -1,6 +1,6 @@
 {
   "frame": "The permission chip's list, on with a model that isn't tested (no frame)",
-  "title": "The permission chip's list, on with a model that isn't tested at 960 by 640, written from the build of feature 0046, step 3.",
+  "title": "The permission chip's list, on with a model that isn't tested at 960 by 640, written from the build of feature 0046, step 3; the list is 52 higher for the sentence of feature 0056, AC-14.",
   "viewport": {
     "w": 960,
     "h": 640
@@ -19,15 +19,15 @@
       "tag": "div",
       "label": "popover-rows",
       "x": 535,
-      "y": 282.6,
+      "y": 230.6,
       "w": 330,
-      "h": 289
+      "h": 341
     },
     {
       "tag": "div",
       "label": "option-Ask me each time",
       "x": 535,
-      "y": 282.6,
+      "y": 230.6,
       "w": 330,
       "h": 32
     },
@@ -35,7 +35,7 @@
       "tag": "div",
       "label": "option-Answer for me",
       "x": 535,
-      "y": 316.45,
+      "y": 264.45,
       "w": 330,
       "h": 67
     }

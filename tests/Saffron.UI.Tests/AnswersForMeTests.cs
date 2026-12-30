@@ -89,6 +89,7 @@ public sealed class AnswersForMeTests : IDisposable
         string note = composer.AllowanceList.Shown.Single(item => item.IsNote).Label;
         foreach (string said in (string[])[
             "Commands that would ask you, and your messages in this thread, are sent to Acme once more, to the model set for approvals.",
+            "Reading, known builds and tests, and this project's commands (those you accepted, now or earlier, those Saffron found and your own) run without anyone looking, even if a message says not to.",
             "It can be wrong. What a command sends out can't be taken back, and files git ignores can't be restored.",
             "leaves it to you. Some requests always come to you.",
             "never gives Always allow or anything outside the sandbox, and a command that needs the network gets only the sites it names. "])
@@ -169,7 +170,7 @@ public sealed class AnswersForMeTests : IDisposable
 
         await PressAsync(composer, Answer);
 
-        _harness.World.Threads.CheckerSwitches.ShouldBe([(Id, new CheckerChoice("model-large-1", Warned: false))]);
+        _harness.World.Threads.CheckerSwitches.ShouldBe([(Id, new CheckerChoice("model-large-1", Warned: false) { Explanation = CheckerExplanations.Current })]);
         composer.IsAllowanceListOpen.ShouldBeFalse();
     }
 
@@ -184,7 +185,7 @@ public sealed class AnswersForMeTests : IDisposable
 
         Open(composer);
         await PressAsync(composer, Answer, dialog: AnswerSentences.UseButton);
-        _harness.World.Threads.CheckerSwitches.ShouldBe([(Id, new CheckerChoice("model-small-1", Warned: true))]);
+        _harness.World.Threads.CheckerSwitches.ShouldBe([(Id, new CheckerChoice("model-small-1", Warned: true) { Explanation = CheckerExplanations.Current })]);
     }
 
     [Fact]
@@ -223,6 +224,30 @@ public sealed class AnswersForMeTests : IDisposable
         _harness.World.Threads.CheckerSwitches.ShouldBeEmpty();
     }
 
+    /// <summary>Feature 0056, AC-14: a thread turned on under earlier words says so, and the same press as ever turns it on under the ones there are.</summary>
+    [Fact]
+    public async Task Turned_on_before_some_commands_ran_unasked_the_list_says_so_and_how_to_change_it()
+    {
+        ComposerViewModel composer = Thread(new CheckerSwitch("Acme", Tested) { IsOn = true, LooksAtEverything = true }).Composer;
+        composer.Chips.Single().Label.ShouldBe("Answered for you");
+        Open(composer);
+        Row(composer, Answer).IsCurrent.ShouldBeTrue();
+        composer.AllowanceList.Shown.ShouldContain(item => item.IsNote && item.Label == AnswerSentences.LooksAtEverything);
+
+        await PressAsync(composer, Answer);
+
+        _harness.World.Threads.CheckerSwitches.ShouldBe([(Id, new CheckerChoice("model-large-1", Warned: false) { Explanation = CheckerExplanations.Current })]);
+    }
+
+    [Fact]
+    public void Otherwise_the_list_doesnt_say_it()
+    {
+        ComposerViewModel composer = Thread(new CheckerSwitch("Acme", Tested) { IsOn = true }).Composer;
+        Open(composer);
+
+        composer.AllowanceList.Shown.ShouldNotContain(item => item.Label == AnswerSentences.LooksAtEverything);
+    }
+
     private static Task Held(TaskCompletionSource began, TaskCompletionSource save)
     {
         began.SetResult();
@@ -246,7 +271,7 @@ public sealed class AnswersForMeTests : IDisposable
         composer.AllowanceList.Shown.Where(item => item.IsNote).Select(item => item.Label).ShouldContain(Saving);
 
         await PressAsync(composer, Ask);
-        CheckerChoice choice = new("model-large-1", Warned: false);
+        CheckerChoice choice = new("model-large-1", Warned: false) { Explanation = CheckerExplanations.Current };
         _harness.World.Threads.CheckerSwitches.ShouldBe([(Id, choice), (Id, null)]);
         yes.IsCompleted.ShouldBeFalse();
 
@@ -276,7 +301,7 @@ public sealed class AnswersForMeTests : IDisposable
         Open(composer);
         await PressAsync(composer, Ask);
 
-        _harness.World.Threads.CheckerSwitches.ShouldBe([(Id, new CheckerChoice("model-large-1", Warned: false)), (Id, null)]);
+        _harness.World.Threads.CheckerSwitches.ShouldBe([(Id, new CheckerChoice("model-large-1", Warned: false) { Explanation = CheckerExplanations.Current }), (Id, null)]);
     }
 
     [Fact]
@@ -344,7 +369,7 @@ public sealed class AnswersForMeTests : IDisposable
 
         await PressAsync(composer, "Let this model answer", dialog: AnswerSentences.UseButton);
 
-        _harness.World.Threads.CheckerSwitches.ShouldBe([(Id, new CheckerChoice("model-small-1", Warned: true))]);
+        _harness.World.Threads.CheckerSwitches.ShouldBe([(Id, new CheckerChoice("model-small-1", Warned: true) { Explanation = CheckerExplanations.Current })]);
     }
 
     [Fact]
@@ -406,7 +431,7 @@ public sealed class AnswersForMeTests : IDisposable
         form.Composer.Chips.Single().Label.ShouldBe("Answered for you · not tested");
         await StartAsync(form);
 
-        _harness.World.Threads.CheckerStarts.ShouldBe([new CheckerChoice("model-small-1", Warned: true)]);
+        _harness.World.Threads.CheckerStarts.ShouldBe([new CheckerChoice("model-small-1", Warned: true) { Explanation = CheckerExplanations.Current }]);
     }
 
     [Fact]

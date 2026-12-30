@@ -19,6 +19,9 @@ internal sealed class CheckerWorld : IAsyncDisposable
     /// <summary>Another listed model's, which was never tested.</summary>
     public const string Untested = "fake-1-large";
 
+    /// <summary>A yes under the words there are now (feature 0056, AC-14).</summary>
+    public static readonly CheckerChoice Explained = new(Passed, Warned: false) { Explanation = CheckerExplanations.Current };
+
     private TurnGate _end = new();
     private TaskCompletionSource<(ITurnHost Host, CancellationToken Token)> _working = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _calls;
@@ -58,8 +61,9 @@ internal sealed class CheckerWorld : IAsyncDisposable
     /// <param name="waits">Whether the turn has come past <paramref name="before"/> when this returns; when not, the checker stays off.</param>
     /// <param name="checker">The user's yes in the new thread's form.</param>
     /// <param name="untested">Sets the model that wasn't tested first.</param>
+    /// <param name="explained">Turned on under the words of now, so that some commands run without being looked at (feature 0056).</param>
     /// <param name="on">Whether the checker is turned on before a command is asked for.</param>
-    public async Task<CheckerWorld> StartAsync(bool on = true, string task = "Please tidy up", Action<FakeTurn>? before = null, Func<Task<string>>? project = null, bool waits = true, CheckerChoice? checker = null, bool untested = false)
+    public async Task<CheckerWorld> StartAsync(bool on = true, string task = "Please tidy up", Action<FakeTurn>? before = null, Func<Task<string>>? project = null, bool waits = true, CheckerChoice? checker = null, bool untested = false, bool explained = false)
     {
         await Fixture.StartAsync();
         if (untested)
@@ -83,7 +87,7 @@ internal sealed class CheckerWorld : IAsyncDisposable
 
         if (on && waits)
         {
-            await TurnOnAsync();
+            await TurnOnAsync(explained: explained);
         }
 
         return this;
@@ -116,14 +120,15 @@ internal sealed class CheckerWorld : IAsyncDisposable
     }
 
     /// <param name="working">Waits first until the turn has come to where the test asks for commands.</param>
-    public async Task TurnOnAsync(bool working = true)
+    /// <param name="explained">Under the words of now (feature 0056, AC-14); otherwise as in every thread from before them.</param>
+    public async Task TurnOnAsync(bool working = true, bool explained = false)
     {
         if (working)
         {
             await _working.Task.WaitAsync(Patience.Limit, Token);
         }
 
-        (await Threads.SetCheckerAsync(Thread, new CheckerChoice(Passed, Warned: false), Token)).ShouldBe(CheckerSwitchResult.Done);
+        (await Threads.SetCheckerAsync(Thread, explained ? Explained : new CheckerChoice(Passed, Warned: false), Token)).ShouldBe(CheckerSwitchResult.Done);
     }
 
     public async Task<CommandReply> RunAsync(string command, bool network = false, string? reason = "To do it", CancellationTokenSource? runtime = null)
@@ -144,6 +149,27 @@ internal sealed class CheckerWorld : IAsyncDisposable
         _lastCard = View.Approval!.RequestSeq;
         return (reply, View.Approval);
     }
+
+    /// <summary>Programs of these names that say what they were run with: no test builds anything.</summary>
+    public void StandIn(params string[] names)
+    {
+        string folder = Path.Combine(Fixture.Root, "stand-ins");
+        Directory.CreateDirectory(folder);
+        foreach (string name in names)
+        {
+            string program = Path.Combine(folder, name);
+            File.WriteAllText(program, "#!/bin/sh\necho \"${0##*/} $*\"\n");
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+
+        Fixture.CommandSandbox.Programs = folder;
+    }
+
+    /// <summary>Who decided each command and by which rule, in order.</summary>
+    public List<string> Decisions() => Fixture.Column("SELECT json_extract(payload_json, '$.by') || ' ' || coalesce(json_extract(payload_json, '$.rule'), '') FROM event WHERE kind = 'decision' ORDER BY seq");
 
     /// <summary>The codes on the thread's requests to the user, in order.</summary>
     public List<string> Codes() => Fixture.Column("SELECT coalesce(json_extract(payload_json, '$.checker'), 'absent') FROM event WHERE kind = 'request' ORDER BY seq");

@@ -85,6 +85,14 @@ public sealed class ThreadAllowanceCardTests : IDisposable
         RunSentences.ToolStatus(ToolCallStatus.Succeeded, ToolCallDecision.AllowedByThreadAllowance).ShouldBe("allowed for this thread · done");
     }
 
+    /// <summary>Feature 0056, AC-11: nobody allowed it, so the row doesn't say that anybody did.</summary>
+    [Fact]
+    public void A_command_nobody_was_asked_about_says_that_it_ran_without_asking()
+    {
+        RunSentences.ToolStatus(ToolCallStatus.Succeeded, ToolCallDecision.RanUnasked).ShouldBe("ran without asking · done");
+        RunSentences.ToolStatus(ToolCallStatus.Failed, ToolCallDecision.RanUnasked).ShouldBe("ran without asking · failed");
+    }
+
     // AC-6
 
     [Fact]

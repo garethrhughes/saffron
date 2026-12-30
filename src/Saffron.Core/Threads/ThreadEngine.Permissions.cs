@@ -137,7 +137,7 @@ internal sealed partial class ThreadEngine
                 entry, EventKinds.Decision,
                 Decision(
                     pending.CallId, pending.RequestSeq, allowed ? Allow : Deny, changed ? PermissionBy.Fixed : PermissionBy.User, changed ? PermissionRules.LinesChanged : added.Count > 0 ? string.Join(' ', added.Select(rule => rule.Id)) : (given is ThreadAllowance named ? PermissionRules.Allowance(named) : allowedTool is not null ? PermissionRules.ConnectionAllowance : accepted is not null ? PermissionRules.ConnectionAllowed : null),
-                    allowed ? scope : null, kept, asksNetwork ? network : null, isCommand: !changed && (pending is { Command: not null, Connection: null } || pending.Lines is not null), pending.CommandKey, pending.LineKeys),
+                    allowed ? scope : null, kept, asksNetwork ? network : null, isCommand: !changed && (pending is { Command: not null, Connection: null } || pending.Lines is not null), pending.CommandKey, pending.LineKeys, isStep: pending.Card.Workflow is not null),
                 stepExecutionId: null, refSeq: pending.CallSeq);
             ops.Add(new AppendEvent(decided));
             // Infosec N3: a rule joins the thread's set only once its write has succeeded (below).
@@ -275,7 +275,7 @@ internal sealed partial class ThreadEngine
         pending.Answer.TrySetResult(decision);
         if (given is not null || allowedTool is not null)
         {
-            await SettleCoveredAsync(entry).ConfigureAwait(false);
+            await SettleAsync(entry, waiting => CoveredBy(entry, waiting)).ConfigureAwait(false);
         }
 
         return AnswerResult.Accepted;
@@ -284,32 +284,33 @@ internal sealed partial class ThreadEngine
     /// <summary>
     /// Feature 0031, round 2 (reviewer R6): once an allowance is given, the thread's other waiting commands it now covers are
     /// decided by it, as they would have been had they come after it: each was offered an allowance, so every rule before
-    /// the allowances had already let it through. Nothing is given to an agent before its decision is written. A request whose own
+    /// the allowances had already let it through. So are those that run unasked, once the user turns the approving agent on (feature 0056, AC-13). Nothing is given to an agent before its decision is written. A request whose own
     /// write is still on its way is left: it settles itself here once it is saved, and is never decided if the store refuses it (issue #55).
     /// Nothing is settled for a turn that is stopping: its end decides what still waits.
     /// </summary>
-    private async Task SettleCoveredAsync(ThreadEntry entry)
+    /// <param name="settles">What lets a waiting request through now, or null; called under the thread's lock.</param>
+    private async Task SettleAsync(ThreadEntry entry, Func<PendingApproval, SettledBy?> settles)
     {
-        List<(PendingApproval Waiting, string Rule)> settled;
+        List<(PendingApproval Waiting, SettledBy By)> settled;
         ThreadRow? row;
         string? notification;
         ValueTask written;
         using (entry.Enter())
         {
-            settled = entry.Deleted || entry.Turn is not { Reason: StopReason.None } ? [] : [.. entry.Pending.Where(waiting => waiting.IsSaved).Select(waiting => (waiting, CoveredBy(entry, waiting)!)).Where(covered => covered.Item2 is not null)];
+            settled = entry.Deleted || entry.Turn is not { Reason: StopReason.None } ? [] : [.. entry.Pending.Where(waiting => waiting.IsSaved).Select(waiting => (waiting, settles(waiting)!)).Where(let => let.Item2 is not null)];
             if (settled.Count == 0)
             {
                 return;
             }
 
             List<WriteOp> ops = [];
-            foreach ((PendingApproval waiting, string rule) in settled)
+            foreach ((PendingApproval waiting, SettledBy by) in settled)
             {
                 entry.Pending.Remove(waiting);
                 ops.Add(new AppendEvent(NewEvent(
-                    entry, EventKinds.Decision, Decision(waiting.CallId, waiting.RequestSeq, Allow, PermissionBy.ThreadAllowance, rule, null, null), stepExecutionId: null, refSeq: waiting.CallSeq)));
-                entry.Decisions[waiting.CallId] = ToolCallDecision.AllowedByThreadAllowance;
-                PostWaitingRow(entry, waiting.CallSeq, ToolCallStatus.Running, tail: null, ToolCallDecision.AllowedByThreadAllowance);
+                    entry, EventKinds.Decision, Decision(waiting.CallId, waiting.RequestSeq, Allow, by.By, by.Rule, null, null), stepExecutionId: null, refSeq: waiting.CallSeq)));
+                entry.Decisions[waiting.CallId] = by.Shown;
+                PostWaitingRow(entry, waiting.CallSeq, ToolCallStatus.Running, tail: null, by.Shown);
             }
 
             row = BackToWorkingIfNoneWait(entry, ops);
@@ -337,17 +338,24 @@ internal sealed partial class ThreadEngine
         }
 
         Withdraw(entry, notification);
-        foreach ((PendingApproval waiting, string rule) in settled)
+        foreach ((PendingApproval waiting, SettledBy by) in settled)
         {
             string loggedTool = ToolNames.ForLog(waiting.Card.Tool, provider.KnownToolNames);
-            PermissionDecidedByRule(logger, loggedTool, waiting.Effect, rule, answer is PermissionAllowed ? Allow : Deny);
+            PermissionDecidedByRule(logger, loggedTool, waiting.Effect, by.Rule, answer is PermissionAllowed ? Allow : Deny);
 
             waiting.Answer.TrySetResult(answer);
         }
     }
 
-    /// <summary>The rule of the thread's allowance that covers a waiting request now; null for none. Called under the thread's lock.</summary>
-    private static string? CoveredBy(ThreadEntry entry, PendingApproval waiting) =>
+    /// <summary>What let a request through while it waited for the user.</summary>
+    /// <param name="By">One of <see cref="PermissionBy"/>.</param>
+    private sealed record SettledBy(string By, string Rule, ToolCallDecision Shown);
+
+    /// <summary>The thread's allowance that covers a waiting request now; null for none. Called under the thread's lock.</summary>
+    private static SettledBy? CoveredBy(ThreadEntry entry, PendingApproval waiting) =>
+        AllowanceOver(entry, waiting) is string rule ? new SettledBy(PermissionBy.ThreadAllowance, rule, ToolCallDecision.AllowedByThreadAllowance) : null;
+
+    private static string? AllowanceOver(ThreadEntry entry, PendingApproval waiting) =>
         waiting.Offer.Allowance is ThreadAllowance needed && CommandAllowances.Covers(entry.Allowances, needed) ? PermissionRules.Allowance(needed)
         : waiting.Connection is { OffersThread: true, AfterCutOff: false } asked && IsAllowedInThread(entry, asked.Key, asked.Definition) ? PermissionRules.ConnectionAllowance
         : null;
@@ -479,14 +487,27 @@ internal sealed partial class ThreadEngine
         OwedNotification owed = default;
         ThreadRow? row = null;
         bool moved = false;
+        Asked inHand = new(request, granted, commandsUnavailable, runStep, folders);
+        Look look;
+        ThreadCheckerRecord? switchedAs;
         try
         {
-            (Projects.ProjectCommand? named, LastCommit? lastCommit, bool committed) = await ProjectLineOfAsync(entry, request, runStep, folders, cancellationToken).ConfigureAwait(false);
+        Again:
+            // Feature 0056, AC-12: looked at again from the start when what let it run unasked, or what was read for that, no longer holds: it then goes to the approving agent, or to
+            // the user.
+            lock (entry.Gate)
+            {
+                switchedAs = entry.Checker;
+            }
+
+            look = await LookAsync(entry, inHand, cancellationToken).ConfigureAwait(false);
+            bool ranUnasked = false;
             checking = await CheckFirstAsync(
                 entry, turn, stepExecutionId, request, runStep, folders,
                 ops =>
                 {
                     PermissionEvaluation first = Rules();
+                    ranUnasked = first.By == PermissionBy.Unasked;
                     if (first.Outcome == PermissionOutcome.Ask)
                     {
                         Opened(ops);
@@ -495,12 +516,17 @@ internal sealed partial class ThreadEngine
                     return first;
                 },
                 cancellationToken).ConfigureAwait(false);
+            if (ranUnasked && Signals.BeforeUnasked is { } before)
+            {
+                await before().ConfigureAwait(false);
+            }
+
             if (checking is not null)
             {
-                // What the last commit lists may have changed while it decided.
+                // What the last commit lists may have changed while it decided. What it was asked about is its to answer, so nothing of that runs unasked any more.
                 try
                 {
-                    (named, lastCommit, committed) = await ProjectLineOfAsync(entry, request, runStep, folders, cancellationToken).ConfigureAwait(false);
+                    look = new Look(await ProjectLineOfAsync(entry, request, runStep, folders, cancellationToken).ConfigureAwait(false), null);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !turn.Token.IsCancellationRequested)
                 {
@@ -513,23 +539,14 @@ internal sealed partial class ThreadEngine
 
             PermissionEvaluation Rules()
             {
-                if (runStep is { Parts: { Count: > 0 } parts })
-                {
-                    LinesEvaluation evaluated = EvaluateLines(entry, request, granted, parts, commandsUnavailable, folders);
-                    lines = evaluated.Lines;
-                    return evaluated.Whole;
-                }
-
-                return RulesOfOne();
+                (PermissionEvaluation ruled, lines) = RulesOf(entry, inHand, look);
+                return ruled;
             }
-
-            PermissionEvaluation RulesOfOne() => PermissionEngine.Evaluate(
-                request, granted, entry.Rules ?? [], commandsUnavailable, AskFolders(entry), workflowRun: runStep is not null, folders, committed ? named!.Name : null,
-                allowances: [.. entry.Allowances], systemProgram: ProgramLookup.Resolves, projectFolder: committed ? named!.Folder : Projects.ProjectPart.Top, keepsNothing: IsShownAltered(named),
-                gitSettingsPinned: PinsGitSettings);
 
             OpenToolCall Opened(List<WriteOp> ops)
             {
+                (Projects.ProjectCommand? named, _, bool committed) = look.Line;
+
                 // Feature 0034, AC-9: a run step's row says where its project command came from; review round 2, suggestion 8: so does
                 // an agent's call of a listed line that is the project's command, as its card does.
                 ProjectCommandOrigin? origin = runStep is not null
@@ -557,14 +574,20 @@ internal sealed partial class ThreadEngine
                     return new PermissionDenied(PermissionMessages.Stopped);
                 }
 
+                evaluation = Rules();
+                if (checking is null && evaluation.Outcome == PermissionOutcome.Ask && (ranUnasked || IsOutOfDate(entry, look.Unasked)))
+                {
+                    goto Again;
+                }
+
                 List<WriteOp> ops = [];
                 OpenToolCall call = Opened(ops);
+                (Projects.ProjectCommand? named, LastCommit? lastCommit, bool committed) = look.Line;
 
                 // Feature 0026, AC-4 (round 2): an agent's call of a listed line is the project's command, as a run step's is; round 3:
                 // only while the last commit lists it, or it is asked as an ordinary command (a run step's, every time).
                 RunCommandSource? source = runStep?.Source
                     ?? (committed ? new RunCommandSource(Text.HiddenCharacters.Replace(named!.Name), AgentOrigin.Project) { Origin = Projects.ProjectCommandSets.OriginOf(named.Source) } : null);
-                evaluation = Rules();
                 outcome = checking is null ? null : Settled(entry, checking, evaluation);
                 if (outcome is CheckerOutcomes.Allowed or CheckerOutcomes.Refused)
                 {
@@ -605,7 +628,18 @@ internal sealed partial class ThreadEngine
                         LinesAllowedBefore = lines is null ? [] : ShownLines(runStep!.Parts, lines, allowed: true),
                         ReachesAbstractSockets = evaluation.Rule == PermissionRules.Network && !commands.NetworkRunsScopeAbstractSockets,
                     };
-                    pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), request.Effect, folders is null || lines is not null ? null : KeyOf(request, folders)) { Lines = lines, LineKeys = lines is null ? null : KeysOf(lines, folders), ProjectFolder = committed ? named!.Folder : Projects.ProjectPart.Top };
+                    pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), request.Effect, folders is null || lines is not null ? null : KeyOf(request, folders))
+                    {
+                        Lines = lines,
+                        LineKeys = lines is null ? null : KeysOf(lines, folders),
+                        ProjectFolder = committed ? named!.Folder : Projects.ProjectPart.Top,
+                        CheckedAs = outcome ?? NotLookedTo(entry, runStep),
+                        LookAgain = request.Effect != ToolEffect.Runs ? null : async () =>
+                        {
+                            Look later = await LookAsync(entry, inHand, turn.Token).ConfigureAwait(false);
+                            return () => (RulesOf(entry, inHand, later).Evaluation, IsOutOfDate(entry, later.Unasked));
+                        },
+                    };
                     (row, owed, moved) = AskUser(entry, pending, asked, ops);
                 }
                 else
@@ -632,6 +666,11 @@ internal sealed partial class ThreadEngine
                         }
 
                         entry.Refused.Add(request.CallId);
+                    }
+                    else if (evaluation.By == PermissionBy.Unasked)
+                    {
+                        // Feature 0056, AC-11: its row says that nobody was asked.
+                        entry.Decisions[request.CallId] = ToolCallDecision.RanUnasked;
                     }
                     else if (evaluation.By == PermissionBy.ThreadAllowance)
                     {
@@ -703,7 +742,19 @@ internal sealed partial class ThreadEngine
         if (pending.Offer.Allowance is not null)
         {
             // An allowance given while this request was being saved passed it over.
-            await SettleCoveredAsync(entry).ConfigureAwait(false);
+            await SettleAsync(entry, waiting => CoveredBy(entry, waiting)).ConfigureAwait(false);
+        }
+
+        bool turnedOn;
+        lock (entry.Gate)
+        {
+            turnedOn = entry.Checker is not null && !ReferenceEquals(entry.Checker, switchedAs);
+        }
+
+        if (turnedOn)
+        {
+            // Feature 0056, AC-13: so did the user's yes to the approving agent.
+            await SettleUnaskedAsync(entry).ConfigureAwait(false);
         }
 
         await NotifyAsync(entry, owed).ConfigureAwait(false);
@@ -1210,9 +1261,10 @@ internal sealed partial class ThreadEngine
 
     /// <param name="commandKey">With <paramref name="isCommand"/>, what the command is known by again.</param>
     /// <param name="isCommand">For the user's own answer to a command's card (feature 0046, AC-15).</param>
+    /// <param name="isStep">With <paramref name="isCommand"/>, that the card was one of a workflow's own step.</param>
     /// <param name="network">For the user's answer to a network card (feature 0024, AC-6): whether they granted it; null otherwise.</param>
-    private static string Decision(string callId, long? requestSeq, string outcome, string by, string? rule, string? scope, string? note, bool? network = null, bool isCommand = false, string? commandKey = null, IReadOnlyList<string>? commandKeys = null) =>
-        JsonSerializer.Serialize(new DecisionPayload(callId, requestSeq, outcome, by, rule, scope, note?.Length ?? 0, note, Network: network) { Command = isCommand ? true : null, CommandKey = isCommand ? commandKey : null, CommandKeys = isCommand ? commandKeys : null }, EventJson.Default.DecisionPayload);
+    private static string Decision(string callId, long? requestSeq, string outcome, string by, string? rule, string? scope, string? note, bool? network = null, bool isCommand = false, string? commandKey = null, IReadOnlyList<string>? commandKeys = null, bool isStep = false) =>
+        JsonSerializer.Serialize(new DecisionPayload(callId, requestSeq, outcome, by, rule, scope, note?.Length ?? 0, note, Network: network) { Command = isCommand ? true : null, CommandKey = isCommand ? commandKey : null, CommandKeys = isCommand ? commandKeys : null, Step = isCommand && isStep ? true : null }, EventJson.Default.DecisionPayload);
 
     /// <summary>The turn's run on the hub (section 2.4); a hub that refuses throws, and the adapter fails the turn closed.</summary>
     private BridgeRun OpenBridge(RunId run, IBridgeHandler handler, IReadOnlyList<OfferedTool>? tools = null) => hub.Open(run, handler, tools);

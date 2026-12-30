@@ -99,12 +99,25 @@ internal static class AnswerSentences
     /// <summary>As many as are refused before the next one is the user's; the card has places for no more.</summary>
     public const int MostRefused = 5;
 
+    /// <summary>PLACEHOLDER (DQ-591): a thread turned on before some commands ran without anyone looking (feature 0056, AC-14).</summary>
+    public const string LooksAtEverything =
+        $"You switched this on before Saffron let some commands run without anyone looking, so in this thread the model still looks at each one. To change that, choose \u201C{AnswerForMe}\u201D again.";
+
+    /// <summary>
+    /// PLACEHOLDER (DQ-587): what isn't looked at once it is on (feature 0056, AC-14), in the words of PIA 0009's addition of 2026-12-31. A change of what it says needs a new
+    /// <see cref="CheckerExplanations.Current"/>, or threads that were turned on under these words run what they never said.
+    /// </summary>
+    public const string RunsUnasked =
+        "Reading, known builds and tests, and this project's commands (those you accepted, now or earlier, those Saffron found and your own) run without anyone looking, even if a message "
+        + "says not to.";
+
     /// <summary>What it can do and what is sent, under the switch's two choices.</summary>
     /// <param name="provider">Whom it is sent to.</param>
     /// <param name="registries">Whether commands reach the user's package registries.</param>
     public static string Explanation(string provider, bool registries) =>
         $"Commands that would ask you, and your messages in this thread, are sent to {provider} once more, to the model set for approvals. "
         + "It allows a command once, refuses it, or leaves it to you. Some requests always come to you. "
+        + RunsUnasked + " "
         + $"It never gives Always allow or anything outside the sandbox, and a command that needs the network gets only the sites it names{(registries ? ", " + BesidesRegistries : string.Empty)}. "
         + "It can be wrong. What a command sends out can't be taken back, and files git ignores can't be restored.";
 
