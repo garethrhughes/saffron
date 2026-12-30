@@ -215,7 +215,7 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
         strict.ShouldContain(SaffronPreamble.LeftRepository);
         SaffronPreamble.LeftRepository.ShouldBe(
             "A git repository left in this folder by an earlier command can't be changed, moved or removed by a later one. Make and remove it in the same "
-            + "command, or put it in /tmp for that command. Otherwise, ask the user to remove it.");
+            + "command, or put it in /tmp. Otherwise, ask the user to remove it.");
     }
 
     [Fact]

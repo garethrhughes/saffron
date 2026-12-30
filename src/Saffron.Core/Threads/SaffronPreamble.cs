@@ -81,7 +81,7 @@ public static class SaffronPreamble
     /// </summary>
     public const string LeftRepository =
         "A git repository left in this folder by an earlier command can't be changed, moved or removed by a later one. Make and remove it in "
-        + "the same command, or put it in /tmp for that command. Otherwise, ask the user to remove it.";
+        + "the same command, or put it in /tmp. Otherwise, ask the user to remove it.";
 
     /// <summary>What the sandbox text says of who approves a run with the network.</summary>
     public const string UserApproves = "the user approves each time.";
