@@ -63,10 +63,16 @@ public sealed record SandboxPolicy(
     public IReadOnlyList<string> Registries { get; init; } = [];
 
     /// <summary>
-    /// Feature 0046, AC-6a: the hosts a network command names, when the checker let it run: its own proxy reaches them too, for this run alone. Never stored, logged or added to
+    /// Feature 0046, AC-6a: the hosts a network command names, when the checker let it run: its own proxy reaches them too, for this run alone. Never logged or added to
     /// the user's list.
     /// </summary>
     public IReadOnlyList<string> NamedHosts { get; init; } = [];
+
+    /// <summary>
+    /// Feature 0056, AC-20a: how many bytes the command may send to each of <see cref="NamedHosts"/> that isn't on the user's list; past it the site is closed to it. Null for no limit. Set by
+    /// the caller for a run that the approving agent allowed (<see cref="Registry.RegistryLimits.MostSentToNamedSite"/>), never for one the user allowed.
+    /// </summary>
+    public long? MostSentToNamedSite { get; init; }
 
     /// <summary>Whether the run gets a proxy where it can.</summary>
     internal bool WantsProxy => !Network && (Registries.Count > 0 || NamedHosts.Count > 0);

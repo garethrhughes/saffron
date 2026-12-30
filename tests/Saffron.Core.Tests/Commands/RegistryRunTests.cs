@@ -111,6 +111,26 @@ public sealed class RegistryRunTests : IDisposable
         (Started.RegistrySocket is not null, Started.Registries.Count, Started.Network).ShouldBe((true, 0, false));
     }
 
+    /// <summary>Feature 0056, AC-20a: the caller's limit reaches the run's own proxy; without one there is none.</summary>
+    [Theory]
+    [InlineData(3L, "docs.example.com=0!")]
+    [InlineData(null, "docs.example.com=5")]
+    public async Task The_policys_limit_on_what_a_named_site_gets_is_its_proxys(long? most, string sent)
+    {
+        using Socket upstream = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        string place = Path.Combine(_root, "up.sock");
+        upstream.Bind(new UnixDomainSocketEndPoint(place));
+        upstream.Listen(8);
+        CommandRunner runner = new(_sandbox, NullLogger.Instance) { Registries = new RegistryRoutes(Path.Combine(_root, "run"), new OneUpstream(place), TimeProvider.System) };
+        SandboxPolicy policy = Policy() with { NamedHosts = ["docs.example.com"], MostSentToNamedSite = most };
+        await runner.CheckedAsync(() => (policy, []), registries: true);
+        _sandbox.OnStart = started => Ask(started.RegistrySocket!, "CONNECT docs.example.com:443 HTTP/1.1\r\n\r\nEARLY", toItsEnd: true);
+
+        CommandResult result = await runner.RunAsync(policy, "echo ran", Work, TimeSpan.FromSeconds(30), live: null, Token);
+
+        string.Join(' ', result.Registry!.Named.Select(site => $"{site.Site}={site.Bytes}{(site.Capped ? "!" : "")}")).ShouldBe(sent);
+    }
+
     [Fact]
     public async Task With_registry_access_off_nothing_is_added()
     {
@@ -193,13 +213,28 @@ public sealed class RegistryRunTests : IDisposable
     }
 
     /// <summary>Sends <paramref name="head"/> to the proxy's socket and reads its reply's status line, as a command's tool would.</summary>
-    private static void Ask(string socket, string head)
+    /// <param name="toItsEnd">Says that it sends no more and reads until the proxy has closed, so all that was sent has been counted.</param>
+    private static void Ask(string socket, string head, bool toItsEnd = false)
     {
         using Socket client = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         client.Connect(new UnixDomainSocketEndPoint(socket));
         client.Send(Encoding.ASCII.GetBytes(head));
         byte[] reply = new byte[64];
         _ = client.Receive(reply);
+        if (toItsEnd)
+        {
+            try
+            {
+                client.Shutdown(SocketShutdown.Send);
+                while (client.Receive(reply) > 0)
+                {
+                }
+            }
+            catch (SocketException)
+            {
+                // Closed by the proxy, with something of this side's unread.
+            }
+        }
     }
 
     // --- review round 1: the log line's code, and a forwarder that fails its self-test
@@ -314,6 +349,22 @@ public sealed class RegistryRunTests : IDisposable
         public IReadOnlyList<IPNetwork> OwnNetworks() => [];
 
         public Task<Socket> ConnectAsync(IPAddress address, int port, CancellationToken cancellationToken) => throw new SocketException((int)SocketError.NetworkUnreachable);
+    }
+
+    /// <summary>Every name is a public address, and every connection a socket at <paramref name="place"/> whose far end reads nothing and has ended.</summary>
+    private sealed class OneUpstream(string place) : IRegistryNetwork
+    {
+        public Task<IReadOnlyList<IPAddress>> ResolveAsync(string host, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<IPAddress>>([IPAddress.Parse("104.16.0.1")]);
+
+        public IReadOnlyList<IPNetwork> OwnNetworks() => [];
+
+        public async Task<Socket> ConnectAsync(IPAddress address, int port, CancellationToken cancellationToken)
+        {
+            Socket socket = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            await socket.ConnectAsync(new UnixDomainSocketEndPoint(place), cancellationToken);
+            socket.Shutdown(SocketShutdown.Receive);
+            return socket;
+        }
     }
 
     private sealed class TupleComparer : IEqualityComparer<(string?, IEnumerable<KeyValuePair<string, string>>)>

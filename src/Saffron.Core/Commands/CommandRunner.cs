@@ -789,7 +789,7 @@ public sealed partial class CommandRunner
 
         try
         {
-            RegistryProxy proxy = Registries.Open(policy.Registries, policy.NamedHosts, _logger);
+            RegistryProxy proxy = Registries.Open(policy.Registries, policy.NamedHosts, policy.MostSentToNamedSite, _logger);
             return (RegistrySandbox.WithProxy(policy, proxy.SocketPath), proxy);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or System.Net.Sockets.SocketException)

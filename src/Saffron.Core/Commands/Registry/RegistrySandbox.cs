@@ -122,7 +122,7 @@ public sealed class RegistryRoutes(string socketFolder, IRegistryNetwork network
     }
 
     /// <summary>A proxy for one run on a new socket in <see cref="SocketFolder"/>; throws when it cannot be made.</summary>
-    internal RegistryProxy Open(IReadOnlyList<string> registries, IReadOnlyList<string> namedHosts, ILogger logger)
+    internal RegistryProxy Open(IReadOnlyList<string> registries, IReadOnlyList<string> namedHosts, long? mostSentToNamed, ILogger logger)
     {
         PrivateFiles.CreateDirectory(SocketFolder);
         string path = Path.Combine(SocketFolder, "registry-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)) + ".sock");
@@ -131,6 +131,6 @@ public sealed class RegistryRoutes(string socketFolder, IRegistryNetwork network
             throw new IOException("The run folder's path is too long for a socket's address.");
         }
 
-        return RegistryProxy.Listen(path, new RegistryList(registries), network, time, logger, namedHosts: namedHosts);
+        return RegistryProxy.Listen(path, new RegistryList(registries), network, time, logger, namedHosts: namedHosts, mostSentToNamed: mostSentToNamed);
     }
 }

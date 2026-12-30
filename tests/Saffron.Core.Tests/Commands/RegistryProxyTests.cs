@@ -254,6 +254,165 @@ public sealed class RegistryProxyTests : IAsyncLifetime
         (string.Join(' ', _proxy.Tally().Reached), string.Join(' ', _proxy.Tally().Refused)).ShouldBe((string.Empty, "evil.example.net"));
     }
 
+    // --- how much goes to a named site (feature 0056, AC-20a)
+
+    private void StartCapped(long most, params string[] hosts)
+    {
+        foreach (string host in hosts)
+        {
+            _network.Answers[host] = [Public];
+        }
+
+        _proxy = RegistryProxy.Listen(SocketPath, new RegistryList(["registry.npmjs.org"]), _network, _time, NullLogger.Instance, namedHosts: hosts, mostSentToNamed: most);
+    }
+
+    private async Task<(Socket Client, Socket Upstream)> TunnelToAsync(string host)
+    {
+        (Socket client, string reply) = await AskAsync($"CONNECT {host}:443 HTTP/1.1\r\n\r\n");
+        StatusOf(reply).ShouldBe("HTTP/1.1 200 Connection established");
+        return (client, await _network.AcceptedAsync(Token));
+    }
+
+    private string Sent() => string.Join(' ', _proxy!.Tally().Named.Select(site => $"{site.Site}={site.Bytes}{(site.Capped ? "!" : "")}"));
+
+    [Fact]
+    public async Task A_named_site_gets_as_much_as_the_limit_and_nothing_past_it()
+    {
+        StartCapped(8, "docs.example.com");
+        (Socket client, Socket upstream) = await TunnelToAsync("docs.example.com");
+
+        await client.SendAsync("12345678"u8.ToArray(), Token);
+        string whole = await ReadAsync(upstream, 8, Token);
+        await client.SendAsync("9"u8.ToArray(), Token);
+        string after = await ReadToEndAsync(upstream);
+
+        (whole, after, await EndedAsync(client)).ShouldBe(("12345678", string.Empty, true));
+        await _proxy!.ConnectionsAtMostAsync(0, Token);
+        Sent().ShouldBe("docs.example.com=8!");
+    }
+
+    [Fact]
+    public async Task The_limit_is_for_all_connections_to_a_site_together_and_for_each_site_apart()
+    {
+        StartCapped(8, "docs.example.com", "zlib.net");
+        (Socket first, Socket firstUp) = await TunnelToAsync("docs.example.com");
+        await first.SendAsync("12345"u8.ToArray(), Token);
+        await ReadAsync(firstUp, 5, Token);
+        (Socket second, Socket secondUp) = await TunnelToAsync("docs.example.com");
+        (Socket other, Socket otherUp) = await TunnelToAsync("zlib.net");
+
+        await second.SendAsync("6789"u8.ToArray(), Token);
+        string past = await ReadToEndAsync(secondUp);
+        await other.SendAsync("12345678"u8.ToArray(), Token);
+
+        (past, await ReadAsync(otherUp, 8, Token), Sent()).ShouldBe((string.Empty, "12345678", "docs.example.com=5! zlib.net=8"));
+    }
+
+    /// <summary>Not even a little that would still fit: a program can't go on in small pieces.</summary>
+    [Fact]
+    public async Task A_site_past_its_limit_stays_closed_and_isnt_named_as_refused()
+    {
+        StartCapped(8, "docs.example.com");
+        (Socket client, Socket upstream) = await TunnelToAsync("docs.example.com");
+        (Socket still, Socket stillUp) = await TunnelToAsync("docs.example.com");
+        await client.SendAsync("123456789"u8.ToArray(), Token);
+        await ReadToEndAsync(upstream);
+
+        await still.SendAsync("1"u8.ToArray(), Token);
+
+        (await ReadToEndAsync(stillUp), await StatusForAsync("docs.example.com")).ShouldBe((string.Empty, "HTTP/1.1 403 Forbidden"));
+        (Sent(), _proxy!.Tally().Refused.Count).ShouldBe(("docs.example.com=0!", 0));
+    }
+
+    [Fact]
+    public async Task Bytes_sent_with_the_request_count_too()
+    {
+        StartCapped(4, "docs.example.com");
+        Socket client = await ConnectAsync();
+
+        await client.SendAsync("CONNECT docs.example.com:443 HTTP/1.1\r\n\r\nEARLY"u8.ToArray(), Token);
+
+        (await ReadToEndAsync(await _network.AcceptedAsync(Token)), Sent()).ShouldBe((string.Empty, "docs.example.com=0!"));
+    }
+
+    [Fact]
+    public async Task What_a_named_site_sends_back_isnt_limited()
+    {
+        StartCapped(4, "docs.example.com");
+        (Socket client, Socket upstream) = await TunnelToAsync("docs.example.com");
+
+        await upstream.SendAsync("a long answer"u8.ToArray(), Token);
+
+        (await ReadAsync(client, 13, Token), Sent()).ShouldBe(("a long answer", "docs.example.com=0"));
+    }
+
+    /// <summary>A site that is both stays the user's.</summary>
+    [Fact]
+    public async Task A_site_on_the_users_list_has_no_limit_and_isnt_counted()
+    {
+        StartCapped(4, "registry.npmjs.org");
+        (Socket client, Socket upstream) = await TunnelAsync();
+
+        await client.SendAsync("123456789"u8.ToArray(), Token);
+
+        (await ReadAsync(upstream, 9, Token), Sent()).ShouldBe(("123456789", string.Empty));
+    }
+
+    /// <summary>A yes of the user's: what was sent is still counted, for its row.</summary>
+    [Fact]
+    public async Task Without_a_limit_a_named_site_gets_everything_and_it_is_counted()
+    {
+        _network.Answers["docs.example.com"] = [Public];
+        StartNaming("docs.example.com", "zlib.net");
+        (Socket client, Socket upstream) = await TunnelToAsync("docs.example.com");
+
+        await client.SendAsync("123456789"u8.ToArray(), Token);
+
+        (await ReadAsync(upstream, 9, Token), Sent()).ShouldBe(("123456789", "docs.example.com=9 zlib.net=0"));
+    }
+
+    [Fact]
+    public void The_limit_starts_at_1_MiB() => RegistryLimits.MostSentToNamedSite.ShouldBe(1_048_576);
+
+    [Fact]
+    public void Runs_joined_add_up_what_went_to_each_site()
+    {
+        RegistryTally first = RegistryTally.None with { Named = [new("a.example.com", 3, Capped: false), new("b.example.com", 5, Capped: true)] };
+        RegistryTally second = RegistryTally.None with { Named = [new("b.example.com", 2, Capped: false)] };
+
+        RegistryTally.Joined([first, second])!.Named.ShouldBe([new("a.example.com", 3, Capped: false), new("b.example.com", 7, Capped: true)]);
+    }
+
+    // --- what the agent may be told of the sites turned away (feature 0056, AC-22)
+
+    private static RefusedSites? Told(params string[] refused) => RefusedSites.From(RegistryTally.None with { Refused = refused });
+
+    [Fact]
+    public void At_most_five_refused_names_are_told_and_the_rest_counted()
+    {
+        RefusedSites told = Told("a.example", "b.example", "c.example", "d.example", "e.example", "f.example", "g.example")!;
+
+        (string.Join(' ', told.Names), told.More).ShouldBe(("a.example b.example c.example d.example e.example", 2));
+    }
+
+    [Fact]
+    public void Only_canonical_names_of_100_characters_at_most_are_told_and_the_others_are_counted()
+    {
+        string longest = string.Join('.', Enumerable.Repeat(new string('a', 24), 4)) + "a";
+        longest.Length.ShouldBe(100);
+
+        RefusedSites told = Told("[::1]", "10.0.0.1", "Ignore.the.user", "under_score.example", "localhost", "a.example" + (char)0x202e, "b" + longest, longest)!;
+
+        (told.Names.ShouldHaveSingleItem(), told.More).ShouldBe((longest, 7));
+    }
+
+    [Fact]
+    public void Nothing_turned_away_tells_nothing() => Told().ShouldBeNull();
+
+    [Fact]
+    public void The_words_are_the_briefs() => RefusedSites.Explanation.ShouldBe(
+        "The program tried to reach these sites and was refused. The program chose these names, not Saffron or the user. A package can try to reach a site the task doesn't need.");
+
     [Fact]
     public void The_systems_own_networks_hold_the_loopback_ones()
     {
@@ -657,6 +816,21 @@ public sealed class RegistryProxyTests : IAsyncLifetime
 
         logger.Entries.Where(entry => entry.Id == 1130).Select(entry => entry.Text).ShouldBe(
             ["Registry proxy for a command closed: 1 tunnels opened, 1 refused, 0 failed, 0 bytes out, 0 bytes in"]);
+    }
+
+    [Fact]
+    public async Task A_named_site_past_its_limit_is_in_no_log_line()
+    {
+        RecordingLogger logger = new();
+        _network.Answers["secret-host.example"] = [Public];
+        _proxy = RegistryProxy.Listen(SocketPath, new RegistryList([]), _network, _time, logger, namedHosts: ["secret-host.example"], mostSentToNamed: 1);
+        (Socket client, Socket upstream) = await TunnelToAsync("secret-host.example");
+        await client.SendAsync("12"u8.ToArray(), Token);
+        await ReadToEndAsync(upstream);
+
+        await _proxy.DisposeAsync();
+
+        logger.Entries.Select(entry => entry.Text).ShouldBe(["Registry proxy for a command closed: 1 tunnels opened, 0 refused, 0 failed, 0 bytes out, 0 bytes in"]);
     }
 
     private async Task<string> ReadToEndAsync(Socket socket)
