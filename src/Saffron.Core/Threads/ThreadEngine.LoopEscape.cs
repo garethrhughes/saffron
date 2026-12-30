@@ -53,7 +53,7 @@ internal sealed partial class ThreadEngine
 
     /// <summary>
     /// Sets the thread's <see cref="ThreadWorkflow.RoundDiff"/> for the walk <paramref name="dry"/> takes, when that walk ends a
-    /// round of a loop whose condition is not met: the tree Saffron captures of the thread's folder, <see cref="string.Empty"/>
+    /// round of a loop whose condition is not met, or whose check may run again before it ends (feature 0051, AC-15): the tree Saffron captures of the thread's folder, <see cref="string.Empty"/>
     /// for a thread with none, or null when the capture failed or ran past its budget (the round is then not judged).
     /// </summary>
     private async Task MeasureRoundAsync(ThreadEntry entry, Func<ThreadWorkflow, Walk?> dry, CancellationToken cancellationToken)
@@ -67,7 +67,9 @@ internal sealed partial class ThreadEngine
             }
 
             workflow.RoundDiff = null;
-            if (dry(workflow) is not Walk walk || !walk.Events.OfType<ConditionEvaluated>().Any(condition => condition is { Kind: WorkflowWalker.UntilKind, Result: false }))
+            workflow.CheckTree = null;
+            if (dry(workflow) is not Walk walk || !walk.Events.OfType<ConditionEvaluated>().Any(condition =>
+                condition is { Kind: WorkflowWalker.UntilKind, Result: false } or { CheckAgain: true } or { CheckPassedOver: not null }))
             {
                 return;
             }
@@ -82,12 +84,13 @@ internal sealed partial class ThreadEngine
             }
         }
 
-        string? tree = await CaptureRoundAsync(entry, place, cancellationToken).ConfigureAwait(false);
+        TreeCapture? taken = await CaptureFolderAsync(entry, place, cancellationToken).ConfigureAwait(false);
         lock (entry.Gate)
         {
             if (entry.Workflow is ThreadWorkflow workflow)
             {
-                workflow.RoundDiff = tree;
+                workflow.RoundDiff = taken?.Tree;
+                workflow.CheckTree = WholeTree(taken);
             }
         }
     }
@@ -123,7 +126,13 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>The id of the tree of the thread's folder now, or null when it could not be captured within the after-turn budget.</summary>
-    private async Task<string?> CaptureRoundAsync(ThreadEntry entry, SnapshotPlace place, CancellationToken cancellationToken)
+    private async Task<string?> CaptureRoundAsync(ThreadEntry entry, SnapshotPlace place, CancellationToken cancellationToken) =>
+        (await CaptureFolderAsync(entry, place, cancellationToken).ConfigureAwait(false))?.Tree;
+
+    /// <summary>The tree's id as what a check ran on (feature 0051, AC-15): only when nothing is left out of it, as a change of that wouldn't be seen.</summary>
+    private static string? WholeTree(TreeCapture? taken) => taken is not null && taken.Skips == SnapshotSkips.None ? taken.Tree : null;
+
+    private async Task<TreeCapture?> CaptureFolderAsync(ThreadEntry entry, SnapshotPlace place, CancellationToken cancellationToken)
     {
         using CancellationTokenSource budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         budget.CancelAfter(changes.AfterTurnBudget);
@@ -132,7 +141,7 @@ internal sealed partial class ThreadEngine
             await entry.SnapshotGate.WaitAsync(budget.Token).ConfigureAwait(false);
             try
             {
-                return (await git.CaptureTreeAsync(place, budget.Token).ConfigureAwait(false)).Tree;
+                return await git.CaptureTreeAsync(place, budget.Token).ConfigureAwait(false);
             }
             finally
             {

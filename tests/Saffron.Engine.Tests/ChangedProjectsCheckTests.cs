@@ -1,0 +1,539 @@
+using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.Core.Git;
+using Saffron.Core.Projects;
+using Saffron.Core.Providers;
+using Saffron.Engine.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Engine.Tests;
+
+/// <summary>
+/// Feature 0051, AC-14, AC-15 and what AC-20 says of what a thread changed: a loop's round checks the projects the thread changed and those that failed, and all of them once before the
+/// loop ends. What changed is read from Saffron's snapshots; the store is a real SQLite file and the sandbox a stand-in that runs each line as a plain child process.
+/// </summary>
+public sealed class ChangedProjectsCheckTests : IAsyncDisposable
+{
+    private const string Built = """{"summary":"Made it."}""";
+
+    private const string Loop = """
+        steps:
+          - loop:
+              until: tests.new_exit_code == 0
+              max_rounds: 3
+              steps:
+                - agent: developer
+                - id: tests
+                  run: project.commands.check
+                  baseline: baseline
+          - agent: developer
+            id: last
+
+        """;
+
+    private const string Reviewed = """
+        steps:
+          - loop:
+              until: tests.exit_code == 0
+              max_rounds: 1
+              steps:
+                - agent: developer
+                - id: tests
+                  run: project.commands.check
+                - agent: developer
+                  id: review
+          - agent: developer
+            id: last
+
+        """;
+
+    private readonly CheckerWorld _world = new();
+    private readonly TaskCompletionSource _detected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly List<ProjectPart> _parts = [];
+    private readonly List<ProjectCommandLine> _lines = [];
+    private ThreadId _thread;
+    private long _lastCard;
+
+    public ChangedProjectsCheckTests()
+    {
+        Fixture.HomeDirectory = Path.Combine(Fixture.Root, "home");
+        Fixture.Signals.CommandsDetected = () => _detected.TrySetResult();
+        Directory.CreateDirectory(Project);
+        WorkflowFiles.Agent(HomeRoot, "developer", "  summary: { type: text }\n");
+        Flow(Loop);
+    }
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private EngineFixture Fixture => _world.Fixture;
+
+    private IThreadService Threads => Fixture.Engine.Threads;
+
+    private string Project => Path.Combine(Fixture.Root, "projects", "plain");
+
+    /// <summary>Beside the project, so that a check that notes its turn changes none of its files.</summary>
+    private string OrderFile => Path.Combine(Fixture.Root, "order");
+
+    private string HomeRoot => Path.Combine(Fixture.HomeDirectory!, AppIdentity.GlobalFolderName);
+
+    public ValueTask DisposeAsync() => _world.DisposeAsync();
+
+    // --- AC-14: which run in a round, and AC-15: all of them before the loop ends
+
+    [Fact]
+    public async Task A_round_checks_the_project_that_was_changed_and_the_others_run_once_before_the_thread_goes_on()
+    {
+        Parts("api", "infra", "web");
+
+        await RunAsync(() => Write("web/page.js"));
+
+        Order().ShouldBe(["api", "infra", "web", "web", "api", "infra"]);
+        Summaries().ShouldBe(
+        [
+            "1 of 3 projects ran: web passed. Covered: web/. Not run this round: api/, infra/. Every project's check last ran before the change.",
+            "2 of 3 projects ran: api passed, infra passed. Passed before, on the same files: web. Covered: api/, infra/, web/.",
+        ]);
+        Column("SELECT json_extract(payload_json, '$.output.new_exit_code') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'tests' ORDER BY seq").ShouldBe(["0", "0"]);
+
+        // One question for the thread, and the loop's one round.
+        Column("SELECT count(*) FROM event WHERE kind = 'request'").ShouldBe(["1"]);
+        Rounds().ShouldBe(["1", "1"]);
+        Fixture.Provider.Requests.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task A_project_that_failed_runs_again_in_every_round_until_it_passes()
+    {
+        Parts("api");
+        Part("infra", Fails("mended"));
+        Parts("web");
+
+        await RunAsync(() => Write("web/page.js"), () => Write("infra/mended"));
+
+        // Its failure before the change isn't read as one that was known, since its output names no test.
+        Order().ShouldBe(["api", "infra", "web", "infra", "web", "infra", "web", "api"]);
+        Summaries()[0].ShouldContain("Covered: web/. Ran for: infra/. Not run this round: api/.");
+        Summaries()[^1].ShouldEndWith("Covered: api/, infra/, web/.");
+    }
+
+    [Fact]
+    public async Task With_nothing_changed_all_of_them_run_and_none_runs_again()
+    {
+        Parts("api", "web");
+
+        await RunAsync(() => { });
+
+        Order().ShouldBe(["api", "web", "api", "web"]);
+        Summaries().ShouldBe(["2 of 2 projects ran: api passed, web passed. Covered: api/, web/."]);
+    }
+
+    [Theory]
+    [InlineData("package-lock.json", "1 changed file belongs to no project.")]
+    [InlineData("examples/small/a.js", "Not covered: examples/, a folder Saffron skips, which this thread changed.", "Not covered: 1 folder Saffron skips, which this thread changed.")]
+    [InlineData("web/.storybook/main.js", "Not covered: web/.storybook/, a folder Saffron skips, which this thread changed.", "Not covered: 1 folder Saffron skips, which this thread changed.")]
+    public async Task A_changed_file_of_no_project_makes_all_of_them_run_and_is_said(string file, string said, string? toAgents = null)
+    {
+        Parts("api", "web");
+
+        await RunAsync(() =>
+        {
+            Write("web/page.js");
+            Write(file);
+        });
+
+        Order().ShouldBe(["api", "web", "api", "web"]);
+        Summaries().Single().ShouldEndWith("Covered: api/, web/. " + (toAgents ?? said));
+        (await RowsAsync())[^1].Covered!.NotLines.ShouldBe([said]);
+    }
+
+    [Theory]
+    [InlineData("failed")]
+    [InlineData("too large")]
+    [InlineData("cut")]
+    [InlineData("late")]
+    public async Task When_what_changed_can_not_be_told_all_of_them_run(string why)
+    {
+        Parts("api", "web");
+        if (why == "late")
+        {
+            // The thread's first snapshot failed, so the first there is isn't the folder as it was.
+            Fixture.Git.FailNextCapture(SnapshotCodes.GitFailed);
+        }
+
+        await RunAsync(() =>
+        {
+            Write("web/page.js");
+            switch (why)
+            {
+                case "failed":
+                    Fixture.Git.FailNextList(SnapshotCodes.GitFailed);
+                    break;
+                case "too large":
+                    Fixture.Git.ListsTooLarge = true;
+                    break;
+                case "cut":
+                    Enumerable.Range(0, 3000).ToList().ForEach(index => Write($"web/many/{index}.js"));
+                    break;
+                default:
+                    break;
+            }
+        });
+
+        Order().ShouldBe(["api", "web", "api", "web"]);
+        Summaries().Single().ShouldBe("2 of 2 projects ran: api passed, web passed. Covered: api/, web/.");
+    }
+
+    /// <summary>A file too large for a snapshot, or a repository of its own: a change in it isn't seen, in a round or at the end.</summary>
+    [Fact]
+    public async Task While_a_snapshot_leaves_something_out_all_of_them_run_in_the_round_and_at_the_end()
+    {
+        Parts("api", "web");
+
+        await RunAsync(() =>
+        {
+            Write("web/page.js");
+            Fixture.Git.Skips = new SnapshotSkips(TooLarge: 1, Nested: 0, Other: 0);
+        });
+
+        Order().ShouldBe(["api", "web", "api", "web", "api", "web"]);
+        Rounds().ShouldBe(["1", "1"]);
+    }
+
+    [Fact]
+    public async Task A_folder_that_was_deleted_is_a_change_of_its_project_which_is_then_lost()
+    {
+        Parts("api", "web");
+        Write("web/page.js");
+        Fixture.CommandDetector.IsThere = (folder, command) => Directory.Exists(Path.Combine(folder, command.Folder));
+        Flow(Loop.Replace("max_rounds: 3", "max_rounds: 1", StringComparison.Ordinal));
+
+        await using ThreadView view = await StartAsync(() => Directory.Delete(Path.Combine(Project, "web"), recursive: true));
+        await view.WaitForStateAsync(ThreadState.NeedsYou);
+
+        Order().ShouldBe(["api", "web"]);
+        Summaries().Single().ShouldBe("0 of 2 projects ran. web is gone or can't be used, so it wasn't checked. Not run this round: api/. Every project's check last ran before the change.");
+        Column("SELECT json_extract(payload_json, '$.output.new_exit_code') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'tests'").ShouldBe(["1"]);
+    }
+
+    [Fact]
+    public async Task What_is_not_checked_and_was_changed_is_named_and_makes_no_other_run()
+    {
+        _parts.Add(new ProjectPart("", PartKinds.Dotnet));
+        Parts("api", "web");
+
+        await RunAsync(() =>
+        {
+            Write("web/page.js");
+            Write("App.cs");
+        });
+
+        Order().ShouldBe(["api", "web", "web", "api"]);
+        Summaries()[^1].ShouldEndWith("Covered: api/, web/. Not covered: the top folder (.NET), which has no check. Not covered: the top folder (.NET), which this thread changed.");
+    }
+
+    [Fact]
+    public async Task Outside_a_loop_all_of_them_run()
+    {
+        Parts("api", "web");
+        Flow("steps:\n  - agent: developer\n  - id: tests\n    run: project.commands.check\n  - agent: developer\n    id: last\n");
+
+        await RunAsync(() => Write("web/page.js"));
+
+        Order().ShouldBe(["api", "web", "api", "web"]);
+    }
+
+    // --- AC-15: the run before the loop ends
+
+    [Fact]
+    public async Task A_failure_in_the_run_before_the_end_starts_another_round_with_it()
+    {
+        Part("api", $"echo api >> '{OrderFile}'; ! grep -q broken ../web/page.js");
+        Parts("infra", "web");
+        Write("web/page.js");
+
+        await RunAsync(() => Write("web/page.js", "broken"), () => Write("web/page.js", "whole"));
+
+        // The second round has the one that failed; then only what hasn't passed on these files.
+        Order().ShouldBe(["api", "infra", "web", "web", "api", "infra", "api", "web", "infra"]);
+        Rounds().ShouldBe(["1", "1", "2", "2"]);
+        Fixture.Provider.Requests.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task In_the_last_round_it_runs_too_and_its_failure_asks_as_when_the_rounds_ran_out()
+    {
+        Part("api", $"echo api >> '{OrderFile}'; ! grep -q broken ../web/page.js");
+        Parts("web");
+        Write("web/page.js");
+        Flow(Loop.Replace("max_rounds: 3", "max_rounds: 1", StringComparison.Ordinal));
+
+        await using ThreadView view = await StartAsync(() => Write("web/page.js", "broken"));
+        await view.WaitForStateAsync(ThreadState.NeedsYou);
+
+        Order().ShouldBe(["api", "web", "web", "api"]);
+        view.Rounds.ShouldNotBeNull();
+        Column("SELECT json_extract(payload_json, '$.result') || ':' || coalesce(json_extract(payload_json, '$.ended'), 'none') FROM event WHERE kind = 'condition' AND json_extract(payload_json, '$.kind') = 'until' ORDER BY seq").ShouldBe(["1:none", "0:rounds"]);
+
+        // Accepted as it is: nothing more runs.
+        (await Threads.AnswerRoundsAsync(_thread, view.Rounds!.RequestSeq, RoundsAnswer.Accept, note: null, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForStateAsync(ThreadState.Done);
+        Order().Length.ShouldBe(4);
+    }
+
+    /// <summary>AC-33, test 8: a pair not yet allowed is asked about, a no never ends the loop as passed, and a restart begins that run again and nothing before or after it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task It_asks_for_what_is_not_allowed_and_a_no_or_a_quit_leaves_it_to_be_run_again(bool quits)
+    {
+        Parts("api", "infra", "web");
+        Flow(Reviewed);
+        ThreadView view = await StartAsync(ApprovalAnswer.AllowOnce, () => Write("web/page.js"), () => { }, () => { });
+        ApprovalCard round = await CardAsync(view);
+        (round.Input, round.StartFolder).ShouldBe((_lines.Single(line => line.Folder == "web").Line, "web"));
+        await AnswerAsync(round, ApprovalAnswer.AllowOnce);
+
+        ApprovalCard all = await CardAsync(view);
+        all.Lines.Select(line => line.Folder).ShouldBe(["api", "infra"]);
+        Order().ShouldBe(["api", "infra", "web", "web"]);
+        if (quits)
+        {
+            await view.DisposeAsync();
+            await Fixture.RestartAsync();
+            view = Fixture.Observe(_thread);
+        }
+        else
+        {
+            await AnswerAsync(all, ApprovalAnswer.Deny);
+        }
+
+        await view.WaitForStateAsync(ThreadState.Failed);
+        Fixture.Provider.Requests.Count.ShouldBe(2);
+        (await Threads.RetryAsync(_thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await view.DisposeAsync();
+        view = Fixture.Observe(_thread);
+        ApprovalCard again = await CardAsync(view);
+        again.Lines.Select(line => line.Folder).ShouldBe(["api", "infra"]);
+        await AnswerAsync(again, ApprovalAnswer.AlwaysAllow);
+        await view.WaitForStateAsync(ThreadState.Done);
+        await view.DisposeAsync();
+
+        Order().ShouldBe(["api", "infra", "web", "web", "api", "infra"]);
+        Column("SELECT json_extract(payload_json, '$.step') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.outcome') = 'completed' ORDER BY seq").ShouldBe(["baseline", "developer", "tests", "review", "tests", "last"]);
+        Fixture.Provider.Requests.Count.ShouldBe(3);
+    }
+
+    /// <summary>AC-33, test 8: one more run and no other, though it changes its files each time.</summary>
+    [Fact]
+    public async Task A_check_that_writes_in_the_project_runs_once_more_and_says_that_files_changed()
+    {
+        Part("api", $"echo api >> '{OrderFile}'; echo x >> made");
+        Parts("web");
+
+        await RunAsync(() => Write("web/page.js"));
+
+        // api/'s own files changed with its first run, before the change, so it is among the changed ones.
+        Order().ShouldBe(["api", "web", "api", "web", "api"]);
+        Summaries()[^1].ShouldBe("1 of 2 projects ran: api passed. Passed before, on the same files: web. Covered: api/, web/. Files changed while the check ran.");
+    }
+
+    [Fact]
+    public async Task A_step_after_the_check_that_changes_a_file_leaves_none_that_passed_on_these_files()
+    {
+        Parts("api", "web");
+        Flow(Reviewed);
+
+        await RunAsync(() => Write("web/page.js"), () => Write("web/page.js", "tidied"));
+
+        Order().ShouldBe(["api", "web", "web", "api", "web"]);
+        Summaries()[^1].ShouldBe("2 of 2 projects ran: api passed, web passed. Covered: api/, web/.");
+    }
+
+    [Fact]
+    public async Task When_the_files_can_not_be_read_all_of_them_run()
+    {
+        Parts("api", "web");
+        Flow(Reviewed);
+
+        await RunAsync(() => Write("web/page.js"), () => Fixture.Git.FailNextCapture(SnapshotCodes.GitFailed, times: 3));
+
+        Order().ShouldBe(["api", "web", "web", "api", "web"]);
+    }
+
+    [Fact]
+    public async Task A_condition_that_does_not_read_the_check_still_gets_the_run_and_ends_as_its_author_wrote()
+    {
+        Part("api", $"echo api >> '{OrderFile}'; ! grep -q broken ../web/page.js");
+        Parts("web");
+        Write("web/page.js");
+        Flow(Loop.Replace("tests.new_exit_code == 0", "developer.summary == \"Made it.\"", StringComparison.Ordinal));
+
+        await RunAsync(() => Write("web/page.js", "broken"));
+
+        Order().ShouldBe(["api", "web", "web", "api"]);
+        Summaries()[^1].ShouldStartWith("1 of 2 projects ran: api failed (exited 1). Passed before, on the same files: web. ");
+    }
+
+    [Fact]
+    public async Task In_a_branch_not_taken_it_does_not_run_and_that_is_said()
+    {
+        Parts("api", "web");
+        Flow("""
+            steps:
+              - loop:
+                  until: developer.summary == "Made it."
+                  steps:
+                    - agent: developer
+                    - if: developer.summary == "Other."
+                      steps:
+                        - id: tests
+                          run: project.commands.check
+              - report: { from: all }
+
+            """);
+
+        await RunAsync(() => Write("web/page.js"));
+
+        const string Said = "The loop ended in a round that passed this check over, so not every project was checked.";
+        Order().ShouldBe(["api", "web"]);
+        (await StagesAsync()).Sections.SelectMany(section => section.Rows).Single(row => row.Step == "tests").Note.ShouldBe(Said);
+        Report().ShouldContain(Said);
+    }
+
+    [Fact]
+    public async Task Stages_and_the_report_have_a_row_that_says_why_it_ran_again()
+    {
+        Parts("api", "web");
+        Flow(Loop + "  - report: { from: all }\n");
+
+        await RunAsync(() => Write("web/page.js"));
+
+        const string Said = "Run again before the loop ended, for the projects that hadn't passed on these files.";
+        StageRow[] rows = [.. (await StagesAsync()).Sections.SelectMany(section => section.Rows).Where(row => row.Step == "tests")];
+        rows.Select(row => (row.Round, row.Mark, row.Note)).ShouldBe([(1, StageMark.Done, null), (1, StageMark.Done, Said)]);
+        Report().Split(Said).Length.ShouldBe(2);
+        Report().ShouldContain("Every project's check last ran before the change.");
+    }
+
+    [Fact]
+    public async Task With_one_project_that_has_a_check_nothing_runs_again()
+    {
+        Parts("api");
+        _parts.Add(new ProjectPart("web", PartKinds.Node));
+
+        await RunAsync(() => Write("web/page.js"));
+
+        Order().ShouldBe(["api", "api"]);
+        Summaries().Single().ShouldBe("1 of 2 projects ran: api passed. Covered: api/. Not covered: web/ (Node), which has no check. Not covered: web/ (Node), which this thread changed.");
+    }
+
+    private void Parts(params string[] folders) => Array.ForEach(folders, folder => Part(folder, $"echo {folder} >> '{OrderFile}'"));
+
+    private void Part(string folder, string check)
+    {
+        _parts.Add(new ProjectPart(folder, PartKinds.Node));
+        _lines.Add(new ProjectCommandLine("check", check) { Folder = folder });
+        Directory.CreateDirectory(Path.Combine(Project, folder));
+    }
+
+    /// <summary>A line that fails until <paramref name="file"/> is in the project.</summary>
+    private string Fails(string file) => $"echo $(basename $PWD) >> '{OrderFile}'; [ -e {file} ]";
+
+    private void Write(string path, string text = "changed")
+    {
+        string file = Path.Combine(Project, path);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, text);
+    }
+
+    private void Flow(string steps) => WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), "name: Checked\n" + steps);
+
+    private string[] Order() => File.Exists(OrderFile) ? File.ReadAllLines(OrderFile) : [];
+
+    private IReadOnlyList<string> Column(string query) => Fixture.Column(query);
+
+    private async Task<StagesView> StagesAsync()
+    {
+        await using IAsyncEnumerator<StagesView> views = Fixture.Engine.Stages.ObserveStagesAsync(_thread, Token).GetAsyncEnumerator(Token);
+        (await views.MoveNextAsync()).ShouldBeTrue();
+        return views.Current;
+    }
+
+    private string[] Summaries() =>
+        [.. Column("SELECT json_extract(payload_json, '$.output.summary') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'tests' ORDER BY seq")!];
+
+    private string[] Rounds() => [.. Column("SELECT json_extract(payload_json, '$.round') FROM event WHERE kind = 'step_started' AND json_extract(payload_json, '$.step') = 'tests' ORDER BY seq")!];
+
+    private async Task<IReadOnlyList<ToolCallItem>> RowsAsync()
+    {
+        await using ThreadView view = Fixture.Observe(_thread);
+        await view.WaitForStateAsync(ThreadState.Done);
+        return view.ToolCalls;
+    }
+
+    private string Report()
+    {
+        string name = Column("SELECT json_extract(payload_json, '$.path') FROM event WHERE kind = 'report_written'").Single()!;
+        return File.ReadAllText(Path.Combine(Fixture.Paths.ReportDirectory(_thread.Value), name));
+    }
+
+    /// <summary>To its end, with every check allowed for the thread at the first question, and a failure before the change carried on past.</summary>
+    private async Task RunAsync(params Action[] turns)
+    {
+        await using ThreadView view = await StartAsync(turns);
+        await view.WaitForStateAsync(ThreadState.Done);
+    }
+
+    private Task<ThreadView> StartAsync(params Action[] turns) => StartAsync(ApprovalAnswer.AlwaysAllow, turns);
+
+    private async Task<ThreadView> StartAsync(ApprovalAnswer first, params Action[] turns)
+    {
+        Fixture.CommandDetector.Set(Project, new ProjectCommandDetection(_lines, "fp-1", "fake") { Parts = _parts });
+        Fixture.Git.AddRepository(Project, new RepositoryFacts(Project, Path.Combine(Project, ".git"), Path.Combine(Project, ".git"), string.Empty, "main", null), [new BaseBranch("main", false)]);
+        await Fixture.StartAsync();
+        string projectId = ((ProjectAdded)await Fixture.Engine.Workspace.AddProjectAsync(Project, Token)).ProjectId;
+        await _detected.Task.WaitAsync(Token);
+        foreach (Action turn in (Action[])[.. turns, () => { }])
+        {
+            Fixture.Provider.Enqueue(Turn(turn));
+        }
+
+        _thread = (await Threads.StartAsync(new ProjectSource(projectId), "Make it", new Placement(WorkspaceKind.Checkout, null), "workflow:flow", Token)).ShouldBeOfType<ThreadStarted>().Id;
+        ThreadView view = Fixture.Observe(_thread);
+        await AnswerAsync(await CardAsync(view), first);
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null || Fixture.Provider.Requests.Count > 0);
+        if (view.Gate is GateCard gate)
+        {
+            (await Threads.AnswerGateAsync(_thread, gate.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.None);
+        }
+
+        return view;
+    }
+
+    private static FakeTurn Turn(Action during)
+    {
+        FakeTurn turn = new FakeTurn().Session();
+        turn.Host((_, _) =>
+        {
+            during();
+            return Task.CompletedTask;
+        });
+        foreach (ProviderEvent step in FakeTurn.Returning(Built).Steps.OfType<ProviderEvent>().Where(step => step is not SessionStarted))
+        {
+            turn.Emit(step);
+        }
+
+        return turn;
+    }
+
+    private async Task<ApprovalCard> CardAsync(ThreadView view)
+    {
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is ApprovalCard card && card.RequestSeq > _lastCard);
+        _lastCard = view.Approval!.RequestSeq;
+        return view.Approval;
+    }
+
+    private async Task AnswerAsync(ApprovalCard card, ApprovalAnswer answer) => (await Threads.AnswerAsync(_thread, card.RequestSeq, answer, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+}

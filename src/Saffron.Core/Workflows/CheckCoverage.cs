@@ -4,6 +4,16 @@ using Saffron.Core.Projects;
 
 namespace Saffron.Core.Workflows;
 
+/// <summary>What <see cref="CheckCoverage"/> is told of a check beside how each project's ended (feature 0051, AC-14, AC-15 and AC-20).</summary>
+/// <param name="NotRun">The projects a loop's round left out: neither covered nor without a check.</param>
+/// <param name="LastWhole">With <paramref name="NotRun"/>: when every project's check last ran, as a sentence.</param>
+/// <param name="Changes">What the thread changed; null when that can't be told, and then nothing is said of it.</param>
+/// <param name="FilesChanged">The files weren't the same after the last project of the loop's last check as before the first.</param>
+public sealed record CheckRound(IReadOnlyList<string> NotRun, string LastWhole, CheckChanges? Changes, bool FilesChanged = false)
+{
+    public override string ToString() => $"{nameof(CheckRound)} {{ {NotRun.Count}, {FilesChanged} }}";
+}
+
 /// <summary>
 /// What a check covered and what it didn't, in Saffron's sentences (feature 0051, AC-20 and AC-21): for the run's row, its step's summary and the report. Covered is only
 /// said of a project whose own check ran and passed. A folder's name has U+FFFD for what wouldn't be seen; the sentences are the user's (confidential) for the names in them.
@@ -18,6 +28,7 @@ public sealed record CheckCoverage(IReadOnlyList<string> Covered, IReadOnlyList<
     /// <summary>The most folders one sentence names; the rest are counted.</summary>
     public const int MostNamed = 16;
 
+    private const string ChangedByThread = "which this thread changed";
     private const string CoveredField = "covered";
     private const string NotCoveredField = "not_covered";
 
@@ -63,7 +74,8 @@ public sealed record CheckCoverage(IReadOnlyList<string> Covered, IReadOnlyList<
     /// For what later steps' agents, and so the provider, are given: a folder that isn't among what the thread keeps of the last commit, an ignored one for example, is only
     /// counted. The user's row names it.
     /// </param>
-    public static CheckCoverage? Of(ProjectCommandSet set, IReadOnlyList<CheckPart> ran, ProjectLook? look, bool forAgents = false)
+    /// <param name="round">What else is known of a check in a loop, and of what the thread changed; null for nothing.</param>
+    public static CheckCoverage? Of(ProjectCommandSet set, IReadOnlyList<CheckPart> ran, ProjectLook? look, bool forAgents = false, CheckRound? round = null)
     {
         ArgumentNullException.ThrowIfNull(set);
         ArgumentNullException.ThrowIfNull(ran);
@@ -82,7 +94,13 @@ public sealed record CheckCoverage(IReadOnlyList<string> Covered, IReadOnlyList<
         }
 
         List<string> warnings = [.. ran.Where(part => part.End == CheckPartEnd.Lost).Select(part => $"{Start(part.Folder)} is gone or can't be used, so it wasn't checked.")];
-        HashSet<string> toRun = [.. ran.Select(part => part.Folder)];
+        if (round is { NotRun: { Count: > 0 } notRun })
+        {
+            warnings.Add($"Not run this round: {Listed([.. notRun.Select(FolderName)], 0)}.");
+            warnings.Add(round.LastWhole);
+        }
+
+        HashSet<string> toRun = [.. ran.Select(part => part.Folder), .. round?.NotRun ?? []];
         List<ProjectPart> rest = [.. set.Parts.Parts.Where(part => !toRun.Contains(part.Folder))];
         HashSet<string> absent = [.. set.Parts.Look?.Absent ?? []];
         List<ProjectPart> pastCap = [.. rest.Where(part => part.PastCap)];
@@ -90,6 +108,17 @@ public sealed record CheckCoverage(IReadOnlyList<string> Covered, IReadOnlyList<
         Say(rest.Where(part => !part.PastCap && !part.LeftOut && absent.Contains(part.Folder)), "which wasn't there when this thread started", "which weren't there when this thread started");
         Say(rest.Where(part => !part.PastCap && !part.LeftOut && !absent.Contains(part.Folder)), "which has no check", "which have no check");
         Say(pastCap, "more than Saffron takes", "more than Saffron takes", OverOf(set) - pastCap.Count);
+        CheckChanges? changes = round?.Changes;
+        if (changes is not null && !isAlone)
+        {
+            Say(rest.Where(part => changes.Parts.Contains(part.Folder)), ChangedByThread, ChangedByThread);
+            SaySkipped(changes.Skipped);
+            if (changes.OfNoProject > 0)
+            {
+                warnings.Add(string.Create(CultureInfo.InvariantCulture, $"{changes.OfNoProject} changed {(changes.OfNoProject == 1 ? "file belongs" : "files belong")} to no project."));
+            }
+        }
+
         if (look is not null)
         {
             HashSet<string> known = [.. set.Parts.Parts.Select(part => part.Folder)];
@@ -99,12 +128,12 @@ public sealed record CheckCoverage(IReadOnlyList<string> Covered, IReadOnlyList<
             int unnamed = Math.Max(0, look.Over - look.Parts.Count(part => part.PastCap) - (OverOf(set) - set.Parts.Parts.Count(part => part.PastCap)));
             if (forAgents)
             {
-                Members(set, ran, look, isAlone, warnings, others.Length + unnamed);
+                Members(set, ran, look, isAlone, warnings, others.Length + unnamed, round);
             }
             else
             {
                 Say(others, "not among this thread's projects", "not among this thread's projects", unnamed);
-                Members(set, ran, look, isAlone, warnings, notKept: null);
+                Members(set, ran, look, isAlone, warnings, notKept: null, round);
             }
 
             Count(look.TooDeep, "folder with project files, too far down", "folders with project files, too far down");
@@ -123,12 +152,22 @@ public sealed record CheckCoverage(IReadOnlyList<string> Covered, IReadOnlyList<
             }
         }
 
+        if (round is { FilesChanged: true })
+        {
+            warnings.Add("Files changed while the check ran.");
+        }
+
         if (isAlone && warnings.Count == 0)
         {
             return null;
         }
 
         List<string> covered = [];
+        if (ran.Where(part => part.Earlier).Select(part => ProjectName(part.Folder)).ToArray() is { Length: > 0 } earlier)
+        {
+            covered.Add($"Passed before, on the same files: {Listed(earlier, 0)}.");
+        }
+
         Name("Covered: ", ran.Where(part => part.Passed));
         Name("Ran for: ", ran.Where(part => part is { Passed: false, End: not CheckPartEnd.Lost }));
         return new CheckCoverage(covered, warnings);
@@ -149,6 +188,17 @@ public sealed record CheckCoverage(IReadOnlyList<string> Covered, IReadOnlyList<
             }
         }
 
+        // An agent is given a count, as of any folder whose name the thread keeps nothing of.
+        void SaySkipped(IReadOnlyList<string> folders)
+        {
+            if (folders.Count > 0)
+            {
+                string named = forAgents ? string.Create(CultureInfo.InvariantCulture, $"{folders.Count} {(folders.Count == 1 ? "folder" : "folders")}")
+                    : Listed([.. folders.Select(FolderName)], 0) + (folders.Count == 1 ? ", a folder" : ", folders");
+                warnings.Add($"Not covered: {named} Saffron skips, {ChangedByThread}.");
+            }
+        }
+
         void Say(IEnumerable<ProjectPart> parts, string why, string whyAll, int more = 0)
         {
             string[] names = [.. parts.Select(part => FolderName(part.Folder) + (PartKinds.Shown(part.Kind) is { Length: > 0 } kind ? $" ({kind})" : string.Empty))];
@@ -165,21 +215,27 @@ public sealed record CheckCoverage(IReadOnlyList<string> Covered, IReadOnlyList<
     /// <param name="notKept">
     /// For agents: how many other folders the thread keeps no name of. The members it keeps none of are counted with them. Null for the user's row, which names each.
     /// </param>
-    private static void Members(ProjectCommandSet set, IReadOnlyList<CheckPart> ran, ProjectLook look, bool isAlone, List<string> warnings, int? notKept)
+    private static void Members(ProjectCommandSet set, IReadOnlyList<CheckPart> ran, ProjectLook look, bool isAlone, List<string> warnings, int? notKept, CheckRound? round)
     {
         // Only Saffron's own line is known to build and test them: not the user's in its place, nor an agent's.
         HashSet<string> ranIn = [.. ran.Where(part => part.End != CheckPartEnd.Lost).Select(part => part.Folder)];
         HashSet<string> detected = [.. set.Checks.Where(check => check.Source == ProjectCommandSource.Detected).Select(check => check.Folder).Where(ranIn.Contains)];
 
         // What goes with a part where nothing ran is run by nobody, whatever its files say.
-        PartMember[] untested = [.. look.Known.Where(member => !detected.Contains(member.Of)), .. look.NotKnown.Where(member => !MayHaveRun(member))];
+        // Not those of one that only wasn't run this round: it is said to be, and they go with it.
+        HashSet<string> notNow = [.. round?.NotRun ?? []];
+        PartMember[] untested = [.. look.Known.Where(member => !detected.Contains(member.Of) && !notNow.Contains(member.Of)), .. look.NotKnown.Where(member => !MayHaveRun(member) && !notNow.Contains(member.Of))];
         HashSet<string> atStart = [.. set.Parts.Look?.Members.Select(member => member.Folder) ?? []];
 
         // The thread keeps the names of those not known to be covered, and none of those a check covers: only the first are known to be in the last commit.
         Name("Not covered", untested, 0, notKept ?? 0);
 
-        // Of a project of one part this is only said of a changed one (AC-4, AC-18): here, one its line may not take in since what is beside it changed.
-        PartMember[] notKnown = [.. look.NotKnown.Where(member => MayHaveRun(member) && (!isAlone || (look.Changed.Contains(member.Of) && !atStart.Contains(member.Folder))))];
+        // Of a project of one part this is only said of a changed one (AC-4, AC-18), and of one its line may not take in since what is beside it changed.
+        PartMember[] notKnown =
+        [
+            .. look.NotKnown.Where(member => MayHaveRun(member)
+                && (!isAlone || round?.Changes?.IsIn(member.Folder) == true || (look.Changed.Contains(member.Of) && !atStart.Contains(member.Folder)))),
+        ];
         Name("Not known to be covered", notKnown, isAlone ? 0 : look.MoreNotKnown, 0);
 
         foreach (UntestedKinds left in look.Untested.Where(left => detected.Contains(left.Folder)))

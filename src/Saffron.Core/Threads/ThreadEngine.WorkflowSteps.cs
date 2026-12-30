@@ -72,10 +72,10 @@ internal sealed partial class ThreadEngine
         _ => ReturnedJson.TypesOf(entry.Agent!.Returns),
     };
 
-    private Task<TurnEnd> RunOwnStepAsync(ThreadEntry entry, ActiveTurn turn, WorkflowBlock step, TurnFolder folder, string stepExecutionId) => step switch
+    private Task<TurnEnd> RunOwnStepAsync(ThreadEntry entry, ActiveTurn turn, WorkflowBlock step, TurnFolder folder, StepStart start) => step switch
     {
-        RunBlock run => RunCommandStepAsync(entry, turn, run, folder, stepExecutionId),
-        ReportBlock report => WriteReportStepAsync(entry, turn, report, folder, stepExecutionId),
+        RunBlock run => RunCommandStepAsync(entry, turn, run, folder, start),
+        ReportBlock report => WriteReportStepAsync(entry, turn, report, folder, start.StepExecutionId),
         PublishBlock => RunPublishStepAsync(entry, turn),
         _ => throw new InvalidOperationException("Only a run, report or publish step is run by Saffron."),
     };
@@ -86,8 +86,9 @@ internal sealed partial class ThreadEngine
     /// working folder with the longest time a command may have. A non-zero exit or a timeout is an outcome. A Stop or Pause
     /// cancels the turn, which kills the command.
     /// </summary>
-    private async Task<TurnEnd> RunCommandStepAsync(ThreadEntry entry, ActiveTurn turn, RunBlock run, TurnFolder folder, string stepExecutionId)
+    private async Task<TurnEnd> RunCommandStepAsync(ThreadEntry entry, ActiveTurn turn, RunBlock run, TurnFolder folder, StepStart start)
     {
+        string stepExecutionId = start.StepExecutionId;
         string command;
         RunStepAsk asked;
         Projects.ProjectCommandSet set;
@@ -100,7 +101,7 @@ internal sealed partial class ThreadEngine
 
         if (parts is not null)
         {
-            return await CheckPartsAsync(entry, turn, run, folder, stepExecutionId, set, parts).ConfigureAwait(false);
+            return await CheckPartsAsync(entry, turn, run, folder, start, set, parts).ConfigureAwait(false);
         }
 
         // Feature 0051, AC-11 and AC-20: the project's own line, or its only part's. What it doesn't cover is said when there is anything to say.
@@ -179,9 +180,11 @@ internal sealed partial class ThreadEngine
             look = Later(look, await LookForProjectsAsync(folder.WorkingDirectory, set, turn.Token).ConfigureAwait(false));
         }
 
+        // Feature 0051, AC-18: of a project of one part, the changed files only say which member of its workspace may not be covered.
+        CheckRound? round = look is { NotKnown.Count: > 0 } ? new CheckRound([], string.Empty, await ThreadChangesAsync(entry, start, [Projects.ProjectPart.Top], turn.Token).ConfigureAwait(false)) : null;
         CheckPart[] ran = [new CheckPart(Projects.ProjectPart.Top, string.Empty, result.TimedOut ? CheckPartEnd.TimedOut : CheckPartEnd.Exited, result.ExitCode)];
-        CheckCoverage? told = isCheck ? CheckCoverage.Of(set, ran, look, forAgents: true) : null;
-        result = result with { Covered = isCheck ? CoveredOf(CheckCoverage.Of(set, ran, look)) : null };
+        CheckCoverage? told = isCheck ? CheckCoverage.Of(set, ran, look, forAgents: true, round) : null;
+        result = result with { Covered = isCheck ? CoveredOf(CheckCoverage.Of(set, ran, look, round: round)) : null };
         lock (entry.Gate)
         {
             // Recorded as it ran, whole, as an agent's command is (feature 0006, section 3.4).
@@ -355,11 +358,15 @@ internal sealed partial class ThreadEngine
 
         List<(string Step, int? Round, string? Execution, string Outcome, JsonElement? Output, string? Note)> found = [];
         Dictionary<string, int> byExecution = new(StringComparer.Ordinal);
+
+        // Feature 0051, AC-15: where each step of Saffron's own last ran to its end, by its execution, to say why it ran there again.
+        Dictionary<string, IReadOnlyList<CursorFrame>?> startedAt = new(StringComparer.Ordinal);
+        Dictionary<string, IReadOnlyList<CursorFrame>?> completedAt = new(StringComparer.Ordinal);
         long after = 0;
         while (true)
         {
             IReadOnlyList<StoredEvent> page = await store.ReadEventsAfterAsync(
-                entry.Id, after, WorkflowEventPage, [EventKinds.StepStarted, EventKinds.StepFinished, EventKinds.Skipped], cancellationToken).ConfigureAwait(false);
+                entry.Id, after, WorkflowEventPage, [EventKinds.StepStarted, EventKinds.StepFinished, EventKinds.Skipped, EventKinds.Condition], cancellationToken).ConfigureAwait(false);
             foreach (StoredEvent stored in page)
             {
                 if (stored.StepExecutionId == reportExecution)
@@ -378,7 +385,9 @@ internal sealed partial class ThreadEngine
                         else
                         {
                             byExecution[id] = found.Count;
-                            found.Add((step, started.Round, id, "running", null, null));
+                            startedAt[id] = started.Frames;
+                            bool again = definition.AllBlocks().FirstOrDefault(block => block.Id == step) is WorkflowBlock check && StagesFold.IsCheckAgain(check, completedAt.GetValueOrDefault(step), started.Frames);
+                            found.Add((step, started.Round, id, "running", null, again ? StagesFold.CheckAgainNote : null));
                         }
 
                         break;
@@ -395,6 +404,15 @@ internal sealed partial class ThreadEngine
                                 ? StartingCheck.FailedNote
                                 : found[at].Note,
                         };
+                        if (finished.Outcome == StepOutcomes.Completed)
+                        {
+                            completedAt[found[at].Step] = startedAt.GetValueOrDefault(id);
+                        }
+
+                        break;
+                    case EventKinds.Condition when ReadPayload(stored.PayloadJson, EventJson.Default.ConditionPayload)?.CheckPassedOver is string passed
+                        && found.FindLastIndex(execution => execution.Step == passed) is int over and >= 0:
+                        found[over] = found[over] with { Note = found[over].Note ?? StagesFold.CheckPassedOverNote };
                         break;
                     case EventKinds.Skipped when ReadPayload(stored.PayloadJson, EventJson.Default.SkippedPayload) is { } skipped:
                         // ADR 0064: a skip no condition made says why, as Stages does.
@@ -414,7 +432,7 @@ internal sealed partial class ThreadEngine
             after = page[^1].Seq;
         }
 
-        return [.. found.Select(execution => new ReportExecution(execution.Step, DoerOf(execution.Step), execution.Round, execution.Outcome, execution.Output, execution.Note))];
+        return [.. found.Select(execution => new ReportExecution(execution.Step, DoerOf(execution.Step), execution.Round, execution.Outcome, execution.Output, execution.Note) { IsSaidFirst = execution.Note != StagesFold.CheckAgainNote })];
     }
 
     /// <summary>
@@ -486,35 +504,16 @@ internal sealed partial class ThreadEngine
             return null;
         }
 
-        if (start.Snapshot is not (SnapshotResult.Written or SnapshotResult.NotNeeded))
-        {
-            ThreadDiffNotRead(logger, StartSnapshotMissing);
-            return DiffUnreadable;
-        }
-
         await entry.SnapshotGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            SnapshotRecord? first;
-            SnapshotRecord? last;
-            int rows;
-            lock (entry.Gate)
-            {
-                rows = entry.Snapshots.Count;
-                first = entry.Snapshots.MinBy(row => row.N);
-                last = entry.Snapshots.MaxBy(row => row.N);
-            }
-
-            // Written: the newest row is this step's own. Not needed: the newest row is the tree as this step began. A first row
-            // that is not the baseline (it failed) misses what changed before it.
-            bool fromThisStart = start.Snapshot == SnapshotResult.NotNeeded || last?.StepExecutionId == start.StepExecutionId;
-            if (first is null || last is null || !fromThisStart || first.Kind != SnapshotKinds.Baseline)
+            if (PairOf(entry, start) is not (SnapshotRecord first, SnapshotRecord last))
             {
                 ThreadDiffNotRead(logger, StartSnapshotMissing);
                 return DiffUnreadable;
             }
 
-            if (rows < 2 || first.TreeId == last.TreeId)
+            if (first.TreeId == last.TreeId)
             {
                 // The one row is the baseline, and the tree at this step's start is the same: nothing changed.
                 return null;
@@ -569,6 +568,74 @@ internal sealed partial class ThreadEngine
         {
             ThreadDiffNotRead(logger, failure.Code);
             return DiffUnreadable;
+        }
+        finally
+        {
+            entry.SnapshotGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// The thread's first snapshot and the one that is its folder as <paramref name="start"/>'s step begins; null when either is missing. Written: the newest row is this step's own.
+    /// Not needed: the newest row is the tree as this step began. A first row that is not the baseline (it failed) misses what changed before it.
+    /// </summary>
+    private static (SnapshotRecord First, SnapshotRecord Last)? PairOf(ThreadEntry entry, StepStart start)
+    {
+        if (start.Snapshot is not (SnapshotResult.Written or SnapshotResult.NotNeeded))
+        {
+            return null;
+        }
+
+        lock (entry.Gate)
+        {
+            SnapshotRecord? first = entry.Snapshots.MinBy(row => row.N);
+            SnapshotRecord? last = entry.Snapshots.MaxBy(row => row.N);
+            bool fromThisStart = start.Snapshot == SnapshotResult.NotNeeded || last?.StepExecutionId == start.StepExecutionId;
+            return first is null || last is null || !fromThisStart || first.Kind != SnapshotKinds.Baseline ? null : (first, last);
+        }
+    }
+
+    /// <summary>
+    /// Feature 0051, AC-14: what the thread has changed as this step begins, from its snapshots alone. Null when that can't be told: no snapshot of either end, one that left something
+    /// out, a list that was cut, or git failed.
+    /// </summary>
+    /// <param name="projects">Every project's folder, which each file is given to.</param>
+    private async Task<CheckChanges?> ThreadChangesAsync(ThreadEntry entry, StepStart start, IEnumerable<string> projects, CancellationToken cancellationToken)
+    {
+        if (PlaceOf(entry) is not SnapshotPlace place)
+        {
+            return null;
+        }
+
+        await entry.SnapshotGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (PairOf(entry, start) is not (SnapshotRecord first, SnapshotRecord last))
+            {
+                ChangesNotTold(logger, StartSnapshotMissing);
+                return null;
+            }
+
+            if (last.Skips != SnapshotSkips.None)
+            {
+                ChangesNotTold(logger, "left_out");
+                return null;
+            }
+
+            ChangeList list = first.TreeId == last.TreeId ? new ChangeList([], 0, TooLargeToList: false)
+                : await git.ListChangesAsync(place, first.CommitId, last.CommitId, changes.MostFiles, cancellationToken).ConfigureAwait(false);
+            if (list.TooLargeToList || list.Total > list.Entries.Count)
+            {
+                ChangesNotTold(logger, "cut");
+                return null;
+            }
+
+            return CheckChanges.Of(list.Entries, place.Scope, projects);
+        }
+        catch (GitOperationException failure)
+        {
+            ChangesNotTold(logger, failure.Code);
+            return null;
         }
         finally
         {
@@ -649,4 +716,7 @@ internal sealed partial class ThreadEngine
 
     [LoggerMessage(EventId = 1124, Level = LogLevel.Warning, Message = "A workflow step's thread diff could not be read: {Code}")]
     private static partial void ThreadDiffNotRead(ILogger logger, string code);
+
+    [LoggerMessage(EventId = 1147, Level = LogLevel.Warning, Message = "What the thread changed could not be told for its check: {Code}")]
+    private static partial void ChangesNotTold(ILogger logger, string code);
 }

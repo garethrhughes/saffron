@@ -10,7 +10,11 @@ namespace Saffron.Core.Workflows;
 /// <param name="Outcome">completed, failed, interrupted, skipped, or running for one that has not ended.</param>
 /// <param name="Output">What a completed execution returned; null otherwise.</param>
 /// <param name="Note">A line under its outcome: why a step was skipped when no condition did it (ADR 0064); null for none.</param>
-public sealed record ReportExecution(string Step, string Doer, int? Round, string Outcome, JsonElement? Output, string? Note = null);
+public sealed record ReportExecution(string Step, string Doer, int? Round, string Outcome, JsonElement? Output, string? Note = null)
+{
+    /// <summary>The note is said at the top of the report too, once: what the reader mustn't miss.</summary>
+    public bool IsSaidFirst { get; init; } = true;
+}
 
 /// <summary>
 /// A workflow's <c>report</c> (feature 0016, section 8; ADR 0058, point 8): its file name, and its Markdown, each step execution
@@ -52,7 +56,7 @@ public static class WorkflowReport
         }
 
         // Infosec of 697f054, L-1: a step skipped for want of its command is said at the top, after the headline, once.
-        foreach (string note in executions.Select(execution => execution.Note).OfType<string>().Distinct(StringComparer.Ordinal))
+        foreach (string note in executions.Where(execution => execution.IsSaidFirst).Select(execution => execution.Note).OfType<string>().Distinct(StringComparer.Ordinal))
         {
             report.Append(note).Append("\n\n");
         }

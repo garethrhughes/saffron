@@ -51,7 +51,7 @@ public sealed class RepositoryCheckTests : IAsyncDisposable
     public ValueTask DisposeAsync() => _world.DisposeAsync();
 
     [Fact]
-    public async Task Every_round_checks_every_project_with_one_card_and_a_result_that_names_them()
+    public async Task A_round_checks_the_two_projects_that_changed_and_the_last_one_all_of_them_with_one_card_and_a_result_that_names_them()
     {
         MakeRepository();
         Flow("steps:\n  - loop:\n      until: tests.exit_code == 0\n      max_rounds: 3\n      steps:\n        - agent: developer\n        - id: tests\n          run: project.commands.check\n          baseline: baseline\n");
@@ -71,22 +71,26 @@ public sealed class RepositoryCheckTests : IAsyncDisposable
         (await _world.Threads.AnswerGateAsync(thread, view.Gate.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.None);
         await view.WaitForStateAsync(ThreadState.Done);
 
-        // Before the change, and in each of the two rounds.
-        string[] all = ["dotnet", .. Nodes];
-        File.ReadAllLines(_starts).ShouldBe([.. all, .. all, .. all]);
+        // Before the change all; in each round the one that was changed and the one that failed, or both once both were; and the rest before the thread goes on.
+        File.ReadAllLines(_starts).ShouldBe(["dotnet", .. Nodes, "frontend", "mcp", "frontend", "mcp", "dotnet", "backend", "infra", "scripts", "site"]);
 
         // AC-33, test 1: every one of them had the thread's own folder as its policy's, wherever it began.
         Fixture.CommandSandbox.Started.Select(policy => policy.WorkingDirectory).Where(folder => !folder.EndsWith("sandbox-check", StringComparison.Ordinal)).Distinct().ShouldBe([_world.WorkingDirectory(thread)]);
         Fixture.Column("SELECT count(*) FROM event WHERE kind = 'request' AND json_array_length(payload_json, '$.lines') = 7").ShouldBe(["1"]);
         Fixture.Column("SELECT count(*) FROM event WHERE kind = 'request' AND json_extract(payload_json, '$.lines') IS NOT NULL").ShouldBe(["1"]);
         string[] summaries = [.. Fixture.Column("SELECT json_extract(payload_json, '$.output.summary') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'tests' ORDER BY seq")];
-        summaries.Length.ShouldBe(2);
-        summaries[0].ShouldContain("Covered: the top folder, backend/, frontend/, infra/, scripts/, site/. Ran for: mcp/.");
-        summaries[1].ShouldContain("Covered: the top folder, backend/, frontend/, infra/, mcp/, scripts/, site/.");
+        const string NotNow = "Not run this round: the top folder, backend/, infra/, scripts/, site/. Every project's check last ran before the change.";
+        summaries.ShouldBe(
+        [
+            "2 of 7 projects ran: frontend passed, mcp failed (exited 1). Covered: frontend/. Ran for: mcp/. " + NotNow,
+            "2 of 7 projects ran: frontend passed, mcp passed. Covered: frontend/, mcp/. " + NotNow,
+            "5 of 7 projects ran: the top folder passed, backend passed, infra passed, scripts passed, site passed. Passed before, on the same files: frontend, mcp. "
+                + "Covered: the top folder, backend/, frontend/, infra/, mcp/, scripts/, site/. Not known to be covered: site/packages/ui/, a member of site's workspace.",
+        ]);
 
         // A member of site/'s workspace isn't known to run; what git ignores and a submodule are no projects of this repository.
         ToolCallItem row = view.ToolCalls[^1];
-        row.Covered!.Lines.ShouldBe(["Covered: the top folder, backend/, frontend/, infra/, mcp/, scripts/, site/."]);
+        row.Covered!.Lines.ShouldBe(["Passed before, on the same files: frontend, mcp.", "Covered: the top folder, backend/, frontend/, infra/, mcp/, scripts/, site/."]);
         row.Covered.NotLines.ShouldBe(["Not known to be covered: site/packages/ui/, a member of site's workspace."]);
     }
 

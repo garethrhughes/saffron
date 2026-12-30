@@ -36,6 +36,12 @@ public interface IWorkflowValues
 
     /// <summary>The round of the innermost loop the step's latest execution ran in; null for none, or outside every loop.</summary>
     int? RoundOf(string stepId) => null;
+
+    /// <summary>Feature 0051, AC-15: some project of the repository's several has not passed its check on the files as they are, or that can't be told.</summary>
+    bool IsCheckOwed => false;
+
+    /// <summary>Feature 0051, AC-15: the later the higher, when the check step last ran to its end; -1 for never.</summary>
+    int CheckOrder(string stepId) => -1;
 }
 
 /// <summary>A loop's round and its fingerprint, as its <c>condition</c> event recorded them (feature 0028, AC-1).</summary>
