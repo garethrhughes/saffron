@@ -43,7 +43,7 @@ public sealed record ToolchainMounts(IReadOnlyList<ToolchainBind> Binds, IReadOn
     public IReadOnlyList<string> SharedHidden { get; init; } = [];
 
     /// <summary>
-    /// Feature 0025, AC-6: the run's registry proxy socket, bound read-only at <see cref="Core.Commands.Registry.RegistrySandbox.SocketInSandbox"/>
+    /// Feature 0025, AC-6: the run's registry proxy socket, bound read-only at <see cref="RegistryForward.SocketInSandbox"/>
     /// after every other mount, and the forwarder started in place of the program; null for none. The socket cover is worked out
     /// from the mounts without it: the socket is Saffron's own (its folders, the forwarder's, are among <see cref="Binds"/>).
     /// </summary>
@@ -194,7 +194,7 @@ public static class BwrapArguments
         RegistryMount? registry = mounts.Registry;
         if (registry is not null)
         {
-            list.AddRange(["--ro-bind", registry.Socket, Core.Commands.Registry.RegistrySandbox.SocketInSandbox]);
+            list.AddRange(["--ro-bind", registry.Socket, RegistryForward.SocketInSandbox]);
         }
 
         // With a forwarder, it is started with its own environment alone, and gives the command the policy's, as its arguments.

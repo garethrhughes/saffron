@@ -30,7 +30,7 @@ internal sealed class CheckerWorld : IAsyncDisposable
     {
         Fixture = new EngineFixture(time);
         Fixture.RegistrySocketFolder = Path.Combine(Fixture.Root, "s");
-        Fixture.Programs = new SystemPrograms(() => [], path => path.StartsWith("/usr/bin/", StringComparison.Ordinal));
+        Fixture.Programs = new SystemPrograms(() => [], FakeCommandSandbox.HostPlatform, path => path.StartsWith("/usr/bin/", StringComparison.Ordinal));
         Fixture.Provider.Models = [new ModelInfo("fake-large", IsDefault: false) { Model = Untested }, new ModelInfo("fake-default", IsDefault: true) { Model = Passed }];
         Fixture.Provider.Checker = new CheckerSupport(1, [new CheckerTest(Passed, CheckerQuestion.InstructionsId, 1, new DateOnly(2026, 12, 28), Passed: true)])
         {

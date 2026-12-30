@@ -528,7 +528,9 @@ public sealed class SandboxProbeTests : IDisposable
 
         HashSet<string> names = [.. result.Kept.Split(' ', StringSplitOptions.RemoveEmptyEntries)];
         names.ExceptWith(["PWD", "SHLVL", "_", "OLDPWD"]);
-        names.SetEquals(_rig.Policy.Environment.Keys).ShouldBeTrue(string.Join(' ', names));
+
+        // The sandbox adds these two itself as it starts a run (feature 0054, D-2), and nothing else here: this run has no stubs to ignore.
+        names.SetEquals(_rig.Policy.Environment.Keys.Concat(["PATH", "TMPDIR"])).ShouldBeTrue(string.Join(' ', names));
     }
 
     // --- the runner (proposal 0002, section 2)
@@ -629,6 +631,8 @@ public sealed class SandboxProbeTests : IDisposable
     /// <summary>The real sandbox, with something done just before it starts a command.</summary>
     private sealed class Starting(ICommandSandbox inner, Action starting) : ICommandSandbox
     {
+        public CommandPlatform Platform => inner.Platform;
+
         public bool NetworkRunsScopeAbstractSockets => inner.NetworkRunsScopeAbstractSockets;
 
         public string SelfTestScript => inner.SelfTestScript;
@@ -800,7 +804,7 @@ public sealed class SandboxProbeTests : IDisposable
         CancellationToken token = TestContext.Current.CancellationToken;
         for (int start = 1; ; start++)
         {
-            await using ISandboxProcess process = _rig.Sandbox.Start(_rig.Policy, CommandRunner.Shell, CommandRunner.Arguments(_rig.Work, _rig.Work, command), token);
+            await using ISandboxProcess process = _rig.Sandbox.Start(_rig.Policy, CommandRunner.Shell, CommandRunner.Arguments(_rig.Sandbox.Platform, _rig.Work, _rig.Work, command), token);
             using StreamReader output = new(process.Output);
             using StreamReader control = new(process.Control);
             Task<string> written = output.ReadToEndAsync(token);

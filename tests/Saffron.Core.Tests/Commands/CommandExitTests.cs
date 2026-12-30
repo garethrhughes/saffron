@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
 using Saffron.Core.Commands;
+using Saffron.Core.Diagnostics;
 using Saffron.Engine.Testing;
 using Shouldly;
 using Xunit;
@@ -17,9 +18,11 @@ namespace Saffron.Core.Tests.Commands;
 /// confirms is unknown, never a pass.
 /// </summary>
 [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+[System.Runtime.Versioning.SupportedOSPlatform("macos")]
 public sealed class CommandExitTests : IDisposable
 {
-    private readonly string _root = Directory.CreateTempSubdirectory("saffron-exit-").FullName;
+    /// <summary>Resolved: a Mac's temporary folder is reached through a link, and the command's shell says where it really is.</summary>
+    private readonly string _root = FolderPaths.Resolved(Directory.CreateTempSubdirectory("saffron-exit-").FullName)!;
     private const string OwnSignals = "HUP,INT,QUIT,USR1,USR2,ALRM,TERM";
 
     // Issue #58: whatever this test run was started with. Under nohup it ignores HUP, and so would every command below.
@@ -28,7 +31,7 @@ public sealed class CommandExitTests : IDisposable
 
     public CommandExitTests()
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "The stand-in sandbox runs bash.");
+        Assert.SkipUnless(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS(), "The stand-in sandbox runs bash.");
         Directory.CreateDirectory(Work);
         _runner = new CommandRunner(_sandbox, NullLogger.Instance);
     }
@@ -86,8 +89,30 @@ public sealed class CommandExitTests : IDisposable
         _sandbox.SignalOption = "--ignore-signal=HUP,PIPE,TSTP,XFSZ";
         _sandbox.ReportsExit = 0;
 
-        (await RunAsync("grep -E '^Sig(Blk|Ign):' /proc/self/status")).Kept.ShouldBe("SigBlk:\t0000000000000000\nSigIgn:\t0000000000000000\n");
+        (await RunAsync(SignalsNotAtTheirDefault)).Kept.ShouldBe(NoneIgnoredOrBlocked);
         (await RunAsync("kill -HUP $$; echo not reached")).ExitCode.ShouldBe(129);
+    }
+
+    /// <summary>Linux's own record of the process. A Mac has no <c>/proc</c>: perl reads the same there from inside, but for SIGFPE, which it ignores for itself.</summary>
+    private static string SignalsNotAtTheirDefault => OperatingSystem.IsMacOS()
+        ? "/usr/bin/perl -MPOSIX -e '$b = POSIX::SigSet->new; sigprocmask(SIG_BLOCK, POSIX::SigSet->new, $b); "
+            + "print \"ignored:\", (map { \" $_\" } sort grep { $_ ne \"FPE\" && ($SIG{$_} // \"\") eq \"IGNORE\" } keys %SIG), \"\\n\"; "
+            + "print \"blocked:\", (map { \" $_\" } grep { $b->ismember($_) } 1..31), \"\\n\"'"
+        : "grep -E '^Sig(Blk|Ign):' /proc/self/status";
+
+    private static string NoneIgnoredOrBlocked => OperatingSystem.IsMacOS() ? "ignored:\nblocked:\n" : "SigBlk:\t0000000000000000\nSigIgn:\t0000000000000000\n";
+
+    [Fact]
+    public async Task A_signal_that_is_ignored_is_seen_as_ignored()
+    {
+        // The guard on the test above: what it reads does show an ignored signal.
+        (string program, IReadOnlyList<string> arguments) = FakeCommandSandbox.WithSignals("--ignore-signal=HUP,XFSZ", CommandRunner.Shell, ["-c", SignalsNotAtTheirDefault]);
+        using Process process = Process.Start(new ProcessStartInfo(program, arguments) { RedirectStandardOutput = true })!;
+        string seen = await process.StandardOutput.ReadToEndAsync(Token);
+        await process.WaitForExitAsync(Token);
+
+        // Not compared whole: what started the tests may have more ignored.
+        seen.ShouldMatch(OperatingSystem.IsMacOS() ? "^ignored: HUP .*XFSZ\\n" : "SigIgn:\\t0000000001[0-9a-f]{5}[13579bdf]\\n");
     }
 
     [Fact]
@@ -95,7 +120,7 @@ public sealed class CommandExitTests : IDisposable
     {
         // Issue #34: uutils' env, asked for the default signals, says so to what it starts in RUST_SIGPIPE; GNU's does not, so it
         // is set here, and the test holds under either.
-        ProcessStartInfo info = new(CommandRunner.Shell, CommandRunner.Arguments(Work, Work, "env"))
+        ProcessStartInfo info = new(CommandRunner.Shell, CommandRunner.Arguments(_sandbox.Platform, Work, Work, "env"))
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -127,13 +152,15 @@ public sealed class CommandExitTests : IDisposable
     public async Task A_command_ends_with_its_own_status_when_no_one_reads_the_control_stream_any_more()
     {
         // Issue #34: the outer shell goes on ignoring SIGPIPE, and the command's shell does while it writes its folder.
-        ProcessStartInfo info = new("/usr/bin/env")
+        (string program, IReadOnlyList<string> arguments) = FakeCommandSandbox.WithSignals(
+            "--default-signal=PIPE", CommandRunner.Shell, CommandRunner.Arguments(_sandbox.Platform, Work, Work, "echo started; read -r _; exit 7"));
+        ProcessStartInfo info = new(program)
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        foreach (string argument in (string[])["--default-signal=PIPE", CommandRunner.Shell, .. CommandRunner.Arguments(Work, Work, "echo started; read -r _; exit 7")])
+        foreach (string argument in arguments)
         {
             info.ArgumentList.Add(argument);
         }
@@ -148,26 +175,93 @@ public sealed class CommandExitTests : IDisposable
         process.ExitCode.ShouldBe(7);
     }
 
-    [Fact]
-    public async Task A_command_runs_with_the_signals_as_they_came_where_env_cannot_put_them_back()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_command_runs_with_the_signals_as_they_came_where_they_cannot_be_put_back(bool there)
     {
-        // An env from before coreutils 8.31 refuses the option: here a program that always fails stands in for it.
-        string[] arguments = [.. CommandRunner.Arguments(Work, Work, "echo ran; exit 7")];
-        arguments[1].ShouldContain("/usr/bin/env --default-signal");
-        arguments[1] = arguments[1].Replace("/usr/bin/env --default-signal", "/bin/false", StringComparison.Ordinal);
+        // An env from before coreutils 8.31 refuses the option: a program that always fails stands in for it. A Mac may have no perl: one that is not there.
+        string reset = !there ? Path.Combine(_root, "no-such-program") : File.Exists("/usr/bin/false") ? "/usr/bin/false" : "/bin/false";
+        CommandPlatform platform = _sandbox.Platform with { SignalReset = [reset, "--default-signal"] };
 
+        (int exit, string said, string control) = await StartedAsync(CommandRunner.Arguments(platform, Work, Work, "echo ran; exit 7"));
+
+        (exit, said).ShouldBe((7, "ran\n"));
+        control.ShouldContain("\n" + CommandRunner.ExitMarker + "7\n");
+    }
+
+    // --- feature 0054, AC-6
+
+    [Fact]
+    public async Task A_shell_that_cannot_be_started_after_the_signals_are_put_back_is_not_success()
+    {
+        // The trial has passed, so what puts them back is there. On a Mac perl ends with 0 when it cannot start a program, unless told otherwise.
+        string[] arguments = [.. CommandRunner.Arguments(_sandbox.Platform, Work, Work, "echo ran")];
+        string start = "\"${d[@]}\" " + CommandRunner.Shell + " ";
+        arguments[1].ShouldContain(start);
+        arguments[1] = arguments[1].Replace(start, "\"${d[@]}\" /no/such/shell ", StringComparison.Ordinal);
+
+        (int exit, string said, string control) = await StartedAsync(arguments);
+
+        // GNU's env says why on the control stream, perl nothing.
+        (exit, said).ShouldBe((127, string.Empty));
+        control.ShouldEndWith("\nSAFFRON-EXIT:127\n");
+    }
+
+    [Fact]
+    public async Task The_control_stream_holds_only_saffrons_own_lines_in_a_commands_cleared_environment()
+    {
+        await using ISandboxProcess process = _sandbox.Start(Policy(), CommandRunner.Shell, CommandRunner.Arguments(_sandbox.Platform, Work, Work, "env >&2"), Token);
+        using StreamReader output = new(process.Output);
+        using StreamReader control = new(process.Control);
+        Task<string> controlled = control.ReadToEndAsync(Token);
+
+        (await output.ReadToEndAsync(Token)).ShouldContain("LANG=C.UTF-8\n");
+        (await controlled).ShouldBe($"\nSAFFRON-START\n\nSAFFRON-CWD:{Work}\n\nSAFFRON-EXIT:0\n");
+    }
+
+    [Fact]
+    public async Task A_word_of_what_puts_the_signals_back_reaches_it_whatever_is_in_it()
+    {
+        const string script = """W='it'"'"'s $HOME `id` "x" \\'; export W; exec "$@" """;
+        CommandPlatform platform = _sandbox.Platform with { SignalReset = ["/bin/sh", "-c", script, "sh"] };
+
+        (int exit, string said, _) = await StartedAsync(CommandRunner.Arguments(platform, Work, Work, "printf '%s' \"$W\""));
+
+        (exit, said).ShouldBe((0, """it's $HOME `id` "x" \\"""));
+    }
+
+    private static async Task<(int Exit, string Output, string Control)> StartedAsync(IReadOnlyList<string> arguments)
+    {
         using Process process = Process.Start(new ProcessStartInfo(CommandRunner.Shell, arguments) { RedirectStandardOutput = true, RedirectStandardError = true })!;
         Task<string> control = process.StandardError.ReadToEndAsync(Token);
         string said = await process.StandardOutput.ReadToEndAsync(Token);
         await process.WaitForExitAsync(Token);
+        return (process.ExitCode, said, await control);
+    }
 
-        (process.ExitCode, said).ShouldBe((7, "ran\n"));
-        (await control).ShouldContain("\n" + CommandRunner.ExitMarker + "7\n");
+    [Fact]
+    public void The_runner_has_its_sandboxs_own_values()
+    {
+        _runner.Platform.ShouldBeSameAs(_sandbox.Platform);
+    }
+
+    /// <summary>AC-7: a platform with no sandbox, as the Mac app is composed.</summary>
+    [Fact]
+    public async Task With_no_sandbox_every_command_is_refused_as_an_unsupported_platform()
+    {
+        CommandRunner none = new(sandbox: null, NullLogger.Instance);
+
+        CommandResult result = await none.RunAsync(Policy(), "touch ran", Work, TimeSpan.FromSeconds(30), live: null, Token);
+
+        (result.SandboxFailure, none.Platform, File.Exists(Path.Combine(Work, "ran"))).ShouldBe(("unsupported_platform", null, false));
+        (await none.CheckAsync(Policy(), [])).ShouldBe("unsupported_platform");
     }
 
     [Theory]
     [InlineData("kill -KILL $$", 137)]
     [InlineData("kill -SEGV $$", 139)]
+    [InlineData("kill -FPE $$", 136)]
     [InlineData("exec bash -c 'exit 3'", 3)]
     [InlineData("exec bash -c 'kill -KILL $$'", 137)]
     [InlineData("trap 'echo bye' EXIT; exit 4", 4)]
@@ -434,6 +528,8 @@ public sealed class CommandExitTests : IDisposable
         CommandRunner.ExitOf(null, 1).ShouldBeNull();
     }
 
+    private SandboxPolicy Policy() => CommandPolicy.For(Work, [], "/home/u", Path.Combine(_root, "data"), null, null);
+
     private Task<CommandResult> RunAsync(string command) =>
-        _runner.RunAsync(CommandPolicy.For(Work, [], "/home/u", Path.Combine(_root, "data"), null, null), command, Work, TimeSpan.FromSeconds(30), live: null, Token);
+        _runner.RunAsync(Policy(), command, Work, TimeSpan.FromSeconds(30), live: null, Token);
 }

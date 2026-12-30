@@ -42,7 +42,7 @@ internal sealed partial class ThreadEngine
     /// </summary>
     public Permissions.SystemPrograms? Programs { get; init; }
 
-    private Permissions.SystemPrograms ProgramLookup => _programs ??= Programs ?? new Permissions.SystemPrograms(() => Toolchains?.Current ?? []);
+    private Permissions.SystemPrograms ProgramLookup => _programs ??= Programs ?? new Permissions.SystemPrograms(() => Toolchains?.Current ?? [], commands.Platform);
 
     /// <summary>The <c>request</c>'s reason, as the state's: the thread needs the user's approval.</summary>
     private const string ApprovalReason = "approval";

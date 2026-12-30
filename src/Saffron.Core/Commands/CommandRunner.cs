@@ -152,30 +152,40 @@ public sealed partial class CommandRunner
     /// ends the command and not this shell; a caught signal is back at its default in the shell it starts, where an ignored one
     /// would stay ignored.
     /// Issue #34: .NET's runtime ignores SIGPIPE, and Saffron may be started with more ignored (<c>nohup</c>'s SIGHUP). Bash cannot
-    /// undo that, so the command's shell is started by coreutils' <c>env --default-signal</c> (GNU 8.31, 2019), which puts every
-    /// signal back at its default, as a terminal has it, and becomes that shell. It is tried first on <c>true</c>, before anything
-    /// of the command's runs: an <c>env</c> without that option leaves the signals as they came. The <c>env</c> of
+    /// undo that, so the command's shell is started by the platform's <see cref="CommandPlatform.SignalReset"/>, which puts every
+    /// signal back at its default, as a terminal has it, and becomes that shell. It is tried first on <see cref="CommandPlatform.TrialProgram"/>, before
+    /// anything of the command's runs: where it cannot (an old <c>env</c>, no <c>perl</c>), the signals are left as they came. The <c>env</c> of
     /// uutils (Ubuntu 25.10 on) adds <c>RUST_SIGPIPE</c> to the environment, which the command's shell removes. This shell goes on ignoring
     /// SIGPIPE, so it writes the status, and exits with it, whoever still reads. The command runs as the same user, so on purpose it can write on the control stream through
     /// <c>/proc/&lt;this shell's pid&gt;/fd/3</c>, or kill this shell: what is read there is never taken as proof against a command.
     /// </summary>
-    private const string Wrapper =
+    private static string Wrapper(CommandPlatform platform) =>
         "exec 3>&2 2>/dev/null\n"
         + "printf \"\\n" + StartMarker + "\\n\" >&3\n"
         + "trap : HUP INT QUIT USR1 USR2 ALRM TERM\n"
         + "trap \"\" PIPE\n"
-        + "d=(/usr/bin/env --default-signal)\n"
-        + "\"${d[@]}\" /bin/true || d=()\n"
+        + "d=(" + string.Join(' ', platform.SignalReset.Select(Word)) + ")\n"
+        + "\"${d[@]}\" " + Word(platform.TrialProgram) + " || d=()\n"
         + "\"${d[@]}\" " + Shell + " -c \"$1\" \"$0\" \"${@:2}\" 2>&3\n"
         + "s=$?\n"
         + "printf \"\\n" + ExitMarker + "%s\\n\" \"$s\" >&3\n"
         + "exit \"$s\"\n";
 
-    /// <summary>What <see cref="Shell"/> is started with to run <paramref name="command"/> in <paramref name="start"/>, or in <paramref name="fallback"/> when that is gone.</summary>
-    public static IReadOnlyList<string> Arguments(string start, string fallback, string command) =>
-        ["-c", Wrapper, "saffron", CommandShell, start, fallback, command];
+    /// <summary><paramref name="text"/> as one word of a bash script: as it is when plain, else in single quotes.</summary>
+    private static string Word(string text) =>
+        text.Length > 0 && text.All(character => char.IsAsciiLetterOrDigit(character) || character is '/' or '-' or '_' or '.')
+            ? text
+            : "'" + text.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
 
-    private static IReadOnlyList<string> StrictArguments(string folder, string command) => ["-c", Wrapper, "saffron", StrictShell, folder, folder, command];
+    /// <summary>What <see cref="Shell"/> is started with on <paramref name="platform"/> to run <paramref name="command"/> in <paramref name="start"/>, or in <paramref name="fallback"/> when that is gone.</summary>
+    public static IReadOnlyList<string> Arguments(CommandPlatform platform, string start, string fallback, string command)
+    {
+        ArgumentNullException.ThrowIfNull(platform);
+        return ["-c", Wrapper(platform), "saffron", CommandShell, start, fallback, command];
+    }
+
+    private static IReadOnlyList<string> StrictArguments(CommandPlatform platform, string folder, string command) =>
+        ["-c", Wrapper(platform), "saffron", StrictShell, folder, folder, command];
 
     /// <summary>
     /// Where bash keeps fd 3 while the command's group runs: it copies it to the lowest free descriptor from 10, close-on-exec,
@@ -302,6 +312,9 @@ public sealed partial class CommandRunner
     /// head gives none, and no run gets registry access.
     /// </summary>
     public RegistryRoutes? Registries { get; init; }
+
+    /// <summary>The sandbox's values for commands; null without one.</summary>
+    public CommandPlatform? Platform => _sandbox?.Platform;
 
     /// <summary>The folders commands work in now (feature 0045, AC-21).</summary>
     internal FolderGate Folders => _folders;
@@ -628,7 +641,7 @@ public sealed partial class CommandRunner
         try
         {
             (_, control, exit, failure, detail) = await StartAndReadAsync(
-                _sandbox, policy, folder is null ? Arguments(start, fallback, command) : StrictArguments(start, command), timeout,
+                _sandbox, policy, folder is null ? Arguments(_sandbox.Platform, start, fallback, command) : StrictArguments(_sandbox.Platform, start, command), timeout,
                 chunk =>
                 {
                     output.Append(chunk);

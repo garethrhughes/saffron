@@ -15,7 +15,7 @@ public sealed record ForwardRequest(IReadOnlyList<KeyValuePair<string, string>> 
 /// sandbox starts it first, inside the command's own namespaces, in place of the shell. It listens on
 /// <c>127.0.0.1:</c><see cref="RegistrySandbox.Port"/> in the command's own network (bwrap brings loopback up), starts Saffron's
 /// shell with the command's environment, forwards each connection to the run's proxy socket at
-/// <see cref="RegistrySandbox.SocketInSandbox"/>, and exits with the shell's exit code. It is checked at the very top of the
+/// <see cref="SocketInSandbox"/>, and exits with the shell's exit code. It is checked at the very top of the
 /// head's <c>Main</c>; its argument check is strict and pure (<see cref="Parse"/>); it runs no other code of the app, holds
 /// nothing the command does not, and starts nothing but <see cref="CommandRunner.Shell"/>. Bytes pass through unread.
 /// </summary>
@@ -23,6 +23,9 @@ public static class RegistryForward
 {
     /// <summary>The first argument that asks for this mode.</summary>
     public const string Mark = "--saffron-forward";
+
+    /// <summary>Where the run's proxy socket is bound in the sandbox, under its own empty <c>/run</c>.</summary>
+    public const string SocketInSandbox = "/run/saffron/registry.sock";
 
     /// <summary>The exit code when the mode refuses or cannot start: a shell's "found but could not run".</summary>
     public const int Refused = 126;
@@ -167,7 +170,7 @@ public static class RegistryForward
         }
     }
 
-    private static readonly UnixDomainSocketEndPoint ProxyInSandbox = new(RegistrySandbox.SocketInSandbox);
+    private static readonly UnixDomainSocketEndPoint ProxyInSandbox = new(SocketInSandbox);
 
     /// <summary>One connection to the run's proxy socket at <paramref name="proxyAt"/>, bytes copied both ways until both have ended.</summary>
     internal static async Task ForwardAsync(Socket accepted, EndPoint proxyAt)
