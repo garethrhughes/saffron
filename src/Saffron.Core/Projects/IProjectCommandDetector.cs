@@ -15,6 +15,15 @@ public interface IProjectCommandDetector
 
     /// <summary>The commands the marker files give, with the fingerprint they were found under and the toolchain that gave them.</summary>
     Task<ProjectCommandDetection> DetectAsync(string projectRoot, CancellationToken cancellationToken);
+
+    /// <summary>The projects in a thread's folder now, by a walk that asks git nothing (feature 0051, AC-20). It only tells what a check doesn't cover.</summary>
+    Task<ProjectLook> LookAsync(string folder, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Whether <paramref name="command"/> can start in its part of a thread's folder (feature 0051, AC-16): the part is a real folder, and for a detected line it has the project files
+    /// of each kind the line is for.
+    /// </summary>
+    Task<bool> IsThereAsync(string folder, ProjectCommand command, CancellationToken cancellationToken);
 }
 
 /// <summary>One named project command: <c>install</c>, <c>build</c>, <c>lint</c>, <c>test</c> or <c>check</c>, and its one line.</summary>

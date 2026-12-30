@@ -391,6 +391,79 @@ public sealed class ProjectPartFinderTests : IDisposable
         found.Look.State.ShouldBe(PartsLookState.Cut);
     }
 
+    /// <summary>AC-20: what is in the thread's folder now, committed or not, by the walk and never by git.</summary>
+    [Fact]
+    public async Task A_look_at_a_check_finds_what_is_on_the_disk_now()
+    {
+        string repository = Repository(
+            ("App.slnx", "<Solution><Project Path=\"src/App/App.csproj\" /><Project Path=\"src/App.Tests/App.Tests.csproj\" /></Solution>"), ("src/App/App.csproj", "<Project />"), ("src/App.Tests/App.Tests.csproj", "<Project />"),
+            ("web/package.json", """{ "scripts": { "test": "x" }, "workspaces": ["packages/*"] }"""), ("web/packages/a/package.json", Node), (".gitignore", "ignored/\n"));
+        Write(repository, "tools/package.json", Node);
+        Write(repository, "ignored/package.json", Node);
+        Write(repository, "node_modules/x/package.json", Node);
+
+        ProjectLook look = await (await DetectorAsync()).LookAsync(repository, Token);
+
+        look.State.ShouldBe(PartsLookState.Whole);
+        look.Parts.ShouldBe([new ProjectPart("", "dotnet"), new ProjectPart("ignored", "node"), new ProjectPart("tools", "node"), new ProjectPart("web", "node")]);
+        look.Known.ShouldBe([new PartMember("src/App", ""), new PartMember("src/App.Tests", "")]);
+        look.NotKnown.ShouldBe([new PartMember("web/packages/a", "web")]);
+        look.Untested.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_look_that_was_cut_gives_the_top_folder_only()
+    {
+        string repository = Repository(("package.json", Node), ("web/package.json", Node));
+        ProjectPartFinder finder = new(new StatxFileIdentityReader(), await _sandbox.ToolAsync()) { EntriesWalked = 2 };
+
+        ProjectLook look = await finder.LookAsync(repository, Token);
+
+        (look.State, look.Parts.Count).ShouldBe((PartsLookState.Cut, 1));
+    }
+
+    [Fact]
+    public async Task A_folder_of_two_kinds_says_whose_tests_its_check_leaves_out()
+    {
+        string repository = Repository(
+            ("app/App.Tests.csproj", "<Project />"), ("app/package.json", Node), ("app/pytest.ini", ""),
+            ("api/go.mod", "module x"), ("api/package.json", """{ "scripts": { "lint": "x" } }"""),
+            ("all/Makefile", "check:\n\tx\n"), ("all/go.mod", "module x"), ("all/package.json", Node));
+
+        ProjectLook look = await (await DetectorAsync()).LookAsync(repository, Token);
+
+        UntestedKinds left = look.Untested.ShouldHaveSingleItem();
+        (left.Folder, left.Kinds, left.Check).ShouldBe(("app", "node+python", "dotnet build && dotnet test"));
+    }
+
+    /// <summary>AC-16: a part is usable while its folder is a real one and has the files its detected line is from.</summary>
+    [Fact]
+    public async Task A_part_is_there_while_its_folder_and_the_files_that_gave_its_line_are()
+    {
+        string repository = Repository(("web/package.json", Node), ("api/go.mod", "module x"), ("py/pytest.ini", ""));
+        IProjectCommandDetector detector = await DetectorAsync();
+        ProjectCommand web = Check("web", NodeCheck);
+        ProjectCommand python = Check("py", "python -m pytest");
+
+        (await detector.IsThereAsync(repository, web, Token)).ShouldBeTrue();
+        (await detector.IsThereAsync(repository, python, Token)).ShouldBeTrue();
+        (await detector.IsThereAsync(repository, Check("api", "go build ./... && go vet ./... && go test ./..."), Token)).ShouldBeTrue();
+        (await detector.IsThereAsync(repository, Check("gone", NodeCheck), Token)).ShouldBeFalse();
+        (await detector.IsThereAsync(repository, Check("api", NodeCheck), Token)).ShouldBeFalse("another kind's files are there");
+
+        File.Delete(Path.Combine(repository, "web/package.json"));
+        (await detector.IsThereAsync(repository, web, Token)).ShouldBeFalse();
+        (await detector.IsThereAsync(repository, web with { Source = ProjectCommandSource.User }, Token)).ShouldBeTrue("the user's line is from no file");
+
+        Directory.Delete(Path.Combine(repository, "py"), recursive: true);
+        Directory.CreateSymbolicLink(Path.Combine(repository, "py"), Path.Combine(repository, "api"));
+        (await detector.IsThereAsync(repository, python with { Source = ProjectCommandSource.User }, Token)).ShouldBeFalse("a link stands in for it");
+        (await detector.IsThereAsync(repository, Check("", "npm test") with { Source = ProjectCommandSource.User }, Token)).ShouldBeTrue();
+        (await detector.IsThereAsync(repository, Check("", "npm test"), Token)).ShouldBeFalse();
+    }
+
+    private static ProjectCommand Check(string folder, string line) => new("check", line, ProjectCommandSource.Detected, true) { Folder = folder };
+
     [Fact]
     public async Task With_no_git_the_files_on_the_disk_are_walked()
     {

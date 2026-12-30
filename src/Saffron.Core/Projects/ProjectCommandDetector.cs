@@ -22,6 +22,10 @@ internal sealed class ProjectCommandDetector(IFileIdentityReader files, IGitTool
     public async Task<ProjectCommandDetection> DetectAsync(string projectRoot, CancellationToken cancellationToken) =>
         DetectionOf(await _finder.FindAsync(projectRoot, cancellationToken).ConfigureAwait(false));
 
+    public Task<ProjectLook> LookAsync(string folder, CancellationToken cancellationToken) => _finder.LookAsync(folder, cancellationToken);
+
+    public Task<bool> IsThereAsync(string folder, ProjectCommand command, CancellationToken cancellationToken) => _finder.IsThereAsync(folder, command, cancellationToken);
+
     private static ProjectCommandDetection DetectionOf(FoundParts found) =>
         new([.. found.Parts.SelectMany(part => part.Detected.Commands.Select(command => new ProjectCommandLine(command.Name, command.Line) { Folder = part.Folder }))],
             FingerprintOf(found), string.Join('+', found.Parts.SelectMany(part => part.Detected.Toolchains).Distinct(StringComparer.Ordinal)))

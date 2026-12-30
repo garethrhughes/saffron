@@ -79,6 +79,27 @@ public sealed class FakeProjectCommandDetector : IProjectCommandDetector
         return GiveAsync(projectRoot, cancellationToken);
     }
 
+    /// <summary>What a check finds in the thread's folder; by default the detector's own parts and nothing else.</summary>
+    public Func<string, ProjectLook> LookGives { get; set; } = _ => new ProjectLook(PartsLookState.Whole);
+
+    /// <summary>Whether a part's command can start in the thread's folder; by default whether its folder is there.</summary>
+    public Func<string, ProjectCommand, bool> IsThere { get; set; } = (folder, command) => Directory.Exists(Path.Combine(folder, command.Folder));
+
+    /// <summary>When set, a check's look waits for it, and does not heed its token.</summary>
+    public Task? LookHeld { get; set; }
+
+    public async Task<ProjectLook> LookAsync(string folder, CancellationToken cancellationToken)
+    {
+        if (LookHeld is Task held)
+        {
+            await held.ConfigureAwait(false);
+        }
+
+        return LookGives(folder);
+    }
+
+    public Task<bool> IsThereAsync(string folder, ProjectCommand command, CancellationToken cancellationToken) => Task.FromResult(IsThere(folder, command));
+
     private async Task<ProjectCommandDetection> GiveAsync(string projectRoot, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _detections);

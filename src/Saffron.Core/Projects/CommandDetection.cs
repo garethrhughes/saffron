@@ -268,6 +268,37 @@ public static partial class CommandDetection
     /// <summary>Whether that tool is pytest, which looks for tests below its own folder too.</summary>
     internal static bool TestsWithPytest(CommandDetectionResult detected) => TestToolOf(detected) is "uv" or "python";
 
+    /// <summary>
+    /// The kinds whose tests the detected check leaves out, since only one kind's test line is in it (feature 0051, AC-20). None for a <c>make check</c>, which runs what its author wrote, nor
+    /// for a Makefile's own <c>test</c>, which is likely the same tests again.
+    /// </summary>
+    internal static string UntestedKinds(MarkerFiles markers, CommandDetectionResult detected)
+    {
+        if (TestToolOf(detected) is not (not null and not Make) || detected.Commands.First(command => command.Name == Test) is not { } won)
+        {
+            return string.Empty;
+        }
+
+        (string Kind, Dictionary<string, DetectedCommand> Row)[] rows =
+            [(PartKinds.Dotnet, DotnetRow(markers)), (PartKinds.Node, NodeRow(markers)), (PartKinds.Rust, CargoRow(markers)), (PartKinds.Go, GoRow(markers)), (PartKinds.Python, PythonRow(markers))];
+        return string.Join(PartKinds.Separator, rows.Where(row => row.Row.TryGetValue(Test, out DetectedCommand? test) && test.Toolchain != won.Toolchain).Select(row => row.Kind));
+    }
+
+    /// <summary>The kinds of project a detected line is for, by the tool each of its stages starts with (feature 0051, AC-16).</summary>
+    internal static HashSet<string> KindsOf(string line) =>
+        [.. line.Split(Join).Select(stage => stage.Split(' ', 2)[0] switch
+        {
+            "dotnet" => PartKinds.Dotnet,
+            "npm" or "pnpm" or "yarn" => PartKinds.Node,
+            "cargo" => PartKinds.Rust,
+            "go" => PartKinds.Go,
+            "uv" or "python" => PartKinds.Python,
+            Make => PartKinds.Make,
+
+            // No template starts so: nothing vouches for it.
+            _ => "unknown",
+        })];
+
     /// <summary>The names of the marker files that give no command but to install, each kind looked at by itself; a folder's <c>tests/</c> is none of theirs.</summary>
     internal static HashSet<string> GivingNoCommand(MarkerFiles markers)
     {

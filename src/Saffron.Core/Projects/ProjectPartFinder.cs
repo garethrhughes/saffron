@@ -8,12 +8,19 @@ internal sealed record FoundPart(string Folder, string Kind, CommandDetectionRes
 {
     public bool PastCap { get; init; }
 
+    /// <summary>The kinds whose tests its detected check leaves out, joined as <see cref="Kind"/> is.</summary>
+    public string Untested { get; init; } = string.Empty;
+
     public override string ToString() => $"{nameof(FoundPart)} {{ {nameof(Kind)} = {Kind} }}";
 }
 
 /// <param name="Top">The top folder's marker files, whether they make it a part or not.</param>
 /// <param name="Parts">The parts in the order of their folders, the top folder first when it is one.</param>
-internal sealed record FoundParts(MarkerFiles Top, IReadOnlyList<FoundPart> Parts, ProjectPartsLook Look);
+internal sealed record FoundParts(MarkerFiles Top, IReadOnlyList<FoundPart> Parts, ProjectPartsLook Look)
+{
+    /// <summary>The first <see cref="ProjectPartFinder.MostMembersKept"/> folders that a part above builds and tests.</summary>
+    public IReadOnlyList<PartMember> Known { get; init; } = [];
+}
 
 /// <summary>
 /// Finds the parts of a project (feature 0051, AC-1 to AC-5; ADR 0089, points 1, 3 and 4): the folders of the last commit's files that
@@ -59,6 +66,47 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
         return await Task.Run(() => Find(projectRoot, listed.State == CommittedPathsState.NoCommit ? Walk(projectRoot, cancellationToken) : listed, cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>What is in a thread's folder at a check (AC-20): the same look over the files on the disk. Git isn't asked, so what is ignored or not committed is seen too.</summary>
+    public Task<ProjectLook> LookAsync(string folder, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        return Task.Run(() => LookOf(Find(folder, Walk(folder, cancellationToken), cancellationToken)), cancellationToken);
+    }
+
+    private static ProjectLook LookOf(FoundParts found) => new(found.Look.State)
+    {
+        Parts = [.. found.Parts.Select(part => new ProjectPart(part.Folder, part.Kind) { PastCap = part.PastCap })],
+        Known = found.Known,
+        NotKnown = found.Look.Members,
+        MoreNotKnown = found.Look.MoreMembers,
+        Untested = [.. found.Parts.Where(part => part.Untested.Length > 0).Select(part => new UntestedKinds(part.Folder, part.Untested, part.Detected.Line(CommandDetection.Check) ?? string.Empty))],
+    };
+
+    /// <inheritdoc cref="IProjectCommandDetector.IsThereAsync"/>
+    public Task<bool> IsThereAsync(string folder, ProjectCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        ArgumentNullException.ThrowIfNull(command);
+        return Task.Run(() => IsThere(folder, command, cancellationToken), cancellationToken);
+    }
+
+    private bool IsThere(string root, ProjectCommand command, CancellationToken cancellationToken)
+    {
+        if (command.Folder.Length > 0 && _reader.FilesOf(root, command.Folder, [], hasPythonTests: false, read: null) != FolderFiles.There)
+        {
+            return false;
+        }
+
+        if (command.Source != ProjectCommandSource.Detected)
+        {
+            return true;
+        }
+
+        ReadBudget budget = new(MostFilesRead);
+        MarkerFiles markers = command.Folder.Length == 0 ? _reader.Read(root, cancellationToken, budget) : _reader.Read(root, cancellationToken, budget, command.Folder);
+        return CommandDetection.KindsOf(command.Line).IsSubsetOf(CommandDetection.KindOf(markers).Split(PartKinds.Separator));
+    }
+
     private FoundParts Find(string root, CommittedPaths listed, CancellationToken cancellationToken)
     {
         ReadBudget budget = new(MostFilesRead);
@@ -69,7 +117,7 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
         string topKind = CommandDetection.KindOf(top);
         if (topKind.Length > 0)
         {
-            parts.Add(new FoundPart(ProjectPart.Top, topKind, topDetected, CommandDetection.Fingerprint(top)));
+            parts.Add(new FoundPart(ProjectPart.Top, topKind, topDetected, CommandDetection.Fingerprint(top)) { Untested = CommandDetection.UntestedKinds(top, topDetected) });
         }
 
         if (listed.State != CommittedPathsState.Listed)
@@ -80,6 +128,7 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
         PartCandidates candidates = PartCandidates.Of(listed.Paths, cancellationToken);
         workspaces.Add(ProjectPart.Top, new PartWorkspace(ProjectPart.Top, top, topDetected, WorkspaceFilesOf(root, string.Empty, budget)));
         List<PartMember> members = [];
+        List<PartMember> known = [];
         int over = 0;
         int looked = 0;
         int more = 0;
@@ -145,7 +194,7 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
             }
 
             CommandDetectionResult detected = CommandDetection.Detect(markers);
-            parts.Add(new FoundPart(candidate.Folder, kind, detected, CommandDetection.Fingerprint(markers)));
+            parts.Add(new FoundPart(candidate.Folder, kind, detected, CommandDetection.Fingerprint(markers)) { Untested = CommandDetection.UntestedKinds(markers, detected) });
             workspaces.Add(candidate.Folder, new PartWorkspace(candidate.Folder, markers, detected, own));
         }
 
@@ -158,7 +207,7 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
             tooDeep += isTested ? 0 : 1;
         }
 
-        return new FoundParts(top, parts, new ProjectPartsLook(PartsLookState.Whole, over, tooDeep, candidates.Skipped, listed.NotText) { Members = members, MoreMembers = more, NotThere = notThere, Unread = unread });
+        return new FoundParts(top, parts, new ProjectPartsLook(PartsLookState.Whole, over, tooDeep, candidates.Skipped, listed.NotText) { Members = members, MoreMembers = more, NotThere = notThere, Unread = unread }) { Known = known };
 
         bool AreThere(PartCandidate candidate, MarkerFiles? read)
         {
@@ -180,6 +229,10 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
             else if (naming == Naming.NotKnown)
             {
                 more++;
+            }
+            else if (known.Count < MostMembersKept)
+            {
+                known.Add(new PartMember(candidate.Folder, of));
             }
         }
 
