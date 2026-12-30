@@ -171,13 +171,25 @@ public static class BwrapArguments
         // After every bind, so none can show them again: what no shown folder may show, a key store or denied folder
         // emptied, a credential file laid over with an empty one (the toolchain folders, the rest of the work tree and the
         // working folder alike).
+        // Each in the working folder is bound onto itself first. Where the place of a mount is missing, bwrap makes it, with the folders above it, and in this folder that would be
+        // in the user's project; what a bind shows it never makes, and looks for first. So one that has gone since Saffron looked stops the start, which is made again.
+        void There(string place)
+        {
+            if (IsInside(place, work))
+            {
+                list.AddRange(["--ro-bind", place, place]);
+            }
+        }
+
         foreach (string folder in mounts.MaskedFolders)
         {
+            There(folder);
             list.AddRange(["--tmpfs", folder]);
         }
 
         foreach (MaskedFile file in mounts.MaskedFiles)
         {
+            There(file.Path);
             list.AddRange(["--ro-bind-data", file.Fd.ToString(CultureInfo.InvariantCulture), file.Path]);
         }
 
@@ -189,7 +201,7 @@ public static class BwrapArguments
 
         for (int index = 0; index < policy.Files.Count; index++)
         {
-            // bwrap makes an empty file, and the folders above it, where one it lays another over is missing; a bind's own source it never makes, and looks for first.
+            // As There, by its path on the host.
             if (policy.Files[index].Over is string there)
             {
                 list.AddRange(["--ro-bind", there, policy.Files[index].Path]);
@@ -201,6 +213,7 @@ public static class BwrapArguments
         // ADR 0067, point 2: last of all, each host socket a command could still see, laid over so it cannot be connected to.
         foreach (MaskedFile socket in mounts.CoveredSockets)
         {
+            There(socket.Path);
             list.AddRange(["--ro-bind-data", socket.Fd.ToString(CultureInfo.InvariantCulture), socket.Path]);
         }
 

@@ -61,7 +61,7 @@ public sealed class SandboxReasonTests
     }
 
     [Fact]
-    public void A_folder_pinned_above_a_covered_socket_may_go_with_it_and_one_above_only_a_mask_may_not()
+    public void A_covered_socket_a_mask_and_each_folder_pinned_above_one_may_go()
     {
         ToolchainMounts mounts = new([], [], [new MaskedFile("/work/keys/token", 9)], [])
         {
@@ -71,7 +71,7 @@ public sealed class SandboxReasonTests
 
         IReadOnlyList<string> places = LinuxCommandSandbox.PlacesThatMayGo(mounts, [new SandboxFile("/shown/.git/config", ""), new SandboxFile("/run/saffron-git-excludes", "")], ["/shown/.git/logs"]);
 
-        places.ShouldBe(["/work/run/a/s.sock", "/shown/b.sock", "/work/run", "/work/run/a", "/shown/.git/config", "/shown/.git/logs"]);
+        places.ShouldBe(["/work/run/a/s.sock", "/shown/b.sock", "/work/keys", "/work/run", "/work/run/a", "/work/keys/token", "/shown/.git/config", "/shown/.git/logs"]);
         LinuxCommandSandbox.CoverIn("bwrap: Can't find source path /work/run/a: No such file or directory\n", places).ShouldBe("/work/run/a");
     }
 

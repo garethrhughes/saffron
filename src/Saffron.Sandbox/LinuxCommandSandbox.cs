@@ -969,15 +969,15 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     }
 
     /// <summary>
-    /// Where bwrap may stop because a host socket closed (issue #63): each covered socket, and each folder pinned above one, which
-    /// may go with it. A folder pinned above only a mask is not here: it cannot go with a socket. And each git folder, with the
+    /// Where bwrap may stop because something Saffron saw has gone since (issue #63): each covered socket, and each folder pinned above one, which
+    /// may go with it. Each credential file and key store laid over, with the folders above it. And each git folder, with the
     /// folders above it, each host file laid over (<paramref name="files"/>: settings, reflogs) and each <c>logs</c> folder shown empty
     /// (<paramref name="emptied"/>) (ADR 0081): one removed or replaced since is looked for again.
     /// </summary>
     internal static IReadOnlyList<string> PlacesThatMayGo(ToolchainMounts mounts, IReadOnlyList<SandboxFile> files, IReadOnlyList<string> emptied)
     {
-        List<string> sockets = [.. mounts.CoveredSockets.Select(cover => cover.Path)];
-        return [.. sockets, .. mounts.GitFolders, .. mounts.Pinned.Where(folder => sockets.Concat(mounts.GitFolders).Any(place => BwrapArguments.IsInside(place, folder))),
+        IEnumerable<string> masks = mounts.MaskedFolders.Except(emptied, StringComparer.Ordinal).Concat(mounts.MaskedFiles.Select(mask => mask.Path));
+        return [.. mounts.CoveredSockets.Select(cover => cover.Path), .. mounts.GitFolders, .. mounts.Pinned, .. masks,
             .. files.SelectMany(file => file.Over is string over ? new[] { file.Path, over } : [file.Path]).Where(path => !path.StartsWith(OwnRun, StringComparison.Ordinal)), .. emptied];
     }
 

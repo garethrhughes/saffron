@@ -159,6 +159,7 @@ public sealed class ClosingSocketProbeTests : IDisposable
 
         CommandResult result = await RunAsync(Runner(looked => (looked == path ? server : null)?.Dispose()), "echo ran");
 
+        File.Exists(path).ShouldBeFalse("bwrap must not leave an empty file in its place");
         (result.SandboxFailure, result.Kept).ShouldBe((null, "ran\n"), result.ForUserOnly ?? result.ForModel);
     }
 
@@ -182,6 +183,7 @@ public sealed class ClosingSocketProbeTests : IDisposable
                 }
             }), "echo ran");
 
+        Directory.Exists(folder).ShouldBeFalse("nor its folder");
         (result.SandboxFailure, result.Kept).ShouldBe((null, "ran\n"), result.ForUserOnly ?? result.ForModel);
     }
 
@@ -192,6 +194,47 @@ public sealed class ClosingSocketProbeTests : IDisposable
         Socket client = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         await client.ConnectAsync(new UnixDomainSocketEndPoint(path), Token);
         return (client, await listener.AcceptAsync(Token));
+    }
+
+    /// <summary>The same for a credential file and a key store that a project which is a home folder holds, each alone or with the folder it is in.</summary>
+    [Theory]
+    [InlineData(".cargo/credentials.toml", ".cargo/credentials.toml")]
+    [InlineData(".cargo/credentials.toml", ".cargo")]
+    [InlineData(".aws/token", ".aws")]
+    [InlineData(".nuget/NuGet/NuGet.Config", ".nuget/NuGet")]
+    [InlineData(".nuget/NuGet/NuGet.Config", ".nuget")]
+    public async Task A_mask_in_the_working_folder_that_goes_as_a_command_starts_leaves_nothing_behind(string made, string goes)
+    {
+        string path = Path.Combine(_rig.Work, made);
+        string gone = Path.Combine(_rig.Work, goes);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, "canary", Token);
+        int looks = 0;
+        LinuxCommandSandbox sandbox = new(NullLogger<LinuxCommandSandbox>.Instance, OwnSockets())
+        {
+            GitFoldersHeld = () =>
+            {
+                if (looks++ > 0)
+                {
+                    return;
+                }
+
+                if (Directory.Exists(gone))
+                {
+                    Directory.Delete(gone, recursive: true);
+                }
+                else
+                {
+                    File.Delete(gone);
+                }
+            },
+        };
+        SandboxPolicy policy = CommandPolicy.For(_rig.Work, [], _rig.Work, _rig.Data, null, null);
+
+        CommandResult result = await new CommandRunner(sandbox, NullLogger.Instance).RunAsync(policy, "echo ran", _rig.Work, TimeSpan.FromSeconds(60), live: null, Token);
+
+        Path.Exists(gone).ShouldBeFalse("bwrap must leave nothing in its place");
+        (result.SandboxFailure, result.Kept, looks).ShouldBe((null, "ran\n", 2), result.ForUserOnly ?? result.ForModel);
     }
 
     [Fact]

@@ -217,7 +217,7 @@ public sealed class SandboxArgumentsTests
         IReadOnlyList<string> arguments = BwrapArguments.For(policy, 42, [], mounts, "/bin/bash", []);
 
         string.Join(' ', arguments).ShouldContain(
-            "--bind /home/u/.local /home/u/.local --bind /home/u/.local/share /home/u/.local/share --tmpfs /home/u/.local/share/keyrings --chdir ");
+            "--bind /home/u/.local /home/u/.local --bind /home/u/.local/share /home/u/.local/share --ro-bind /home/u/.local/share/keyrings /home/u/.local/share/keyrings --tmpfs /home/u/.local/share/keyrings --chdir ");
     }
 
     [Fact]
