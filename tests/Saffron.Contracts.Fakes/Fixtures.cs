@@ -745,7 +745,7 @@ public static partial class Fixtures
             ExampleEvents,
             waiting:
             [
-            new ApprovalCard(3, 2, "run", ToolKind.Command, "check in 7 projects", Reason: null, WorkflowCommandAsks, ApprovalOfferKind.ForThread, OfferLabel: null, 0)
+            new ApprovalCard(3, 2, "run", ToolKind.Command, "check in 7 projects", Reason: null, ProjectCommandAsks, ApprovalOfferKind.ForThread, OfferLabel: null, 0)
             {
                 Workflow = "Build with review",
                 Source = new RunCommandSource("check", AgentOrigin.Saffron) { Origin = ProjectCommandOrigin.Detected },
@@ -823,6 +823,9 @@ public static partial class Fixtures
 
     /// <summary>Core's rule line for a workflow's run step (infosec L-3; PLACEHOLDER, DQ-187).</summary>
     private const string WorkflowCommandAsks = "A workflow's command asks every time it runs.";
+
+    /// <summary>Core's rule line for a command of the project's (feature 0034).</summary>
+    private const string ProjectCommandAsks = "The project's own command. Allowed for this thread, it runs again here while it reads the same.";
 
     /// <summary>Core's sentence for the one catching rule of slice 2b (feature 0003, section 4.4, DQ-36).</summary>
     private const string EveryCommandAsks = "Every command asks first in this thread.";
