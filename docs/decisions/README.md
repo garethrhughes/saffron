@@ -92,5 +92,6 @@
 | [0088](0088-the-fixes-from-the-first-real-run-come-before-slice-8.md) | The fixes from the first real run come before slice 8, in seven parts | Accepted by the owner | 2026-12-29 |
 | [0089](0089-a-check-covers-the-projects-of-a-repository.md) | A check covers the projects of a repository | Accepted by the owner | 2026-12-30 |
 | [0090](0090-commands-on-a-mac-run-in-a-seatbelt-sandbox.md) | Commands on a Mac run in a Seatbelt sandbox, weaker than Linux's in named places | Accepted by the owner | 2026-12-30 |
+| [0091](0091-a-threads-tmp-is-kept-and-plain-git-may-stand-in-a-list.md) | A thread's /tmp is kept, and plain git may stand in a list | Planned | 2026-12-30 |
 
 The owner's review of slice 2's pending records: [owner-review-2026-12-03.md](owner-review-2026-12-03.md).
