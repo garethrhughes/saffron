@@ -159,10 +159,14 @@ public static partial class GitGuard
         }
 
         bool alone = parsed.Commands.Count == 1 && parsed.Substitutions.Count == 0;
-        bool plain = !unsure && mentions == accounted && !ChangesFolder(parsed) && !NamesGitSteeringPath(command) && (alone || surroundings.PinsSettings);
-        return plain || (!unsure && IsList(command, surroundings)) || IsGroup(command)
-            ? new GitFinding(GitGuardVerdict.Plain)
-            : new GitFinding(GitGuardVerdict.Unsure, GitCause.Beside);
+        bool plain = !unsure && mentions == accounted && !ChangesFolder(parsed) && !NamesGitSteeringPath(command);
+        if ((plain && (alone || surroundings.PinsSettings)) || (!unsure && IsList(command, surroundings)) || IsGroup(command))
+        {
+            return new GitFinding(GitGuardVerdict.Plain);
+        }
+
+        bool wouldDoWithANewerGit = plain || (!unsure && IsList(command, surroundings with { PinsSettings = true }));
+        return new GitFinding(GitGuardVerdict.Unsure, wouldDoWithANewerGit ? GitCause.OldGit : CauseOf(command, parsed, surroundings));
     }
 
     /// <summary>Rules 4 and 5, then step 3, for a simple command whose command word is git.</summary>
@@ -452,7 +456,9 @@ public static partial class GitGuard
     /// <param name="Commands">The simple commands at top level and in <c>( … )</c> subshells, in order.</param>
     /// <param name="Substitutions">The text inside every <c>$( )</c>, backticks and process substitution, and every expanding here-document body.</param>
     /// <param name="Malformed">An unclosed quote or substitution.</param>
-    private sealed record Parsed(IReadOnlyList<IReadOnlyList<Word>> Commands, IReadOnlyList<string> Substitutions, bool Malformed);
+    /// <param name="Bodies">The text of every here-document.</param>
+    /// <param name="WritesFile">Output is redirected to a file that is not <c>/dev/null</c>.</param>
+    private sealed record Parsed(IReadOnlyList<IReadOnlyList<Word>> Commands, IReadOnlyList<string> Substitutions, bool Malformed, IReadOnlyList<string> Bodies, bool WritesFile);
 
     /// <summary>
     /// A small bash-like lexer (section 6.2, step 2): quotes, backslashes, the operators <c>; &amp;&amp; || | &amp;</c>,
@@ -465,6 +471,7 @@ public static partial class GitGuard
         private readonly string _text;
         private readonly List<IReadOnlyList<Word>> _commands = [];
         private readonly List<string> _substitutions = [];
+        private readonly List<string> _bodies = [];
         private readonly List<Word> _words = [];
         private readonly List<(string Delimiter, bool StripTabs, bool Expands)> _pendingBodies = [];
         private readonly StringBuilder _value = new();
@@ -475,6 +482,8 @@ public static partial class GitGuard
         private bool _quoted;
         private bool _malformed;
         private Redirect _redirect;
+        private bool _output;
+        private bool _writesFile;
 
         private enum Redirect { None, Target, HereDocument, StrippedHereDocument }
 
@@ -484,7 +493,7 @@ public static partial class GitGuard
         {
             Shell shell = new(text);
             shell.Run();
-            return new Parsed(shell._commands, shell._substitutions, shell._malformed);
+            return new Parsed(shell._commands, shell._substitutions, shell._malformed, shell._bodies, shell._writesFile);
         }
 
         private void Run()
@@ -520,6 +529,7 @@ public static partial class GitGuard
                         _index += 2;
                         _index += _index < _text.Length && _text[_index] == '>' ? 1 : 0;
                         _redirect = Redirect.Target;
+                        _output = true;
                         break;
                     case '&' or '|':
                         EndCommand();
@@ -587,6 +597,8 @@ public static partial class GitGuard
             switch (_redirect)
             {
                 case Redirect.Target:
+                    // A number is the stream another is joined to.
+                    _writesFile |= _output && value != "/dev/null" && !value.All(char.IsAsciiDigit);
                     break;
                 case Redirect.HereDocument or Redirect.StrippedHereDocument:
                     _pendingBodies.Add((value, _redirect == Redirect.StrippedHereDocument, !_quoted));
@@ -663,6 +675,7 @@ public static partial class GitGuard
                 length = 2;
             }
 
+            _output = _text[_index] == '>';
             _index += length;
             _redirect = kind;
         }
@@ -700,6 +713,7 @@ public static partial class GitGuard
         /// <summary>An expanding here-document body runs its substitutions: they are read as if in double quotes.</summary>
         private void RecordBody(int start, int end, bool expands)
         {
+            _bodies.Add(_text[start..end]);
             if (expands)
             {
                 Parsed body = Parse("\"" + _text[start..end].Replace("\"", "\\\"", StringComparison.Ordinal) + "\"");

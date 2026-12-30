@@ -210,7 +210,38 @@ public static class PermissionMessages
     public const string Stopped = "The thread was stopped.";
     public const string Expired = "The agent stopped waiting.";
     public const string GitPublish = "Saffron never lets an agent commit, push or open a pull request. Leave your changes in the folder; the user publishes them.";
-    public const string GitUnsure = "Saffron could not tell what this command does with git, so it did not run. Run git on its own as `git <subcommand> …`, with nothing around it.";
+
+    // Feature 0054, AC-9: one for each GitCause, and none of them holds anything of the command.
+    public const string GitSteeringFile = "This command names a file that steers git, such as .gitattributes, .gitconfig or a .git folder, so it did not run. Leave that file as it is.";
+    public const string GitWrittenText = "The text you are writing mentions git. Write the file with your file tools instead. Don't put git commands in a script.";
+    public const string GitWrittenTextNoFileTools = "The text you are writing mentions git, so Saffron did not run this. Leave git out of the text, and don't put git commands in a script.";
+    public const string GitVariable = "Run git in a command of its own: this one sets a variable.";
+    public const string GitShellState = "Run git in a command of its own: this one changes the shell, as export, unset, source or a function does.";
+    public const string GitElsewhere = "Run git without an option that points it at another folder, repository or setting, such as -C, --git-dir or -c.";
+    public const string GitForm = "Saffron can't tell that this use of git only reads, so it did not run. Use a plain form, such as git status, git diff or git log.";
+    public const string GitGroup = "Run git in a command of its own: this one has a { } group or a [ ] test.";
+    public const string GitUnreadable = "Saffron can't read what this command runs, so it did not run. Write each program's name out, with no variable, pattern or eval in its place, and close every quote.";
+    public const string GitTooOld = "Run git in a command of its own: this computer's git is too old to run beside other programs.";
+    public const string GitFolder = "Saffron can't tell which folder git would run in, so this did not run. Use cd with one folder of the project, written out, or run git in a command of its own.";
+    public const string GitBeside = "This command runs or names git beside something Saffron can't be sure of, so it did not run. Run git in a command of its own. Beside it, on one line, may stand only cd, commands that read, and plain builds and tests.";
+
+    /// <summary>What the agent is told of a command refused as unsure (feature 0054, AC-9).</summary>
+    /// <param name="fileTools">Whether the agent was given a tool that writes files.</param>
+    public static string GitUnsure(GitCause cause, bool fileTools) => cause switch
+    {
+        GitCause.SteeringFile => GitSteeringFile,
+        GitCause.WrittenText => fileTools ? GitWrittenText : GitWrittenTextNoFileTools,
+        GitCause.Variable => GitVariable,
+        GitCause.ShellState => GitShellState,
+        GitCause.Elsewhere => GitElsewhere,
+        GitCause.Form => GitForm,
+        GitCause.Group => GitGroup,
+        GitCause.Unreadable => GitUnreadable,
+        GitCause.OldGit => GitTooOld,
+        GitCause.Folder => GitFolder,
+        _ => GitBeside,
+    };
+
     public const string GitDir = "The repository's git folder is out of an agent's reach in Saffron.";
 
     /// <summary>A search that would reach one (ADR 0081): what to do instead, and never which file or why. Provisional words.</summary>
@@ -275,6 +306,9 @@ public sealed record CommandFolders(string Working, string Start)
 /// <param name="Offer">When asking: what the card offers.</param>
 public sealed record PermissionEvaluation(PermissionOutcome Outcome, string? By, string Rule, string? Message, CommandOffer? Offer)
 {
+    /// <summary>For a command refused by <see cref="PermissionRules.GitUnsure"/>: why, for the user's row.</summary>
+    public GitCause? GitCause { get; init; }
+
     public static PermissionEvaluation Allow(string by, string rule) => new(PermissionOutcome.Allow, by, rule, null, null);
 
     public static PermissionEvaluation Deny(string rule, string message) => new(PermissionOutcome.Deny, PermissionBy.Fixed, rule, message, null);
@@ -368,7 +402,8 @@ public static class PermissionEngine
             case GitGuardVerdict.Publish:
                 return PermissionEvaluation.Deny(PermissionRules.GitPublish, PermissionMessages.GitPublish);
             case GitGuardVerdict.Unsure:
-                return PermissionEvaluation.Deny(PermissionRules.GitUnsure, PermissionMessages.GitUnsure);
+                GitCause cause = git.Cause ?? GitCause.Beside;
+                return PermissionEvaluation.Deny(PermissionRules.GitUnsure, PermissionMessages.GitUnsure(cause, granted.Any(Definitions.AgentParser.WritingTools.Contains))) with { GitCause = cause };
         }
 
         // Feature 0024, AC-2 (ADR 0068, point 1): a command that asks for the network comes to the user every time, after every

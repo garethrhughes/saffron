@@ -24,6 +24,9 @@ public enum GitCause
     /// <summary>A form of git that isn't known to only read.</summary>
     Form,
 
+    /// <summary>A <c>{ …; }</c> or a <c>[ … ]</c> beside git or around it.</summary>
+    Group,
+
     /// <summary>A program's name, or the whole command, that Saffron can't read.</summary>
     Unreadable,
 

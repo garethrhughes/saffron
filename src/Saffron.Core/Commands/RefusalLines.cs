@@ -81,12 +81,29 @@ internal static class RefusalLines
     };
 
     /// <summary>For a fixed rule that refuses a command (<see cref="PermissionRules"/>); null for any other rule, whose row keeps its tail.</summary>
-    public static WhyLines? ForRule(string rule) => rule switch
+    /// <param name="cause">For <see cref="PermissionRules.GitUnsure"/>: why (feature 0054, AC-9; provisional words).</param>
+    public static WhyLines? ForRule(string rule, GitCause? cause = null) => rule switch
     {
         PermissionRules.LeavesWorkingFolder => new(LeavesTheFolder, "Commands run inside it: use paths inside this thread's folder."),
         PermissionRules.GitPublish => new(PublishesItself + " Agents can't."),
-        PermissionRules.GitUnsure => new("Saffron couldn't tell what this does with git, so it didn't run it."),
+        PermissionRules.GitUnsure => ForGit(cause),
         _ => null,
+    };
+
+    private static WhyLines ForGit(GitCause? cause) => cause switch
+    {
+        GitCause.SteeringFile => new("It names a file that steers git, so Saffron didn't run it."),
+        GitCause.WrittenText => new("The text it writes mentions git, so Saffron didn't run it."),
+        GitCause.Variable => new("It sets a variable beside git, so Saffron didn't run it."),
+        GitCause.ShellState => new("It changes the shell beside git, so Saffron didn't run it."),
+        GitCause.Elsewhere => new("It points git at another place, so Saffron didn't run it."),
+        GitCause.Form => new("Saffron can't tell that this use of git only reads, so it didn't run it."),
+        GitCause.Group => new("It has a group or a test beside git, so Saffron didn't run it."),
+        GitCause.Unreadable => new("Saffron couldn't read what this would run, so it didn't run it."),
+        GitCause.OldGit => new("This computer's git is too old to run beside other programs.", "Git 2.32 or later can."),
+        GitCause.Folder => new("Saffron couldn't tell which folder git would run in, so it didn't run it."),
+        GitCause.Beside => new("It has git beside something Saffron can't be sure of, so it didn't run."),
+        _ => new("Saffron couldn't tell what this does with git, so it didn't run it."),
     };
 
     private static WhyLines LastTwo(string text)

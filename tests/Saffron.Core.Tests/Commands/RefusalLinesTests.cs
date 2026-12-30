@@ -71,7 +71,6 @@ public sealed class RefusalLinesTests
 
         SandboxMessages.For(SandboxReasons.BwrapMissing).ShouldBe(
             "Commands can't run on this machine: bubblewrap (bwrap) isn't installed. Saffron did not run it. Don't try commands again in this turn; the file tools still work.");
-        PermissionMessages.GitUnsure.ShouldBe("Saffron could not tell what this command does with git, so it did not run. Run git on its own as `git <subcommand> …`, with nothing around it.");
     }
 
     // --- DQ-534: what the opened row adds to the agent's text

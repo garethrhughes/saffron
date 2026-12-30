@@ -1,0 +1,52 @@
+namespace Saffron.Core.Permissions;
+
+/// <summary>Why the guard refuses a command as unsure (feature 0054, AC-9). It only words a refusal: nothing here lets a command through.</summary>
+public static partial class GitGuard
+{
+    /// <summary>The programs an agent writes a file's text with.</summary>
+    private static readonly HashSet<string> TextWriters = new(StringComparer.Ordinal) { "cat", "tee", "echo", "printf" };
+
+    /// <summary>What the shell reads as a program's name in a group or a test.</summary>
+    private static readonly HashSet<string> GroupWords = new(StringComparer.Ordinal) { "{", "}", "[", "[[" };
+
+    /// <summary>The first cause of <see cref="GitCause"/>'s order that holds for a command with a mention of git.</summary>
+    private static GitCause CauseOf(string command, Parsed parsed, GitSurroundings surroundings)
+    {
+        string withoutBodies = parsed.Bodies.Where(body => body.Length > 0).Aggregate(command, (text, body) => text.Replace(body, string.Empty, StringComparison.Ordinal));
+        IReadOnlyList<Word>[] gits = [.. parsed.Commands.Where(simple => simple.Count > 0 && simple[0] is { IsLiteral: true, Value: "git" })];
+        return 0 switch
+        {
+            _ when NamesGitSteeringPath(withoutBodies) => GitCause.SteeringFile,
+            _ when WritesAboutGit(parsed) => GitCause.WrittenText,
+            _ when SetsGitVariable(command) || parsed.Commands.Any(simple => simple.Any(word => word.IsAssignment)) => GitCause.Variable,
+            _ when ChangesShellState(parsed) || DefinesFunction().IsMatch(command) => GitCause.ShellState,
+            _ when gits.Any(PointsElsewhere) => GitCause.Elsewhere,
+            _ when gits.Any(words => ClassifyGit(words) != GitGuardVerdict.Plain && !words.Skip(1).Any(word => CountMentions(word.Value) > 0)) => GitCause.Form,
+            _ when parsed.Commands.Any(simple => GroupWords.Contains(simple[0].Value)) => GitCause.Group,
+            _ when parsed.Malformed || HasUnreadableCommandWord(parsed, depth: 0) => GitCause.Unreadable,
+            _ when !ChangesToWrittenFolders(parsed, surroundings) => GitCause.Folder,
+            _ => GitCause.Beside,
+        };
+    }
+
+    /// <summary>A command that prints text, with git in that text or in a here-document, and a file to write.</summary>
+    private static bool WritesAboutGit(Parsed parsed)
+    {
+        IReadOnlyList<Word>[] writers = [.. parsed.Commands.Where(simple => TextWriters.Contains(simple[0].Value))];
+        return (parsed.WritesFile || writers.Any(simple => simple[0].Value == "tee"))
+            && ((writers.Length > 0 && parsed.Bodies.Any(Names))
+                || writers.Any(simple => simple[0].Value is "echo" or "printf" && simple.Skip(1).Any(word => Names(word.Value))));
+    }
+
+    /// <summary>One of git's own options, before its subcommand, that points it at another folder, repository or setting.</summary>
+    private static bool PointsElsewhere(IReadOnlyList<Word> words) => words.Skip(1).TakeWhile(word => word.Value.StartsWith('-'))
+        .Any(word => word.Value == "--bare" || RedirectingValueOptions.Any(option => word.Value == option || word.Value.StartsWith(option + "=", StringComparison.Ordinal)));
+
+    /// <summary>Whether every <c>cd</c> is to one written-out folder that stays in the working folder.</summary>
+    private static bool ChangesToWrittenFolders(Parsed parsed, GitSurroundings surroundings)
+    {
+        IReadOnlyList<Word>[] changes = [.. parsed.Commands.Where(simple => simple[0].Value == ChangeFolder)];
+        return changes.Length == 0 || (changes.All(simple => simple is [_, { IsLiteral: true, Value: [not ('-' or '~'), ..] } folder] && !Names(folder.Value))
+            && surroundings.StaysInside([.. changes.Select(simple => simple[1].Value)]));
+    }
+}

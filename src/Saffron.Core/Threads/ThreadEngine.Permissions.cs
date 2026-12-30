@@ -618,7 +618,7 @@ internal sealed partial class ThreadEngine
                         {
                             // Its own lines, over any the sandbox's check left: that is not what refused it.
                             _ = entry.SaffronSays.Remove(request.CallId);
-                            if (Commands.RefusalLines.ForRule(evaluation.Rule) is WhyLines why)
+                            if (Commands.RefusalLines.ForRule(evaluation.Rule, evaluation.GitCause) is WhyLines why)
                             {
                                 entry.SaffronSays[request.CallId] = new RowWords(evaluation.Message!, why, new WhyOpened(evaluation.Message!, Commands.RefusalLines.ApartForRule(evaluation.Rule)));
                             }
