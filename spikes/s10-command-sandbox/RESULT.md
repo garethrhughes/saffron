@@ -16,7 +16,7 @@ Saffron run commands in its own sandbox instead, one that works there and serves
 | Part | Verdict | One line |
 |---|---|---|
 | A: the sandbox on Linux | **pass**, 25 of 25 probes | bwrap applies Saffron's seccomp filter itself (`--seccomp FD`), so no helper and no nested namespace: it runs under the stock AppArmor policy with no root and no denials |
-| B: the same policy on macOS (Seatbelt) | **not run** | No Mac available. `macos/probe.sh` is written and has never been run. Known by design: no pid namespace, so a command that calls `setsid()` can outlive the call (part A's P2) |
+| B: the same policy on macOS (Seatbelt) | **pass, weaker in named places**, 51 of 51 probes (2026-12-30) | Files, the internet and git folders hold. Other programs' environments and arguments can be read, `localhost` is shared, launchd jobs can be switched off, and processes must be found and ended |
 | C: Claude using a bridge `run` tool instead of Bash | **pass**: no difference seen | Haiku 18/18 against 18/18, Sonnet 12/12 against 12/12, same turns, time and cost; no tries of a missing Bash |
 | Finding | **new** | On 2.1.334, `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` (which Saffron sets, S3 finding e) forces the CLI's sandbox on and overrides `sandbox.enabled: false` |
 
@@ -41,6 +41,22 @@ finding g failed for the CLI); no `~/.bashrc` read outside the sandbox (Y-7).
 **Controls.** The same bwrap with an allow-everything filter: `unshare -U` succeeds, an AF_UNIX socket
 opens, io_uring and clone3 reach the kernel. So the filter does the refusing, not AppArmor. Outside a pid
 namespace, the `setsid` escape survives (as expected).
+
+## Part B — macOS (`macos/probes.py`, `results/probes-macos.md`)
+
+Run on 2026-12-30, macOS 27.2.1, arm64, not root. A probe marked GAP passes while a weakness is as described. What it means for Saffron is
+[ADR 0090](../../docs/decisions/0090-commands-on-a-mac-run-in-a-seatbelt-sandbox.md). What was not expected:
+
+- **`probe.sh`, now removed, was wrong.** Its rule `(allow network* (local ip "localhost:*"))` let commands reach the internet (N1's control), and several of its
+  refusals would have passed with the tool missing.
+- **Rules go by path.** Moving the project folder took it out of every git rule, until each folder on the way was pinned (G1). Cloning it whole with `clonefile` did the same, until cloning was refused (C7).
+- **The environment and arguments of another program can be read** (P5), hardened ones such as the Claude CLI included, by `sysctl` with `KERN_PROCARGS2`. None of the rules tried
+  stops it, though rules on other calls work (P7). A program signed with the `restrict` flag hides its environment (P6).
+- **The CLI can take its token from a pipe** (`macos/cli_token.py`, CLI 2.1.358, 2026-12-30). In the environment: used, and readable by another program. Through a pipe: used, not readable, not written to its folder.
+- **launchd shows the user's jobs with their environment** (S5), and lets a command switch one off (S7). Adding, also from a file, restarting, stopping and removing are refused (S4).
+- **Another terminal's input could be read** while all of `/dev` was open (D1).
+- **One made-up service name finds other programs too** (P4), as their sandboxes allow every name.
+- **One `GIT_DIR` sends git in a nested repository to the outer one** (C4); a wrapper that chooses per repository doesn't (C2, C6).
 
 ## Part C — the model (`run_server.py`, `model_runs.py`, `results/model-runs-*.md`)
 
@@ -69,7 +85,7 @@ CLI's sandbox was still on (the finding above) and its nested bwrap failed.
 
 - Saffron can run commands safely on default Ubuntu with no root and no system change, which Y-1 says the
   CLI cannot. The same tool and policy serve any provider: the CLI (Bash turned off), the SDK loop, Bedrock.
-- macOS is owed (part B), and is weaker by design there: no pid or network namespaces. Windows has no
+- macOS is weaker by design (part B): no pid or network namespaces. Windows has no
   sandbox, as with the CLI.
 - Owning it makes Saffron responsible for security-critical code: the filter, the mount layout, the
   environment. The product version is C# in the engine (the filter is 63 BPF instructions; bwrap is an
@@ -82,7 +98,9 @@ CLI's sandbox was still on (the finding above) and its nested bwrap failed.
 |---|---|
 | `sandbox.py` | The launcher and the seccomp filter |
 | `probes.py` | Part A; writes `results/probes.md` and `.jsonl` |
-| `macos/probe.sh` | Part B, not run |
+| `macos/probes.py` | Part B; writes `results/probes-macos.md` and `.jsonl` |
+| `macos/git-wrapper.sh`, `macos/sweep.c` | Part B's `git` for a command, and what finds and ends a run's processes |
+| `macos/cli_token.py` | Part B: the CLI's token through a pipe; its output is `results/cli-token-macos.txt` |
 | `run_server.py` | Part C's MCP server |
 | `fixture/` | Part C's project, copied fresh and committed per run |
 | `model_runs.py`, `summarise.py` | Part C's driver and table |

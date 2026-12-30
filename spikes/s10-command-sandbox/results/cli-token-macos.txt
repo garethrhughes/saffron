@@ -1,0 +1,4 @@
+2.1.358 (Claude Code)
+token in the environment: the stand-in got the made-up token; readable by another program: yes; written to its folder: no
+token through a pipe: the stand-in got the made-up token; readable by another program: no (1 looked at); written to its folder: no
+no token: the stand-in got no request; readable by another program: no answer, it had ended; written to its folder: no

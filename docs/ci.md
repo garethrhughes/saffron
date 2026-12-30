@@ -37,6 +37,7 @@ dotnet build   $R/Saffron.slnx --no-restore
 dotnet test    --solution $R/Saffron.slnx --no-build
 dotnet format  $R/Saffron.slnx --verify-no-changes --no-restore
 node --test    $R/scripts/__tests__/privacy-screening.test.mjs
+node --test    $R/scripts/__tests__/own-session.test.mjs  # a finished or stopped screen test leaves nothing running; Xvfb and private buses; also in CI
 H=$(mktemp -d) && env -u DISPLAY -u WAYLAND_DISPLAY XDG_RUNTIME_DIR=$H dotnet test --solution $R/Saffron.slnx --no-build  # as CI: no display
 GDK_BACKEND=x11 SAFFRON_PRIVATE_DISPLAY=1 xvfb-run --auto-servernum dotnet test --project $R/tests/Saffron.Platform.Linux.Tests --no-build --filter-class Saffron.Platform.Linux.Tests.SelectableLabelTests Saffron.Platform.Linux.Tests.PaintedFramesWindowTests Saffron.Platform.Linux.Tests.FocusStaysWithWhatIsGoneTests Saffron.Platform.Linux.Tests.SelectedLabelTests Saffron.Platform.Linux.Tests.TabFromAPressTests Saffron.Platform.Linux.Tests.PrimarySelectionTests Saffron.Platform.Linux.Tests.ClipboardWritingTests Saffron.Platform.Linux.Tests.Terminal.TerminalPainterTests  # as the fidelity job
 $R/scripts/fidelity/check-geometry.sh $R/out/fidelity/$(date +%s)        # Xvfb; shows nothing on the desktop

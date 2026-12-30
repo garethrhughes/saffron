@@ -24,6 +24,7 @@ export SAFFRON_APP="$REPO/src/Saffron.App.Linux/bin/$CONFIGURATION/net11.0/Saffr
 [ -x "$SAFFRON_APP" ] || fail "$SAFFRON_APP is not built"
 export GTK_IM_MODULE="${GTK_IM_MODULE:-gtk-im-context-simple}"
 CHANNEL="${CHANNEL:-saffron-dev}"
+. "$REPO/scripts/lib/own-session.sh" # left_count: run-headless.sh stops what a run left, and lists it first
 STATUS=0
 ROOTS=()
 
@@ -98,11 +99,9 @@ SAY
   LEFT="$({ grep -r -a -l "$GONE" "$APPDATA"; find "$APPDATA" -name "*$GONE*"; } 2> /dev/null)"
   if [ -z "$LEFT" ]; then ok "nothing of the deleted thread is in Saffron's data"; else bad "the deleted thread is still in: ${LEFT//$ROOT\//}"; fi
   if [ -e "$ROOT/cli-started" ]; then bad "something started the CLI"; else ok "nothing started the CLI"; fi
-  HELD=""
-  for process in /proc/[0-9]*; do
-    case "$(readlink "$process/cwd" 2> /dev/null)" in "$ROOT"/*) HELD="$HELD $(cat "$process/comm" 2> /dev/null)" ;; esac
-  done
-  if [ -z "$HELD" ] && ! pgrep -f '^sleep 86400[123]$' > /dev/null; then ok "no shell, program or command is left running"; else bad "left running:$HELD"; fi
+  HELD="$(left_count "$ROOT/run/left" cwd "^$ROOT/")"
+  SLEEPS="$(left_count "$ROOT/run/left" command '^sleep 86400[123]$')"
+  if [ "$HELD $SLEEPS" = "0 0" ]; then ok "no shell, program or command is left running"; else bad "left running: $HELD in the run's folders, $SLEEPS of the drive's sleeps"; fi
   if [ "$BEFORE" = "$(project_state)" ]; then ok "the project's own folder is as it was"; else bad "the project's own folder changed"; fi
 done
 exit "$STATUS"
