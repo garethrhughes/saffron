@@ -25,7 +25,11 @@ public sealed record ProjectCommandLine(string Name, string Line)
 }
 
 /// <param name="Value">The same as <see cref="ProjectCommandDetection.Fingerprint"/> of the same files.</param>
-public sealed record ProjectFingerprint(string Value, ProjectPartsLook Look);
+public sealed record ProjectFingerprint(string Value, ProjectPartsLook Look)
+{
+    /// <summary>The commands that the same look found, so that a project that changed isn't looked through twice at a thread's start.</summary>
+    public required Func<CancellationToken, Task<ProjectCommandDetection>> DetectAsync { get; init; }
+}
 
 /// <param name="Toolchain">What gave the commands, for the log (for example <c>dotnet</c> or <c>npm</c>); empty when nothing did.</param>
 public sealed record ProjectCommandDetection(IReadOnlyList<ProjectCommandLine> Commands, string Fingerprint, string Toolchain)

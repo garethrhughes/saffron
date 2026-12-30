@@ -11,6 +11,7 @@ public sealed class FakeProjectCommandDetector : IProjectCommandDetector
     private readonly Lock _gate = new();
     private readonly Dictionary<string, ProjectCommandDetection> _byFolder = new(StringComparer.Ordinal);
     private int _detections;
+    private int _looks;
 
     /// <summary>What a folder with nothing set gives: nothing, under an empty fingerprint.</summary>
     public ProjectCommandDetection Default { get; set; } = new([], string.Empty, string.Empty);
@@ -27,8 +28,11 @@ public sealed class FakeProjectCommandDetector : IProjectCommandDetector
     /// <summary>Completed each time a detection begins.</summary>
     public TaskCompletionSource Began { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    /// <summary>How many times <see cref="DetectAsync"/> was called.</summary>
+    /// <summary>How many times the commands were asked for, from a look of their own or from a fingerprint's.</summary>
     public int Detections => Volatile.Read(ref _detections);
+
+    /// <summary>How many times the project was looked through: once for a fingerprint, whose detection is the same look's.</summary>
+    public int Looks => Volatile.Read(ref _looks);
 
     /// <summary>The folder gives <paramref name="commands"/> under <paramref name="fingerprint"/> from now on.</summary>
     public void Set(string projectRoot, string fingerprint, params (string Name, string Line)[] commands)
@@ -59,16 +63,23 @@ public sealed class FakeProjectCommandDetector : IProjectCommandDetector
 
     public async Task<ProjectFingerprint> FingerprintAsync(string projectRoot, CancellationToken cancellationToken)
     {
+        Interlocked.Increment(ref _looks);
         FingerprintBegan.TrySetResult();
         if (FingerprintHeld is Task held)
         {
             await held.ConfigureAwait(false);
         }
 
-        return FingerprintFails is Exception failure ? throw failure : new ProjectFingerprint(For(projectRoot).Fingerprint, For(projectRoot).Look);
+        return FingerprintFails is Exception failure ? throw failure : new ProjectFingerprint(For(projectRoot).Fingerprint, For(projectRoot).Look) { DetectAsync = stop => GiveAsync(projectRoot, stop) };
     }
 
-    public async Task<ProjectCommandDetection> DetectAsync(string projectRoot, CancellationToken cancellationToken)
+    public Task<ProjectCommandDetection> DetectAsync(string projectRoot, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _looks);
+        return GiveAsync(projectRoot, cancellationToken);
+    }
+
+    private async Task<ProjectCommandDetection> GiveAsync(string projectRoot, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _detections);
         Began.TrySetResult();

@@ -564,7 +564,15 @@ public sealed partial class ProjectFolderItem : ObservableObject
 
     public string HeadingName => IsTop ? ProjectSentences.TopFolder : Shown;
 
-    public string SwitchName => ProjectSentences.LeaveOutName(IsTop ? "the top folder" : Shown, IsLeftOut);
+    public string SwitchName => _leavesDetectedOut ? ProjectSentences.LeaveDetectedOutName(IsLeftOut) : ProjectSentences.LeaveOutName(IsTop ? "the top folder" : Shown, IsLeftOut);
+
+    /// <summary>Beside the switch while it is off.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SwitchName))]
+    public partial string LeftOutText { get; private set; } = ProjectSentences.LeftOut;
+
+    /// <summary>The top folder's, while a check of the project's own runs whatever the switch says.</summary>
+    private bool _leavesDetectedOut;
 
     public ObservableCollection<ProjectCommandItem> Commands { get; } = [];
 
@@ -581,6 +589,8 @@ public sealed partial class ProjectFolderItem : ObservableObject
         Shown = part.Shown;
         Kind = part.Kind;
         HasSwitch = isHeaded && settings.Parts.Any(row => row.Folder == Folder);
+        _leavesDetectedOut = IsTop && ProjectSentences.OwnCheckRuns(settings);
+        LeftOutText = _leavesDetectedOut ? ProjectSentences.DetectedLeftOut : ProjectSentences.LeftOut;
         IsInCheck = !part.IsLeftOut;
         ProjectCommandRow[] commands = [.. settings.Commands.Where(command => command.Folder == Folder)];
         string[] names = [.. Always, .. commands.Select(command => command.Name).Where(name => !Always.Contains(name, StringComparer.Ordinal))];

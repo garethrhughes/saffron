@@ -15,20 +15,20 @@ internal sealed class ProjectCommandDetector(IFileIdentityReader files, IGitTool
     public async Task<ProjectFingerprint> FingerprintAsync(string projectRoot, CancellationToken cancellationToken)
     {
         FoundParts found = await _finder.FindAsync(projectRoot, cancellationToken).ConfigureAwait(false);
-        return new ProjectFingerprint(FingerprintOf(found), found.Look);
+        ProjectCommandDetection detection = DetectionOf(found);
+        return new ProjectFingerprint(detection.Fingerprint, found.Look) { DetectAsync = _ => Task.FromResult(detection) };
     }
 
-    public async Task<ProjectCommandDetection> DetectAsync(string projectRoot, CancellationToken cancellationToken)
-    {
-        FoundParts found = await _finder.FindAsync(projectRoot, cancellationToken).ConfigureAwait(false);
-        return new ProjectCommandDetection(
-            [.. found.Parts.SelectMany(part => part.Detected.Commands.Select(command => new ProjectCommandLine(command.Name, command.Line) { Folder = part.Folder }))],
+    public async Task<ProjectCommandDetection> DetectAsync(string projectRoot, CancellationToken cancellationToken) =>
+        DetectionOf(await _finder.FindAsync(projectRoot, cancellationToken).ConfigureAwait(false));
+
+    private static ProjectCommandDetection DetectionOf(FoundParts found) =>
+        new([.. found.Parts.SelectMany(part => part.Detected.Commands.Select(command => new ProjectCommandLine(command.Name, command.Line) { Folder = part.Folder }))],
             FingerprintOf(found), string.Join('+', found.Parts.SelectMany(part => part.Detected.Toolchains).Distinct(StringComparer.Ordinal)))
         {
             Parts = [.. found.Parts.Select(part => new ProjectPart(part.Folder, part.Kind) { PastCap = part.PastCap })],
             Look = found.Look,
         };
-    }
 
     private static string FingerprintOf(FoundParts found) =>
         CommandDetection.Fingerprint(CommandDetection.Fingerprint(found.Top), [.. found.Parts.Where(part => part.Folder.Length > 0).Select(part => (part.Folder, part.Fingerprint))]);

@@ -150,12 +150,11 @@ public sealed class ProjectCommandSet
     /// <summary>Feature 0051, AC-8: whether any part has a check, one left out too; while one has, <c>command-finder</c> doesn't run.</summary>
     public bool AnyPartHasCheck => All.Any(command => command.Name == StartingCheck.Command);
 
-    private bool IsCheckLeftOut()
-    {
-        List<ProjectPart> looked = [.. Parts.Parts.Where(part => !part.PastCap)];
-        bool every = looked.Count > 0 && looked.TrueForAll(part => part.LeftOut);
-        return every || (OwnCheck is null && looked.Exists(part => part.Folder == ProjectPart.Top && part.LeftOut));
-    }
+    private bool IsCheckLeftOut() =>
+        EveryPartIsLeftOut || (OwnCheck is null && Parts.Parts.Any(part => part.Folder == ProjectPart.Top && part.LeftOut));
+
+    /// <summary>Feature 0051, AC-24: the user left every folder out, so the project has no check, its own neither.</summary>
+    public bool EveryPartIsLeftOut => Parts.Parts.Any(part => !part.PastCap) && Parts.Parts.All(part => part.PastCap || part.LeftOut);
 
     /// <summary>
     /// Each name's line in the top folder, whatever its source: what <c>project.commands.&lt;name&gt;</c> runs, which means the top folder

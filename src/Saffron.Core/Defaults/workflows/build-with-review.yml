@@ -17,7 +17,7 @@ steps:
             check_output: check.output
             baseline_failures: check.baseline_failures
             new_failures: check.new_failures
-            check_note: '"check is (none) before the first check runs, and always when the project has no check command: then no tests run, so test what you can yourself and say how."'
+            check_note: '"check is (none) before the first check runs, and always when there is no check command for the top folder, or it is left out: then no tests run, so test what you can yourself and say how."'
             findings: reviewer.findings
         - id: check
           run: project.commands.check
@@ -37,7 +37,7 @@ steps:
                 check_output: check.output
                 new_failures: check.new_failures
                 baseline_failures: check.baseline_failures
-                check_note: '"When check is (none), the project has no check command and no tests ran: review without a test result, and say so."'
+                check_note: '"When check is (none), there is no check command for the top folder, or it is left out, and no tests ran: review without a test result, and say so."'
                 # ADR 0069, amendment 2: what the developer left undone is in its summary, and why it is stuck in blocked.
                 developer_summary: developer.summary
                 developer_blocked: developer.blocked

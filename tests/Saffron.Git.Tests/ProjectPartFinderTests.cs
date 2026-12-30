@@ -333,6 +333,18 @@ public sealed class ProjectPartFinderTests : IDisposable
     }
 
     [Fact]
+    public async Task The_commands_with_a_fingerprint_are_of_the_same_look()
+    {
+        string repository = Repository(("package.json", Node), ("web/package.json", Node));
+        ProjectFingerprint found = await (await DetectorAsync()).FingerprintAsync(repository, Token);
+        Directory.Delete(Path.Combine(repository, "web"), recursive: true);
+
+        ProjectCommandDetection detection = await found.DetectAsync(Token);
+
+        (detection.Fingerprint, detection.Parts.Count).ShouldBe((found.Value, 2));
+    }
+
+    [Fact]
     public async Task The_fingerprint_changes_when_a_part_is_added_changed_or_removed()
     {
         string repository = Repository(("package.json", Node));

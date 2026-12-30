@@ -139,7 +139,7 @@
                                                                                                    TextColor="{DynamicResource Color.TitleInk}" IsVisible="{Binding IsBelow}" />
                                                                                             <Label Text="{Binding Kind}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" />
                                                                                         </c:WrapRow>
-                                                                                        <Label Grid.Column="1" Text="{x:Static s:ProjectSentences.LeftOut}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding IsLeftOut}" VerticalOptions="Center" />
+                                                                                        <Label Grid.Column="1" Text="{Binding LeftOutText}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding IsLeftOut}" VerticalOptions="Center" />
                                                                                         <c:ContentButton Grid.Column="2" Variant="Switch" d:DesignId.Id="{Binding HeadingName, StringFormat='button:check {0}'}" VerticalOptions="Center" IsVisible="{Binding HasSwitch}"
                                                                                                          Command="{Binding ToggleCommand}" SemanticProperties.Description="{Binding SwitchName}">
                                                                                             <m:SwitchFace IsOn="{Binding IsInCheck}" />

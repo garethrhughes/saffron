@@ -294,7 +294,7 @@ internal sealed partial class ProjectService(
         cancellationToken.ThrowIfCancellationRequested();
         if (!string.Equals(found.Value, stored.State.Fingerprint, StringComparison.Ordinal))
         {
-            if (!await DetectAndStoreAsync(project, cancellationToken).ConfigureAwait(false))
+            if (!await DetectAndStoreAsync(project, found.DetectAsync, cancellationToken).ConfigureAwait(false))
             {
                 await StoreKeptFromBeforeAsync(project, stored, cancellationToken).ConfigureAwait(false);
             }
@@ -337,7 +337,7 @@ internal sealed partial class ProjectService(
         {
             try
             {
-                await DetectAndStoreAsync(project, CancellationToken.None).ConfigureAwait(false);
+                await DetectAndStoreAsync(project, stop => detector.DetectAsync(project.Path, stop), CancellationToken.None).ConfigureAwait(false);
                 await ReadCommandsAsync(project.Id, CancellationToken.None).ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // Nothing waits on this task: whatever ended it is logged, and the project keeps no commands.
@@ -373,16 +373,19 @@ internal sealed partial class ProjectService(
     /// event id and the failure's type only (AC-12): never a line, a path or a file's content.
     /// </summary>
     /// <summary>False when nothing new is stored.</summary>
-    private async Task<bool> DetectAndStoreAsync(ProjectRecord project, CancellationToken cancellationToken) =>
-        await DetectAsync(project, cancellationToken).ConfigureAwait(false) is { } found
+    private async Task<bool> DetectAndStoreAsync(ProjectRecord project, Func<CancellationToken, Task<ProjectCommandDetection>> detect, CancellationToken cancellationToken) =>
+        await DetectAsync(detect, cancellationToken).ConfigureAwait(false) is { } found
         && await StoreDetectedAsync(project, found, namesInLog: true, cancellationToken).ConfigureAwait(false);
 
     /// <summary>What the detector finds in the project's folder; null when it failed. Stores nothing.</summary>
-    internal async Task<ProjectCommandDetection?> DetectAsync(ProjectRecord project, CancellationToken cancellationToken)
+    internal Task<ProjectCommandDetection?> DetectAsync(ProjectRecord project, CancellationToken cancellationToken) =>
+        DetectAsync(stop => detector.DetectAsync(project.Path, stop), cancellationToken);
+
+    private async Task<ProjectCommandDetection?> DetectAsync(Func<CancellationToken, Task<ProjectCommandDetection>> detect, CancellationToken cancellationToken)
     {
         try
         {
-            return await detector.DetectAsync(project.Path, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+            return await detect(cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {

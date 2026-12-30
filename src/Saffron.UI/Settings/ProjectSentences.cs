@@ -44,6 +44,9 @@ public static class ProjectSentences
     /// <summary>Beside a folder whose switch is off (feature 0051, AC-24; not drawn by the designer yet).</summary>
     public const string LeftOut = "Left out of the check";
 
+    /// <summary>The same by the top folder while the user's own check, or the one in the project's file, runs all the same (AC-11).</summary>
+    public const string DetectedLeftOut = "Only the detected check is left out";
+
     /// <summary>
     /// Under a project's commands while it has more than one folder with project files. Until the check runs each of them (feature 0051, piece 2, which takes these away), they
     /// are what is true.
@@ -72,6 +75,8 @@ public static class ProjectSentences
 
     /// <summary>A screen reader's name for a folder's switch: what it does, and how it stands. Not that the folder is checked: for now only the top one's check may run.</summary>
     public static string LeaveOutName(string folder, bool isLeftOut) => $"Leave {folder} out of the check: {(isLeftOut ? "yes" : "no")}";
+
+    public static string LeaveDetectedOutName(bool isLeftOut) => $"Leave the top folder's detected check out: {(isLeftOut ? "yes" : "no")}";
 
     /// <summary>Feature 0051, AC-11.</summary>
     public static string OwnCheck(int folders) =>
@@ -137,19 +142,18 @@ public static class ProjectSentences
     }
 
     /// <summary>Feature 0051, AC-11, for as long as only one check runs.</summary>
-    private static string WhatCheckRuns(ProjectSettings settings)
-    {
-        if (settings.Parts.All(part => part.IsLeftOut))
-        {
-            return NoneLeft;
-        }
-
-        ProjectCommandRow? check = settings.Commands.FirstOrDefault(command => command.Folder.Length == 0 && command.Name == CheckName);
-        return check?.Origin is ProjectCommandOrigin.User or ProjectCommandOrigin.Repository ? OwnCheckOnly
+    private static string WhatCheckRuns(ProjectSettings settings) =>
+        settings.Parts.All(part => part.IsLeftOut) ? NoneLeft
+            : OwnCheckRuns(settings) ? OwnCheckOnly
             : settings.Parts.Any(part => part.Folder.Length == 0 && part.IsLeftOut) ? TopFolderLeftOut
-            : check is null ? TopFolderHasNone
+            : TopCheck(settings) is null ? TopFolderHasNone
             : TopFolderOnly;
-    }
+
+    /// <summary>Whether the check that runs is the project's own: the user's for the top folder or the repository's file's, unless every folder is left out.</summary>
+    internal static bool OwnCheckRuns(ProjectSettings settings) =>
+        !settings.Parts.All(part => part.IsLeftOut) && TopCheck(settings)?.Origin is ProjectCommandOrigin.User or ProjectCommandOrigin.Repository;
+
+    private static ProjectCommandRow? TopCheck(ProjectSettings settings) => settings.Commands.FirstOrDefault(command => command.Folder.Length == 0 && command.Name == CheckName);
 
     private static string Counted(int count, string one, string many) => $"{count} {(count == 1 ? one : many)}";
 

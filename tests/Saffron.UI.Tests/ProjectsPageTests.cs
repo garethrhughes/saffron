@@ -451,6 +451,22 @@ public sealed class ProjectsPageTests : IDisposable
         _settings.Calls.TakeLast(2).ShouldBe(["leave out 'web' notes", "take 'web' notes"]);
     }
 
+    /// <summary>Code review of feature 0051: a check of the project's own runs though the top folder is left out, so only the detected one is.</summary>
+    [Theory]
+    [InlineData(ProjectCommandOrigin.User, false, "Only the detected check is left out", "Leave the top folder's detected check out: yes")]
+    [InlineData(ProjectCommandOrigin.Repository, false, "Only the detected check is left out", "Leave the top folder's detected check out: yes")]
+    [InlineData(ProjectCommandOrigin.Detected, false, "Left out of the check", "Leave the top folder out of the check: yes")]
+    [InlineData(ProjectCommandOrigin.User, true, "Left out of the check", "Leave the top folder out of the check: yes")]
+    public async Task What_the_top_folders_switch_leaves_out_is_said_as_it_is(ProjectCommandOrigin check, bool webLeftOut, string beside, string name)
+    {
+        _settings.Put(With(Part("", ".NET") with { IsLeftOut = true }, Part("web", "Node") with { IsLeftOut = webLeftOut }) with { Commands = [Row("check", "make all", check, "")] });
+
+        await OpenAsync("notes");
+
+        Ui.Run(() => (_page.Opened!.Folders[0].LeftOutText, _page.Opened!.Folders[0].SwitchName)).ShouldBe((beside, name));
+        Ui.Run(() => _page.Opened!.Folders[1].LeftOutText).ShouldBe("Left out of the check");
+    }
+
     [Fact]
     public async Task A_top_folder_with_no_project_files_has_its_heading_and_no_switch()
     {

@@ -418,6 +418,11 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, string, FileO
         bool finds = project.StoredCommands is not null && !effective.AnyPartHasCheck && !effective.CheckIsLeftOut && Projects.CommandFinder.Applies(workflow, effective.Lines) && Projects.CommandFinder.MayRun(stored.State);
         if (required.FirstOrDefault(name => !effective.Lines.ContainsKey(name) && !(finds && name == StartingCheck.Command)) is string missing)
         {
+            if (missing == StartingCheck.Command && WhyNoCheckRuns(effective) is string why)
+            {
+                throw OfTheFile(LineOf(missing), $"Runs {RunBlock.ProjectCommandsPrefix}{missing}, and {why}");
+            }
+
             throw commands is null
                 ? OfTheFile(LineOf(missing), $"Runs {RunBlock.ProjectCommandsPrefix}{missing}, and this project has no .saffron/{CommandsFile.FileName}.")
                 : OfTheFile(LineOf(missing), $"Runs {RunBlock.ProjectCommandsPrefix}{missing}, which this project's .saffron/{CommandsFile.FileName} doesn't have.");
@@ -425,6 +430,16 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, string, FileO
 
         return (commands, effective, finds);
     }
+
+    /// <summary>
+    /// Why the project has no check for a workflow though a folder of it has one (feature 0051): the user left it out, or it is another folder's; null when no folder has.
+    /// Neither a folder nor a line is named, since the reason is shown and told to agents.
+    /// </summary>
+    private static string? WhyNoCheckRuns(Projects.ProjectCommandSet set) =>
+        set.EveryPartIsLeftOut ? "every folder is left out of this project's check in Settings."
+        : set.CheckIsLeftOut ? "the top folder is left out of this project's check in Settings."
+        : set.AnyPartHasCheck ? "this project's check is in another folder: for now a workflow runs the top folder's only."
+        : null;
 
     /// <summary>
     /// The project's commands file in <paramref name="projectRoot"/> (its <c>.saffron</c> folder), for a thread to keep for

@@ -906,7 +906,7 @@ public sealed class SaffronRootTests : IAsyncDisposable
         string given = _fixture.Provider.Requests[1].AfterPreamble();
         given.ShouldSatisfyAllConditions(
             () => given.ShouldContain("### check\n```\n(none)\n```"),
-            () => given.ShouldContain("### check_note\n```\nWhen check is (none), the project has no check command and no tests ran"));
+            () => given.ShouldContain("### check_note\n```\nWhen check is (none), there is no check command for the top folder, or it is left out, and no tests ran"));
     }
 
     private async Task<string> AddProjectAsync()
