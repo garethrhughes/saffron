@@ -361,6 +361,7 @@ internal sealed partial class KeptTemporary(string folder, ThreadTemporaries fol
 
     // Used only while the thread's folder is held.
     private bool _usable;
+    private bool _isUsed; // A command that may have left something in the folder there now has ended.
     private int _spoiled;
     private bool _inUse;
     private LeftOver _left;
@@ -398,6 +399,11 @@ internal sealed partial class KeptTemporary(string folder, ThreadTemporaries fol
         {
             _usable = false;
             _usable = _spoiled < MostSpoiled && folders.Renew(folder);
+            if (_isUsed)
+            {
+                // It went, or could not be bound or cleaned: what the thread's agents left there is gone.
+                Say(TemporaryNote.ReplacedUnreadable);
+            }
         }
 
         _inUse = !inTheWay && _usable;
@@ -441,22 +447,29 @@ internal sealed partial class KeptTemporary(string folder, ThreadTemporaries fol
         // Not to be given again until it is known to be clean, whatever happens from here on.
         bool usable = _usable;
         _usable = false;
+        _isUsed = true;
         long started = time.GetTimestamp();
         TemporaryNote? why = _left == LeftOver.Nothing ? Cleaned(started) : TemporaryNote.ReplacedNotEnded;
         if (why is TemporaryNote replaced)
         {
             _usable = folders.Renew(folder);
-            lock (_gate)
-            {
-                _replaced = replaced;
-            }
-
+            Say(replaced);
             long milliseconds = (long)time.GetElapsedTime(started).TotalMilliseconds;
             Replaced(logger, replaced, milliseconds);
         }
         else
         {
             _usable = usable;
+        }
+    }
+
+    /// <summary>For the next result an agent of the thread gets: the folder was replaced, so nothing is in the one there now.</summary>
+    private void Say(TemporaryNote replaced)
+    {
+        _isUsed = false;
+        lock (_gate)
+        {
+            _replaced = replaced;
         }
     }
 

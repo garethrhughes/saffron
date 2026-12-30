@@ -142,7 +142,6 @@ public sealed class KeptTemporaryProbeTests : IDisposable
         (await KeptAsync(sandbox, kept, Look)).ShouldBe("end\n");
     }
 
-    /// <summary>Disk blocks count as sizes do: many small files take more than they hold.</summary>
     [Fact]
     public async Task What_takes_too_much_room_on_disk_is_replaced()
     {
@@ -295,16 +294,97 @@ public sealed class KeptTemporaryProbeTests : IDisposable
         {
             TemporaryGiven = folder =>
             {
-                if (++given == 1)
+                if (++given == 2)
                 {
-                    Directory.Delete(folder);
+                    Directory.Delete(folder, recursive: true);
                 }
             },
         };
         ThreadTemporary kept = sandbox.NewTemporary(_folder);
 
-        (await KeptAsync(sandbox, kept, "echo ran | tee /tmp/note"), given).ShouldBe(("ran\n", 2));
-        (await KeptAsync(sandbox, kept, Look)).ShouldBe("note\nran\nend\n");
+        await KeptAsync(sandbox, kept, "touch /tmp/before");
+        kept.TakeReplaced().ShouldBeNull();
+        (await KeptAsync(sandbox, kept, "echo ran | tee /tmp/note"), given, kept.TakeReplaced()).ShouldBe(("ran\n", 3, TemporaryNote.ReplacedUnreadable));
+        (await KeptAsync(sandbox, kept, Look), kept.TakeReplaced()).ShouldBe(("note\nran\nend\n", null));
+    }
+
+    /// <summary>What the thread's agents left is gone, so the next of them is told; with nothing left there yet, there is nothing to tell.</summary>
+    [Fact]
+    public async Task One_that_went_between_two_commands_is_replaced_and_said()
+    {
+        LinuxCommandSandbox sandbox = Sandbox();
+        ThreadTemporary kept = sandbox.NewTemporary(_folder);
+        await KeptAsync(sandbox, kept, "touch /tmp/before");
+        kept.TakeReplaced().ShouldBeNull();
+        Directory.Delete(_folder, recursive: true);
+
+        (await KeptAsync(sandbox, kept, Look), kept.TakeReplaced(), kept.Without).ShouldBe(("end\n", TemporaryNote.ReplacedUnreadable, null));
+        (await KeptAsync(sandbox, kept, Look), kept.TakeReplaced()).ShouldBe(("end\n", null));
+    }
+
+    /// <summary>Only what is known to have ended has ended: where no process could be held, what a command started may still write there.</summary>
+    [Theory]
+    [InlineData((int)LeftOver.Nothing, null)]
+    [InlineData((int)LeftOver.Something, TemporaryNote.ReplacedNotEnded)]
+    [InlineData((int)LeftOver.NotKnown, TemporaryNote.ReplacedNotEnded)]
+    public void One_that_something_may_still_write_in_is_replaced(int left, TemporaryNote? replaced)
+    {
+        KeptTemporary kept = (KeptTemporary)Sandbox().NewTemporary(_folder);
+        kept.Begin(inTheWay: false).ShouldBe(_folder);
+        File.WriteAllText(Path.Combine(_folder, "note"), "old");
+
+        kept.Left((LeftOver)left);
+        kept.Ended(mayHaveRun: true);
+
+        (kept.TakeReplaced(), File.Exists(Path.Combine(_folder, "note"))).ShouldBe((replaced, replaced is null));
+    }
+
+    [Fact]
+    public async Task Many_small_files_count_as_the_room_they_take_on_disk()
+    {
+        LinuxCommandSandbox sandbox = Sandbox(new TemporaryLimits { MostBytes = 1024 * 1024 });
+        ThreadTemporary kept = sandbox.NewTemporary(_folder);
+
+        await KeptAsync(sandbox, kept, "i=0; while [ $i -lt 600 ]; do echo a > /tmp/$i; i=$((i+1)); done");
+
+        kept.TakeReplaced().ShouldBe(TemporaryNote.ReplacedTooMuch);
+    }
+
+    [Fact]
+    public async Task Deleting_a_threads_deletes_what_was_put_out_of_the_way_of_it_too()
+    {
+        Directory.CreateDirectory(Path.Combine(_folder + ".gone-1", "d"));
+
+        (await Sandbox().DeleteTemporaryAsync(_folder)).ShouldBeTrue();
+
+        Directory.GetFileSystemEntries(_root).ShouldBeEmpty();
+    }
+
+    /// <summary>A thread that has none does not wait for another's to be deleted.</summary>
+    [Fact]
+    public async Task Deleting_a_thread_without_one_waits_for_nothing()
+    {
+        Directory.CreateDirectory(Path.Combine(_folder, "d"));
+        using Held clock = new();
+        LinuxCommandSandbox sandbox = Sandbox(new TemporaryLimits { MostWaiting = TimeSpan.Zero }, clock);
+        (await sandbox.DeleteTemporaryAsync(_folder)).ShouldBeFalse();
+
+        (await sandbox.DeleteTemporaryAsync(Path.Combine(_root, "t2"))).ShouldBeTrue();
+
+        clock.LetGo();
+        await sandbox.Temporaries.Deleted;
+    }
+
+    [Fact]
+    public void Where_the_computers_tmp_is_a_link_or_is_not_there_no_kept_one_is_given()
+    {
+        string link = Path.Combine(_rig.Root, "link");
+        File.CreateSymbolicLink(link, _rig.Data);
+        ToolchainMounts mounts = new([], [], [], []);
+
+        LinuxCommandSandbox.IsTemporaryInTheWay(_rig.Policy, mounts, _rig.Data).ShouldBeFalse();
+        LinuxCommandSandbox.IsTemporaryInTheWay(_rig.Policy, mounts, link).ShouldBeTrue();
+        LinuxCommandSandbox.IsTemporaryInTheWay(_rig.Policy, mounts, link + "2").ShouldBeTrue();
     }
 
     /// <summary>Infosec L-3: a folder bwrap can never bind refuses one command, not every one of the thread.</summary>
@@ -334,7 +414,7 @@ public sealed class KeptTemporaryProbeTests : IDisposable
         await Should.ThrowAsync<InvalidOperationException>(() => RunAsync(sandbox, kept, "mkfifo /tmp/p"));
         clock.IsBroken = false;
 
-        (await KeptAsync(sandbox, kept, Look)).ShouldBe("end\n");
+        (await KeptAsync(sandbox, kept, Look), kept.TakeReplaced()).ShouldBe(("end\n", TemporaryNote.ReplacedUnreadable));
     }
 
     /// <summary>Infosec L-2: a folder of many entries, not only a tree of many folders, is left when the time is up; the next try goes on from there.</summary>

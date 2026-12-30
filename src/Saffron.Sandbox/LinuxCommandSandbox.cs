@@ -545,14 +545,14 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// Feature 0054, AC-16: whether the command is shown or denied anything at, in or around <c>/tmp</c>, the sandbox's own root aside: a project there, say. A link there is
     /// not looked through: it is in the way too.
     /// </summary>
-    internal static bool IsTemporaryInTheWay(SandboxPolicy resolved, ToolchainMounts mounts)
+    internal static bool IsTemporaryInTheWay(SandboxPolicy resolved, ToolchainMounts mounts, string temporary = BwrapArguments.Temporary)
     {
         IEnumerable<string> targets = HostSockets.Targets(BwrapArguments.For(
             resolved, 0, [.. resolved.Files.Select(_ => 0)], mounts with { Held = new Dictionary<string, int>(), Registry = null, Temporary = null }, "/bin/true", []));
 
         // The first two at or above it are the sandbox's own: its root, and the empty /tmp.
         return targets.Count(target => BwrapArguments.IsInside(BwrapArguments.Temporary, target) || BwrapArguments.IsInside(target, BwrapArguments.Temporary)) > 2
-            || Posix.Lstat(BwrapArguments.Temporary) is not { IsDirectory: true };
+            || Posix.Lstat(temporary) is not { IsDirectory: true };
     }
 
     public ThreadRepositories NewRepositories() => new OwnRepositories(logger, GitLimits.MostOwnEntries, TimeProvider.System);

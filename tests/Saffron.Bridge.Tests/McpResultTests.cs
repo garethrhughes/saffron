@@ -95,7 +95,8 @@ public sealed class McpResultTests
     {
         McpResults.RunDescription.ShouldContain(
             "\n- /tmp is kept from one call to the next and shared by this thread's agents. A log there may be another agent's, or old, so by itself it proves nothing. "
-            + "A run with the network and a check don't see it: theirs is empty. Restarting Saffron empties it.\n");
+            + "A run with the network and a check don't see it: theirs is empty. Restarting Saffron empties it. "
+            + "Programs a call started end with it, so a lock or pid file left in /tmp is old.\n");
         McpResults.RunDescription.ShouldNotContain("empty at the start of every call");
     }
 

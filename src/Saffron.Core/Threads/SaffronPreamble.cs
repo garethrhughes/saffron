@@ -109,7 +109,7 @@ public static class SaffronPreamble
     /// <summary>How a command asks for the network, and to use it once (feature 0024, AC-8).</summary>
     private const string SandboxAsk =
         ", pass network: true to run, with your reason in description; " + UserApproves + " Prefer one restore with the network, then build and test without it. "
-        + "Only the working folder can be written, ";
+        + "Only the working folder and /tmp can be written, ";
 
     private const string NoGitFolder = "and no git folder already in it";
 

@@ -228,9 +228,9 @@ public sealed class KeptTemporaryTests : IAsyncDisposable
         Fixture.CommandSandbox.SweptTemporaries.ShouldBe([(Fixture.Paths.TemporaryRoot, 0)]);
     }
 
-    /// <summary>It goes with the thread; one that cannot is recorded, and tried again as Saffron next starts.</summary>
+    /// <summary>It goes with the thread; one that cannot is recorded, and left to the sweep as Saffron next starts, which nothing waits for.</summary>
     [Fact]
-    public async Task It_is_deleted_with_its_thread_and_tried_again_at_the_next_start()
+    public async Task It_is_deleted_with_its_thread_and_left_to_the_sweep_at_the_next_start()
     {
         await Fixture.StartAsync();
         ThreadId thread = await Fixture.RunThreadAsync();
@@ -238,13 +238,14 @@ public sealed class KeptTemporaryTests : IAsyncDisposable
         Fixture.CommandSandbox.DeletesTemporaries = false;
 
         await Fixture.Engine.Threads.DeleteAsync(thread, Token);
+        const string Pending = "SELECT count(*) FROM setting WHERE key LIKE 'deletion.pending.%'";
         Fixture.CommandSandbox.DeletedTemporaries.ShouldBe([folder]);
-        Fixture.CommandSandbox.DeletesTemporaries = true;
-        await Fixture.RestartAsync();
-        Fixture.CommandSandbox.DeletedTemporaries.ShouldBe([folder, folder]);
+        Fixture.Column(Pending).ShouldBe(["1"]);
         await Fixture.RestartAsync();
 
-        Fixture.CommandSandbox.DeletedTemporaries.Count.ShouldBe(2);
+        Fixture.CommandSandbox.DeletedTemporaries.ShouldBe([folder]);
+        Fixture.CommandSandbox.SweptTemporaries.Count.ShouldBe(2);
+        Fixture.Column(Pending).ShouldBe(["0"]);
     }
 
     /// <summary>AC-19: a command can have written it, in this turn or an earlier step, and Saffron does not know.</summary>
