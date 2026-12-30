@@ -164,6 +164,33 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
 
     public RoundMark? LastRound(string loopKey) => Rounds.GetValueOrDefault(loopKey);
 
+    /// <summary>Feature 0051, AC-14 and AC-15: how each project's check ended, over every run of them so far; from the same results as <see cref="Outputs"/>.</summary>
+    public CheckHistory Checks { get; private set; } = CheckHistory.None;
+
+    /// <summary>The folders a run of the project's check is over, as the thread's commands are now; none when it is one line's.</summary>
+    public Func<IReadOnlyList<string>> CheckFolders { get; set; } = () => [];
+
+    /// <summary>
+    /// Feature 0051, AC-15: the files as the round that ends now left them, as the id of the tree Saffron captured; null when they weren't read, or something in the folder is in no
+    /// snapshot, so a change of it wouldn't be seen. Set and cleared with <see cref="RoundDiff"/>, which a file that is left out doesn't make unknown.
+    /// </summary>
+    public string? CheckTree { get; set; }
+
+    /// <summary>Feature 0051, AC-15: the check at the cursor runs again before its loop ends, for the projects that haven't passed on the files as they are; stored with the cursor.</summary>
+    public bool CheckAgain { get; set; }
+
+    public bool IsCheckOwed => Checks.IsOwed(CheckFolders(), CheckTree);
+
+    public int CheckOrder(string stepId) => Checks.OrderOf(stepId);
+
+    /// <summary>Takes <paramref name="output"/> as the result of the check step <paramref name="step"/>, which ran at <paramref name="at"/>; anything else is no check's.</summary>
+    public void TakeCheck(string step, JsonElement output, IReadOnlyList<Frame> at) => Checks = WithCheck(step, output, at);
+
+    private CheckHistory WithCheck(string step, JsonElement output, IReadOnlyList<Frame> at) =>
+        Definition.AllBlocks().Any(block => block.Id == step && WorkflowWalker.IsCheck(block)) ? Checks.With(step, output, at) : Checks;
+
+    public void PutBack(CheckHistory checks) => Checks = checks;
+
     /// <summary>The thread waits for the user's answer to a loop that ended, or at a held step (feature 0028).</summary>
     public bool AwaitsRounds => Held || Exhausted;
 
@@ -238,7 +265,8 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     public string CursorJson() => JsonSerializer.Serialize(
         new WorkflowCursor(
             Frames: Stored(Frames), LastRan: Running is null && LastRan is not null ? Stored(LastRan) : null, Baseline: HasBaseline ? true : null, Held: Held ? true : null,
-            Finder: FindsCommands ? true : null, Notes: Notes.Count > 0 ? [.. Notes.Select(note => note.Seq)] : null, NotesGiven: NotesGiven ? true : null),
+            Finder: FindsCommands ? true : null, Notes: Notes.Count > 0 ? [.. Notes.Select(note => note.Seq)] : null, NotesGiven: NotesGiven ? true : null,
+            CheckAgain: CheckAgain ? true : null),
         EventJson.Default.WorkflowCursor);
 
     /// <summary>
@@ -305,9 +333,12 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
 
     /// <summary>Where the walk goes after the running step completed with <paramref name="returned"/>. Changes nothing.</summary>
     /// <remarks>Feature 0034, AC-8: a <c>blocked</c> from <c>command-finder</c> holds nothing; the workflow carries on with no check.</remarks>
-    public Walk AfterStep(JsonElement returned) =>
-        Walker.Advance(
-            Frames, new Completing(this, (Current ?? throw new InvalidOperationException("No step is running.")).Id!, returned), heedBlocked: Current is not AgentBlock { Own: true });
+    /// <remarks>Feature 0051, AC-15: a check that ran again before its loop ended goes to that loop's end, never to the steps after the check.</remarks>
+    public Walk AfterStep(JsonElement returned)
+    {
+        Completing values = new(this, (Current ?? throw new InvalidOperationException("No step is running.")).Id!, returned);
+        return CheckAgain ? Walker.AfterCheckAgain(Frames, values) : Walker.Advance(Frames, values, heedBlocked: Current is not AgentBlock { Own: true });
+    }
 
     /// <summary>Where the walk goes after the gate at the cursor was answered with <paramref name="output"/>. Changes nothing.</summary>
     public Walk AfterGate(JsonElement output) =>
@@ -383,6 +414,7 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
         if (returned is JsonElement output && Current is WorkflowBlock ran)
         {
             Outputs[ran.Id!] = output.Clone();
+            TakeCheck(ran.Id!, output, Frames);
             OutputRounds[ran.Id!] = RoundsAt(Frames);
             Skipped.Remove(ran.Id!);
             if (ran is AgentBlock)
@@ -401,7 +433,9 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
 
         Frames = walk.Frames;
         Held = walk.Stop == WalkStop.Held;
+        CheckAgain = walk.CheckAgain;
         RoundDiff = null;
+        CheckTree = null;
         BlockedRoundChanged = false;
         foreach (ConditionEvaluated condition in walk.Events.OfType<ConditionEvaluated>())
         {
@@ -499,6 +533,12 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
 
         // The step that completes ran in the round at the cursor; its output is not yet the workflow's.
         public int? RoundOf(string stepId) => stepId == step ? workflow.Walker.Place(workflow.Frames)?.Round : workflow.RoundOf(stepId);
+
+        private readonly CheckHistory _checks = workflow.WithCheck(step, returned, workflow.Frames);
+
+        public bool IsCheckOwed => _checks.IsOwed(workflow.CheckFolders(), workflow.CheckTree);
+
+        public int CheckOrder(string stepId) => _checks.OrderOf(stepId);
     }
 }
 
@@ -819,6 +859,14 @@ internal sealed partial class ThreadEngine
 
         // Feature 0028, AC-5: a step held after it said it is blocked is an agent step.
         workflow.Held = stored?.Held == true && place.Kind == PlaceKind.Step;
+
+        // Feature 0051, AC-15: only a loop's check can be run again before it ends.
+        workflow.CheckAgain = stored?.CheckAgain == true;
+        if (workflow.CheckAgain && (workflow.Held || !workflow.Walker.IsCheckInLoop(frames)))
+        {
+            return false;
+        }
+
         return place.Kind == PlaceKind.Step
             ? workflow.Held ? workflow.Walker.StepAt(frames) is AgentBlock && last is not null : workflow.Current is not null
 
@@ -847,6 +895,7 @@ internal sealed partial class ThreadEngine
 
         // Feature 0026: the rounds each step last started in, which its next step_finished's output is from.
         Dictionary<string, IReadOnlyList<int>> startedIn = new(StringComparer.Ordinal);
+        Dictionary<string, IReadOnlyList<Frame>> startedAt = new(StringComparer.Ordinal);
         while (true)
         {
             IReadOnlyList<StoredEvent> page = await store.ReadEventsAfterAsync(
@@ -868,6 +917,7 @@ internal sealed partial class ThreadEngine
                     if (started is { Step: string startedStep })
                     {
                         startedIn[startedStep] = GivenValues.RoundsOf(started);
+                        startedAt[startedStep] = ThreadWorkflow.Read(started.Frames) ?? [];
                     }
 
                     if (started is { Begins: true })
@@ -887,6 +937,7 @@ internal sealed partial class ThreadEngine
                 else if (ReadPayload(stored2.PayloadJson, EventJson.Default.StepFinishedPayload) is { Outcome: StepOutcomes.Completed, Step: string step, Output: JsonElement output })
                 {
                     workflow.Outputs[step] = output.Clone();
+                    workflow.TakeCheck(step, output, startedAt.GetValueOrDefault(step) ?? []);
                     workflow.OutputRounds[step] = startedIn.GetValueOrDefault(step) ?? [];
                     workflow.Skipped.Remove(step);
                 }
@@ -1406,6 +1457,8 @@ internal sealed partial class ThreadEngine
                     {
                         Fingerprint = condition.Fingerprint,
                         Ended = condition.Ended is LoopEndReason ended ? EndedWord(ended) : null,
+                        CheckAgain = condition.CheckAgain ? true : null,
+                        CheckPassedOver = condition.CheckPassedOver,
                     },
                     EventJson.Default.ConditionPayload)),
                 StepSkipped skipped => (EventKinds.Skipped, JsonSerializer.Serialize(new SkippedPayload(skipped.Step, ThreadWorkflow.Stored(skipped.Path), skipped.Reason), EventJson.Default.SkippedPayload)),
@@ -1442,7 +1495,7 @@ internal sealed partial class ThreadEngine
     /// What a move of the cursor changes in a workflow's memory, as it was before, to put back when the store refuses the
     /// command that moves it (review of 4a, item 5; review of feature 0016's stream A, Major 1): the cursor, the step that ran
     /// last, the latest header and where it began, the outputs and their rounds, the skips, the sessions, why a loop ended, and the
-    /// user's notes for its next round.
+    /// user's notes for its next round. Not <see cref="ThreadWorkflow.CheckTree"/>: the files may have changed by the next walk, which with none has the check run (feature 0051, AC-15).
     /// </summary>
     private sealed class WorkflowMemory(ThreadWorkflow workflow)
     {
@@ -1460,6 +1513,8 @@ internal sealed partial class ThreadEngine
         private readonly string? _blockedBy = workflow.BlockedBy;
         private readonly string? _roundDiff = workflow.RoundDiff;
         private readonly Dictionary<string, IReadOnlyList<int>> _outputRounds = new(workflow.OutputRounds, StringComparer.Ordinal);
+        private readonly CheckHistory _checks = workflow.Checks;
+        private readonly bool _checkAgain = workflow.CheckAgain;
         private readonly bool _blockedRoundRan = workflow.BlockedRoundRan;
         private readonly bool _blockedRoundMet = workflow.BlockedRoundMet;
         private readonly bool _blockedRoundChanged = workflow.BlockedRoundChanged;
@@ -1472,6 +1527,8 @@ internal sealed partial class ThreadEngine
             workflow.LoopEnd = _loopEnd;
             workflow.BlockedBy = _blockedBy;
             workflow.RoundDiff = _roundDiff;
+            workflow.PutBack(_checks);
+            workflow.CheckAgain = _checkAgain;
             Put(workflow.OutputRounds, _outputRounds);
             workflow.BlockedRoundRan = _blockedRoundRan;
             workflow.BlockedRoundMet = _blockedRoundMet;

@@ -36,9 +36,19 @@ public sealed record CheckPart(string Folder, string Kind, CheckPartEnd End, int
     /// <summary>The tree of the thread's folder, only when it was the same before and after the part ran (AC-15); null otherwise.</summary>
     public string? Tree { get; init; }
 
+    /// <summary>It isn't run in this check: it had passed before, on the very files this one runs on (AC-15). Its end is that run's.</summary>
+    public bool Earlier { get; init; }
+
     public bool Passed => End == CheckPartEnd.Exited && ExitCode == 0;
 
     public override string ToString() => $"{nameof(CheckPart)} {{ {Kind}, {End}, {ExitCode} }}";
+}
+
+/// <summary>How a project's part of a stored check ended, for what later ones run (AC-14 and AC-15).</summary>
+/// <param name="Tree">The files it ran on, when they were the same before and after it; null otherwise.</param>
+internal sealed record CheckResult(string Folder, bool Passed, bool IsLost, string? Tree)
+{
+    public override string ToString() => $"{nameof(CheckResult)} {{ {Passed}, {IsLost} }}";
 }
 
 /// <summary>
@@ -66,6 +76,7 @@ public static class CheckOutput
     private const string NodeTestsField = "node_tests";
     private const string PlatformTestsField = "platform_tests";
     private const string TreeField = "tree";
+    private const string EarlierField = "earlier";
     private const string AtField = "at";
     private const string LengthField = "length";
     private const string NotJudgedField = "not_judged";
@@ -137,6 +148,11 @@ public static class CheckOutput
         if (part.Tree is not null)
         {
             writer.WriteString(TreeField, part.Tree);
+        }
+
+        if (part.Earlier)
+        {
+            writer.WriteBoolean(EarlierField, true);
         }
 
         writer.WriteNumber(AtField, place.At);
@@ -219,7 +235,7 @@ public static class CheckOutput
     {
         IReadOnlyList<Record> parts = RecordsOf(output);
         string text = TextOf(output);
-        List<(Record Part, string Text)> shown = [.. parts.Where(part => part.End != LostName).OrderBy(part => part.At).Select(part => (part, part.At >= 0 && part.Length >= 0 && (long)part.At + part.Length <= text.Length ? text.Substring(part.At, part.Length) : string.Empty))];
+        List<(Record Part, string Text)> shown = [.. parts.Where(part => part.End != LostName && !part.Earlier).OrderBy(part => part.At).Select(part => (part, part.At >= 0 && part.Length >= 0 && (long)part.At + part.Length <= text.Length ? text.Substring(part.At, part.Length) : string.Empty))];
         if (shown.Count == 0)
         {
             return null;
@@ -246,7 +262,7 @@ public static class CheckOutput
     /// <summary>"2 of 6 projects ran: backend passed, frontend failed (exited 1)."</summary>
     private static string Ran(IReadOnlyList<CheckPart> parts, int found)
     {
-        List<CheckPart> ran = [.. parts.Where(part => part.End != CheckPartEnd.Lost)];
+        List<CheckPart> ran = [.. parts.Where(part => part.End != CheckPartEnd.Lost && !part.Earlier)];
         string counted = string.Create(CultureInfo.InvariantCulture, $"{ran.Count} of {found} {(found == 1 ? "project" : "projects")} ran");
         return ran.Count == 0 ? counted + "." : counted + ": " + string.Join(", ", ran.Select(part => CheckCoverage.ProjectName(part.Folder) + part switch
         {
@@ -270,7 +286,7 @@ public static class CheckOutput
         int[] kept = Shared([.. printed.Select(text => text.Length)], [.. parts.Select(part => !part.Passed)], most);
         (int At, int Length)[] places = new (int, int)[parts.Count];
         StringBuilder joined = new();
-        foreach (int index in Enumerable.Range(0, parts.Count).Where(index => parts[index].End != CheckPartEnd.Lost).OrderBy(index => !parts[index].Passed))
+        foreach (int index in Enumerable.Range(0, parts.Count).Where(index => parts[index].End != CheckPartEnd.Lost && !parts[index].Earlier).OrderBy(index => !parts[index].Passed))
         {
             joined.Append(HeadingOf(parts[index].Folder, parts[index].Kind));
             string text = WholeLinesFrom(printed[index], kept[index]);
@@ -326,9 +342,17 @@ public static class CheckOutput
     private static string TextOf(JsonElement output) =>
         output.ValueKind == JsonValueKind.Object && output.TryGetProperty(RunStepOutput.OutputField, out JsonElement text) && text.ValueKind == JsonValueKind.String ? text.GetString()! : string.Empty;
 
+    /// <summary>Each part of a stored check; none for the output of anything else.</summary>
+    internal static IReadOnlyList<CheckResult> ResultsOf(JsonElement output) =>
+        [.. RecordsOf(output).Select(part => new CheckResult(part.Folder, !part.Failed, part.End == LostName, part.Tree))];
+
     /// <summary>A part's stored record, as far as it can be read: what is missing or of another kind reads as not known, never as a pass.</summary>
     private sealed record Record(string Folder, string Kind, string End, int? ExitCode, IReadOnlyList<string> Failures, bool Known, bool Cut, bool CutShort, TestCounts? Counts, int At, int Length)
     {
+        public string? Tree { get; init; }
+
+        public bool Earlier { get; init; }
+
         public bool Failed => End != ExitedName || ExitCode != 0;
 
         public ToJudge ToJudge => new(End == ExitedName ? ExitCode : null, Failures, Known, Counts) { Cut = Cut, CutShort = CutShort };
@@ -350,7 +374,11 @@ public static class CheckOutput
                 Text(part, FolderField), Text(part, KindField), end == ExitedName && exit is null ? LostName : end, exit, failures, known, !IsFalse(part, CutField), !IsFalse(part, CutShortField),
                 part.TryGetProperty(CountsField, out JsonElement counts) && counts.ValueKind == JsonValueKind.Object
                     && Int(counts, SuitesField) is int suites && Int(counts, NodeTestsField) is int node && Int(counts, PlatformTestsField) is int platform ? new TestCounts(suites, node, platform) : null,
-                Int(part, AtField) ?? -1, Int(part, LengthField) ?? -1);
+                Int(part, AtField) ?? -1, Int(part, LengthField) ?? -1)
+            {
+                Tree = Text(part, TreeField) is { Length: > 0 } tree ? tree : null,
+                Earlier = part.TryGetProperty(EarlierField, out JsonElement earlier) && earlier.ValueKind == JsonValueKind.True,
+            };
         })];
 
         static string Text(JsonElement of, string name) => of.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : string.Empty;

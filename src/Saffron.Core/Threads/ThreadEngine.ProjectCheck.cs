@@ -53,74 +53,123 @@ internal sealed partial class ThreadEngine
         return [.. set.ChecksHere.Select(check => new PartToCheck(check, kinds.GetValueOrDefault(check.Folder, string.Empty)))];
     }
 
+    /// <summary>Feature 0051, AC-15: the folders with a check in a repository of several projects, though that is one; none for one project, whose check never runs again before a loop ends.</summary>
+    internal static IReadOnlyList<string> FoldersToCheck(ProjectCommandSet set) => HasPartsToCheck(set) && CheckCoverage.CountOf(set) > 1 ? [.. set.ChecksHere.Select(check => check.Folder)] : [];
+
     private static bool HasPartsToCheck(ProjectCommandSet set) =>
         set.OwnCheck is null && CheckCoverage.CountOf(set) is int found and > 0 && !(found == 1 && set.Parts.Parts[0].Folder == ProjectPart.Top);
 
-    private async Task<TurnEnd> CheckPartsAsync(ThreadEntry entry, ActiveTurn turn, RunBlock run, TurnFolder folder, string stepExecutionId, ProjectCommandSet set, IReadOnlyList<PartToCheck> parts)
+    /// <summary>
+    /// AC-14 and AC-15: outside a loop every project's check runs; in a loop's round those of the projects the thread changed and of those that didn't pass last; and before the loop
+    /// ends, those that haven't passed on the files as they are, with the others' passes on these very files in the result beside them.
+    /// </summary>
+    private async Task<TurnEnd> CheckPartsAsync(ThreadEntry entry, ActiveTurn turn, RunBlock run, TurnFolder folder, StepStart start, ProjectCommandSet set, IReadOnlyList<PartToCheck> parts)
     {
+        string stepExecutionId = start.StepExecutionId;
+        List<string> folders = [.. parts.Select(part => part.Folder)];
         ProjectLook? look = await LookForProjectsAsync(folder.WorkingDirectory, set, turn.Token).ConfigureAwait(false);
-        List<PartToCheck> here = [];
-        foreach (PartToCheck part in parts)
+        CheckChanges? changed = await ThreadChangesAsync(entry, start, [.. set.Parts.Parts.Select(part => part.Folder), .. folders, .. look?.Parts.Select(part => part.Folder) ?? []], turn.Token)
+            .ConfigureAwait(false);
+        CheckHistory history;
+        bool again;
+        bool inLoop;
+        string lastWhole;
+        SnapshotPlace? place;
+        lock (entry.Gate)
         {
-            // Infosec L-4: one that can't start now is lost, and nobody is asked about it.
-            if (await CanStartAsync(folder.WorkingDirectory, part, turn.Token).ConfigureAwait(false))
+            ThreadWorkflow workflow = entry.Workflow!;
+            (history, again, inLoop) = (workflow.Checks, workflow.CheckAgain, workflow.Walker.IsCheckInLoop(workflow.Frames));
+            lastWhole = history.LastWhole(folders, workflow.Frames);
+            place = CheckCoverage.CountOf(set) > 1 ? PlaceOf(entry) : null;
+        }
+
+        for (bool mayCarry = again; ; mayCarry = false)
+        {
+            string? tree = mayCarry ? await TreeAsync().ConfigureAwait(false) : null;
+            string[] passed = tree is null ? [] : [.. folders.Where(each => history.HasPassedOn(each, tree))];
+
+            // The files are as they were when all had passed: they run all the same, since a check that runs nothing is no pass.
+            CheckPart[] carried = passed.Length == folders.Count ? [] : [.. parts.Where(part => passed.Contains(part.Folder)).Select(part => new CheckPart(part.Folder, part.Kind, CheckPartEnd.Exited, 0) { Earlier = true, Tree = tree })];
+            IReadOnlyList<string> chosen = again ? [.. folders.Where(each => !carried.Any(part => part.Folder == each))] : inLoop ? CheckChanges.ToRun(folders, changed, history) : folders;
+            List<PartToCheck> toRun = [.. parts.Where(part => chosen.Contains(part.Folder))];
+            CheckRound round = new(again ? [] : [.. folders.Except(chosen)], lastWhole, changed);
+            IReadOnlyList<CheckPart> Whole(IEnumerable<CheckPart> ended) => [.. ended.Concat(carried).OrderBy(part => folders.IndexOf(part.Folder))];
+
+            List<PartToCheck> here = [];
+            foreach (PartToCheck part in toRun)
             {
-                here.Add(part);
+                // Infosec L-4: one that can't start now is lost, and nobody is asked about it.
+                if (await CanStartAsync(folder.WorkingDirectory, part, turn.Token).ConfigureAwait(false))
+                {
+                    here.Add(part);
+                }
             }
+
+            if (here.Count == 0)
+            {
+                // None of them is in this thread's folder, or none is any more: there is nothing to ask about, and no pass either.
+                return CheckReturned(entry, turn, run, set, look, Whole(toRun.Select(LostPart)), round, out _);
+            }
+
+            (SandboxPolicy? policy, SandboxCheck check) = await StepPolicyAsync(entry, turn, folder).ConfigureAwait(false);
+            string callId = NewRunCallId();
+            if (check.Reason is not null)
+            {
+                SayInRow(entry, callId, RowWords.Of(check.Reason, check.Detail));
+            }
+
+            RunStepAsk asked = AskOf(entry, run, here) with { IsAlwaysTheUsers = set.Checks.Count > 1 };
+            PermissionRequest request = here is [var only]
+                ? new(callId, CommandTool, ToolEffect.Runs, TargetOf(only.Line), CommandInput(only.Line), ToolVerdict.Allowed, only.Line, Reason: null, PermissionFlags.None)
+                : new(callId, CommandTool, ToolEffect.Runs, string.Create(CultureInfo.InvariantCulture, $"check in {here.Count} projects"), LinesInput(here), ToolVerdict.Allowed, Command: null, Reason: null, PermissionFlags.None);
+            PermissionDecision decision = await DecideAsync(
+                entry, turn, [CommandTool], stepExecutionId, request, turn.Token, check.Message, asked, StartOf(policy, here is [var alone] ? alone.Folder : ProjectPart.Top)).ConfigureAwait(false);
+            if (decision is PermissionDenied denied)
+            {
+                return await DeniedStepAsync(entry, turn, stepExecutionId, callId, denied, check.Reason).ConfigureAwait(false);
+            }
+
+            string? before = await TreeAsync().ConfigureAwait(false);
+            if (carried.Length > 0 && !string.Equals(before, tree, StringComparison.Ordinal))
+            {
+                // What had passed did so on other files than these. An answer counts only for what it was asked about, so the rest is asked about too.
+                SayInRow(entry, callId, new RowWords(FilesChangedFirst, new WhyLines(FilesChangedFirst), Opened: null));
+                await CloseToolCallAsync(entry, stepExecutionId, new ToolResult(callId, ToolOutcome.Failed, string.Empty, OmittedBlocks: 0)).ConfigureAwait(false);
+                continue;
+            }
+
+            (IReadOnlyList<CheckPart> ended, string? after, TurnEnd? failed) = await RunPartsAsync(entry, turn, stepExecutionId, callId, folder, policy!, toRun, here, place, before).ConfigureAwait(false);
+            if (failed is not null)
+            {
+                return failed;
+            }
+
+            look = Later(look, await LookForProjectsAsync(folder.WorkingDirectory, set, turn.Token).ConfigureAwait(false));
+            round = round with { FilesChanged = !again ? false : before is null || after is null ? null : !string.Equals(before, after, StringComparison.Ordinal) };
+            return await CloseCheckAsync(entry, turn, run, stepExecutionId, callId, set, look, Whole(ended), round).ConfigureAwait(false);
         }
 
-        if (here.Count == 0)
-        {
-            // None of them is in this thread's folder, or none is any more: there is nothing to ask about, and no pass either.
-            return CheckReturned(entry, turn, run, set, look, [.. parts.Select(LostPart)], out _);
-        }
-
-        (SandboxPolicy? policy, SandboxCheck check) = await StepPolicyAsync(entry, turn, folder).ConfigureAwait(false);
-        string callId = NewRunCallId();
-        if (check.Reason is not null)
-        {
-            SayInRow(entry, callId, RowWords.Of(check.Reason, check.Detail));
-        }
-
-        RunStepAsk asked = AskOf(entry, run, here) with { IsAlwaysTheUsers = set.Checks.Count > 1 };
-        PermissionRequest request = here is [var only]
-            ? new(callId, CommandTool, ToolEffect.Runs, TargetOf(only.Line), CommandInput(only.Line), ToolVerdict.Allowed, only.Line, Reason: null, PermissionFlags.None)
-            : new(callId, CommandTool, ToolEffect.Runs, string.Create(CultureInfo.InvariantCulture, $"check in {here.Count} projects"), LinesInput(here), ToolVerdict.Allowed, Command: null, Reason: null, PermissionFlags.None);
-        PermissionDecision decision = await DecideAsync(
-            entry, turn, [CommandTool], stepExecutionId, request, turn.Token, check.Message, asked, StartOf(policy, here is [var alone] ? alone.Folder : ProjectPart.Top)).ConfigureAwait(false);
-        if (decision is PermissionDenied denied)
-        {
-            return await DeniedStepAsync(entry, turn, stepExecutionId, callId, denied, check.Reason).ConfigureAwait(false);
-        }
-
-        (IReadOnlyList<CheckPart> ended, TurnEnd? failed) = await RunPartsAsync(entry, turn, stepExecutionId, callId, folder, policy!, parts, here).ConfigureAwait(false);
-        if (failed is not null)
-        {
-            return failed;
-        }
-
-        look = Later(look, await LookForProjectsAsync(folder.WorkingDirectory, set, turn.Token).ConfigureAwait(false));
-        return await CloseCheckAsync(entry, turn, run, stepExecutionId, callId, set, look, ended).ConfigureAwait(false);
+        async Task<string?> TreeAsync() => place is null ? null : WholeTree(await CaptureFolderAsync(entry, place, turn.Token).ConfigureAwait(false));
     }
+
+    /// <summary>The row of a check that was asked about, or allowed, and then not run (AC-15): another call asks for all of them.</summary>
+    private const string FilesChangedFirst = "Files changed before this could start, so every project's check runs.";
 
     /// <summary>
     /// AC-12: each part's line in its own folder, in their order; one that fails doesn't stop the next. Stop and Pause end the one that runs, and no other starts. One whose end nothing says, or that the
     /// sandbox refused, fails the step at once (ADR 0079): none after it would change that.
     /// </summary>
     /// <param name="here">Those the user was asked about; the others of <paramref name="parts"/> were lost before that.</param>
-    private async Task<(IReadOnlyList<CheckPart> Ended, TurnEnd? Failed)> RunPartsAsync(
-        ThreadEntry entry, ActiveTurn turn, string stepExecutionId, string callId, TurnFolder folder, SandboxPolicy policy, IReadOnlyList<PartToCheck> parts, IReadOnlyList<PartToCheck> here)
+    /// <param name="place">What each part's tree is read from; null for a check that is never of more than one.</param>
+    /// <param name="tree">The files as they are before the first.</param>
+    /// <returns>With how each ended, the files as they are after the last; null when they couldn't be read.</returns>
+    private async Task<(IReadOnlyList<CheckPart> Ended, string? Tree, TurnEnd? Failed)> RunPartsAsync(
+        ThreadEntry entry, ActiveTurn turn, string stepExecutionId, string callId, TurnFolder folder, SandboxPolicy policy, IReadOnlyList<PartToCheck> parts, IReadOnlyList<PartToCheck> here,
+        SnapshotPlace? place, string? tree)
     {
         List<CheckPart> ended = [];
         List<Commands.Registry.RegistryTally> registries = [];
         RunningCommand running = BeginCommand(entry, turn, callId, isOfSeveral: here.Count > 1);
-        SnapshotPlace? place;
-        lock (entry.Gate)
-        {
-            place = parts.Count > 1 ? PlaceOf(entry) : null;
-        }
-
-        string? tree = place is null ? null : await CaptureRoundAsync(entry, place, turn.Token).ConfigureAwait(false);
         using LiveOutput live = LiveOutputFor(entry, callId, running);
         bool endsInALine = true;
         void Show(string text)
@@ -175,14 +224,14 @@ internal sealed partial class ThreadEngine
 
             if (result.SandboxFailure is string reason)
             {
-                return ([], await (running.Began
+                return ([], null, await (running.Began
                     ? LaterPartFailedAsync(entry, stepExecutionId, callId, part, AsJoined(result), reason)
                     : SandboxFailedAsync(entry, stepExecutionId, callId, result, reason)).ConfigureAwait(false));
             }
 
             if (result.StatusUnknown)
             {
-                return ([], await EndUnknownAsync(entry, stepExecutionId, callId, AsJoined(result)).ConfigureAwait(false));
+                return ([], null, await EndUnknownAsync(entry, stepExecutionId, callId, AsJoined(result)).ConfigureAwait(false));
             }
 
             if (result.Registry is not null)
@@ -201,7 +250,7 @@ internal sealed partial class ThreadEngine
             }
 
             result = await WithToolNoteAsync(policy, part.Line, part.Folder, result, turn.Token).ConfigureAwait(false);
-            string? now = tree is null ? null : await CaptureRoundAsync(entry, place!, turn.Token).ConfigureAwait(false);
+            string? now = place is null ? null : WholeTree(await CaptureFolderAsync(entry, place, turn.Token).ConfigureAwait(false));
             ended.Add(new CheckPart(part.Folder, part.Kind, result.TimedOut ? CheckPartEnd.TimedOut : CheckPartEnd.Exited, result.ExitCode)
             {
                 Output = tail.WholeLines(),
@@ -214,7 +263,7 @@ internal sealed partial class ThreadEngine
         }
 
         KeepCheck(ended);
-        return (ended, null);
+        return (ended, tree, null);
 
         CommandResult AsJoined(CommandResult last) =>
             last with { Kept = running.Output.Kept(), KeptTruncated = running.Output.Truncated, TotalCharacters = running.Output.TotalCharacters };
@@ -260,9 +309,9 @@ internal sealed partial class ThreadEngine
 
     /// <summary>The step's result, and with it the end of its call: one code for all of them, and what it covered for the row.</summary>
     private async Task<TurnEnd> CloseCheckAsync(
-        ThreadEntry entry, ActiveTurn turn, RunBlock run, string stepExecutionId, string callId, ProjectCommandSet set, ProjectLook? look, IReadOnlyList<CheckPart> ended)
+        ThreadEntry entry, ActiveTurn turn, RunBlock run, string stepExecutionId, string callId, ProjectCommandSet set, ProjectLook? look, IReadOnlyList<CheckPart> ended, CheckRound round)
     {
-        TurnEnd returned = CheckReturned(entry, turn, run, set, look, ended, out CheckCoverage? named);
+        TurnEnd returned = CheckReturned(entry, turn, run, set, look, ended, round, out CheckCoverage? named);
         int? code = CheckOutput.CodeOf(ended);
         lock (entry.Gate)
         {
@@ -283,11 +332,11 @@ internal sealed partial class ThreadEngine
 
     /// <param name="named">For the user's row: what the step's own result, which later steps' agents are given, only counts is named here (infosec M-3).</param>
     private Completed CheckReturned(
-        ThreadEntry entry, ActiveTurn turn, RunBlock run, ProjectCommandSet set, ProjectLook? look, IReadOnlyList<CheckPart> ended, out CheckCoverage? named)
+        ThreadEntry entry, ActiveTurn turn, RunBlock run, ProjectCommandSet set, ProjectLook? look, IReadOnlyList<CheckPart> ended, CheckRound round, out CheckCoverage? named)
     {
         turn.Token.ThrowIfCancellationRequested();
-        named = CheckCoverage.Of(set, ended, look);
-        CheckCoverage told = CheckCoverage.Of(set, ended, look, forAgents: true) ?? CheckCoverage.None;
+        named = CheckCoverage.Of(set, ended, look, round: round);
+        CheckCoverage told = CheckCoverage.Of(set, ended, look, forAgents: true, round) ?? CheckCoverage.None;
         (int passed, int lost, int code) = (ended.Count(part => part.Passed), ended.Count(part => part.End == CheckPartEnd.Lost), CheckOutput.CodeOf(ended) ?? -1);
         CheckEnded(logger, ended.Count, code, passed, lost);
         return new Completed(Returned: AgainstBaseline(entry, run, CheckOutput.Of(ended, CheckCoverage.CountOf(set), told), wasCut: false));

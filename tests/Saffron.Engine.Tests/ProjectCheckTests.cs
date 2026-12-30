@@ -414,7 +414,7 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         await view.WaitForStateAsync(ThreadState.Done);
 
         Order().ShouldBe(["web"]);
-        (Output("exit_code"), Output("summary")).ShouldBe(("1", "0 of 1 project ran. web is gone or can't be used, so it wasn't checked."));
+        (Output("exit_code"), Output("summary")).ShouldBe(("1", "0 of 1 project ran. web is gone or can't be used, so it wasn't checked. 1 changed file belongs to no project."));
     }
 
     [Fact]
@@ -746,7 +746,7 @@ public sealed class ProjectCheckTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task In_a_loop_every_part_runs_in_every_round_and_is_judged_against_its_own_result_before()
+    public async Task In_a_loop_each_part_is_judged_against_its_own_result_before_the_change()
     {
         Part("api", PartKinds.Node, "echo api >> ../order; echo '# fail 1'; echo 'not ok 1 - old'; exit 1");
         Part("web", PartKinds.Node, "echo web >> ../order; if [ -e ../two ]; then exit 0; elif [ -e ../one ]; then touch ../two; exit 1; else touch ../one; fi");
@@ -758,8 +758,9 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         await Threads.AnswerGateAsync(_thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Accept), Token);
         await view.WaitForStateAsync(ThreadState.Done);
 
-        Order().ShouldBe(["api", "web", "api", "web", "api", "web"]);
-        Fixture.Column("SELECT json_extract(payload_json, '$.output.new_exit_code') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'tests' ORDER BY seq").ShouldBe(["1", "0"]);
+        // The checks write files of no project, so all of them run in each round, and once more before the loop ends.
+        Order().ShouldBe(["api", "web", "api", "web", "api", "web", "api", "web"]);
+        Fixture.Column("SELECT json_extract(payload_json, '$.output.new_exit_code') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'tests' ORDER BY seq").ShouldBe(["1", "0", "0"]);
         Fixture.Column("SELECT count(*) FROM event WHERE kind = 'request' AND json_extract(payload_json, '$.kind') IS NULL").ShouldBe(["1"]);
     }
 

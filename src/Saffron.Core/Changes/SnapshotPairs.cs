@@ -20,6 +20,17 @@ internal static class SnapshotPairs
         return scope == ChangesScope.WholeThread ? WholeThread(rows) : ThisRound(rows);
     }
 
+    /// <summary>
+    /// The thread's baseline and the snapshot that is its folder as a step begins, or null when either is missing. A first row that isn't the baseline (it failed) misses what changed
+    /// before it; a newest row that isn't the step's own, when it wrote one, isn't the folder as it began.
+    /// </summary>
+    /// <param name="writtenBy">The step, when its own snapshot was written; null when none was needed, as the newest row is the folder already.</param>
+    public static SnapshotPair? AtStart(IReadOnlyList<SnapshotRecord> rows, string? writtenBy)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        return rows is [{ Kind: SnapshotKinds.Baseline } first, ..] && (writtenBy is null || rows[^1].StepExecutionId == writtenBy) ? new SnapshotPair(first, rows[^1]) : null;
+    }
+
     /// <summary>The first snapshot against the newest of any kind.</summary>
     private static SnapshotPair? WholeThread(IReadOnlyList<SnapshotRecord> rows) => rows.Count < 2 ? null : new SnapshotPair(rows[0], rows[^1]);
 

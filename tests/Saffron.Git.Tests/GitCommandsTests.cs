@@ -123,6 +123,10 @@ public sealed class GitCommandsTests
             ["--no-pager", "--literal-pathspecs", "-C", Worktree, "--git-dir=" + Store, "--work-tree=" + Worktree, "ls-files", "-z", "--others", "--exclude-standard", "--", "packages/app"]
         },
         {
+            "6a entries", [.. GitCommands.Entries(Store, Worktree, "packages/app")],
+            ["--no-pager", "--literal-pathspecs", "-C", Worktree, "--git-dir=" + Store, "--work-tree=" + Worktree, "ls-files", "-z", "-v", "--stage", "--", "packages/app"]
+        },
+        {
             "7 force remove", [.. GitCommands.ForceRemove(Store, Worktree)],
             ["--no-pager", "-C", Worktree, "--git-dir=" + Store, "--work-tree=" + Worktree, "update-index", "-z", "--force-remove", "--stdin"]
         },
@@ -194,7 +198,7 @@ public sealed class GitCommandsTests
         Dictionary<string, string?> subcommands = Commands.ToDictionary(row => (string)row.Data.Item1, row => GitCommands.Subcommand((string[])row.Data.Item2));
 
         subcommands.Where(pair => pair.Value is not null && GitCommands.IndexCommands.Contains(pair.Value)).Select(pair => pair.Key).ShouldBe(
-            ["3 seed from a tree", "4 seed empty", "5 changed tracked", "5 changed tracked, scoped", "5a refresh", "6 untracked", "6 untracked, scoped", "7 force remove", "8 add and update", "9 write tree"],
+            ["3 seed from a tree", "4 seed empty", "5 changed tracked", "5 changed tracked, scoped", "5a refresh", "6 untracked", "6 untracked, scoped", "6a entries", "7 force remove", "8 add and update", "9 write tree"],
             ignoreOrder: true);
         GitCommands.IndexCommands.ShouldBe(["read-tree", "diff-files", "ls-files", "update-index", "write-tree"], ignoreOrder: true);
         subcommands["10 a later commit"].ShouldBe("commit-tree");

@@ -7,6 +7,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 ### Added
 
 - **A check runs every project of a repository.** Saffron finds the projects in a repository's folders. A workflow's check runs each one's own, in its folder, after one question that shows them all. The result names what was covered and what wasn't. Leave one out in Settings, Projects.
+- **A loop checks what changed, then everything.** In a repository of several projects, each round of a loop checks those the thread changed and those that failed. Before the loop ends, the check runs once more for every project that hasn't passed on the files as they are.
 - **A command that didn't start says so.** When a command seems not to have started for want of a tool's version, its row says that, with the version your project names.
 - **Saffron starts on a Mac.** On Apple silicon it opens and shows its window; providers and commands don't work there yet. Its data is in ~/Library/Application Support. An early build made a folder "Saffron Dev" or "Saffron" in ~/Documents: Saffron leaves it alone, and you can delete it.
 - **Why it wasn't done, in two lines.** Every command Saffron refuses says what is in the way and what to do; opened, all of it once. Removing a project always asks, and takes its settings too. An image's address stands after its link and can't be pressed. Draft it starts a pull request's text.

@@ -1711,7 +1711,7 @@ internal sealed partial class ThreadEngine(
                 if (own is not null)
                 {
                     // Feature 0016, sections 6 and 8: Saffron runs a run or report step itself; no provider is started.
-                    end = await RunOwnStepAsync(entry, turn, own, folder, stepExecutionId).ConfigureAwait(false);
+                    end = await RunOwnStepAsync(entry, turn, own, folder, new StepStart(stepExecutionId, before)).ConfigureAwait(false);
                 }
                 else
                 {

@@ -63,6 +63,24 @@ public sealed class LoopEscapeTests : IAsyncDisposable
         _fixture.Column("SELECT length(json_extract(payload_json, '$.fingerprint')) FROM event WHERE kind = 'condition' ORDER BY seq").ShouldBe(["64", "64"]);
     }
 
+    /// <summary>
+    /// Feature 0051, infosec of ce897a38, M-1: a folder with a submodule, say, never counts as whole for what a check passed on, and whether a round changed anything is still told from
+    /// the tree alone, as ADR 0069 has it: the loop stops when it would have, and goes on when it would have.
+    /// </summary>
+    [Theory]
+    [InlineData(FailsA, new[] { "", "unchanged" })]
+    [InlineData("printf x >> grow.txt; exit 1", new[] { "", "", "rounds" })]
+    public async Task A_folder_that_holds_what_no_snapshot_looks_into_does_not_change_when_a_loop_stops(string check, string[] ended)
+    {
+        _fixture.Git.HoldsUnseen = () => true;
+        await StartProjectAsync(LoopFlow(check));
+        EnqueueDevelopers(5);
+
+        await AnswerEveryApprovalAsync(await StartAsync(), ThreadState.NeedsYou);
+
+        _fixture.Column("SELECT coalesce(json_extract(payload_json, '$.ended'), '') FROM event WHERE kind = 'condition' ORDER BY seq").ShouldBe(ended);
+    }
+
     [Fact]
     public async Task The_unchanged_question_and_the_header_say_why_across_a_restart()
     {

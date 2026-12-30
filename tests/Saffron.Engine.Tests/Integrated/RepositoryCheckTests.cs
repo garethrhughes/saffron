@@ -51,7 +51,7 @@ public sealed class RepositoryCheckTests : IAsyncDisposable
     public ValueTask DisposeAsync() => _world.DisposeAsync();
 
     [Fact]
-    public async Task Every_round_checks_every_project_with_one_card_and_a_result_that_names_them()
+    public async Task A_round_checks_the_two_projects_that_changed_and_the_last_one_all_of_them_with_one_card_and_a_result_that_names_them()
     {
         MakeRepository();
         Flow("steps:\n  - loop:\n      until: tests.exit_code == 0\n      max_rounds: 3\n      steps:\n        - agent: developer\n        - id: tests\n          run: project.commands.check\n          baseline: baseline\n");
@@ -71,22 +71,26 @@ public sealed class RepositoryCheckTests : IAsyncDisposable
         (await _world.Threads.AnswerGateAsync(thread, view.Gate.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.None);
         await view.WaitForStateAsync(ThreadState.Done);
 
-        // Before the change, and in each of the two rounds.
-        string[] all = ["dotnet", .. Nodes];
-        File.ReadAllLines(_starts).ShouldBe([.. all, .. all, .. all]);
+        // Before the change all; in each round the one that was changed and the one that failed, or both once both were; and the rest before the thread goes on.
+        File.ReadAllLines(_starts).ShouldBe(["dotnet", .. Nodes, "frontend", "mcp", "frontend", "mcp", "dotnet", "backend", "infra", "scripts", "site"]);
 
         // AC-33, test 1: every one of them had the thread's own folder as its policy's, wherever it began.
         Fixture.CommandSandbox.Started.Select(policy => policy.WorkingDirectory).Where(folder => !folder.EndsWith("sandbox-check", StringComparison.Ordinal)).Distinct().ShouldBe([_world.WorkingDirectory(thread)]);
         Fixture.Column("SELECT count(*) FROM event WHERE kind = 'request' AND json_array_length(payload_json, '$.lines') = 7").ShouldBe(["1"]);
         Fixture.Column("SELECT count(*) FROM event WHERE kind = 'request' AND json_extract(payload_json, '$.lines') IS NOT NULL").ShouldBe(["1"]);
         string[] summaries = [.. Fixture.Column("SELECT json_extract(payload_json, '$.output.summary') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'tests' ORDER BY seq")];
-        summaries.Length.ShouldBe(2);
-        summaries[0].ShouldContain("Covered: the top folder, backend/, frontend/, infra/, scripts/, site/. Ran for: mcp/.");
-        summaries[1].ShouldContain("Covered: the top folder, backend/, frontend/, infra/, mcp/, scripts/, site/.");
+        const string NotNow = "Not run this round: the top folder, backend/, infra/, scripts/, site/. Every project's check last ran before the change.";
+        summaries.ShouldBe(
+        [
+            "2 of 7 projects ran: frontend passed, mcp failed (exited 1). Covered: frontend/. Ran for: mcp/. " + NotNow,
+            "2 of 7 projects ran: frontend passed, mcp passed. Covered: frontend/, mcp/. " + NotNow,
+            "5 of 7 projects ran: the top folder passed, backend passed, infra passed, scripts passed, site passed. Passed before, on the same files: frontend, mcp. "
+                + "Covered: the top folder, backend/, frontend/, infra/, mcp/, scripts/, site/. Not known to be covered: site/packages/ui/, a member of site's workspace.",
+        ]);
 
         // A member of site/'s workspace isn't known to run; what git ignores and a submodule are no projects of this repository.
         ToolCallItem row = view.ToolCalls[^1];
-        row.Covered!.Lines.ShouldBe(["Covered: the top folder, backend/, frontend/, infra/, mcp/, scripts/, site/."]);
+        row.Covered!.Lines.ShouldBe(["Passed before, on the same files: frontend, mcp.", "Covered: the top folder, backend/, frontend/, infra/, mcp/, scripts/, site/."]);
         row.Covered.NotLines.ShouldBe(["Not known to be covered: site/packages/ui/, a member of site's workspace."]);
     }
 
@@ -134,6 +138,90 @@ public sealed class RepositoryCheckTests : IAsyncDisposable
         string written = await File.ReadAllTextAsync(Path.Combine(Fixture.Paths.ReportDirectory(thread.Value), report), Token);
         written.ShouldContain("isn't among this thread's projects");
         written.ShouldNotContain("canary");
+    }
+
+    /// <summary>AC-32 and AC-33, test 8: Build with review as it is shipped. The run before the loop's end comes after the review, so what it writes isn't reviewed.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Build_with_review_runs_all_of_them_before_its_end_and_its_review_counts_only_while_none_of_them_changed_a_file(bool writes)
+    {
+        MakeRepository();
+        Fixture.SaffronRoot = Path.Combine(AppContext.BaseDirectory, "defaults");
+        if (writes)
+        {
+            // backend/'s test adds to a file of the repository each time.
+            Write("backend/package.json", """{ "scripts": { "test": "x" } }""");
+            Write("backend/runs.txt", "0\n");
+            _world.Commit("a test that writes");
+            string npm = Path.Combine(_world.Root, "programs", "npm");
+            StandInExecutable.Write(npm, (await File.ReadAllTextAsync(npm, Token)).Replace("echo 'ok 1 - fine'", "if [ -e runs.txt ]; then echo again >> runs.txt; fi\necho 'ok 1 - fine'", StringComparison.Ordinal));
+        }
+
+        Fixture.Provider.Enqueue(Turn(folder => File.WriteAllText(Path.Combine(folder, "mcp", "mended"), "1\n")));
+        Fixture.Provider.Enqueue(FakeTurn.Returning("""{"verdict":"pass","summary":"Reviewed: fine.","findings":[]}"""));
+        await _world.StartAsync();
+        await _detected.Task.WaitAsync(Token);
+        ThreadId thread = (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Make it", new Placement(WorkspaceKind.Worktree, "main"), "workflow:build-with-review", AgentOrigin.Saffron, Token))
+            .ShouldBeOfType<ThreadStarted>().Id;
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+        (await _world.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
+        (await _world.Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.None);
+        await view.WaitWhileAtWorkAsync(seen => seen.Header?.PublishStep is not null);
+
+        string[] round = writes ? ["backend", "mcp"] : ["mcp"];
+        string[] all = ["dotnet", .. Nodes];
+        File.ReadAllLines(_starts).ShouldBe([.. all, .. round, .. all.Except(["mcp"])]);
+        Fixture.Provider.Requests.Count.ShouldBe(2);
+        (await Fixture.Engine.Commits.ReadStateAsync(thread, Token)).Review.Met.ShouldBe(!writes);
+    }
+
+    /// <summary>
+    /// Infosec of ce897a38, M-1: a change in a submodule, or in a file git was told not to look at, leaves the tree as it was. mcp/ passed in the round, and is run again all the same.
+    /// </summary>
+    [Theory]
+    [InlineData("submodule", true)]
+    [InlineData("skip-worktree", true)]
+    [InlineData("assume-unchanged", true)]
+    [InlineData("empty submodule", false)]
+    public async Task A_project_edited_where_no_snapshot_looks_runs_again_before_the_loop_ends(string where, bool again)
+    {
+        MakeRepository();
+        Write("mcp/local.js", "0\n");
+        Write("mcp/mended", "0\n");
+        _world.Commit("local");
+        _world.PlainGit(_world.Repository, "submodule", "--quiet", "deinit", "-f", "shared");
+        string edited = "mcp/local.js";
+        if (where == "submodule")
+        {
+            _world.PlainGit(_world.Repository, "-c", "protocol.file.allow=always", "submodule", "add", "-q", Path.Combine(_world.Root, "inner"), "mcp/lib");
+            _world.Commit("lib");
+            edited = "mcp/lib/package.json";
+        }
+        else if (again)
+        {
+            _world.PlainGit(_world.Repository, "update-index", "--" + where, edited);
+        }
+
+        Flow("steps:\n  - loop:\n      until: tests.exit_code == 0\n      max_rounds: 2\n      steps:\n        - agent: developer\n        - id: tests\n          run: project.commands.check\n        - agent: developer\n          id: tidy\n");
+        Fixture.Provider.Enqueue(Turn(folder => File.WriteAllText(Path.Combine(folder, "mcp", "page.js"), "1\n")));
+        Fixture.Provider.Enqueue(Turn(folder =>
+        {
+            if (again)
+            {
+                File.WriteAllText(Path.Combine(folder, edited), "{}\n");
+            }
+        }));
+        ThreadId thread = await StartAsync(new Placement(WorkspaceKind.Checkout, null));
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+        (await _world.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        string[] all = ["dotnet", .. Nodes];
+        File.ReadAllLines(_starts).ShouldBe(again ? [.. all, .. all, .. all] : [.. all, "mcp", .. all.Except(["mcp"])]);
     }
 
     /// <summary>AC-33, test 2: the thread's branch begins at a commit from before a project was there.</summary>
@@ -195,11 +283,13 @@ public sealed class RepositoryCheckTests : IAsyncDisposable
 
     private void Flow(string steps) => WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), "name: Checked\n" + steps);
 
-    private async Task<ThreadId> StartAsync(string branch)
+    private Task<ThreadId> StartAsync(string branch) => StartAsync(new Placement(WorkspaceKind.Worktree, branch));
+
+    private async Task<ThreadId> StartAsync(Placement placement)
     {
         await _world.StartAsync();
         await _detected.Task.WaitAsync(Token);
-        return (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Make it", new Placement(WorkspaceKind.Worktree, branch), "workflow:flow", Token)).ShouldBeOfType<ThreadStarted>().Id;
+        return (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Make it", placement, "workflow:flow", Token)).ShouldBeOfType<ThreadStarted>().Id;
     }
 
     private FakeTurn Turn(Action<string> change)

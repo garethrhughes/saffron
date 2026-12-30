@@ -62,6 +62,12 @@ public sealed record ConditionEvaluated(IReadOnlyList<Frame> Path, string Kind, 
 
     /// <summary>ADR 0069, amendment 2: the loop's condition was met in the round <see cref="BlockedStep"/> ended; the loop still asks.</summary>
     public bool Met { get; init; }
+
+    /// <summary>Feature 0051, AC-15: the condition was met, and before the loop ends its check runs again, for the projects that have not passed on the files as they are.</summary>
+    public bool CheckAgain { get; init; }
+
+    /// <summary>Feature 0051, AC-15: the condition was met with such projects left, and this check step was passed over in the round, so it doesn't run again.</summary>
+    public string? CheckPassedOver { get; init; }
 }
 
 /// <summary>
@@ -79,6 +85,9 @@ public sealed record Walk(IReadOnlyList<Frame> Frames, IReadOnlyList<WalkEvent> 
     /// blocked for a step held outside a loop; null when none did.
     /// </summary>
     public LoopEndReason? Ended => Stop == WalkStop.Held ? LoopEndReason.Blocked : Events.OfType<ConditionEvaluated>().LastOrDefault(condition => condition.Ended is not null)?.Ended;
+
+    /// <summary>Feature 0051, AC-15: the cursor is back at the check of a loop that is about to end, for one more run of it; after that the loop's condition is read again.</summary>
+    public bool CheckAgain => Events is [.., ConditionEvaluated { CheckAgain: true }];
 }
 
 /// <summary>What a cursor points at.</summary>
@@ -299,6 +308,20 @@ public sealed class WorkflowWalker
         return walking.Settle();
     }
 
+    /// <summary>Feature 0051, AC-15: after the check that ran again before its loop ended: to that loop's end, past the steps after the check, where its condition is read once more.</summary>
+    public Walk AfterCheckAgain(IReadOnlyList<Frame> at, IWorkflowValues values)
+    {
+        Walking walking = new(this, IsCheckInLoop(at) ? [.. at] : throw new InvalidOperationException("No check of a loop is at the cursor."), values);
+        walking.EndRoundChecked(LoopDepth(at)!.Value);
+        return walking.Settle();
+    }
+
+    /// <summary>Whether the cursor is at a run of the project's check in a loop: the only place it can be run again before the loop ends.</summary>
+    public bool IsCheckInLoop(IReadOnlyList<Frame> at) => StepAt(at) is WorkflowBlock step && IsCheck(step) && LoopDepth(at) is not null;
+
+    /// <summary>A run of the project's check, which is each of its projects'.</summary>
+    public static bool IsCheck(WorkflowBlock block) => block is RunBlock { ProjectCommand: StartingCheck.Command };
+
     /// <summary>Feature 0028, AC-5: the step's latest output has a <c>blocked</c> that is not empty.</summary>
     public static bool IsBlocked(AgentBlock step, IWorkflowValues values)
     {
@@ -396,6 +419,9 @@ public sealed class WorkflowWalker
         /// <summary>The depth of the loop an agent's <c>blocked</c> ended (feature 0028, AC-5); null for none.</summary>
         private int? _blocked;
 
+        /// <summary>The check of the loop whose condition comes next has just run again (feature 0051, AC-15): it does so once for each time that condition is met.</summary>
+        private bool _checked;
+
         /// <summary>A step this walk passed over reads as null, as one passed over in an earlier walk does (feature 0026, round 2).</summary>
         public JsonElement? Resolve(Reference reference) =>
             reference.Kind == ReferenceKind.Step && _skipped.Contains(reference.Name) ? null : values.Resolve(reference);
@@ -410,13 +436,29 @@ public sealed class WorkflowWalker
 
         public int? RoundOf(string stepId) => _skipped.Contains(stepId) ? null : values.RoundOf(stepId);
 
+        public bool IsCheckOwed => values.IsCheckOwed;
+
+        public int CheckOrder(string stepId) => values.CheckOrder(stepId);
+
         /// <summary>To the end of the loop at <paramref name="depth"/>, whose round ends there because an agent is blocked.</summary>
         public void EndRoundBlocked(int depth)
+        {
+            ToEndOf(depth);
+            _blocked = depth;
+        }
+
+        /// <summary>To the end of the loop at <paramref name="depth"/>, whose check has just run again.</summary>
+        public void EndRoundChecked(int depth)
+        {
+            ToEndOf(depth);
+            _checked = true;
+        }
+
+        private void ToEndOf(int depth)
         {
             int steps = walker.ListAt(frames, depth + 1).Count;
             frames.RemoveRange(depth + 1, frames.Count - depth - 1);
             frames.Add(new Frame(steps));
-            _blocked = depth;
         }
 
         /// <summary>Past the innermost frame's block.</summary>
@@ -507,10 +549,25 @@ public sealed class WorkflowWalker
 
                 if (until)
                 {
-                    _events.Add(new ConditionEvaluated(path, UntilKind, until, round));
+                    bool isOwed = !_checked && IsCheckOwed;
+                    _checked = false;
+                    List<(string Step, List<Frame> At)> checks = isOwed ? ChecksIn(walker.ListAt(frames, depth), [.. frames.Take(depth)]) : [];
+                    List<(string Step, List<Frame> At)> ran = [.. checks.Where(check => RoundOf(check.Step) == round && !IsSkipped(check.Step))];
+                    if (ran.Count > 0)
+                    {
+                        // Feature 0051, AC-15: its own check, and with two the one that ran last. The round is still this one.
+                        _events.Add(new ConditionEvaluated(path, UntilKind, until, round) { CheckAgain = true });
+                        frames.Clear();
+                        frames.AddRange(ran.MaxBy(check => CheckOrder(check.Step)).At);
+                        return Done(WalkStop.Step);
+                    }
+
+                    _events.Add(new ConditionEvaluated(path, UntilKind, until, round) { CheckPassedOver = checks.Count > 0 ? checks[^1].Step : null });
                     Pop();
                     continue;
                 }
+
+                _checked = false;
 
                 // Feature 0028: a round the same as the round before it, or (as built) one in which no step ran, which is at its
                 // cap since the next would be the same round again, ends the loop as its cap does.
@@ -560,6 +617,29 @@ public sealed class WorkflowWalker
             }
 
             return null;
+        }
+
+        /// <summary>The checks of a loop's own list and of its ifs' branches, not an inner loop's, each with the cursor at it; <paramref name="above"/> leads to the list.</summary>
+        private static List<(string Step, List<Frame> At)> ChecksIn(IReadOnlyList<WorkflowBlock> blocks, List<Frame> above)
+        {
+            List<(string Step, List<Frame> At)> found = [];
+            for (int index = 0; index < blocks.Count; index++)
+            {
+                switch (blocks[index])
+                {
+                    case RunBlock run when IsCheck(run):
+                        found.Add((run.StepId, [.. above, new Frame(index)]));
+                        break;
+                    case IfBlock branch:
+                        found.AddRange(ChecksIn(branch.Steps, [.. above, new Frame(index, Branch: Workflows.Branch.Then)]));
+                        found.AddRange(ChecksIn(branch.Else, [.. above, new Frame(index, Branch: Workflows.Branch.Else)]));
+                        break;
+                    default:
+                        break;
+                }
+            }
+
+            return found;
         }
 
         /// <summary>Evaluates the if at <paramref name="depth"/>, passes over every step of the branch not taken, and enters the one taken.</summary>

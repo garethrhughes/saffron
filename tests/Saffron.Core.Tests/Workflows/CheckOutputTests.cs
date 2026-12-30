@@ -47,6 +47,24 @@ public sealed class CheckOutputTests
         Code(RunStepOutput.WithBaseline(output, output), "new_exit_code").ShouldBeNull();
     }
 
+    /// <summary>AC-15: a pass on the very same files stands beside what ran, and isn't said to have run, nor given an output.</summary>
+    [Fact]
+    public void A_pass_from_before_is_counted_in_the_code_and_not_among_those_that_ran()
+    {
+        CheckPart earlier = Ran("api", 0) with { Earlier = true, Tree = "t1" };
+        JsonElement output = Of(3, earlier, Ran("web", 1, FailA), Ran("infra", 0, Passes));
+
+        Code(output, "exit_code").ShouldBe(1);
+        Text(output, "summary").ShouldBe("2 of 3 projects ran: web failed (exited 1), infra passed.");
+        Text(output, "output").ShouldNotContain("api");
+        CheckOutput.LastLines(output, 20)!.ShouldNotContain("api");
+        CheckOutput.FailedProjects(output).ShouldBe("1 of 3 projects: web/.");
+        CheckOutput.ResultsOf(output).Select(result => (result.Folder, result.Passed, result.Tree)).ShouldBe([("api", true, "t1"), ("web", false, null), ("infra", true, null)]);
+        output.GetProperty("projects")[0].GetProperty("earlier").GetBoolean().ShouldBeTrue();
+        output.GetProperty("projects")[1].TryGetProperty("earlier", out _).ShouldBeFalse();
+        Code(RunStepOutput.WithBaseline(Of(3, earlier, Ran("web", 0)), Of(3, Ran("api", 1, FailA), Ran("web", 0))), "new_exit_code").ShouldBe(0);
+    }
+
     [Fact]
     public void A_lost_part_makes_both_codes_1()
     {

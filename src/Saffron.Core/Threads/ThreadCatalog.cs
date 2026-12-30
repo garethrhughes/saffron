@@ -379,7 +379,19 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// The workflow the thread runs, from its copy (feature 0013, section 4.1): its steps, cursor, outputs and step sessions.
     /// <see cref="Agent"/> is then the agent of the step that runs, or after the end of the last step.
     /// </summary>
-    public ThreadWorkflow? Workflow { get; set; }
+    public ThreadWorkflow? Workflow
+    {
+        get;
+        set
+        {
+            field = value;
+            if (value is not null)
+            {
+                // Feature 0051, AC-15: the thread's copy as it is at each walk, since command-finder can add to it.
+                value.CheckFolders = () => ThreadEngine.FoldersToCheck(CommandSet);
+            }
+        }
+    }
 
     /// <summary>
     /// The thread's copy of its workflow when that copy can no longer be read (feature 0013, section 3; infosec, review 0001

@@ -184,6 +184,12 @@ public static class GitCommands
     public static IReadOnlyList<string> Untracked(string store, string workTree, string scope) => Scoped(
         [NoPager, LiteralPathspecs, In, workTree, GitDir + store, WorkTree + workTree, "ls-files", "-z", "--others", "--exclude-standard"], scope);
 
+    /// <summary>
+    /// Command 6a (feature 0051): every entry of the private index with its mode, and a letter that says whether git was told not to look at its file. It reads the index alone.
+    /// </summary>
+    public static IReadOnlyList<string> Entries(string store, string workTree, string scope) => Scoped(
+        [NoPager, LiteralPathspecs, In, workTree, GitDir + store, WorkTree + workTree, "ls-files", "-z", "-v", "--stage"], scope);
+
     /// <summary>Command 7: every removal (Z2d-1). Paths on standard input, NUL-separated; the work tree is never looked at.</summary>
     public static IReadOnlyList<string> ForceRemove(string store, string workTree) =>
         [NoPager, In, workTree, GitDir + store, WorkTree + workTree, "update-index", "-z", "--force-remove", "--stdin"];

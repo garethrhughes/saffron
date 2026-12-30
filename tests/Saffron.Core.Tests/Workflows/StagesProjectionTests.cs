@@ -1366,6 +1366,115 @@ public sealed class StagesProjectionTests
     }
 
     /// <summary>A thread's events as the engine writes them, numbered in order.</summary>
+    // --- Feature 0051, AC-15: the check that runs again before its loop ends
+
+    private const string CheckedLoop = """
+        name: Checked
+        steps:
+          - loop:
+              until: check.exit_code == 0
+              steps:
+                - agent: developer
+                - id: check
+                  run: project.commands.check
+                - id: tidy
+                  run: make tidy
+          - agent: closer
+        """;
+
+    /// <summary>A round whose check ran, then ran again at the same place, stopped and went on.</summary>
+    private static Log CheckedTwice()
+    {
+        CursorFrame[] at = [new(0, Round: 1), new(1)];
+        Dictionary<string, string> types = new() { ["exit_code"] = "number" };
+        const string Exited = """{"exit_code":0,"summary":"Exited 0.","output":""}""";
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "developer", [new(0, Round: 1), new(0)], begins: true, round: 1);
+        log.End("e1", "developer", Developer, DeveloperTypes);
+        log.Step("e2", "check", at, begins: null, round: 1, agent: string.Empty);
+        log.End("e2", "check", Exited, types);
+        log.Step("e3", "tidy", [new(0, Round: 1), new(2)], begins: null, round: 1, agent: string.Empty);
+        log.End("e3", "tidy", Exited, types);
+        log.Condition("e3", [new(0)], "until", result: true, round: 1, checkAgain: true);
+        log.Step("e4", "check", at, begins: null, round: 1, agent: string.Empty);
+        log.End("e4", "check", output: null, types: null, outcome: "stopped");
+        log.Step("e5", "check", at, begins: null, round: 1, agent: string.Empty);
+        log.End("e5", "check", Exited, types);
+        log.Condition("e5", [new(0)], "until", result: true, round: 1);
+        log.Step("e6", "closer", [new(1)], begins: true);
+        return log;
+    }
+
+    [Fact]
+    public void A_check_that_ran_again_before_its_loop_ended_is_a_second_row_that_says_why_also_after_a_stop()
+    {
+        StagesView view = StagesProjection.Build(CheckedTwice().Events, Parse(CheckedLoop));
+
+        view.Sections.SelectMany(section => section.Rows).Select(row => (row.Step, row.Round, row.Note)).ShouldBe(
+            [("developer", 1, null), ("check", 1, null), ("tidy", 1, null), ("check", 1, StagesFold.CheckAgainNote), ("closer", null, null)]);
+    }
+
+    /// <summary>Review of ce897a38: the first check never came to its end, so the second is the round's own check, not the one before the loop ends.</summary>
+    [Theory]
+    [InlineData("stopped")]
+    [InlineData("failed")]
+    public void A_check_that_starts_after_one_that_did_not_end_never_says_that_it_ran_again(string outcome)
+    {
+        CursorFrame[] at = [new(0, Round: 1), new(1)];
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "developer", [new(0, Round: 1), new(0)], begins: true, round: 1);
+        log.End("e1", "developer", Developer, DeveloperTypes);
+        log.Step("e2", "check", at, begins: null, round: 1, agent: string.Empty);
+        log.End("e2", "check", output: null, types: null, outcome: outcome);
+
+        // The step before it answered a message in between, so the check's row doesn't go on.
+        log.Step("e3", "developer", [new(0, Round: 1), new(0)], begins: null, round: 1);
+        log.End("e3", "developer", Developer, DeveloperTypes);
+        log.Step("e4", "check", at, begins: null, round: 1, agent: string.Empty);
+
+        StagesProjection.Build(log.Events, Parse(CheckedLoop)).Sections.SelectMany(section => section.Rows).Where(row => row.Step == "check").ShouldAllBe(row => row.Note != StagesFold.CheckAgainNote);
+        StagesProjection.Build(log.Events, Parse(CheckedLoop)).Sections.SelectMany(section => section.Rows).Count(row => row.Step == "check").ShouldBe(2);
+    }
+
+    [Fact]
+    public void What_happened_after_it_says_that_the_loop_was_about_to_end()
+    {
+        IReadOnlyList<StoredEvent> events = CheckedTwice().Events;
+
+        StageDetails.Build(events, Parse(CheckedLoop), "e3")!.Next!.Sentence.ShouldBe("The loop is about to end. First its check runs again, for the projects that haven't passed on these files.");
+        StageDetails.Build(events, Parse(CheckedLoop), "e4")!.Next!.Sentence.ShouldBe("The loop ended. Next: closer.");
+    }
+
+    [Fact]
+    public void Only_a_check_at_the_place_it_ran_to_its_end_in_a_loop_ran_again()
+    {
+        WorkflowDefinition definition = Parse(CheckedLoop);
+        WorkflowBlock check = definition.AllBlocks().Single(block => block.Id == "check");
+        CursorFrame[] at = [new(0, Round: 1), new(1)];
+
+        StagesFold.IsCheckAgain(check, at, [new(0, Round: 1), new(1)]).ShouldBeTrue();
+        StagesFold.IsCheckAgain(check, null, at).ShouldBeFalse();
+        StagesFold.IsCheckAgain(check, at, [new(0, Round: 2), new(1)]).ShouldBeFalse();
+        StagesFold.IsCheckAgain(check, [new(1)], [new(1)]).ShouldBeFalse();
+        StagesFold.IsCheckAgain(definition.AllBlocks().Single(block => block.Id == "tidy"), at, at).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_check_the_last_round_passed_over_says_so_on_its_latest_row()
+    {
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "developer", [new(0, Round: 1), new(0)], begins: true, round: 1);
+        log.End("e1", "developer", Developer, DeveloperTypes);
+        log.Skip("e1", "check", [new(0, Round: 1), new(1)]);
+        log.Condition("e1", [new(0)], "until", result: true, round: 1, passedOver: "check");
+
+        StageRow row = StagesProjection.Build(log.Events, Parse(CheckedLoop)).Sections.SelectMany(section => section.Rows).Single(row => row.Step == "check");
+        (row.Mark, row.Note).ShouldBe((StageMark.Skipped, StagesFold.CheckPassedOverNote));
+    }
+
     internal sealed class Log
     {
         private readonly List<StoredEvent> _events = [];
@@ -1387,8 +1496,8 @@ public sealed class StagesProjectionTests
             Add(execution, EventKinds.StepFinished, JsonSerializer.Serialize(
                 new StepFinishedPayload(outcome, output is null ? null : JsonElement.Parse(output), types, Step: step, Diff: diff, DiffNone: diffNone, Skipped: skipped), EventJson.Default.StepFinishedPayload));
 
-        public void Condition(string execution, IReadOnlyList<CursorFrame> path, string kind, bool result, int? round) =>
-            Add(execution, EventKinds.Condition, JsonSerializer.Serialize(new ConditionPayload(path, kind, result, round), EventJson.Default.ConditionPayload));
+        public void Condition(string execution, IReadOnlyList<CursorFrame> path, string kind, bool result, int? round, bool? checkAgain = null, string? passedOver = null) =>
+            Add(execution, EventKinds.Condition, JsonSerializer.Serialize(new ConditionPayload(path, kind, result, round) { CheckAgain = checkAgain, CheckPassedOver = passedOver }, EventJson.Default.ConditionPayload));
 
         public void Skip(string execution, string step, IReadOnlyList<CursorFrame> path, string? reason = null) =>
             Add(execution, EventKinds.Skipped, JsonSerializer.Serialize(new SkippedPayload(step, path, reason), EventJson.Default.SkippedPayload));

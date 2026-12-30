@@ -54,6 +54,16 @@ public sealed class WorkflowReportTests
             .ShouldBe(["Security review: approved, no tests ran", "", "No check command; no tests ran.", ""]);
     }
 
+    /// <summary>Feature 0051, AC-15: why a check ran twice is nothing the reader must know first.</summary>
+    [Fact]
+    public void A_note_that_is_not_said_first_stands_under_its_execution_alone()
+    {
+        string report = WorkflowReport.Compose("Checked", Day, [new("check", "run", 1, "completed", null, "Run again.") { IsSaidFirst = false }]);
+
+        report.ShouldStartWith("# Checked\n");
+        report.ShouldContain("run, completed\n\nRun again.\n");
+    }
+
     [Fact]
     public void Each_execution_is_listed_in_order_with_its_round_doer_outcome_and_fields_fenced()
     {
