@@ -133,6 +133,9 @@ internal sealed class CheckerWorld : IAsyncDisposable
         return await host.RunCommandAsync(FakeAsk.Command("c" + Interlocked.Increment(ref _calls), command, reason, network ? PermissionFlags.Network : PermissionFlags.None).Request, timeout: null, either.Token);
     }
 
+    /// <summary>The turn at work, for what isn't a command.</summary>
+    public async Task<ITurnHost> HostAsync() => (await _working.Task).Host;
+
     /// <summary>Asks for a command that comes to the user, and gives the card.</summary>
     public async Task<(Task<CommandReply> Reply, ApprovalCard Card)> CardAsync(string command, bool network = false)
     {

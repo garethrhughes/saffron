@@ -634,6 +634,9 @@ public sealed record ApprovalCard(
     /// <summary>Feature 0046: why the checker didn't decide this; null where it isn't asked, and for what is never its to answer.</summary>
     public CheckerCardNote? Checker { get; init; }
 
+    /// <summary>Feature 0056, AC-3: for a command that asks for the network, the sites it asks for, as they are stored; empty when it names none that Saffron can read. Null for any other.</summary>
+    public IReadOnlyList<string>? Sites { get; init; }
+
     /// <summary>What looks like a code in <see cref="Input"/> may be Saffron's, for a hidden character; false when it is the call's text letter for letter (feature 0048, AC-14).</summary>
     public bool InputMayHoldCodes { get; init; } = true;
 

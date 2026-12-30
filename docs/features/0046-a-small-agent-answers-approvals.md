@@ -50,7 +50,7 @@ model set for approvals at the thread's provider. It allows the command once, re
   6. `curl` has `-q` or `--disable` first, and `wget` has `--no-config` and `--no-netrc`: otherwise they read the user's own settings and logins. The preamble tells agents to write them so.
 - **AC-6a.** An allowed one runs in the ordinary sandbox, with the hosts it names added to that run's proxy list. It never shares the host's network. The row
   names the hosts. The user's own Allow with network is unchanged.
-  - The hosts come from the route of the exact text that runs, are on that one run's list only, and are never stored, added to the user's list or logged. A redirect adds none.
+  - The hosts come from the route of the exact text that runs, are on that one run's list only, and are never stored, added to the user's list or logged. A redirect adds none. *Amended by [feature 0056](0056-the-approving-agent.md), AC-3 (2026-12-31): they are stored with the request and its answer in the thread's events, still never in the user's list or a log.*
   - The proxy's address check holds for them, without any exception for a private registry. It also refuses this computer's own addresses and the networks it is directly on, IPv6 included.
   - Refused, each with a test: a name that resolves to 127.0.0.1, one with a public and a private address, a redirect to a host not named, and the same host in the next run.
 

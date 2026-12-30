@@ -330,6 +330,9 @@ internal sealed partial class ThreadEngine
         /// <summary>The exact model whose answer doesn't count, as it failed Saffron's test.</summary>
         public string? Failed { get; set; }
 
+        /// <summary>The exact model that gave <see cref="Reason"/>, as <see cref="CheckedPayload.Model"/>; null while none has answered.</summary>
+        public string? AnsweredBy { get; set; }
+
         /// <summary>The rule it was asked under.</summary>
         public string? Rule { get; set; }
 
@@ -697,6 +700,7 @@ internal sealed partial class ThreadEngine
 
         CheckerAnswer answer = CheckerAnswer.Read(reply.Text);
         checking.Reason = CommandRules.ReasonForDisplay(answer.Reason);
+        checking.AnsweredBy = CommandRules.ReasonForDisplay(reply.Model) ?? string.Empty;
         checking.Outcome = !answer.WasRead || checking.Reason is null ? CheckerOutcomes.Unread : answer.Verdict switch
         {
             CheckerVerdict.Allow => CheckerOutcomes.Allowed,
@@ -851,7 +855,11 @@ internal sealed partial class ThreadEngine
     private void DecideByChecker(ThreadEntry entry, PermissionRequest request, OpenToolCall call, PermissionEvaluation evaluation, Checking checking, bool allowed, string stepExecutionId, List<WriteOp> ops)
     {
         bool network = AsksForNetwork(request, evaluation);
-        CheckedPayload answer = new(allowed, checking.Reason!, network ? true : null, allowed && network && Registries is { Current.Count: > 0 } ? true : null);
+        CheckedPayload answer = new(allowed, checking.Reason!, network ? true : null, allowed && network && Registries is { Current.Count: > 0 } ? true : null)
+        {
+            Model = checking.AnsweredBy,
+            Sites = network ? Sorted(checking.Hosts) : null,
+        };
         DecisionPayload decision = new(request.CallId, null, allowed ? Allow : Deny, PermissionBy.Checker, evaluation.Rule, null, 0, null) { Checker = answer, CommandKey = allowed ? null : checking.Key };
         ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, JsonSerializer.Serialize(decision, EventJson.Default.DecisionPayload), stepExecutionId, refSeq: call.Seq)));
         entry.CheckerNotes[request.CallId] = answer;
@@ -889,10 +897,32 @@ internal sealed partial class ThreadEngine
         }
     }
 
+    /// <summary>Whether a request that is the user's came to them with an answer of the model's: its reason is on the card and kept with the request (feature 0056, AC-2).</summary>
+    private static bool IsAnswered(string? outcome) => outcome is CheckerOutcomes.LeftToUser or CheckerOutcomes.RefusedStep;
+
+    /// <summary>
+    /// Feature 0056, AC-3: the sites a command that asks for the network asks for, as the approving agent's route reads them, whoever decides; or why there are none, one of
+    /// <see cref="NoSitesCodes"/>. Neither for a command that doesn't ask for it.
+    /// </summary>
+    private (IReadOnlyList<string>? Sites, string? None) SitesAskedFor(PermissionRequest request, PermissionEvaluation evaluation) =>
+        request.Command is not string command || !AsksForNetwork(request, evaluation) ? (null, null)
+        : command.Length > ApprovalRouting.LongestCommand ? (null, NoSitesCodes.NotRead)
+        : NetworkCommand.Hosts(command, ProgramLookup.Resolves) is { } hosts ? (Sorted(hosts), null)
+        : (null, ShellWords.Parts(command) is null ? NoSitesCodes.NotRead : NoSitesCodes.NoneRead);
+
+    /// <summary>Feature 0056, AC-4: for a request the approving agent wasn't looked to for, that the user was asked while the switch was on; null while it is off. Its card says nothing of it.</summary>
+    private static string? NotLookedTo(ThreadEntry entry, RunStepAsk? runStep) =>
+        entry.Checker is null ? null
+        : runStep is { IsAlwaysTheUsers: true } ? CheckerOutcomes.SeveralProjects
+        : CheckerOutcomes.NotLookedTo;
+
+    /// <summary>Sites as they are stored: canonical already, and in one order whatever the command's was.</summary>
+    private static IReadOnlyList<string> Sorted(IReadOnlyList<string> hosts) => [.. hosts.Order(StringComparer.Ordinal)];
+
     /// <summary>What the user's card says of it; null when it says nothing.</summary>
     private CheckerCardNote? CardNoteOf(ThreadEntry entry, string? outcome, Checking? checking) =>
         checking is not null && outcome is not null && CheckerOutcomes.CardReason(outcome) is CheckerCardReason why
-            ? new CheckerCardNote(why, outcome is CheckerOutcomes.LeftToUser or CheckerOutcomes.RefusedStep ? checking.Reason : null, checking.Refused)
+            ? new CheckerCardNote(why, IsAnswered(outcome) ? checking.Reason : null, checking.Refused)
             {
                 Model = why == CheckerCardReason.ConfirmModel ? CheckerNow(entry)?.Name : why == CheckerCardReason.ModelFailed ? checking.Failed : null,
             }

@@ -87,6 +87,9 @@ public sealed class CheckerStepTests : IAsyncDisposable
 
         (view.Approval!.Checker!.Why, view.Approval.Checker.Reason).ShouldBe((CheckerCardReason.RefusedStep, "It isn't a test."));
         _world.Codes().ShouldBe(["refused_step"]);
+
+        // Feature 0056, AC-2.
+        Fixture.Column("SELECT json_extract(payload_json, '$.checker_reason') || ' ' || json_extract(payload_json, '$.checker_model') FROM event WHERE kind = 'request'").ShouldBe(["It isn't a test. " + CheckerWorld.Passed]);
         Fixture.Column("SELECT count(*) FROM event WHERE kind = 'decision'").ShouldBe(["0"]);
     }
 

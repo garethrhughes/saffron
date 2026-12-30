@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Who answered, and why, is kept.** With each command answered for you, the thread now keeps the model that answered and the sites the command asked for, and the model's reason when it leaves a command to you. Until now some of it was lost when Saffron closed. A list of the answers comes later.
 - **Agents are told how to waste fewer commands.** Use paths from the top folder, run git by itself, and change files with their file tools, not a command you must read. When a command ends in another folder, its result says where the next one starts. A refused `cd` to /tmp says what works instead.
 - **Agents find their files in /tmp again.** What an agent's command writes to /tmp is there for the thread's next command and next step, until the thread is deleted or Saffron starts again. It is never your computer's own /tmp. Checks and commands with the network start with an empty one.
 - **Agents can use git beside other commands.** Looking at git may stand in one command with a cd, reading commands and a build or test, and still asks you as before. When Saffron refuses a command because of git, the row and the agent are told what was in the way.

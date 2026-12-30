@@ -55,6 +55,17 @@ internal static class CheckerOutcomes
     /// <summary>The agent's runtime stopped waiting for its call.</summary>
     public const string GaveUp = "gave_up";
 
+    // Feature 0056, AC-4: the user's while the switch is on, and the checker was never looked to. The card says nothing of it.
+
+    /// <summary>A call of a connection's tool.</summary>
+    public const string ConnectionCall = "connection_call";
+
+    /// <summary>A check of several projects, or what is left of one (feature 0051, AC-13).</summary>
+    public const string SeveralProjects = "several_projects";
+
+    /// <summary>Any other: no command, or the switch was turned on as it was being asked.</summary>
+    public const string NotLookedTo = "not_looked_to";
+
     private const string RoutePrefix = "user_";
 
     /// <summary>It was the user's from the start (<see cref="ApprovalRouting"/>).</summary>

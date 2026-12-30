@@ -21,6 +21,7 @@ no notification was shown. No log on that machine since 2026-12-14 has one that 
    | 3 A check that covers the project | commands for each project of a repository (issue #105); a missing tool version said plainly | [0051](../features/0051-a-check-that-covers-the-project.md) |
    | 4 Fewer wasted commands | one `/tmp` for a thread; the folder said when it changed; `git status` in a list; edits through the file tools | [0055](../features/0055-fewer-wasted-commands.md) |
    | 5 The approving agent | points 4 and 5; its answers in a list, in the thread | [0056](../features/0056-the-approving-agent.md) |
+   | 5b The sandbox switch | a thread can run without the sandbox (owner, 2026-12-31; [0093](0093-a-thread-can-run-without-the-sandbox.md)) | [0057](../features/0057-a-thread-without-the-sandbox.md) |
    | 6 Reviews that finish, and the hand-over | earlier findings to the reviewer; what is the user's asked of the user; findings as cards; a file left out of a commit; a fuller pull request text; `main` brought into a thread's branch on the user's press (owner, 2026-12-29; its shape is still to be agreed) | to be written |
    | 7 While it works | a message without a pause; tokens in the thread | to be written |
 

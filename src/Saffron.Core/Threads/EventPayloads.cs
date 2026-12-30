@@ -286,6 +286,9 @@ public sealed record ToolResultPayload(
 
     /// <summary>With <see cref="Told"/>, what the user alone is told: like <see cref="Why"/>, nothing that builds a prompt reads it.</summary>
     public string? Apart { get; init; }
+
+    /// <summary>How it ended alone: a log or an exception must never hold output, a path or a reason.</summary>
+    public override string ToString() => $"{nameof(ToolResultPayload)} {Outcome}";
 }
 
 /// <summary>One folder and the line that runs in it, as a check of several projects asks (feature 0051, AC-13). Confidential: never logged.</summary>
@@ -298,9 +301,25 @@ public sealed record CheckLinePayload(string Folder, string Kind, string Line, b
 /// <summary>What the checker answered for a command (feature 0046).</summary>
 /// <param name="Allowed">False when it refused.</param>
 /// <param name="Reason">Its words, cleaned (confidential): never the user's note, never logged.</param>
-/// <param name="Network">True when the command asked for the network. Which hosts is in the command's own text, and isn't stored apart from it.</param>
+/// <param name="Network">True when the command asked for the network: for <see cref="Sites"/>, never for all of it.</param>
 /// <param name="Registries">With <paramref name="Network"/>: true when the run had the user's package registries besides. A <c>decision</c> holds what was so then, a <c>tool_result</c> what the run was given.</param>
-public sealed record CheckedPayload(bool Allowed, string Reason, bool? Network = null, bool? Registries = null);
+public sealed record CheckedPayload(bool Allowed, string Reason, bool? Network = null, bool? Registries = null)
+{
+    /// <summary>
+    /// Feature 0056, AC-1: the exact model that answered, as the provider's metadata names it (every one, if it names several), hidden characters as codes; empty when it named
+    /// none. Left out on every event written before it.
+    /// </summary>
+    public string? Model { get; init; }
+
+    /// <summary>
+    /// Feature 0056, AC-3: with <paramref name="Network"/>, the sites the command asked for, in canonical ASCII form and sorted, which are the ones opened when it was allowed
+    /// (confidential). Left out on every event written before it: they are then read from the command's own text.
+    /// </summary>
+    public IReadOnlyList<string>? Sites { get; init; }
+
+    /// <summary>Which way alone: a log or an exception must never hold the reason or a site.</summary>
+    public override string ToString() => $"{nameof(CheckedPayload)} {(Allowed ? "allowed" : "refused")}";
+}
 
 /// <summary>A <c>request</c> (feature 0003, section 5.2): written only when the user is asked; its event's <c>ref_seq</c> is the call's seq.</summary>
 /// <param name="Reason">Why the thread needs the user: <c>approval</c>.</param>
@@ -415,6 +434,40 @@ public sealed record RequestPayload(
 
     /// <summary>Feature 0046: where the checker answers, why this is the user's: one of the closed set of codes the log has (<see cref="CheckerOutcomes"/>).</summary>
     public string? Checker { get; init; }
+
+    /// <summary>
+    /// Feature 0056, AC-2: with <see cref="Checker"/>, the model's words when it left the request to the user or refused a workflow's step, as the card has them (confidential).
+    /// Left out when it gave no answer that counts, and on every request written before it.
+    /// </summary>
+    public string? CheckerReason { get; init; }
+
+    /// <summary>
+    /// With <see cref="CheckerReason"/>, the model that gave it, as <see cref="CheckedPayload.Model"/>. Where the card asks for a yes to another model or says that one failed Saffron's
+    /// test, that model, as the card names it; left out when it has no name.
+    /// </summary>
+    public string? CheckerModel { get; init; }
+
+    /// <summary>
+    /// Feature 0056, AC-3: for a command that asks for the network, the sites it asks for, as <see cref="CheckedPayload.Sites"/> are; never empty: <see cref="NoSites"/> says why there are none.
+    /// Left out for any other, and on every request written before it.
+    /// </summary>
+    public IReadOnlyList<string>? Sites { get; init; }
+
+    /// <summary>For a command that asks for the network and has no <see cref="Sites"/>, why: one of <see cref="NoSitesCodes"/>.</summary>
+    public string? NoSites { get; init; }
+
+    /// <summary>Its rule alone: a log or an exception must never hold a command's words, a reason or a site.</summary>
+    public override string ToString() => $"{nameof(RequestPayload)} {Rule}";
+}
+
+/// <summary>Why a request for the network has no sites (feature 0056, AC-3).</summary>
+public static class NoSitesCodes
+{
+    /// <summary>Saffron could take the command apart, and it names no site in a form Saffron reads.</summary>
+    public const string NoneRead = "none_read";
+
+    /// <summary>Saffron couldn't read the command, or it is longer than Saffron reads: it may name some.</summary>
+    public const string NotRead = "not_read";
 }
 
 /// <summary>A <c>checker_switched</c> (feature 0046, AC-1): the user turned the checker on or off for the thread, or confirmed another model.</summary>
@@ -439,14 +492,15 @@ public sealed record AllowancePayload(string Allowance)
 /// </summary>
 /// <param name="RequestSeq">The <c>request</c> it answers, when the user was asked.</param>
 /// <param name="Outcome"><c>allow</c> or <c>deny</c>.</param>
-/// <param name="By"><c>fixed</c>, <c>thread_rule</c>, <c>user</c>, <c>stopped</c>, <c>expired</c> or <c>app_closed</c>.</param>
+/// <param name="By">One of <see cref="Permissions.PermissionBy"/>.</param>
 /// <param name="Rule">A fixed rule's code or a thread rule's id, or null.</param>
 /// <param name="Scope">For the user's allow: <c>once</c> or <c>always</c>; else null.</param>
 /// <param name="Note">The user's deny note, or null: the user's own words (confidential).</param>
 /// <param name="Kind">Null for a tool call's decision; <c>rounds_exhausted</c> for a loop's.</param>
 /// <param name="Network">
 /// Feature 0024, AC-6: for the user's answer to a command that asked for the network, whether they granted it (Allow with
-/// network) or not (Run without network, Deny); left out for any other.
+/// network) or not (Run without network, Deny); left out for any other. Granted, it was the whole network, and <c>true</c> keeps
+/// that meaning: a yes to anything less is never written so, but in a field of its own.
 /// </param>
 public sealed record DecisionPayload(string? CallId, long? RequestSeq, string Outcome, string By, string? Rule, string? Scope, int NoteChars, string? Note, string? Kind = null, bool? Network = null)
 {
@@ -464,6 +518,9 @@ public sealed record DecisionPayload(string? CallId, long? RequestSeq, string Ou
 
     /// <summary>As <see cref="CommandKey"/>, for the user's answer to a check of several projects: one for each folder and line they were asked about (feature 0051, AC-13).</summary>
     public IReadOnlyList<string>? CommandKeys { get; init; }
+
+    /// <summary>Who and which way alone: a log or an exception must never hold the user's note, a reason or a site.</summary>
+    public override string ToString() => $"{nameof(DecisionPayload)} {By} {Outcome}";
 }
 
 /// <summary>What a workflow's own decision answers, and its answers' words (feature 0016, section 4).</summary>
