@@ -1,8 +1,8 @@
 # 0092 — What the approving agent answers, and what runs without it
 
 **Date:** 2026-12-31
-**Status:** Accepted by the owner (Gareth Hughes), 2026-12-31: "Yes to all 5" (points 1 to 6; point 4 is a security exception). Points 7 to 9 are on record. Infosec's design review is under way; the residual risk goes to the owner after it. Not built.
-**Amends:** [0072](0072-allow-reading-and-builds-for-a-thread.md) point 1 (an allowance comes only from a card), [0086](0086-a-small-agent-answers-approvals.md) points 5, 7 and 8, [0068](0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md) points 1 and 9 (a yes opens the whole network), and feature [0046](../features/0046-a-small-agent-answers-approvals.md) AC-6, AC-15 and AC-16.
+**Status:** Accepted by the owner (Gareth Hughes), 2026-12-31: "Yes to all 5" (points 1 to 6; point 4 is a security exception). Points 7 to 9 are on record. Infosec's design review, 2026-12-31: REQUIRES CHANGES, taken into the brief. Points 10 to 12 and the residual risk are with the owner. Not built.
+**Amends:** [0072](0072-allow-reading-and-builds-for-a-thread.md) point 1 (an allowance comes only from a card), [0086](0086-a-small-agent-answers-approvals.md) points 5, 7 and 8, [0068](0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md) points 1, 7 and 9 (what the agent sees of a refused site; a yes opens the whole network), and feature [0046](../features/0046-a-small-agent-answers-approvals.md) AC-6, AC-15 and AC-16.
 **Feature:** [0056](../features/0056-the-approving-agent.md) · **Direction:** [0088](0088-the-fixes-from-the-first-real-run-come-before-slice-8.md), points 4 and 5
 
 ## Context
@@ -21,6 +21,9 @@ The owner, 2026-12-30: "I don't want it to always come to me, defeats the point 
 7. **A request that needs only sites on the user's list isn't a network request.** Every command reaches those already.
 8. **The approving agent is told the truth about `/tmp`,** and sees the thread's earlier commands that name the same path there, marked as an agent's words.
 9. **What was answered is kept with who answered, which model, why, and the sites,** and is shown in a view of its own beside Changes.
+10. *(With the owner)* **A model that hasn't passed the test doesn't answer for programs Saffron can't read.** Their request is refused and told to the agent.
+11. *(With the owner)* **After the approving agent refused a command, builds, tests and listed commands go to it again,** until it allows one or the user sends a message.
+12. *(With the owner)* **In a run it allowed with named sites, ignored secret files are shown empty and what can be sent to each site is limited.**
 
 ## Not chosen
 
