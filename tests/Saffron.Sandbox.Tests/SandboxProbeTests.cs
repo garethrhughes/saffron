@@ -528,7 +528,9 @@ public sealed class SandboxProbeTests : IDisposable
 
         HashSet<string> names = [.. result.Kept.Split(' ', StringSplitOptions.RemoveEmptyEntries)];
         names.ExceptWith(["PWD", "SHLVL", "_", "OLDPWD"]);
-        names.SetEquals(_rig.Policy.Environment.Keys).ShouldBeTrue(string.Join(' ', names));
+
+        // The sandbox adds these two itself as it starts a run (feature 0054, D-2), and nothing else here: this run has no stubs to ignore.
+        names.SetEquals(_rig.Policy.Environment.Keys.Concat(["PATH", "TMPDIR"])).ShouldBeTrue(string.Join(' ', names));
     }
 
     // --- the runner (proposal 0002, section 2)
