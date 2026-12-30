@@ -215,6 +215,8 @@ internal sealed partial class ThreadEngine
             returned = RunStepOutput.WithBaseline(returned, before, tail.WasCut);
         }
 
+        // Stopped while its result was written: a stopped step doesn't go on to what comes after it, a gate included.
+        turn.Token.ThrowIfCancellationRequested();
         return new Completed(Returned: returned);
     }
 

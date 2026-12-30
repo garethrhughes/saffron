@@ -3,6 +3,7 @@ using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Permissions;
 using Saffron.Core.Providers;
+using Saffron.Core.Storage;
 using Saffron.Core.Threads;
 using Saffron.Core.Workflows;
 using Saffron.Engine.Testing;
@@ -22,12 +23,14 @@ public sealed class StartingCheckTests : IAsyncDisposable
     private const string Task = "Make the tests pass";
     private const string Built = """{"summary":"Made it."}""";
 
-    private readonly EngineFixture _fixture = new();
+    private readonly EngineFixture _fixture;
+    private InterceptingStore? _store;
     private string _projectId = string.Empty;
     private string _project = string.Empty;
 
     public StartingCheckTests()
     {
+        _fixture = new EngineFixture { WrapStore = store => _store = new InterceptingStore(store) };
         _fixture.HomeDirectory = Path.Combine(_fixture.Root, "home");
         WorkflowFiles.Agent(HomeRoot, "developer", "  summary: { type: text }\n");
         WorkflowFiles.Agent(HomeRoot, "reviewer", "  summary: { type: text }\n");
@@ -286,6 +289,39 @@ public sealed class StartingCheckTests : IAsyncDisposable
         {
             held.Set();
         }
+    }
+
+    [Fact]
+    public async Task Stop_while_the_result_is_written_ends_the_check_as_stopped_and_not_at_its_gate()
+    {
+        await StartWithCheckAsync("exit 3");
+        TaskCompletionSource writing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _store!.HoldWrite = command =>
+        {
+            if (!command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.ToolResult))
+            {
+                return null;
+            }
+
+            _store.HoldWrite = null;
+            writing.TrySetResult();
+            return held.Task;
+        };
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
+        await writing.Task.WaitAsync(Patience.Limit, Token);
+
+        // The turn is cancelled before the write goes on.
+        System.Threading.Tasks.Task stopping = Threads.PauseAsync(thread, Token);
+        held.SetResult();
+        await stopping;
+        await view.WaitForStateAsync(ThreadState.Stopped);
+
+        CommandRun ran = view.Items.OfType<ToolCallItem>().Single().Run!;
+        (ran.State, ran.ExitCode).ShouldBe((CommandState.Exited, 3));
+        _fixture.Column("SELECT json_extract(payload_json, '$.outcome') FROM event WHERE kind = 'step_finished'").ShouldNotContain("completed");
     }
 
     /// <summary>A check whose <c>npm</c>, a script of its own, ends as a version manager's does without a version.</summary>
