@@ -30,7 +30,7 @@ public sealed partial class ReadersBesideBashTests : IDisposable
     private static readonly string[] Lines = [";", "\n"];
 
     /// <summary>Longer pieces, each of which opens or closes what holds the marks after it.</summary>
-    private static readonly string[] Openers = [" ", "${x-", "case a in a)", "esac", "<<a"];
+    private static readonly string[] Openers = [" ", "${ ", "${x-", "case a in a)", "esac", "<<a"];
 
     private static readonly string[] Pieces = [Change, Git, "a", Home, "'", "\"", "$", "(", ")", "{", "}", "<", ">", "&", "-", "#", "\\", "`", ";", "\n", .. Openers];
 
@@ -97,8 +97,8 @@ public sealed partial class ReadersBesideBashTests : IDisposable
     [GeneratedRegex(@"\((?:\s|\\\n)*\)")]
     private static partial Regex MayDefineFunction();
 
-    /// <summary>A change that an expansion makes the name of, or holds: the folder check doesn't follow what a name may expand to (R-075).</summary>
-    [GeneratedRegex(@"\$\{x-\s*(\}cd x|cd x\s*\})")]
+    /// <summary>A change that an expansion makes the name of, holds, or leaves to be the name when it is empty: the folder check doesn't follow what a name may expand to (R-075).</summary>
+    [GeneratedRegex(@"\$\{x-\s*(\}cd x|cd x\s*\})|\$[a-z]+ +cd x")]
     private static partial Regex HidesTheChange();
 
     /// <summary>

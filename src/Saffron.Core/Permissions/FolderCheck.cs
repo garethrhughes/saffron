@@ -47,14 +47,26 @@ public static partial class FolderCheck
     /// <summary>The characters a backslash escapes inside double quotes; before any other, it is kept (review of c90393f, m2).</summary>
     private const string EscapedInDoubleQuotes = "$`\"\\\n";
 
+    /// <summary>What the check says of a command. All but the first are refused.</summary>
+    internal enum Finding
+    {
+        Stays,
+        Leaves,
+
+        /// <summary>For a <c>cd</c> or <c>pushd</c> to <c>/tmp</c> or a folder in it, written out: what it does there works with full paths (feature 0055, AC-5).</summary>
+        LeavesForTmp,
+
+        /// <summary>The text, or a shell's <c>-c</c> script in it, can't be read to its end, so it is refused, never skipped (re-check of 476eff0, n1 and N-2).</summary>
+        Unreadable,
+    }
+
     /// <param name="workingFolder">The working folder, resolved (<c>FolderPaths.Resolved</c>), with no trailing separator.</param>
     /// <param name="startFolder">The folder the command starts in, resolved; taken as the working folder when it is outside it (AC-11).</param>
-    public static bool Leaves(string command, string workingFolder, string startFolder) => Leaves(command, workingFolder, startFolder, out _);
+    public static bool Leaves(string command, string workingFolder, string startFolder) => Read(command, workingFolder, startFolder) != Finding.Stays;
 
-    /// <param name="forTmp">It is refused for a <c>cd</c> or <c>pushd</c> to <c>/tmp</c> or a folder in it, written out: what it does there works with full paths (feature 0055, AC-5).</param>
-    public static bool Leaves(string command, string workingFolder, string startFolder, out bool forTmp)
+    /// <summary><see cref="Leaves"/>, and which of its reasons it was.</summary>
+    internal static Finding Read(string command, string workingFolder, string startFolder)
     {
-        forTmp = false;
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(workingFolder);
         ArgumentNullException.ThrowIfNull(startFolder);
@@ -63,22 +75,10 @@ public static partial class FolderCheck
         Walker walker = new(working, start);
         if (Pieces(command) is not { } pieces)
         {
-            // Text the check cannot finish reading is refused, never skipped (re-check of 476eff0, n1 and N-2).
-            return true;
+            return Finding.Unreadable;
         }
 
-        foreach (Piece piece in pieces)
-        {
-            if (walker.Take(piece))
-            {
-                forTmp = walker.WentToTmp;
-                return true;
-            }
-        }
-
-        bool left = walker.Finish();
-        forTmp = walker.WentToTmp;
-        return left;
+        return pieces.Exists(walker.Take) || walker.Finish() ? walker.Refusal : Finding.Stays;
     }
 
     /// <summary>
@@ -225,8 +225,9 @@ public static partial class FolderCheck
         return length;
     }
 
-    /// <summary>A <c>${ }</c> whose end bash sees where it looks: no quote, bracket or <c>$[</c> in it but one more such, and no escape of one.</summary>
-    [GeneratedRegex(@"\G\$\{(?:(?!\$\[)[^{}'""\\`()]|\\[^{}'""\\`()\n]|\$\{(?:(?!\$\[)[^{}'""\\`()])*\})*\}")]
+    /// <summary>A <c>${ }</c> whose end bash sees where it looks: no quote, bracket or <c>$[</c> in it but one more such, and no escape of one. A <c>${</c> with a blank or a <c>|</c>
+    /// after it is commands that this shell runs itself (bash 5.3), so it isn't one.</summary>
+    [GeneratedRegex(@"\G\$\{(?![ \t\n|])(?:(?!\$\[)[^{}'""\\`()]|\\[^{}'""\\`()\n]|\$\{(?:(?!\$\[)[^{}'""\\`()])*\})*\}")]
     private static partial Regex PlainBraces();
 
     /// <summary>A <c>${name:-$(…)}</c> of plain words, which is read on, so that a <c>cd</c> in it is seen.</summary>
@@ -263,7 +264,8 @@ public static partial class FolderCheck
         bool tilde = false;
         bool brace = false;
         char quote = '\0';
-        Stack<char> quotes = new();
+        Stack<(char Quote, bool InWord)> quotes = new();
+        int wordGoesOn = -1;
         List<Piece> pieces = [];
         List<Heredoc> heredocs = [];
         int backquoteEnd = -1;
@@ -337,6 +339,7 @@ public static partial class FolderCheck
                 if (next == '\n')
                 {
                     // A line continued: the two lines are one.
+                    wordGoesOn = wordGoesOn == index ? index + 2 : wordGoesOn;
                     index++;
                     continue;
                 }
@@ -415,7 +418,7 @@ public static partial class FolderCheck
                 inWord = true;
                 unknown = true;
                 EndWordKeepingUnknown();
-                quotes.Push(quote);
+                quotes.Push((quote, InWord: true));
                 quote = '\0';
                 pieces.Add(new Open());
                 index++;
@@ -432,7 +435,8 @@ public static partial class FolderCheck
 
                 EndWord();
                 backquoteEnd = -1;
-                quote = quotes.Pop();
+                (quote, _) = quotes.Pop();
+                wordGoesOn = index + 1;
                 pieces.Add(new Close());
                 continue;
             }
@@ -452,7 +456,7 @@ public static partial class FolderCheck
                 }
 
                 EndWordKeepingUnknown();
-                quotes.Push(quote);
+                quotes.Push((quote, InWord: true));
                 backquoteDepth = quotes.Count;
                 quote = '\0';
                 pieces.Add(new Open());
@@ -478,6 +482,7 @@ public static partial class FolderCheck
             {
                 if (character == '"')
                 {
+                    wordGoesOn = index + 1;
                     quote = '\0';
                 }
                 else
@@ -497,7 +502,7 @@ public static partial class FolderCheck
                 case ' ' or '\t':
                     EndWord();
                     break;
-                case '#' when !inWord:
+                case '#' when !inWord && index != wordGoesOn:
                     while (index + 1 < command.Length && command[index + 1] != '\n' && index + 1 != backquoteEnd)
                     {
                         index++;
@@ -556,7 +561,9 @@ public static partial class FolderCheck
                 case '(':
                     bool array = inWord && text.Length > 0 && text[^1] == '=';
                     EndWord();
-                    quotes.Push('\0');
+
+                    // An array's brackets and those of <( ) are part of a word that goes on after them.
+                    quotes.Push(('\0', InWord: array || (index > 0 && command[index - 1] is '<' or '>')));
                     if (array)
                     {
                         arrays.Push(quotes.Count);
@@ -571,9 +578,10 @@ public static partial class FolderCheck
                         _ = arrays.Pop();
                     }
 
-                    if (quotes.TryPop(out char outer))
+                    if (quotes.TryPop(out (char Quote, bool InWord) outer))
                     {
-                        quote = outer;
+                        quote = outer.Quote;
+                        wordGoesOn = outer.InWord ? index + 1 : wordGoesOn;
                         pieces.Add(new Close());
                     }
                     else
@@ -793,8 +801,8 @@ public static partial class FolderCheck
         private readonly List<Word> _arguments = [];
         private bool _redirectTarget;
 
-        /// <summary>What left the folder was a <c>cd</c> to <c>/tmp</c>.</summary>
-        public bool WentToTmp { get; private set; }
+        /// <summary>Why the piece it said true of is refused.</summary>
+        public Finding Refusal { get; private set; } = Finding.Leaves;
 
         /// <summary>Takes one piece; true when the command leaves the folder.</summary>
         public bool Take(Piece piece)
@@ -920,19 +928,19 @@ public static partial class FolderCheck
             }
 
             int script = arguments.FindIndex(option + 1, word => !word.Text.StartsWith('-'));
-            if (script < 0)
+            if (script < 0 || arguments[script].Unknown)
             {
+                Refusal = Finding.Unreadable;
                 return true;
             }
 
-            Word text = arguments[script];
             string here = _current.Count == 0 ? working : (working == "/" ? "/" : working + "/") + string.Join('/', _current);
-            if (text.Unknown || !Leaves(text.Text, working, here, out bool forTmp))
+            if (Read(arguments[script].Text, working, here) is var finding && finding == Finding.Stays)
             {
-                return text.Unknown;
+                return false;
             }
 
-            WentToTmp = forTmp;
+            Refusal = finding;
             return true;
         }
 
@@ -966,7 +974,7 @@ public static partial class FolderCheck
             {
                 string normal = Trimmed(Normal(target.Text));
                 next = Inside(normal, working);
-                WentToTmp = next is null && Inside(normal, "/tmp") is not null;
+                Refusal = next is null && Inside(normal, "/tmp") is not null ? Finding.LeavesForTmp : Finding.Leaves;
             }
             else
             {

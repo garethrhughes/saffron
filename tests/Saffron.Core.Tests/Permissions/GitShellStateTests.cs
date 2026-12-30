@@ -245,6 +245,20 @@ public sealed class GitShellStateTests : IDisposable
         "ls # a\\\ngit push", "ls a\\\\\ngit push",
     ];
 
+    /// <summary>A <c>#</c> right after what a word can go on from is part of the word, so what follows on the line runs.</summary>
+    public static TheoryData<string> NoComment { get; } =
+    [
+        "echo $(ls)#; cd x\ngit status",
+        "echo `ls`#; cd x\ngit status",
+        "echo \"$(ls)\"#; cd x\ngit status",
+        "echo \"`ls`\"#; cd x\ngit status",
+        "cat <(ls)#; cd x\ngit status",
+        "a=(b)#; cd x\ngit status",
+        "echo $(ls)\\\n#; cd x\ngit status",
+        "echo $((1))#; cd x\ngit status",
+        "echo ''#; cd x\ngit status",
+    ];
+
     /// <summary>The same kinds, refused whether or not this bash reads them in another way.</summary>
     public static TheoryData<string> MayEndElsewhere { get; } =
     [
@@ -259,12 +273,14 @@ public sealed class GitShellStateTests : IDisposable
 
     [Theory]
     [MemberData(nameof(EndsElsewhere))]
+    [MemberData(nameof(NoComment))]
     [MemberData(nameof(MayEndElsewhere))]
     public void A_text_that_bash_may_end_elsewhere_is_refused_beside_git(string command) =>
         GitGuard.Check(command).ShouldBeOneOf(command.EndsWith("git push", StringComparison.Ordinal) ? GitGuardVerdict.Publish : GitGuardVerdict.Unsure, GitGuardVerdict.Unsure);
 
     [Theory]
     [MemberData(nameof(EndsElsewhere))]
+    [MemberData(nameof(NoComment))]
     public void Real_bash_ends_each_of_those_elsewhere(string command)
     {
         _ = Directory.CreateDirectory(Path.Combine(_folder.Repository, "x"));

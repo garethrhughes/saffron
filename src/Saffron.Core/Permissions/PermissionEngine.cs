@@ -262,6 +262,9 @@ public static class PermissionMessages
     /// <summary>The same for a <c>cd</c> to <c>/tmp</c> or a folder in it (feature 0055, AC-5). It doesn't say that what is there stays.</summary>
     public const string LeavesForTmp = LeavesWorkingFolder + " Full paths under /tmp work without cd.";
 
+    /// <summary>The same for a command whose text the check can't read to its end, which may well stay in the folder (feature 0055).</summary>
+    public const string LeavesUnreadable = "Saffron can't tell where this command goes, so it did not run. Write it more simply, without a quote or a bracket inside ${ }.";
+
     /// <summary>The user answered but the decision could not be written (review fixes B): nothing runs on an unrecorded answer.</summary>
     public const string NotRecorded = "Saffron could not record your answer, so nothing ran.";
 
@@ -399,9 +402,14 @@ public static class PermissionEngine
         }
 
         // Feature 0022, AC-9: a command that leaves the working folder is refused before any rule or the user is asked.
-        if (folders is not null && FolderCheck.Leaves(command, folders.Working, folders.Start, out bool forTmp))
+        if (folders is not null && FolderCheck.Read(command, folders.Working, folders.Start) is var found && found != FolderCheck.Finding.Stays)
         {
-            return PermissionEvaluation.Deny(PermissionRules.LeavesWorkingFolder, forTmp ? PermissionMessages.LeavesForTmp : PermissionMessages.LeavesWorkingFolder);
+            return PermissionEvaluation.Deny(PermissionRules.LeavesWorkingFolder, found switch
+            {
+                FolderCheck.Finding.LeavesForTmp => PermissionMessages.LeavesForTmp,
+                FolderCheck.Finding.Unreadable => PermissionMessages.LeavesUnreadable,
+                _ => PermissionMessages.LeavesWorkingFolder,
+            });
         }
 
         // Feature 0004, section 6.2: before the thread's rules, so no Always allow can let a commit or push through.

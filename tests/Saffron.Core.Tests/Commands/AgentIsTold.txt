@@ -65,6 +65,7 @@ Permission GitVariable: Run git in a command of its own: this one sets a variabl
 Permission GitWrittenText: The text you are writing mentions git. Write the file with your file tools instead. Don't put git commands in a script.
 Permission GitWrittenTextNoFileTools: The text you are writing mentions git, so Saffron did not run this. Leave git out of the text, and don't put git commands in a script.
 Permission LeavesForTmp: Saffron refused this command: it leaves the project folder. Commands run inside the project folder; use paths inside it. Full paths under /tmp work without cd.
+Permission LeavesUnreadable: Saffron can't tell where this command goes, so it did not run. Write it more simply, without a quote or a bracket inside ${ }.
 Permission LeavesWorkingFolder: Saffron refused this command: it leaves the project folder. Commands run inside the project folder; use paths inside it.
 Permission NotGranted: This tool is not available in this thread.
 Permission NotRecorded: Saffron could not record your answer, so nothing ran.

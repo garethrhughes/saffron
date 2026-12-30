@@ -56,6 +56,21 @@ public sealed class LeavesFolderPermissionTests
         PermissionEngine.Evaluate(Command(command), Granted, [], folders: Folders)
             .ShouldBe(PermissionEvaluation.Deny(PermissionRules.LeavesWorkingFolder, PermissionMessages.LeavesWorkingFolder));
 
+    /// <summary>Feature 0055 (code review of part 4): a text the check can't read may well stay in the folder, so nobody is told that it leaves.</summary>
+    [Theory]
+    [InlineData("echo \"${x:-\"$y\"}\"")]
+    [InlineData("echo \"${x//\\\"/}\"")]
+    [InlineData("echo \"${a[$((i+1))]}\"")]
+    [InlineData("echo ${ ls; }")]
+    [InlineData("ls 'open")]
+    [InlineData("bash -c 'echo \"${x:-\"$y\"}\"'")]
+    [InlineData("bash -c \"$X\"")]
+    [InlineData("ls ${x:-'a b'}; cd /tmp")]
+    public void A_command_the_check_cant_read_is_refused_in_words_of_its_own(string command) =>
+        PermissionEngine.Evaluate(Command(command), Granted, [], folders: Folders).ShouldBe(PermissionEvaluation.Deny(
+            PermissionRules.LeavesWorkingFolder,
+            "Saffron can't tell where this command goes, so it did not run. Write it more simply, without a quote or a bracket inside ${ }."));
+
     [Theory]
     [InlineData("cd /tmp/proj/web && ls")]
     [InlineData("ls /tmp/logs")]
