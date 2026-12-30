@@ -66,6 +66,15 @@ public interface IAppPaths
     /// </summary>
     string ReportDirectory(string threadId);
 
+    /// <summary>The folder that holds one kept <c>/tmp</c> per thread (feature 0054, AC-14). Emptied at every start.</summary>
+    string TemporaryRoot { get; }
+
+    /// <summary>
+    /// What the agents of a thread left in <c>/tmp</c>, for its later commands. Confidential: it can hold anything the project holds. Goes with the thread, and never
+    /// outlives the run of the app.
+    /// </summary>
+    string TemporaryDirectory(string threadId);
+
     /// <summary>The folder that holds one folder per connection whose server runs (feature 0039, AC-12).</summary>
     string ConnectionRoot { get; }
 

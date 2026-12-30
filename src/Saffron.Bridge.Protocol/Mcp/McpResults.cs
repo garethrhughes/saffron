@@ -80,11 +80,20 @@ public static class McpResults
     /// What the model is told about <see cref="RunTool"/>: what the sandbox allows (S10's <c>run_server.py</c> wording, with
     /// which Haiku and Sonnet were as fluent as with Bash). The limits are the command runner's (feature 0006, section 3.4).
     /// </summary>
-    public const string RunDescription =
+    /// <remarks>As an agent with no file tool that writes is told it; <see cref="RunDescriptionFor"/> gives each its own.</remarks>
+    public const string RunDescription = RunUntilFiles + RunAfterFiles;
+
+    /// <summary>For an agent that has a file tool that writes (feature 0054, AC-3); another is told nothing of it.</summary>
+    private const string ChangeFilesWithTools =
+        " Make and change files with your file tools, never with a command: no here-document, `sed -i` or script that writes them.";
+
+    private const string RunUntilFiles =
         "Runs a shell command (bash) on the user's machine and returns its output.\n\n"
         + "The command runs in a sandbox:\n"
         + "- The working folder is the project folder, and it is the only place you can write, apart from /tmp.\n"
-        + "- /tmp is private to each call and is empty at the start of every call.\n"
+        + "- /tmp is kept from one call to the next and shared by this thread's agents. A log there may be another agent's, or old, so by itself it proves nothing. "
+        + "A run with the network and a check don't see it: theirs is empty. Restarting Saffron empties it. "
+        + "Programs a call started end with it, so a lock or pid file left in /tmp is old.\n"
         + "- There is no network unless you pass network: true, with the reason in description; the user approves each such run, and may run it without the network.\n"
         + "- The rest of the home folder is not visible.\n"
         + "- The repository's .git folder can be read but not written: git status, log and diff work; commit, add and checkout do not.\n"
@@ -93,9 +102,14 @@ public static class McpResults
         + "- The working directory carries over from one call to the next (a `cd` stays in effect). Environment variables, shell functions and background processes do not.\n"
         + "- Every process the command started is ended when the call returns.\n"
         + "- Standard input is empty: a command that waits for input gets end of file.\n\n"
-        + "Use it to run tests, builds, git, scripts and other programs. To read, search or edit files, prefer the Read, Grep, Glob, Edit and Write tools.\n\n"
-        + "Quote paths that contain spaces. Chain dependent commands with `&&`. Output over 30000 characters is cut in the middle. "
+        + "Use it to run tests, builds, git, scripts and other programs. To read or search files, prefer the Read, Grep and Glob tools.";
+
+    private const string RunAfterFiles =
+        "\n\nQuote paths that contain spaces. Chain dependent commands with `&&`. Output over 30000 characters is cut in the middle. "
         + "The default timeout is 120000 ms (2 minutes); the most is 600000 ms (10 minutes).";
+
+    /// <summary>What the model is told about <see cref="RunTool"/>, by whether its agent has a file tool that writes.</summary>
+    public static string RunDescriptionFor(bool changesFiles) => changesFiles ? RunUntilFiles + ChangeFilesWithTools + RunAfterFiles : RunDescription;
 
     /// <summary>
     /// Whether Saffron would load one of its own files (feature 0038, ADR 0082 point 4): read-only. Which paths it takes is Core's
@@ -148,10 +162,9 @@ public static class McpResults
         },
         ["path"]));
 
-    private static readonly ToolDefinition[] Own =
-    [
-        new(ApproveTool, "Asks Saffron whether a tool call may run.", ApproveInput), new(RunTool, RunDescription, RunInput), new(CheckTool, CheckDescription, CheckInput),
-    ];
+    private static readonly ToolDefinition[] Own = OwnFor(changesFiles: false);
+
+    private static readonly ToolDefinition[] OwnWhereFilesChange = OwnFor(changesFiles: true);
 
     private static readonly ServerCapabilities Tools = new(new ToolsCapability());
 
@@ -166,11 +179,11 @@ public static class McpResults
     /// <summary>The bridge's three tools: the permission tool, the command tool (slice 2e) and the file check (feature 0038). The runtime's policy decides which the model sees.</summary>
     public static ToolsListResult ToolsList(ServerInfo server) => ToolsList(server, []);
 
-    /// <summary>The same, and after them the run's connection tools (feature 0039). One that has the name of a tool of the bridge's own is left out.</summary>
-    public static ToolsListResult ToolsList(ServerInfo server, IReadOnlyList<ToolDefinition> offered)
+    /// <summary>The same, and after them the run's connection tools (feature 0039). With <paramref name="changesFiles"/>, the command tool sends the agent to its file tools. One that has the name of a tool of the bridge's own is left out.</summary>
+    public static ToolsListResult ToolsList(ServerInfo server, IReadOnlyList<ToolDefinition> offered, bool changesFiles = false)
     {
         ArgumentNullException.ThrowIfNull(offered);
-        return new([.. Own, .. offered.Where(tool => !IsTool(tool.Name))], Complete, new ResultMeta(server));
+        return new([.. changesFiles ? OwnWhereFilesChange : Own, .. offered.Where(tool => !IsTool(tool.Name))], Complete, new ResultMeta(server));
     }
 
     /// <summary>The names of the bridge's own tools.</summary>
@@ -178,6 +191,11 @@ public static class McpResults
 
     /// <summary>A tool result whose one text block is <paramref name="text"/>, the hub's answer as given; <paramref name="isError"/> marks a failed call.</summary>
     public static CallToolResult CallText(ServerInfo server, string text, bool isError = false) => new([new TextContent(TextType, text)], Complete, new ResultMeta(server), isError);
+
+    private static ToolDefinition[] OwnFor(bool changesFiles) =>
+    [
+        new(ApproveTool, "Asks Saffron whether a tool call may run.", ApproveInput), new(RunTool, RunDescriptionFor(changesFiles), RunInput), new(CheckTool, CheckDescription, CheckInput),
+    ];
 
     private static JsonElement Written(InputSchema schema) => JsonSerializer.SerializeToElement(schema, McpJsonContext.Default.InputSchema);
 }

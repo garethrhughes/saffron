@@ -1,7 +1,7 @@
 # 0054 — Fewer wasted commands
 
 **Date:** 2026-12-30
-**Status:** Planned. Infosec's design review (2026-12-30): REQUIRES CHANGES, 1 High, 9 Medium, 7 Low, all taken in below, but M-3, M-4 and M-8; then APPROVED WITH EXCEPTION (R-108), taken in. M-9, what the approving agent is told, waits for part 5's live test: on record, with infosec's agreement. The owner (Gareth Hughes) accepted a `/tmp` shared by the whole thread, without questions of its own, 2026-12-30: "I don't want it to always come to me, defeats the point of the agent, I think sharing /tmp is fine, it's standard way to use a computer".
+**Status:** Pieces 2, 3 and 4 are built (2026-12-30). Pieces 3 and 4: infosec APPROVED WITH EXCEPTION, 2026-12-30, R-108, its findings L-1 to L-4 fixed; the code review of 855a73b9 PASS WITH COMMENTS, fixed. Piece 2: the code review of 79bfb784 PASS WITH COMMENTS, 2026-12-30, fixed; infosec's findings on 79bfb784 fixed as it asked. Infosec's design review (2026-12-30): REQUIRES CHANGES, 1 High, 9 Medium, 7 Low, all taken in below, but M-3, M-4 and M-8; then APPROVED WITH EXCEPTION (R-108), taken in. M-9, what the approving agent is told, waits for part 5's live test: on record, with infosec's agreement. The owner (Gareth Hughes) accepted a `/tmp` shared by the whole thread, without questions of its own, 2026-12-30: "I don't want it to always come to me, defeats the point of the agent, I think sharing /tmp is fine, it's standard way to use a computer".
 **Decision:** [ADR 0088](../decisions/0088-the-fixes-from-the-first-real-run-come-before-slice-8.md), part 4; [ADR 0091](../decisions/0091-a-threads-tmp-is-kept-and-plain-git-may-stand-in-a-list.md)
 
 ## Summary
@@ -10,11 +10,22 @@ Commands that did no harm were refused, and work was done twice. **It ends when*
 
 ## 1. What agents are told (piece 1)
 
-- **AC-1** Every agent that can run commands is told: use paths from the project's top folder rather than `cd`; a `cd` stays in effect for the next commands of the turn, and the result says so. A project's command that belongs to a folder still starts in that folder (feature 0051, AC-23): the words must not speak against it.
+- **AC-1** Every agent that can run commands is told: use paths from the top folder rather than `cd`; a `cd` stays in effect for the next commands of the turn, and the result says so. A project's command that belongs to a folder still starts in that folder (feature 0051, AC-23): the words must not speak against it.
 - **AC-2** It is told to run git in a command of its own, or in a list of plain commands, with no variable, function, `$(…)` or here-document in the same command.
 - **AC-3** An agent that has Write or Edit is told to make and change files with them, never with a command: no here-document, no `sed -i`, no script that writes them. The `run` tool's own text says the same. One without them is told nothing of it.
-- **AC-4** When a command of an agent ends in another folder than it began in, its result says: "The next command you ask for in this turn starts in `web/`, not in the project's top folder." Back at the top, it says that. The name is relative, one line, without hidden characters, at most 200 characters. It is the folder Saffron will start in, never one read from the output. One that can't be shown exactly as it is, holds a quote or a backtick, or is too long is called "another folder". Nothing is said when the folder didn't change, or in a workflow's `run` step.
+- **AC-4** When a command of an agent ends in another folder than it began in, its result says: "The next command you ask for in this turn starts in `web/`, not in the top folder." Back at the top, it says that. The name is relative, one line, without hidden characters, at most 200 characters. It is the folder Saffron will start in, never one read from the output. One that can't be shown exactly as it is, holds a quote or a backtick, or is too long is called "another folder". Nothing is said when the folder didn't change, or in a workflow's `run` step.
 - **AC-5** A refused `cd` out of the working folder to `/tmp/…` says that full paths under `/tmp` work without `cd`.
+
+**As built (2026-12-30).**
+
+- **What it costs.** The preamble of a thread with the assistant and the default sites went from 315 to 405 words; an agent with no file tool that writes gets 58 of those 90. The `run` tool's text went from 286 to 304 words, or to 283 without such a tool. An agent with no command tool is told none of it.
+- **One command elsewhere (AC-1).** Agents are told to give it the path, or to `cd` first in a command of its own, never brackets: those match no allowance, and the git guard refuses git in them. A test holds each command the preamble shows to what an allowance reads or the guard calls plain.
+- **"The top folder"** is said in every thread, as a Scratchpad thread has no project.
+- **A project's command (AC-1).** Brackets, or a `cd` in the same line, match no allowance. So where commands are listed under folders, the words are now: first `cd` to its folder in a command of its own, then run its line exactly as written.
+- **Who has the file tools (AC-3).** The bridge is told with the run's list of tools (`changes_files`), left out when false.
+- **The folder (AC-4).** `NextFolder` works it out as the runner does, from the folder on disk, links followed. Of two commands asked for together, each says what holds as it ends, also when the other moved the folder. A folder in the project that is gone when its command ends counts as the top at once; one outside is still told by the next command, as in feature 0022. A folder line with a NUL, which only a forged one has, is ignored, so the command keeps its result.
+- **`/tmp` (AC-5).** Only for a `cd` or `pushd` whose written-out target is `/tmp` or in it. It doesn't say that files stay there. The user's row is unchanged.
+- **Issue #114.** Done, see feature [0005](0005-slice-2d-snapshots-and-diff.md), section 5.
 
 ## 2. Git in a list (piece 2)
 
@@ -44,7 +55,7 @@ The guard is not the lock; the sandbox is (ADR 0081). What it calls plain must s
 - **AC-9** A refusal gives its own cause and what to do, one of a fixed set of sentences, for the agent and in the user's row. Such as: "The text you are writing mentions git. Write the file with your file tools instead.", "Run git in a command of its own: this one sets a variable." It quotes nothing of the command. The causes have a fixed order, publishing first. The advice to use file tools goes only to an agent that has them, never for a file that steers git, and says not to put git commands in a script.
 - **AC-10** Every refused form of `GitGuardTests` stays refused, but for a named list that AC-6 frees; real git with a stand-in pager, external diff and `~/.gitconfig` (written by name, by a copy, by a build) runs none of them; the test that runs real bash with a stand-in for git covers the new forms, both ways.
 
-**As built (2026-12-30; on a local branch, waits for its reviews):**
+**As built, piece 2 (2026-12-30; both reviews' findings on 79bfb784 fixed):**
 
 - The first reading is `GitGuard`, the options `GitOptions`, the second reading `GitGuard.List.cs`, the causes `GitGuard.Causes.cs`. The tests are `GitOptionsGuardTests`, `GitOptionTablesTests`, `GitListTests`, `GitCauseTests`, `GitSettingsPinTests` and `GitBesideTests`.
 - Freed of `GitGuardTests`' refused forms, by name in `FreedInAList`: `echo git`; `grep -rn "git push" docs/`; `cd x && git log -p`; `cd sub && git status`; `cat .git/config; git status`; `ls x/.git && git log`; `{ git status; }`.
@@ -78,6 +89,21 @@ The guard is not the lock; the sandbox is (ADR 0081). What it calls plain must s
 - **AC-17** Only an agent's own command asks for the kept `/tmp`, in one place; the default is an empty one. So a check, a `run` step, a self-test, a run with the network and `command-finder` get an empty one. The sandbox's arguments for them are, byte for byte, those of piece 3.
 - **AC-18** The words that say `/tmp` is empty at each call (`McpResults`, `SaffronPreamble`) are true for who reads them. Agents are told that `/tmp` is shared by the thread's agents, that a log there may be another's or old and proves nothing by itself, and that a run with the network and a check don't see it.
 - **AC-19** A command that names `/tmp` is asked about like any other: by the thread's rules and allowances, by the approving agent where it is on, else by the user (owner, 2026-12-30). What the approving agent is told of `/tmp` is put right in part 5, with that part's live test; until then its instructions stay as tested. It is never told "no agent wrote" of a file under `/tmp`: a test holds that. Part 5's live set has cases split over two commands, one writing to `/tmp` and one using it.
+
+**As built, pieces 3 and 4 (2026-12-30; infosec APPROVED WITH EXCEPTION, 2026-12-30, R-108, its findings L-1 to L-4 fixed):**
+
+- Core has only the contract: `ThreadTemporary` (`src/Saffron.Core/Commands/ThreadTemporary.cs`), `SandboxPolicy.Temporary`, and `NewTemporary`, `SweepTemporaries` and `DeleteTemporaryAsync` of `ICommandSandbox`, which do nothing for a sandbox that keeps none. The folder, its limits and its cleaning are `src/Saffron.Sandbox/ThreadTemporaries.cs`. The one place that asks for it is `ThreadEngine.RunCommandAsync`.
+- The folder is bound at `/tmp` only after the sockets and the git folders have been looked for, from mounts with an empty `/tmp`. So nothing in it is looked at for either, or can refuse a command.
+- **The network:** a run the approving agent let reach the sites it names (feature 0046, AC-6a) has an empty one too, and its agent is told.
+- **When it is replaced:** the old folder is renamed beside the new one at once and deleted in the background, one at a time, for at most a minute a try, looked at before each entry. What is left is tried again with the next one, and at the next start. Deleting a thread waits at most 5 s for its own; past that, it goes on in the background. A deletion finished at start leaves its thread's `/tmp` to the start's sweep, which has all of them, and waits for nothing. Each folder in it is moved to its top first, so a tree of any depth, closed folders and names that aren't UTF-8 are all deleted.
+- **When Saffron can't make it:** the command has an empty one, and its agent is told. When bwrap can't bind it, another takes its place and the command starts again, once. When that one can't be bound either, the command is refused, and until Saffron starts again the thread's later commands have an empty one, and are told.
+- **When something unexpected fails as a command ends:** the folder is never given again as it is; another takes its place. As with one that went between two commands or that bwrap couldn't bind, the next result says that what was left there is gone.
+- A stopped command whose processes are known to have ended leaves what it wrote. Where `pidfd_open` isn't available (blocked in a container, say; no command runs on a kernel before 5.8, R-077) that is never known, so there the folder is replaced after each command.
+- A file with several names counts once. A folder that can't be opened, or a socket that can't be removed, counts as "can't be read". A file without read permission stays.
+- **What it adds to a command** (this machine, ext4, median of 25, `true`): empty, 19.4 ms against 17.6 without it; 50 files, 20.6 against 19.5; 99,900 files, 199 against 17, all of it the look through them.
+- Tests: `KeptTemporaryProbeTests` (real bwrap), `KeptTemporaryTests`, `ProjectCheckTests.No_part_is_given_the_tmp_the_agents_share`, `ToolchainProbeTests`, `SandboxArgumentsTests`.
+- **AC-18:** the `run` tool also says "Programs a call started end with it, so a lock or pid file left in /tmp is old": each command has its own small process ids, so an old file can name a live process of the next. The preamble says that only the working folder and `/tmp` can be written.
+- The words agents get (`TemporaryNotes`, the `run` tool's text, the preamble's) are provisional.
 
 ## Pieces
 

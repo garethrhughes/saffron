@@ -246,7 +246,7 @@ public sealed class RegistryForwardTests
     [Fact]
     public void A_registry_runs_arguments_are_exactly_these()
     {
-        ToolchainMounts mounts = new([], [], [], null) { Registry = new RegistryMount("/run/user/1/saffron/registry-ab.sock", Forwarder) };
+        ToolchainMounts mounts = new([], [], [], []) { Registry = new RegistryMount("/run/user/1/saffron/registry-ab.sock", Forwarder) };
 
         IReadOnlyList<string> arguments = BwrapArguments.For(Work, 42, [], mounts, CommandRunner.Shell, ["-c", "echo hi"]);
 
@@ -272,7 +272,7 @@ public sealed class RegistryForwardTests
     [Fact]
     public void The_socket_is_bound_after_every_other_mount_the_covered_sockets_included()
     {
-        ToolchainMounts mounts = new([new ToolchainBind("/opt/app", "/opt/app")], [], [], null)
+        ToolchainMounts mounts = new([new ToolchainBind("/opt/app", "/opt/app")], [], [], [])
         {
             CoveredSockets = [new MaskedFile("/srv/w/s.sock", 11)],
             Registry = new RegistryMount("/run/user/1/saffron/registry-ab.sock", Forwarder),
@@ -287,7 +287,7 @@ public sealed class RegistryForwardTests
     public void The_socket_cover_reads_the_mounts_without_the_proxy_bind_and_they_differ_by_that_bind_alone()
     {
         // AC-6: the cover is worked out from the mounts less the run's own socket, which is Saffron's; every other mount is the same.
-        ToolchainMounts view = new([new ToolchainBind("/opt/app", "/opt/app")], ["/home/u/.dotnet/x"], [], "/tmp/r") { SharedHidden = ["/var/tmp"] };
+        ToolchainMounts view = new([new ToolchainBind("/opt/app", "/opt/app")], ["/home/u/.dotnet/x"], [], ["/run/r"]) { SharedHidden = ["/var/tmp"] };
         ToolchainMounts full = view with { Registry = new RegistryMount("/run/user/1/saffron/registry-ab.sock", Forwarder) };
 
         List<string> covered = [.. Mounts(BwrapArguments.For(Work, 42, [], view, CommandRunner.Shell, []))];
@@ -299,7 +299,7 @@ public sealed class RegistryForwardTests
     [Fact]
     public void Through_the_full_mounts_the_proxy_socket_shows_only_at_its_place_in_run()
     {
-        ToolchainMounts full = new([], [], [], null) { Registry = new RegistryMount("/run/user/1/saffron/registry-ab.sock", Forwarder) };
+        ToolchainMounts full = new([], [], [], []) { Registry = new RegistryMount("/run/user/1/saffron/registry-ab.sock", Forwarder) };
 
         HostSockets.SeenAt(BwrapArguments.For(Work, 42, [], full, CommandRunner.Shell, []), "/run/user/1/saffron/registry-ab.sock")
             .ShouldBe([RegistrySandbox.SocketInSandbox]);
@@ -308,7 +308,7 @@ public sealed class RegistryForwardTests
     [Fact]
     public void Without_a_registry_mount_the_arguments_are_as_before()
     {
-        ToolchainMounts mounts = new([], [], [], null);
+        ToolchainMounts mounts = new([], [], [], []);
 
         BwrapArguments.For(Work, 42, [], mounts, CommandRunner.Shell, ["-c", "x"]).ShouldBe(BwrapArguments.For(Work, 42, CommandRunner.Shell, ["-c", "x"]));
     }

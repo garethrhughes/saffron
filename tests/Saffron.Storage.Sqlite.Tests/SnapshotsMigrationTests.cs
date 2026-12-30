@@ -56,7 +56,7 @@ public sealed class SnapshotsMigrationTests : IAsyncDisposable
         SqliteThreadStore store = await OpenWithThreadsAsync("t1", "t2");
         SnapshotRecord baseline = Snapshot("t1", 0, SnapshotKinds.Baseline);
         SnapshotRecord marker = Snapshot("t1", 1, SnapshotKinds.BeforeTurn) with { HeadCommit = new string('c', 40), StepExecutionId = "step-2" };
-        SnapshotRecord after = Snapshot("t1", 2, SnapshotKinds.AfterTurn) with { Gap = true, Skips = new SnapshotSkips(TooLarge: 2, Nested: 1, Other: 3), HoldsUnseen = false };
+        SnapshotRecord after = Snapshot("t1", 2, SnapshotKinds.AfterTurn) with { Gap = true, Skips = new SnapshotSkips(TooLarge: 2, Nested: 1, Other: 3), HoldsUnseen = false, OwnWork = false };
         SnapshotRecord other = Snapshot("t2", 0, SnapshotKinds.LateBaseline);
 
         await store.WriteAsync(new WriteCommand([new InsertSnapshot(after), new InsertSnapshot(other), new InsertSnapshot(baseline), new InsertSnapshot(marker)], Flush: true), Token);
@@ -120,6 +120,26 @@ public sealed class SnapshotsMigrationTests : IAsyncDisposable
 
         SnapshotRecord row = (await store.ReadSnapshotsAsync("t1", Token)).ShouldHaveSingleItem();
         (row.HoldsUnseen, row.IsWhole, row.Skips).ShouldBe((true, false, SnapshotSkips.None));
+    }
+
+    /// <summary>Issue #114: nobody noted whether a step ran before it, so it is never read as someone else's change.</summary>
+    [Fact]
+    public async Task A_snapshot_from_before_it_was_noted_may_hold_the_threads_own_work()
+    {
+        MigrationScripts.Embedded[22].Name.ShouldBe("0023_snapshot_own_work");
+        MigrationScripts.ShippedSha256[23].ShouldBe(MigrationScripts.Embedded[22].Sha256);
+        await using (SqliteThreadStore old = _fixture.Create([.. MigrationScripts.Embedded.Take(22)]))
+        {
+            (await old.OpenAsync(Token)).ShouldBe(StoreOpenOutcome.Ready);
+            _fixture.InsertOldThread("t1");
+            Execute($"INSERT INTO git_snapshot {Columns} VALUES ('t1', 0, 'before_turn', 'c', 't', 1, 1)");
+        }
+
+        SqliteThreadStore store = _fixture.Create();
+        (await store.OpenAsync(Token)).ShouldBe(StoreOpenOutcome.Ready);
+
+        (await store.ReadSnapshotsAsync("t1", Token)).ShouldHaveSingleItem().OwnWork.ShouldBeTrue();
+        Should.Throw<SqliteException>(() => Execute("UPDATE git_snapshot SET own_work = 2"));
     }
 
     [Fact]

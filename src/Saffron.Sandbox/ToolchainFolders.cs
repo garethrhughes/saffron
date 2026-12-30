@@ -20,8 +20,8 @@ public sealed record ToolchainPlan(IReadOnlyList<ToolchainBind> Binds, IReadOnly
     /// <summary>Files under a bound folder laid over with an empty, read-only one, at their path in the sandbox: a credential file.</summary>
     public IReadOnlyList<string> MaskedFiles { get; init; } = [];
 
-    /// <summary>The folder <c>XDG_RUNTIME_DIR</c> names, made by bwrap for the command's user alone; null when nothing is bound.</summary>
-    public string? RuntimeDirectory { get; init; }
+    /// <summary>The folders <c>DOTNET_CLI_HOME</c> and <c>XDG_RUNTIME_DIR</c> name, made by bwrap for the command's user alone; none when nothing is bound.</summary>
+    public IReadOnlyList<string> PrivateFolders { get; init; } = [];
 }
 
 /// <summary>What is laid over the folders a command is shown at their own path, after every bind: denied folders and key stores emptied, credential files emptied.</summary>
@@ -74,15 +74,19 @@ public static class ToolchainFolders
         ".terraform.d/credentials.tfrc.json", ".gem/credentials", ".pub-cache/credentials.json", ".android/adbkey", ".android/debug.keystore",
     ];
 
-    /// <summary>The writable scratch the tool home variables name: in the sandbox's own private <c>/tmp</c>.</summary>
-    public const string ToolHome = "/tmp/saffron-tool-home";
+    /// <summary>
+    /// The writable scratch the tool home variables name: in the sandbox's own <c>/run</c>, which is empty for every command (feature 0054, AC-11; ADR 0091, point 3).
+    /// Never in <c>/tmp</c>, which an agent's commands keep: what one left there could steer a later one's tools. The folder that holds it, where the registry
+    /// socket is bound, is not it.
+    /// </summary>
+    public const string ToolHome = "/run/saffron/home";
 
     /// <summary>
-    /// The folder <c>XDG_RUNTIME_DIR</c> names: in the sandbox's own <c>/tmp</c>, made by bwrap with mode 0700, as a runtime
-    /// folder must be. The .NET runtime keeps its named mutexes' files there, else under <c>$HOME/.dotnet</c>, which a listed
+    /// The folder <c>XDG_RUNTIME_DIR</c> names: in the sandbox's own <c>/run</c>, made by bwrap with mode 0700, as a runtime
+    /// folder must be. Its path is short, as a socket's address holds 107 bytes. The .NET runtime keeps its named mutexes' files there, else under <c>$HOME/.dotnet</c>, which a listed
     /// <c>~/.dotnet</c> makes read-only (found running this repository's check, AC-15).
     /// </summary>
-    public const string RuntimeDirectory = "/tmp/saffron-runtime";
+    public const string RuntimeDirectory = "/run/saffron/runtime";
 
     /// <summary>Folders below a listed one whose programs go on PATH, in this order, where they exist.</summary>
     private static readonly string[] ProgramFolders = ["shims", "bin"];
@@ -167,7 +171,7 @@ public static class ToolchainFolders
         {
             MaskedFolders = maskedFolders,
             MaskedFiles = maskedFiles,
-            RuntimeDirectory = RuntimeDirectory,
+            PrivateFolders = [ToolHome, RuntimeDirectory],
         };
     }
 

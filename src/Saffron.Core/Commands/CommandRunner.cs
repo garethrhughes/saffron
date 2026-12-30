@@ -316,6 +316,15 @@ public sealed partial class CommandRunner
     /// <summary>A new thread's memory of the repositories its commands make (<see cref="SandboxPolicy.Repositories"/>); null without a sandbox that keeps one.</summary>
     public ThreadRepositories? NewRepositories() => _sandbox?.NewRepositories();
 
+    /// <summary>A thread's kept <c>/tmp</c> (<see cref="ICommandSandbox.NewTemporary"/>); null without a sandbox that keeps one.</summary>
+    public ThreadTemporary? NewTemporary(string folder) => _sandbox?.NewTemporary(folder);
+
+    /// <summary><see cref="ICommandSandbox.SweepTemporaries"/>.</summary>
+    public Task SweepTemporaries(string root) => _sandbox?.SweepTemporaries(root) ?? Task.CompletedTask;
+
+    /// <summary><see cref="ICommandSandbox.DeleteTemporaryAsync"/>.</summary>
+    public Task<bool> DeleteTemporaryAsync(string folder) => _sandbox?.DeleteTemporaryAsync(folder) ?? Task.FromResult(true);
+
     /// <summary>The timeout a call asked for, in milliseconds: the default when absent or not positive, at most <see cref="LongestTimeout"/>.</summary>
     public static TimeSpan TimeoutFrom(double? milliseconds) =>
         milliseconds is double asked && asked >= 1 && !double.IsNaN(asked)
@@ -594,14 +603,9 @@ public sealed partial class CommandRunner
         // The sandbox mounts the folder at its resolved path: a name through a link (a data folder on another disk, under the
         // hidden home folder) is not there inside it.
         string fallback = Diagnostics.FolderPaths.Resolved(policy.WorkingDirectory) ?? policy.WorkingDirectory;
-        string start = Diagnostics.FolderPaths.Resolved(startDirectory) ?? fallback;
 
         // Feature 0022, AC-11: a remembered folder outside the working folder is never started in; the agent is told.
-        bool startedOver = !Diagnostics.FolderPaths.IsInside(start, fallback);
-        if (startedOver)
-        {
-            start = fallback;
-        }
+        (string start, bool startedOver) = NextFolder.StartOf(fallback, startDirectory);
 
         if (folder is not null)
         {
@@ -631,6 +635,7 @@ public sealed partial class CommandRunner
         string? failure;
         RefusalDetail? detail;
         bool byItself = false;
+        bool mayHaveRun = true;
         try
         {
             (_, control, exit, failure, detail) = await StartAndReadAsync(
@@ -642,13 +647,23 @@ public sealed partial class CommandRunner
                 },
                 cancellationToken, () => watch.Began?.Invoke(below)).ConfigureAwait(false);
             byItself = failure is null && exit is not null && control.Status is not null;
+            mayHaveRun = failure is null && (exit is null || control.Started || control.Status is not null || control.Directory is not null || output.TotalCharacters > 0
+                || _sandbox.ReasonFor(control.Start) is null);
         }
         finally
         {
-            await Closed(proxy).ConfigureAwait(false);
+            try
+            {
+                await Closed(proxy).ConfigureAwait(false);
 
-            // ADR 0081: while the folder is held, so nothing of another command is taken for this one's.
-            policy.Repositories?.Ended(byItself);
+                // ADR 0081: while the folder is held, so nothing of another command is taken for this one's.
+                policy.Repositories?.Ended(byItself);
+            }
+            finally
+            {
+                // Feature 0054, AC-15: likewise, so the next command finds /tmp clean, however this one ended and whatever failed above.
+                policy.Temporary?.Ended(mayHaveRun);
+            }
         }
 
         RegistryTally? registry = proxy?.Tally();

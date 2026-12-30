@@ -1,3 +1,5 @@
+using Saffron.Core.Providers;
+
 namespace Saffron.Core.Threads;
 
 /// <summary>
@@ -12,6 +14,7 @@ internal sealed partial class ThreadEngine
     /// </summary>
     private PreambleContext PreambleContextOf(ThreadEntry entry)
     {
+        IReadOnlyList<string> tools = GrantedFor(entry);
         lock (entry.Gate)
         {
             return new PreambleContext([], entry.Workflow?.CheckFailedBefore())
@@ -20,6 +23,8 @@ internal sealed partial class ThreadEngine
                 KeepsRepositories = KeepsRepositories(entry),
                 Sites = Registries?.Current ?? [],
                 CheckerAnswers = entry.Checker is not null,
+                RunsCommands = tools.Contains(ScratchpadPolicy.CommandTool, StringComparer.Ordinal),
+                ChangesFiles = ScratchpadPolicy.ChangesFiles(tools),
             };
         }
     }

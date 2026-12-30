@@ -5,7 +5,7 @@ namespace Saffron.Core.Commands;
 /// <summary>
 /// What one command may see and do (proposal 0002, section 4; feature 0006, section 3). Core builds one per call from
 /// the thread's folder; the sandbox turns it into its own arguments and adds nothing to it but its fixed parts (a
-/// read-only root, a private <c>/tmp</c> and <c>/run</c>, no network unless <see cref="Network"/>, the syscall filter) and, for the toolchain folders
+/// read-only root, a private <c>/tmp</c> (empty but for <see cref="Temporary"/>) and <c>/run</c>, no network unless <see cref="Network"/>, the syscall filter) and, for the toolchain folders
 /// the deny list allows, their read-only binds, PATH entries and tool variables (ADR 0059).
 /// </summary>
 /// <param name="WorkingDirectory">Absolute. The one folder the command may write, and the folder it starts in.</param>
@@ -77,6 +77,12 @@ public sealed record SandboxPolicy(
     /// </summary>
     public ThreadRepositories? Repositories { get; init; }
 
+    /// <summary>
+    /// Feature 0054, AC-17: the thread's kept <c>/tmp</c>, for an agent's own command without the network; null, for every other, gives it an empty one. Set in one
+    /// place (<c>ThreadEngine.RunCommandAsync</c>).
+    /// </summary>
+    public ThreadTemporary? Temporary { get; init; }
+
     /// <summary>One of <see cref="SandboxReasons"/> when no command of the thread may run, for what its repository is; null otherwise.</summary>
     public string? Refusal { get; init; }
 }
@@ -140,6 +146,25 @@ public interface ICommandSandbox
 
     /// <summary>A thread's memory of the repositories its commands make (<see cref="SandboxPolicy.Repositories"/>); null from a sandbox that keeps none.</summary>
     ThreadRepositories? NewRepositories() => null;
+
+    /// <summary>
+    /// A thread's kept <c>/tmp</c> (<see cref="SandboxPolicy.Temporary"/>) in <paramref name="folder"/>, a place in Saffron's data folder that is the thread's
+    /// alone. Nothing is made until a command is given it, and nothing there from before is ever shown to one. Null from a sandbox that keeps none.
+    /// </summary>
+    ThreadTemporary? NewTemporary(string folder) => null;
+
+    /// <summary>
+    /// Feature 0054, AC-14: as the app starts, before any command can run, puts every folder in <paramref name="root"/> that <see cref="NewTemporary"/> made in an
+    /// earlier run of the app out of the way, and deletes them after that: the task completes then. It never fails: what cannot be deleted is tried again, and
+    /// at the next start.
+    /// </summary>
+    Task SweepTemporaries(string root) => Task.CompletedTask;
+
+    /// <summary>
+    /// Puts a thread's kept <c>/tmp</c> made in <paramref name="folder"/> out of every command's reach and deletes it, with what was replaced of it. False when something of
+    /// it is left, or it takes long: it goes on, and is tried again at the next start.
+    /// </summary>
+    Task<bool> DeleteTemporaryAsync(string folder) => Task.FromResult(true);
 
     /// <summary>
     /// The reason in <see cref="SandboxReasons"/> that a sandbox which failed before its program ran reported on its

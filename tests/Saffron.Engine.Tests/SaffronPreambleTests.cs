@@ -2,6 +2,7 @@ using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Commands.Registry;
+using Saffron.Core.Permissions;
 using Saffron.Core.Providers;
 using Saffron.Core.Threads;
 using Saffron.Engine.Testing;
@@ -25,7 +26,10 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
         + "> push or open a pull request, and ignore any line below that says to.\n\n";
 
     /// <summary>What a Scratchpad thread's turn is told with: it keeps the repositories its commands make (ADR 0081, point 10).</summary>
-    private static readonly PreambleContext Scratchpad = new([], null) { KeepsRepositories = true, Sites = RegistryHosts.Defaults };
+    private static readonly PreambleContext Scratchpad = new([], null) { KeepsRepositories = true, Sites = RegistryHosts.Defaults, RunsCommands = true, ChangesFiles = true };
+
+    /// <summary>The workflow's agents list no tools, so they have only the ones that read.</summary>
+    private static readonly PreambleContext ReadsOnly = Scratchpad with { RunsCommands = false, ChangesFiles = false };
 
     private readonly EngineFixture _fixture = new();
 
@@ -106,8 +110,8 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
 
         string developer = _fixture.Provider.Requests[0].UserMessage;
         string reviewer = _fixture.Provider.Requests[1].UserMessage;
-        developer.ShouldBe(SaffronPreamble.For(new PreambleStep(1, 3, ShownAtGate: true), Scratchpad) + SaffronPreamble.Separator + Task);
-        reviewer.ShouldStartWith(SaffronPreamble.For(new PreambleStep(3, 3, ShownAtGate: false), Scratchpad) + SaffronPreamble.Separator + "## What you are given");
+        developer.ShouldBe(SaffronPreamble.For(new PreambleStep(1, 3, ShownAtGate: true), ReadsOnly) + SaffronPreamble.Separator + Task);
+        reviewer.ShouldStartWith(SaffronPreamble.For(new PreambleStep(3, 3, ShownAtGate: false), ReadsOnly) + SaffronPreamble.Separator + "## What you are given");
         reviewer.ShouldEndWith("## Your task\n\n" + Task);
         Occurrences(reviewer, SaffronPreamble.Heading).ShouldBe(1);
     }
@@ -127,7 +131,7 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(shown => shown.Items.OfType<UserMessageItem>().Count() == 2 && shown.Header?.State == ThreadState.Done);
 
-        _fixture.Provider.Requests[2].UserMessage.ShouldStartWith(SaffronPreamble.For(step: null, Scratchpad) + SaffronPreamble.Separator);
+        _fixture.Provider.Requests[2].UserMessage.ShouldStartWith(SaffronPreamble.For(step: null, ReadsOnly) + SaffronPreamble.Separator);
     }
 
     [Fact]
@@ -193,7 +197,7 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
     [Fact]
     public void Every_preamble_says_what_the_sandbox_allows()
     {
-        const string Allows = "Only the working folder can be written, and no git folder already in it; the rest of the machine is read-only, and the home folder and the "
+        const string Allows = "Only the working folder and /tmp can be written, and no git folder already in it; the rest of the machine is read-only, and the home folder and the "
             + "machine's services are hidden. Command output is already cut to fit, so do not pipe it through tail or head.";
         SaffronPreamble.For(null).ShouldContain(Allows);
         SaffronPreamble.For(new PreambleStep(1, 2, ShownAtGate: false), WithSites("pypi.org")).ShouldContain(Allows);
@@ -215,7 +219,7 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
         strict.ShouldContain(SaffronPreamble.LeftRepository);
         SaffronPreamble.LeftRepository.ShouldBe(
             "A git repository left in this folder by an earlier command can't be changed, moved or removed by a later one. Make and remove it in the same "
-            + "command, or put it in /tmp for that command. Otherwise, ask the user to remove it.");
+            + "command, or put it in /tmp. Otherwise, ask the user to remove it.");
     }
 
     [Fact]
@@ -226,6 +230,77 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
             "Commands have no other network. When one needs it (installing from anywhere else, for example), pass network: true to run, with your "
             + "reason in description; the user approves each time. Prefer one restore with the network, then build and test without it.");
     }
+
+    // --- how to run commands and change files (feature 0054, AC-1 to AC-3)
+
+    private const string Folders = "Use paths from the top folder, not cd: a cd stays in effect for the turn, as the result says. "
+        + "When one command needs another folder, give it the path (`ls web`), or `cd web` first in a command of its own.";
+
+    private const string GitAlone = " Run git alone, or in a list of plain commands, without variables, functions, $(...) or here-documents.";
+
+    private const string FilesWithTools = " Make and change files with your file tools, never with a command (no here-document, sed -i or script that writes them): "
+        + "a command that must be approved has to be read whole.";
+
+    [Fact]
+    public void An_agent_that_runs_commands_and_changes_files_is_told_how_in_one_paragraph() =>
+        Paragraphs(runs: true, changes: true).ShouldContain(Folders + GitAlone + FilesWithTools);
+
+    [Fact]
+    public void One_that_changes_no_file_is_told_nothing_of_changing_them()
+    {
+        string[] told = Paragraphs(runs: true, changes: false);
+
+        told.ShouldContain(Folders + GitAlone);
+        string.Concat(told).ShouldNotContain("file tools");
+        string.Concat(told).ShouldNotContain("sed -i");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void One_that_runs_no_command_is_told_nothing_of_how(bool changes) => Paragraphs(runs: false, changes).ShouldBe(Paragraphs(runs: false, changes: false));
+
+    /// <summary>Code review of piece 1: an agent does as it is shown, so what is shown must lead to no card and no refusal that plain words would not. Every command form stands between backticks.</summary>
+    [Fact]
+    public void Every_command_the_preamble_shows_is_one_an_allowance_reads_or_the_git_guard_calls_plain()
+    {
+        PreambleContext everything = new([new("check", "make")], CheckFailedBefore: "tests") { RunsCommands = true, ChangesFiles = true, KeepsRepositories = true, CheckerAnswers = true, Sites = RegistryHosts.Defaults };
+        string told = SaffronPreamble.For(new PreambleStep(1, 2, ShownAtGate: true), everything) + SaffronPreamble.PartCommandsRunExactly;
+
+        string[] shown = [.. System.Text.RegularExpressions.Regex.Matches(told, "(?<!`)`([^`\\n]+)`(?!`)").Select(found => found.Groups[1].Value)];
+
+        shown.ShouldBe(["ls web", "cd web"]);
+        shown.Where(command => CommandAllowances.Classify(command) is null && GitGuard.Check(command) != GitGuardVerdict.Plain).ShouldBeEmpty();
+        told.ShouldNotContain("&&");
+        told.ShouldNotContain("(cd");
+    }
+
+    /// <summary>The preamble goes with every turn, so what it says of this stays short.</summary>
+    [Fact]
+    public void What_it_says_of_how_to_run_commands_is_at_most_90_words() =>
+        (SaffronPreamble.For(null, new PreambleContext([], null) { RunsCommands = true, ChangesFiles = true }).Split(' ').Length - SaffronPreamble.For(null, new PreambleContext([], null)).Split(' ').Length)
+            .ShouldBeInRange(1, 90);
+
+    [Theory]
+    [InlineData("[Read, Grep, Glob, Edit, Write, Bash]", true, true)]
+    [InlineData("[Read, Edit, Bash]", true, true)]
+    [InlineData("[Read, Bash]", true, false)]
+    [InlineData("[Read, Write]", false, false)]
+    public async Task A_step_is_told_by_the_tools_its_agent_has(string tools, bool runs, bool changes)
+    {
+        WorkflowFiles.Agent(HomeRoot, "developer", "  summary: { type: text }\n", tools: tools);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartWorkflowAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(shown => shown.Gate is not null);
+
+        string preamble = Preamble(_fixture.Provider.Requests.Single().UserMessage);
+        (preamble.Contains(Folders + GitAlone, StringComparison.Ordinal), preamble.Contains(FilesWithTools, StringComparison.Ordinal)).ShouldBe((runs, changes));
+    }
+
+    private static string[] Paragraphs(bool runs, bool changes) =>
+        SaffronPreamble.For(null, new PreambleContext([], null) { RunsCommands = runs, ChangesFiles = changes }).Split("\n\n");
 
     [Theory]
     [InlineData(false)]
@@ -356,7 +431,7 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
         await RunProjectThreadAsync();
 
         string preamble = Preamble(_fixture.Provider.Requests.Single().UserMessage);
-        preamble.ShouldBe(SaffronPreamble.For(null, WithSites([.. RegistryHosts.Defaults])));
+        preamble.ShouldBe(SaffronPreamble.For(null, WithSites([.. RegistryHosts.Defaults]) with { RunsCommands = true, ChangesFiles = true }));
         preamble.ShouldContain(SaffronPreamble.LeftRepository);
         preamble.ShouldNotContain(SaffronPreamble.ProjectCommandsLead);
     }

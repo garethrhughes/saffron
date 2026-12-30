@@ -42,7 +42,7 @@ public sealed class AllThreadsPausedTests : IDisposable
 
     public void Dispose()
     {
-        ContentButton.KeyboardFocused?.SetKeyboardFocus(false);
+        KeyboardState.Reset();
         _all.Dispose();
         _harness.Dispose();
     }

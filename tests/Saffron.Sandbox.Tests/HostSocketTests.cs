@@ -34,7 +34,7 @@ public sealed class HostSocketTests : IDisposable
     private static readonly IReadOnlyList<string> Mounts =
     [
         "--unshare-all", "--die-with-parent", "--new-session", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run",
-        "--tmpfs", "/var/tmp", "--tmpfs", "/home/u", "--ro-bind", "/home/u/.dotnet", "/home/u/.dotnet", "--perms", "0700", "--dir", "/tmp/saffron-runtime",
+        "--tmpfs", "/var/tmp", "--tmpfs", "/home/u", "--ro-bind", "/home/u/.dotnet", "/home/u/.dotnet", "--perms", "0700", "--dir", "/run/saffron/runtime",
         "--bind", "/srv/work", "/srv/work", "--ro-bind", "/srv/work/.git", "/srv/work/.git", "--tmpfs", "/home/u/.dotnet/corefx",
         "--ro-bind-data", "9", "/etc/masked.sock", "--chdir", "/srv/work", "--clearenv", "--setenv", "PATH", "/usr/bin", "--seccomp", "7", "--", "/bin/bash", "-c", "--tmpfs",
     ];

@@ -76,7 +76,7 @@ internal sealed class SocketBridgeRun : BridgeRun
     /// <summary>Welcomes the claiming bridge, tells it the run's connection tools (feature 0039) and serves its calls until the connection ends or the run is revoked.</summary>
     public async Task ServeAsync(NetworkStream stream)
     {
-        ToolsFrame offered = new([.. _tools.Select(tool => new ToolDefinition(tool.Name, tool.Description, tool.InputSchema))]);
+        ToolsFrame offered = new([.. _tools.Select(tool => new ToolDefinition(tool.Name, tool.Description, tool.InputSchema))]) { ChangesFiles = _handler.ChangesFiles };
         if (!await TryWriteAsync(stream, new WelcomeFrame(FrameCodec.Version)).ConfigureAwait(false) || !await TryWriteAsync(stream, offered).ConfigureAwait(false))
         {
             RaiseLost();

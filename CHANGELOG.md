@@ -6,6 +6,8 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Agents are told how to waste fewer commands.** Use paths from the top folder, run git by itself, and change files with their file tools, not a command you must read. When a command ends in another folder, its result says where the next one starts. A refused `cd` to /tmp says what works instead.
+- **Agents find their files in /tmp again.** What an agent's command writes to /tmp is there for the thread's next command and next step, until the thread is deleted or Saffron starts again. It is never your computer's own /tmp. Checks and commands with the network start with an empty one.
 - **Agents can use git beside other commands.** Looking at git may stand in one command with a cd, reading commands and a build or test, and still asks you as before. When Saffron refuses a command because of git, the row and the agent are told what was in the way.
 - **A check runs every project of a repository.** Saffron finds the projects in a repository's folders. A workflow's check runs each one's own, in its folder, after one question that shows them all. The result names what was covered and what wasn't. Leave one out in Settings, Projects.
 - **A loop checks what changed, then everything.** In a repository of several projects, each round of a loop checks those the thread changed and those that failed. Before the loop ends, the check runs once more for every project that hasn't passed on the files as they are.
@@ -119,6 +121,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A workflow's own changes are no longer called someone else's.** Changes, Whole thread said "Includes changes made outside this thread." when only the workflow's own steps had changed files. It now says it only when the folder changed while none of them ran.
 - **Long lists scroll to their end.** The changed files, the side panel, the agents, a skill's files, the terminal's tabs and the workflow steps stopped at what first fitted. The wheel and the keys now reach all of them, and the grey bars over the ends of lines are fades.
 - **A review that says no has a cross.** A step whose answer went against its workflow, such as Changes requested, had a tick. It now has a cross, and the same words in the thread, in Stages and in the workflow strip. What a workflow does hasn't changed.
 - **A thread left waiting for hours goes on after your answer.** An approval answered late could end the turn at once with a timeout, though nothing had run for that long.

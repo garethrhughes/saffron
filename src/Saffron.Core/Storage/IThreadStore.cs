@@ -290,6 +290,11 @@ public sealed record SnapshotRecord(
     /// <summary>As <see cref="TreeCapture.HoldsUnseen"/>. True unless said: nobody looked for it in a row from before feature 0051's third piece.</summary>
     public bool HoldsUnseen { get; init; } = true;
 
+    /// <summary>
+    /// A step of the thread's own ran since the snapshot before this one, so what differs may be the thread's (issue #114). True unless said: nobody noted it in a row from before.
+    /// </summary>
+    public bool OwnWork { get; init; } = true;
+
     /// <summary>As <see cref="TreeCapture.IsWhole"/>.</summary>
     public bool IsWhole => Skips == SnapshotSkips.None && !HoldsUnseen;
 }

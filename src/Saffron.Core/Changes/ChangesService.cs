@@ -93,7 +93,7 @@ internal sealed partial class ChangesService(
     }
 
     /// <summary>What the thread looks like at one moment, read under its lock.</summary>
-    private sealed record ThreadLook(bool Deleted, SnapshotRecord[] Rows, RecordingState Recording, bool Working, CancellationToken Stop)
+    private sealed record ThreadLook(bool Deleted, SnapshotRecord[] Rows, RecordingState Recording, bool Working, bool IsWorkflow, CancellationToken Stop)
     {
         /// <summary>Changes when a snapshot is written: the list is then made again.</summary>
         public (int Count, string? Newest) Version => (Rows.Length, Rows.Length == 0 ? null : Rows[^1].CommitId);
@@ -104,7 +104,8 @@ internal sealed partial class ChangesService(
         lock (entry.Gate)
         {
             RecordingState recording = entry.Recording ? RecordingState.Recording : entry.ChangesNotRecorded ? RecordingState.Failed : RecordingState.Idle;
-            return new ThreadLook(entry.Deleted, [.. entry.Snapshots], recording, entry.State is ThreadState.Working or ThreadState.NeedsYou, entry.SnapshotStop.Token);
+            return new ThreadLook(entry.Deleted, [.. entry.Snapshots], recording, entry.State is ThreadState.Working or ThreadState.NeedsYou,
+                entry.Workflow is not null || entry.UnreadableWorkflow is not null, entry.SnapshotStop.Token);
         }
     }
 
@@ -260,9 +261,11 @@ internal sealed partial class ChangesService(
 
             // Section 5: a marker is written when the folder moved between this thread's turns. One that follows a failed attempt
             // may hold the thread's own unrecorded changes, so it is not said to be anyone else's. One with the tree of the row before
-            // it is written only because the folder is no longer whole for its snapshots (feature 0051): nothing changed.
+            // it is written only because the folder is no longer whole for its snapshots (feature 0051): nothing changed. Between two
+            // steps of a workflow one is written for what the step before it changed: it is said only where none ran (issue #114).
             OutsideChanges: scope == ChangesScope.WholeThread
-                && rows.Zip(rows.Skip(1)).Any(both => both.Second.Kind == SnapshotKinds.BeforeTurn && !both.Second.Gap && both.Second.TreeId != both.First.TreeId && both.Second.N <= pair.To.N),
+                && rows.Zip(rows.Skip(1)).Any(both => both.Second.Kind == SnapshotKinds.BeforeTurn && !both.Second.Gap && both.Second.TreeId != both.First.TreeId && both.Second.N <= pair.To.N
+                    && !(look.IsWorkflow && both.Second.OwnWork)),
             Gap: scope == ChangesScope.ThisRound && pair.To.Gap,
             pair.To.Skips.TooLarge, pair.To.Skips.Nested, pair.To.Skips.Other);
         if (pair.From.TreeId == pair.To.TreeId)

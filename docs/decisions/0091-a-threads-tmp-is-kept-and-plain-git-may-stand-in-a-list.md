@@ -1,7 +1,7 @@
 # 0091 — A thread's /tmp is kept, and plain git may stand in a list
 
 **Date:** 2026-12-30
-**Status:** Planned; points 5 and 6 are built, 2026-12-30 (feature 0054, piece 2; reviews to come). The direction is the owner's ([0088](0088-the-fixes-from-the-first-real-run-come-before-slice-8.md), part 4, "Yes to all", 2026-12-29). Point 1 accepted by the owner (Gareth Hughes), 2026-12-30, as a security exception: "I don't want it to always come to me, defeats the point of the agent, I think sharing /tmp is fine, it's standard way to use a computer". The rest is on record, after infosec's design review.
+**Status:** Points 1 to 6 are built, 2026-12-30 (feature 0054, pieces 2 to 4; for pieces 3 and 4, infosec APPROVED WITH EXCEPTION, 2026-12-30, R-108, its findings L-1 to L-4 fixed); 7 and 8 are piece 1. The direction is the owner's ([0088](0088-the-fixes-from-the-first-real-run-come-before-slice-8.md), part 4, "Yes to all", 2026-12-29). Point 1 accepted by the owner (Gareth Hughes), 2026-12-30, as a security exception: "I don't want it to always come to me, defeats the point of the agent, I think sharing /tmp is fine, it's standard way to use a computer". The rest is on record, after infosec's design review.
 **Amends:** [0038](0038-saffron-runs-commands-in-its-own-sandbox.md), 0040 and [0059](0059-the-sandbox-mounts-named-toolchain-folders-read-only.md) (an empty `/tmp` for every command; where the tool home is), 0030 (what may stand beside git).
 **Related:** feature [0054](../features/0054-fewer-wasted-commands.md); [0072](0072-allow-reading-and-builds-for-a-thread.md), [0081](0081-git-folders-in-the-working-folder-are-read-only.md), [0090](0090-commands-on-a-mac-run-in-a-seatbelt-sandbox.md).
 
@@ -19,6 +19,8 @@ In the first real run, 14 commands were refused and 18 more failed. The refusals
 6. **A refusal says which part was in the way,** and what to do instead.
 7. **The result of a command says when the next one starts in another folder.**
 8. **Agents are told before, not only after:** paths from the top folder rather than `cd`; git in a command of its own; files changed with the file tools.
+
+**As built (points 1 to 4):** a run the approving agent let reach the sites it names ([0086](0086-a-small-agent-answers-approvals.md)) counts as a run with the network. Where a folder a command is shown is at, in or around `/tmp`, such as a project there, `/tmp` stays empty at each command and the agent is told. The rest is in [feature 0054](../features/0054-fewer-wasted-commands.md), section 4.
 
 ## Not chosen
 

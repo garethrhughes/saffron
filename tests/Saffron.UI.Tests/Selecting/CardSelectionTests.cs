@@ -28,9 +28,7 @@ public sealed class CardSelectionTests : IDisposable
 
     public void Dispose()
     {
-        ContentButton.KeyboardFocused?.SetKeyboardFocus(false);
-        KeyboardFocus.IsInPlatform = null;
-        KeyboardStop.Reset();
+        KeyboardState.Reset();
     }
 
     public static TheoryData<string> Cards => [.. AllCards.Keys];

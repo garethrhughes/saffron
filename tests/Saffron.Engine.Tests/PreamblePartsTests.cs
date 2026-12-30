@@ -16,6 +16,13 @@ public sealed class PreamblePartsTests
             "```\n[the top folder]\ncheck: dotnet test\n\n[web/]\ncheck: npm test\nlint: npm run lint\n```", SaffronPreamble.PartCommandsRunExactly));
     }
 
+    /// <summary>Feature 0054, AC-1: a cd in the same line, or in brackets with it, is a line no rule or allowance knows.</summary>
+    [Fact]
+    public void One_in_a_folder_is_run_as_written_after_a_cd_of_its_own() =>
+        SaffronPreamble.PartCommandsRunExactly.ShouldBe(
+            "Each command starts in the folder it is listed under. To run one of these, first cd to its folder in a command of its own, then run its line exactly as written; if it is in "
+            + "the last commit, it can then be allowed for this thread, in that folder.");
+
     [Fact]
     public void The_top_folders_commands_come_first_whatever_the_order_they_are_kept_in() =>
         For(new("web", "check", "npm test"), new("", "check", "make")).ShouldContain("[the top folder]\ncheck: make\n\n[web/]\ncheck: npm test\n");

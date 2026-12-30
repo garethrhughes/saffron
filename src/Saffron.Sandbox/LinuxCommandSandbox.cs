@@ -102,6 +102,9 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// <summary>For tests: told once the git folders of a command have been found and are held, before bwrap is started.</summary>
     internal Action? GitFoldersHeld { get; init; }
 
+    /// <summary>For tests: told which kept <c>/tmp</c> a command is given, before bwrap is started.</summary>
+    internal Action<string>? TemporaryGiven { get; init; }
+
     /// <summary>For tests: told before Saffron reads which process bwrap names.</summary>
     internal Action? FirstProcessAwaited { get; init; }
 
@@ -131,6 +134,17 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// file system that doesn't answer, takes any time at all. A test sets less.
     /// </summary>
     internal TimeSpan LeftoversWait { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>How much a thread's kept <c>/tmp</c> may hold (feature 0054, AC-15); a test sets less.</summary>
+    internal TemporaryLimits TemporaryLimits { get; init; } = new();
+
+    /// <summary>The clock the look through a kept <c>/tmp</c> is timed by.</summary>
+    internal TimeProvider Time { get; init; } = TimeProvider.System;
+
+    /// <summary>The kept <c>/tmp</c> folders on disk (feature 0054, AC-14).</summary>
+    internal ThreadTemporaries Temporaries => LazyInitializer.EnsureInitialized(ref _temporaries, () => new(logger, TemporaryLimits, Time))!;
+
+    private ThreadTemporaries? _temporaries;
 
     /// <summary>How much of git a command's folders may hold; a test sets less.</summary>
     internal GitFolderLimits GitLimits { get; init; } = new();
@@ -501,8 +515,16 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             // ADR 0068, point 10: a network run's bwrap is started through the app's scoped mode where the kernel can scope
             // abstract sockets; elsewhere as any run, and the card has said they are reachable.
             ScopeWrapper? scoped = resolved.Network && NetworkRunsScopeAbstractSockets ? _wrapper : null;
+            KeptTemporary? kept = policy.Temporary as KeptTemporary;
+            if (kept?.Begin(IsTemporaryInTheWay(resolved, mounts)) is string folder)
+            {
+                // Feature 0054, AC-15: only now, after everything the sockets and the git folders were looked for from, so nothing in it is ever looked at for either.
+                mounts = mounts with { Temporary = folder };
+                TemporaryGiven?.Invoke(folder);
+            }
+
             own?.Begin(() => PlacesIn(work, readOnly, unseen, covered));
-            return Started(resolved, mounts, filter, nothing, files, [.. masks, .. BindsDescriptors ? held.Handles : []], program, arguments, scoped, emptied);
+            return Started(resolved, mounts, filter, nothing, files, [.. masks, .. BindsDescriptors ? held.Handles : []], program, arguments, scoped, emptied, kept);
         }
         finally
         {
@@ -511,6 +533,26 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
                 file.Dispose();
             }
         }
+    }
+
+    public ThreadTemporary NewTemporary(string folder) => new KeptTemporary(folder, Temporaries, TemporaryLimits, Time, logger);
+
+    public Task SweepTemporaries(string root) => Temporaries.Sweep(root);
+
+    public Task<bool> DeleteTemporaryAsync(string folder) => Temporaries.DeleteAsync(folder);
+
+    /// <summary>
+    /// Feature 0054, AC-16: whether the command is shown or denied anything at, in or around <c>/tmp</c>, the sandbox's own root aside: a project there, say. A link there is
+    /// not looked through: it is in the way too.
+    /// </summary>
+    internal static bool IsTemporaryInTheWay(SandboxPolicy resolved, ToolchainMounts mounts, string temporary = BwrapArguments.Temporary)
+    {
+        IEnumerable<string> targets = HostSockets.Targets(BwrapArguments.For(
+            resolved, 0, [.. resolved.Files.Select(_ => 0)], mounts with { Held = new Dictionary<string, int>(), Registry = null, Temporary = null }, "/bin/true", []));
+
+        // The first two at or above it are the sandbox's own: its root, and the empty /tmp.
+        return targets.Count(target => BwrapArguments.IsInside(BwrapArguments.Temporary, target) || BwrapArguments.IsInside(target, BwrapArguments.Temporary)) > 2
+            || Posix.Lstat(temporary) is not { IsDirectory: true };
     }
 
     public ThreadRepositories NewRepositories() => new OwnRepositories(logger, GitLimits.MostOwnEntries, TimeProvider.System);
@@ -590,7 +632,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// </summary>
     private static ToolchainMounts Mounts(
         SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, IReadOnlyList<string> sockets, IReadOnlyList<string> shared) =>
-        new(toolchains.Binds, maskedFolders, [.. maskedFiles.Select(path => new MaskedFile(path, 0))], toolchains.RuntimeDirectory)
+        new(toolchains.Binds, maskedFolders, [.. maskedFiles.Select(path => new MaskedFile(path, 0))], toolchains.PrivateFolders)
         {
             Pinned = ToolchainFolders.PinnedAbove(resolved.WorkingDirectory, maskedFolders.Concat(maskedFiles).Concat(sockets)),
             SharedHidden = shared,
@@ -804,7 +846,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
     private BwrapProcess Started(
         SandboxPolicy resolved, ToolchainMounts toolchains, SafeFileHandle filter, SafeFileHandle nothing, List<SafeFileHandle> files, List<SafeFileHandle> masks, string program,
-        IReadOnlyList<string> arguments, ScopeWrapper? scoped, IReadOnlyList<string> emptied)
+        IReadOnlyList<string> arguments, ScopeWrapper? scoped, IReadOnlyList<string> emptied, KeptTemporary? kept)
     {
         SandboxInit init;
         try
@@ -865,6 +907,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         init.Started(process.Id);
         return new BwrapProcess(this, process, init, PlacesThatMayGo(toolchains, resolved.Files, emptied), toolchains.Held)
         {
+            Kept = toolchains.Temporary is string folder && kept is not null ? (kept, [folder, BwrapArguments.Temporary]) : null,
             HidesReflogs = emptied.Count > 0 || resolved.Files.Any(file => file.Bytes is { IsEmpty: true }),
         };
     }
@@ -1285,7 +1328,20 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     {
         private bool _isToldOfNoLook;
 
-        public string? StoppedAtCover(string controlText) => CoverIn(controlText, covered, held);
+        /// <summary>Feature 0054, AC-15: the thread's kept <c>/tmp</c> this start was given, and the two names bwrap has for it.</summary>
+        public (KeptTemporary Temporary, IReadOnlyList<string> Places)? Kept { get; init; }
+
+        public string? StoppedAtCover(string controlText)
+        {
+            if (Kept is not { } kept || CoverIn(controlText, kept.Places) is not string place)
+            {
+                return CoverIn(controlText, covered, held);
+            }
+
+            // Another folder takes its place, and the command starts again.
+            kept.Temporary.Spoiled();
+            return place;
+        }
 
         public bool HidesReflogs { get; init; }
 
@@ -1342,6 +1398,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         {
             await KillAsync().ConfigureAwait(false);
             LeftOver left = await init.EndedAsync(sandbox.LeftoversWait, sandbox.LeftBehind).ConfigureAwait(false);
+            Kept?.Temporary.Left(left);
             sandbox.Told(left);
             init.Dispose();
             process.Dispose();

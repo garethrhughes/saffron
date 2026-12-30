@@ -34,6 +34,12 @@ public sealed record PreambleContext(IReadOnlyList<KeyValuePair<string, string>>
 
     /// <summary>Feature 0046, AC-14a: the user turned the checker on in the thread.</summary>
     public bool CheckerAnswers { get; init; }
+
+    /// <summary>Feature 0054, AC-1: the agent has the command tool.</summary>
+    public bool RunsCommands { get; init; }
+
+    /// <summary>Feature 0054, AC-3: the agent has a file tool that writes.</summary>
+    public bool ChangesFiles { get; init; }
 }
 
 /// <summary>
@@ -81,7 +87,7 @@ public static class SaffronPreamble
     /// </summary>
     public const string LeftRepository =
         "A git repository left in this folder by an earlier command can't be changed, moved or removed by a later one. Make and remove it in "
-        + "the same command, or put it in /tmp for that command. Otherwise, ask the user to remove it.";
+        + "the same command, or put it in /tmp. Otherwise, ask the user to remove it.";
 
     /// <summary>What the sandbox text says of who approves a run with the network.</summary>
     public const string UserApproves = "the user approves each time.";
@@ -109,7 +115,7 @@ public static class SaffronPreamble
     /// <summary>How a command asks for the network, and to use it once (feature 0024, AC-8).</summary>
     private const string SandboxAsk =
         ", pass network: true to run, with your reason in description; " + UserApproves + " Prefer one restore with the network, then build and test without it. "
-        + "Only the working folder can be written, ";
+        + "Only the working folder and /tmp can be written, ";
 
     private const string NoGitFolder = "and no git folder already in it";
 
@@ -122,6 +128,23 @@ public static class SaffronPreamble
 
     private const string SandboxOutput = " Command output is already cut to fit, so do not pipe it through tail or head.";
 
+    /// <summary>
+    /// An agent that runs commands (feature 0054, AC-1; ADR 0091, point 8). No brackets and no cd in the same line are shown: such a line matches no allowance and no rule of the thread, and
+    /// the git guard refuses git in brackets. A command shown stands between backticks, and each is one an allowance reads or the guard calls plain. "The top folder" is also true in the
+    /// Scratchpad, which has no project.
+    /// </summary>
+    private const string TopFolderPaths =
+        "Use paths from the top folder, not cd: a cd stays in effect for the turn, as the result says. "
+        + "When one command needs another folder, give it the path (`ls web`), or `cd web` first in a command of its own.";
+
+    /// <summary>The same (AC-2): what stands beside git is what the git guard can't read.</summary>
+    private const string GitAlone = " Run git alone, or in a list of plain commands, without variables, functions, $(...) or here-documents.";
+
+    /// <summary>One that has a file tool that writes too (AC-3); another is told nothing of it.</summary>
+    private const string FilesWithTools =
+        " Make and change files with your file tools, never with a command (no here-document, sed -i or script that writes them): "
+        + "a command that must be approved has to be read whole.";
+
     /// <summary>Before the project's named commands (AC-6).</summary>
     public const string ProjectCommandsLead = "This project names its commands; prefer them to build and test:";
 
@@ -130,8 +153,8 @@ public static class SaffronPreamble
 
     /// <summary>In its place when commands are listed under folders (feature 0051, AC-23).</summary>
     public const string PartCommandsRunExactly =
-        "Each command starts in the folder it is listed under. To run one of these, start in its folder and run its line exactly as written; if it is in the last commit, it can then "
-        + "be allowed for this thread, in that folder.";
+        "Each command starts in the folder it is listed under. To run one of these, first cd to its folder in a command of its own, then run its line exactly as written; if it is in "
+        + "the last commit, it can then be allowed for this thread, in that folder.";
 
     /// <summary>After a folder whose name is shown with a character replaced (feature 0051, AC-23).</summary>
     public const string FolderShownAltered = "(shown altered; its commands can't be allowed for this thread)";
@@ -210,6 +233,11 @@ public static class SaffronPreamble
         }
 
         text.Append(PartBreak).Append(Commands).Append(PartBreak).Append(SandboxFor(context));
+        if (context?.RunsCommands == true)
+        {
+            text.Append(PartBreak).Append(TopFolderPaths).Append(GitAlone).Append(context.ChangesFiles ? FilesWithTools : string.Empty);
+        }
+
         if (context?.Sites is { Count: > 0 } sites)
         {
             text.Append(PartBreak).Append(SiteList(sites));

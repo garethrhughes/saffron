@@ -15,6 +15,7 @@ using Xunit;
 namespace Saffron.UI.Tests;
 
 /// <summary>Feature 0047, round B (DQ-218): the rule's rows as the Commit panel draws them, where the rule stands above the switches and where it stands under them.</summary>
+[Collection(nameof(KeyboardStopTests))]
 public sealed class ReviewRuleInPanelTests : IDisposable
 {
     private const string Project = "project-1";
@@ -39,6 +40,7 @@ public sealed class ReviewRuleInPanelTests : IDisposable
 
     public void Dispose()
     {
+        KeyboardState.Reset();
         _panel.Dispose();
         _harness.Dispose();
     }
