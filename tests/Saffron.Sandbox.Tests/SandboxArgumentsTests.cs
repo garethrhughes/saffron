@@ -95,6 +95,20 @@ public sealed class SandboxArgumentsTests
         ]));
     }
 
+    /// <summary>Feature 0054, AC-17: the one mount apart, a command given the thread's kept folder is started as any other; without one nothing is changed.</summary>
+    [Fact]
+    public void A_kept_tmp_takes_the_place_of_the_empty_one_and_changes_nothing_else()
+    {
+        ToolchainMounts mounts = new([], [], [], []) { SharedHidden = ["/var/tmp"] };
+
+        string[] empty = [.. BwrapArguments.For(Worktree, 42, [], mounts, "/bin/bash", [])];
+        string[] kept = [.. BwrapArguments.For(Worktree, 42, [], mounts with { Temporary = "/data/tmp/t1" }, "/bin/bash", [])];
+
+        int at = Array.IndexOf(empty, "/tmp") - 1;
+        string.Join(' ', empty[..(at + 4)]).ShouldBe("--unshare-all --die-with-parent --new-session --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run");
+        kept.ShouldBe([.. empty[..at], "--bind", "/data/tmp/t1", "/tmp", .. empty[(at + 2)..]]);
+    }
+
     [Fact]
     public void A_network_runs_arguments_differ_from_an_ordinary_runs_by_the_one_option_alone()
     {

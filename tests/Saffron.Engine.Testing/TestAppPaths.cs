@@ -47,6 +47,10 @@ public sealed class TestAppPaths(string dataDirectory) : IAppPaths
 
     public string ReportDirectory(string threadId) => Path.Combine(ReportRoot, threadId);
 
+    public string TemporaryRoot => Path.Combine(DataDirectory, "tmp");
+
+    public string TemporaryDirectory(string threadId) => Path.Combine(TemporaryRoot, threadId);
+
     public string ConnectionRoot => Path.Combine(DataDirectory, "connections");
 
     public string ConnectionDirectory(string folderName) => Path.Combine(ConnectionRoot, folderName);

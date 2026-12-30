@@ -95,6 +95,12 @@ internal sealed partial class ThreadEngine
         // Review round 1, item 8: the list as it is now, so access turned off or a host removed while this waited applies to it.
         policy = Commands.CommandPolicy.IgnoringRuntimeStubs(policy!, stubs) with { Network = network, Registries = network ? [] : WithCurrentRegistries(policy)!.Registries, NamedHosts = hosts };
 
+        // Feature 0054, AC-17: the one place that asks for the /tmp the thread's agents share. A run with the network has an empty one, so it sends nothing left there;
+        // so has one the checker let reach the hosts it names. A check and a run step never come here.
+        bool reachesOut = network || hosts.Count > 0;
+        ThreadTemporary? temporary = TemporaryOf(entry);
+        policy = policy with { Temporary = reachesOut ? null : temporary };
+
         if (hosts.Count > 0)
         {
             NoteRegistries(entry, request.CallId, policy.Registries.Count > 0);
@@ -148,6 +154,7 @@ internal sealed partial class ThreadEngine
             entry.CommandResults[request.CallId] = result;
         }
 
+        told = TemporaryLines(temporary, reachesOut) + told;
         if (result.StatusUnknown)
         {
             SayInRow(entry, request.CallId, EndUnknown);
@@ -420,6 +427,30 @@ internal sealed partial class ThreadEngine
         entry.Workspace is not Storage.WorkspaceRecord workspace
         || (workspace.Kind == WorkspaceKind.Worktree
             && string.Equals(Path.GetFileName(Path.TrimEndingDirectorySeparator(workspace.WorkingDirectory)), workspace.ThreadId, StringComparison.Ordinal));
+
+    /// <summary>The <c>/tmp</c> the thread's agents share (feature 0054, AC-12); null for <c>command-finder</c>, which runs no command, and where the sandbox keeps none.</summary>
+    private ThreadTemporary? TemporaryOf(ThreadEntry entry)
+    {
+        lock (entry.Gate)
+        {
+            return entry.Agent is ThreadAgent agent && IsCommandFinder(agent) ? null : entry.Temporary ??= commands.NewTemporary(paths.TemporaryDirectory(entry.Id));
+        }
+    }
+
+    /// <summary>
+    /// What an agent is told of <c>/tmp</c> before its command's output (feature 0054, AC-13, AC-15 and AC-16), each on a line. A folder replaced after a command whose
+    /// result nobody read, a stopped one or the last of a step, is told with the next result, whoever's it is.
+    /// </summary>
+    private static string TemporaryLines(ThreadTemporary? temporary, bool reachesOut)
+    {
+        if (temporary is null)
+        {
+            return string.Empty;
+        }
+
+        TemporaryNote? without = reachesOut ? TemporaryNote.Network : temporary.Without;
+        return string.Concat(new[] { temporary.TakeReplaced(), without }.OfType<TemporaryNote>().Select(note => TemporaryNotes.For(note) + "\n"));
+    }
 
     private ThreadRepositories? RepositoriesOf(ThreadEntry entry)
     {

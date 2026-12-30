@@ -1,0 +1,400 @@
+using System.Diagnostics;
+using System.Text;
+using Microsoft.Extensions.Logging.Abstractions;
+using Saffron.Core.Commands;
+using Saffron.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Sandbox.Tests;
+
+/// <summary>
+/// Feature 0054, AC-12 to AC-16, against the real bwrap: the <c>/tmp</c> a thread's agents share, what is made of what a command left there, and who sees nothing of it.
+/// </summary>
+[HostOnly(HostNeed.BwrapAndNetwork)]
+public sealed class KeptTemporaryProbeTests : IDisposable
+{
+    private readonly SandboxRig _rig = new();
+    private readonly CapturingLogger<LinuxCommandSandbox> _log = new();
+    private readonly string _root;
+    private readonly string _folder;
+
+    public KeptTemporaryProbeTests()
+    {
+        _root = Path.Combine(_rig.Data, "tmp");
+        _folder = Path.Combine(_root, "t1");
+    }
+
+    public void Dispose() => _rig.Dispose();
+
+    private static CancellationToken Stop => TestContext.Current.CancellationToken;
+
+    private LinuxCommandSandbox Sandbox(TemporaryLimits? limits = null, TimeProvider? time = null) =>
+        new(_log, TestRunner.Sources(HostSocketSources.System), Landlock.Abi, SandboxRig.BuiltAppWrapper.Value) { TemporaryLimits = limits ?? new(), Time = time ?? TimeProvider.System };
+
+    private Task<CommandResult> RunAsync(ICommandSandbox sandbox, ThreadTemporary? kept, string command, bool network = false, CancellationToken? stop = null, Action<string>? live = null) =>
+        new CommandRunner(sandbox, NullLogger.Instance).RunAsync(
+            _rig.Policy with { Temporary = kept, Network = network }, command, _rig.Work, TimeSpan.FromSeconds(60), live, stop ?? Stop);
+
+    private async Task<string> KeptAsync(ICommandSandbox sandbox, ThreadTemporary? kept, string command, bool network = false)
+    {
+        CommandResult result = await RunAsync(sandbox, kept, command, network);
+        result.SandboxFailure.ShouldBeNull();
+        return result.Kept;
+    }
+
+    private const string Look = "ls -A /tmp; cat /tmp/note 2>/dev/null; echo end";
+
+    [Fact]
+    public async Task What_a_command_leaves_in_tmp_is_there_for_the_threads_next_and_for_nobody_else()
+    {
+        LinuxCommandSandbox sandbox = Sandbox();
+        ThreadTemporary kept = sandbox.NewTemporary(_folder);
+        ThreadTemporary other = sandbox.NewTemporary(Path.Combine(_root, "t2"));
+
+        (await KeptAsync(sandbox, kept, "echo mine > /tmp/note; mkdir /tmp/deep; printf '#!/bin/sh\\necho ran\\n' > /tmp/deep/p; chmod +x /tmp/deep/p; stat -c '%a %U' /tmp")).ShouldBe("700 " + Environment.UserName + "\n");
+
+        // A check, a run step and a self-test have none asked for: they see an empty one, and what they leave in theirs changes nothing.
+        (await KeptAsync(sandbox, null, Look + "; echo check > /tmp/note")).ShouldBe("end\n");
+        (await KeptAsync(sandbox, null, Look + "; echo sent > /tmp/note", network: true)).ShouldBe("end\n");
+        (await KeptAsync(sandbox, other, Look)).ShouldBe("end\n");
+        (await KeptAsync(sandbox, kept, Look + "; /tmp/deep/p")).ShouldBe("deep\nnote\nmine\nend\nran\n");
+
+        // Another run of the app: a new sandbox, over the folder an earlier one left.
+        LinuxCommandSandbox again = Sandbox();
+        (await KeptAsync(again, again.NewTemporary(_folder), Look)).ShouldBe("end\n");
+        await again.Temporaries.Deleted;
+        (kept.Without, kept.TakeReplaced(), other.TakeReplaced()).ShouldBe((null, null, null));
+        Directory.GetFileSystemEntries(_root).Order().ShouldBe([_folder, Path.Combine(_root, "t2")]);
+        (File.GetUnixFileMode(_root), File.GetUnixFileMode(_folder)).ShouldBe((UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute));
+    }
+
+    /// <summary>Its own folder in Saffron's data folder is as hidden from the command given it as from every other.</summary>
+    [Fact]
+    public async Task No_command_sees_the_folder_at_its_own_path_and_it_is_never_the_computers_tmp()
+    {
+        LinuxCommandSandbox sandbox = Sandbox();
+        string marker = Path.Combine(Path.GetTempPath(), "saffron-marker-" + Guid.NewGuid().ToString("N"));
+        await File.WriteAllTextAsync(marker, "the computer's", Stop);
+        try
+        {
+            string seen = await KeptAsync(sandbox, sandbox.NewTemporary(_folder), $"ls '{_folder}' '{marker}' 2>/dev/null; touch /tmp/mine; echo end");
+
+            seen.ShouldBe("end\n");
+            File.Exists(Path.Combine(Path.GetTempPath(), "mine")).ShouldBeFalse();
+        }
+        finally
+        {
+            File.Delete(marker);
+        }
+    }
+
+    public static TheoryData<string, string, TemporaryNote?> Left => new()
+    {
+        { "python3 -c 'import socket; s = socket.socket(socket.AF_UNIX); s.bind(\"/tmp/s\"); s.listen(1)'", "", null },
+        { "mkfifo /tmp/p /tmp/a b 2>/dev/null; rm -f b", "", null },
+        { "mkdir /tmp/c; touch /tmp/c/x; chmod 000 /tmp/c", "", TemporaryNote.ReplacedUnreadable },
+        { "mkdir /tmp/c; mkfifo /tmp/c/x; chmod 500 /tmp/c", "", TemporaryNote.ReplacedUnreadable },
+        { "touch /tmp/x; chmod 000 /tmp", "x\n", null },
+        { "touch /tmp/x; chmod 000 /tmp/x", "x\n", null },
+        { "touch /tmp/x; chmod 6777 /tmp /tmp/x; mkdir /tmp/d; chmod 2755 /tmp/d", "d\nx\n", null },
+        { "i=0; while [ $i -lt 60 ]; do : > /tmp/$i; i=$((i+1)); done", "", TemporaryNote.ReplacedTooMuch },
+        { "cd /tmp; i=0; while [ $i -lt 40 ]; do mkdir d; cd d; i=$((i+1)); done", "", TemporaryNote.ReplacedTooMuch },
+        { "touch \"$(printf '/tmp/n\\377')\"", "'n'$'\\377'\n", null },
+        { "git init -q /tmp/r; truncate -s 2G /tmp/r/.git/config", "r\n", null },
+        { "git init -q /tmp/r; ln -sf /dev/zero /tmp/r/.git/config; ln -s /tmp/r/.git /tmp/r/linked", "r\n", null },
+        { "truncate -s 3G /tmp/x", "", TemporaryNote.ReplacedTooMuch },
+        { "truncate -s 2G /tmp/x; echo a > /tmp/y", "", TemporaryNote.ReplacedTooMuch },
+        { "truncate -s 8E /tmp/x 2>/dev/null || truncate -s 15T /tmp/x; truncate -s 15T /tmp/y", "", TemporaryNote.ReplacedTooMuch },
+        { "truncate -s 1500M /tmp/x; ln /tmp/x /tmp/y", "x\ny\n", null },
+        { "ln -s \"$HOME\" /tmp/h; ln -s / /tmp/r; ln -s nothing /tmp/n", "h\nn\nr\n", null },
+    };
+
+    /// <summary>Nothing left there may refuse the thread's next command, and what may not stay is gone for it.</summary>
+    [Theory]
+    [MemberData(nameof(Left))]
+    public async Task Whatever_is_left_there_the_next_command_runs(string command, string stays, TemporaryNote? replaced)
+    {
+        Assert.SkipWhen(command.StartsWith("python3", StringComparison.Ordinal) && !File.Exists("/usr/bin/python3"), "python3 is not installed.");
+        LinuxCommandSandbox sandbox = Sandbox(new TemporaryLimits { MostEntries = 50, MostDepth = 32 });
+        ThreadTemporary kept = sandbox.NewTemporary(_folder);
+        await KeptAsync(sandbox, kept, "[ -z \"$(ls -A /tmp)\" ] && git --version");
+
+        CommandResult left = await RunAsync(sandbox, kept, command + "; echo left");
+        TemporaryNote? why = kept.TakeReplaced();
+        string next = await KeptAsync(sandbox, kept, "ls -A --quoting-style=shell-escape /tmp; find /tmp -perm /6000; stat -c %a /tmp; echo ran > /tmp/after; cat /tmp/after");
+
+        (left.SandboxFailure, left.Kept.EndsWith("left\n", StringComparison.Ordinal)).ShouldBe((null, true));
+        (next, why, kept.TakeReplaced()).ShouldBe((stays + "700\nran\n", replaced, null));
+        await sandbox.Temporaries.Deleted;
+        Directory.GetFileSystemEntries(_root).ShouldBe([_folder]);
+    }
+
+    [Fact]
+    public async Task What_takes_too_long_to_look_through_is_replaced()
+    {
+        LinuxCommandSandbox sandbox = Sandbox(time: new Slow());
+        ThreadTemporary kept = sandbox.NewTemporary(_folder);
+
+        await KeptAsync(sandbox, kept, "touch /tmp/a /tmp/b /tmp/c /tmp/d");
+
+        kept.TakeReplaced().ShouldBe(TemporaryNote.ReplacedTooMuch);
+        (await KeptAsync(sandbox, kept, Look)).ShouldBe("end\n");
+    }
+
+    /// <summary>Disk blocks count as sizes do: many small files take more than they hold.</summary>
+    [Fact]
+    public async Task What_takes_too_much_room_on_disk_is_replaced()
+    {
+        LinuxCommandSandbox sandbox = Sandbox(new TemporaryLimits { MostBytes = 1024 * 1024 });
+        ThreadTemporary kept = sandbox.NewTemporary(_folder);
+
+        await KeptAsync(sandbox, kept, "head -c 900000 /dev/zero > /tmp/a");
+        kept.TakeReplaced().ShouldBeNull();
+        await KeptAsync(sandbox, kept, "head -c 900000 /dev/urandom > /tmp/b");
+
+        kept.TakeReplaced().ShouldBe(TemporaryNote.ReplacedTooMuch);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_folder_a_process_may_still_write_in_is_replaced_and_gone_after_the_next_start(bool isStopped)
+    {
+        Assert.SkipUnless(File.Exists("/usr/bin/nsenter"), "nsenter is not installed.");
+        LinuxCommandSandbox sandbox = new(_log, TestRunner.Sources(HostSocketSources.System)) { LeftoversWait = TimeSpan.Zero };
+        ThreadTemporary kept = sandbox.NewTemporary(_folder);
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(Stop);
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        string tag = "held-" + Guid.NewGuid().ToString("N");
+        string pipe = Path.Combine(_rig.Work, "go");
+        using (Process made = Process.Start("mkfifo", [pipe]))
+        {
+            await made.WaitForExitAsync(Stop);
+        }
+
+        Task<CommandResult> running = RunAsync(sandbox, kept, $": {tag}; echo old > /tmp/note; echo started; read -r _ < go", stop: stop.Token, live: _ => started.TrySetResult());
+        await (await Task.WhenAny(started.Task, running));
+        using (HeldSandbox inside = await HeldSandbox.EnterAsync(tag, Stop))
+        {
+            if (isStopped)
+            {
+                await stop.CancelAsync();
+                await Should.ThrowAsync<OperationCanceledException>(() => running);
+            }
+            else
+            {
+                await File.WriteAllTextAsync(pipe, "go\n", Stop);
+                (await running).ExitCode.ShouldBe(0);
+            }
+
+            inside.IsThere.ShouldBeTrue();
+            LinuxCommandSandbox next = sandbox;
+            (await RunAsync(next, kept, Look + "; echo new > /tmp/note")).Kept.ShouldBe("end\n");
+            (await RunAsync(next, null, Look)).Kept.ShouldBe("end\n");
+            kept.TakeReplaced().ShouldBe(TemporaryNote.ReplacedNotEnded);
+        }
+
+        LinuxCommandSandbox again = Sandbox();
+        await again.SweepTemporaries(_root);
+        Directory.GetFileSystemEntries(_root).ShouldBeEmpty();
+    }
+
+    /// <summary>A stopped command whose processes are known to have ended leaves what it wrote, as one that ended by itself does.</summary>
+    [Fact]
+    public async Task What_a_stopped_command_wrote_is_kept_when_all_of_it_ended()
+    {
+        LinuxCommandSandbox sandbox = Sandbox();
+        ThreadTemporary kept = sandbox.NewTemporary(_folder);
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(Stop);
+
+        await Should.ThrowAsync<OperationCanceledException>(() => RunAsync(sandbox, kept, "echo half > /tmp/note; echo started; exec sleep infinity", stop: stop.Token, live: _ => stop.Cancel()));
+
+        (await KeptAsync(sandbox, kept, Look), kept.TakeReplaced()).ShouldBe(("note\nhalf\nend\n", null));
+    }
+
+    [Fact]
+    public async Task A_link_out_of_it_is_neither_a_way_out_nor_followed_and_no_hard_link_crosses_it()
+    {
+        LinuxCommandSandbox sandbox = Sandbox();
+        ThreadTemporary kept = sandbox.NewTemporary(_folder);
+        string precious = Path.Combine(_rig.Data, "precious");
+        Directory.CreateDirectory(precious);
+        await File.WriteAllTextAsync(Path.Combine(precious, "file"), "x", Stop);
+        File.SetUnixFileMode(precious, UnixFileMode.UserRead | UnixFileMode.UserExecute | UnixFileMode.UserWrite | UnixFileMode.SetGroup);
+
+        await KeptAsync(sandbox, kept, $"ln -s '{precious}' /tmp/out; ln -s '{_rig.Database}' /tmp/db; mkdir /tmp/d; ln -s '{precious}' /tmp/d/out");
+        string next = await KeptAsync(sandbox, kept, $"cat /tmp/out/file /tmp/db 2>/dev/null; ln hello.txt /tmp/hard 2>/dev/null && echo crossed; touch /tmp/t; ln /tmp/t ./hard 2>/dev/null && echo crossed; echo end");
+
+        next.ShouldBe("end\n");
+        File.GetUnixFileMode(precious).HasFlag(UnixFileMode.SetGroup).ShouldBeTrue();
+        sandbox.DeleteTemporary(_folder).ShouldBeTrue();
+        (File.Exists(Path.Combine(precious, "file")), File.Exists(_rig.Database), Directory.GetFileSystemEntries(_root).Length).ShouldBe((true, true, 0));
+    }
+
+    /// <summary>Anything a command can make can be deleted: closed folders, names that are not UTF-8, a tree whose path is longer than any call takes.</summary>
+    [Fact]
+    public async Task Whatever_is_in_it_all_of_it_is_deleted()
+    {
+        LinuxCommandSandbox sandbox = Sandbox();
+        ThreadTemporary kept = sandbox.NewTemporary(_folder);
+        await KeptAsync(
+            sandbox, kept,
+            "cd /tmp; mkdir a; mkdir a/b; touch a/b/c; mkfifo a/p; chmod 000 a/b a; touch \"$(printf 'n\\377')\"; mkdir \"$(printf 'd\\377')\"; touch \"$(printf 'd\\377/x')\"; "
+            + "mkdir closed; cd closed; n=$(printf '%0200d' 1); i=0; while [ $i -lt 60 ]; do mkdir $n; cd $n; i=$((i+1)); done; touch end");
+
+        kept.TakeReplaced().ShouldNotBeNull();
+        await sandbox.Temporaries.Deleted;
+
+        Directory.GetFileSystemEntries(_root).ShouldBe([_folder]);
+        _log.Entries.ShouldNotContain(entry => entry.Id.Id == 7012);
+    }
+
+    /// <summary>A sweep that cannot delete says so in a count, blocks nothing, and the next one takes what it left.</summary>
+    [Fact]
+    public async Task What_cannot_be_swept_is_out_of_reach_and_waits_for_the_next()
+    {
+        LinuxCommandSandbox sandbox = Sandbox();
+        await KeptAsync(sandbox, sandbox.NewTemporary(_folder), "echo old > /tmp/note");
+        File.SetUnixFileMode(_root, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+
+        LinuxCommandSandbox again = Sandbox();
+        await again.SweepTemporaries(_root);
+        File.Exists(Path.Combine(_folder, "note")).ShouldBeTrue();
+        _log.Entries.ShouldContain(entry => entry.Id.Id == 7011);
+
+        ThreadTemporary kept = again.NewTemporary(_folder);
+        (await KeptAsync(again, kept, Look), kept.Without).ShouldBe(("end\n", null));
+        await again.Temporaries.Deleted;
+        Directory.GetFileSystemEntries(_root).ShouldBe([_folder]);
+    }
+
+    [Fact]
+    public async Task One_that_cannot_be_made_gives_an_empty_tmp_and_blocks_nothing()
+    {
+        LinuxCommandSandbox sandbox = Sandbox();
+        await File.WriteAllTextAsync(_root, "in its place", Stop);
+        ThreadTemporary kept = sandbox.NewTemporary(_folder);
+
+        (await KeptAsync(sandbox, kept, Look + "; touch /tmp/x"), kept.Without).ShouldBe(("end\n", TemporaryNote.NotMade));
+        File.Delete(_root);
+        (await KeptAsync(sandbox, kept, Look), kept.Without, kept.TakeReplaced()).ShouldBe(("end\n", null, null));
+    }
+
+    /// <summary>bwrap refuses it (its folder went as the command started): another takes its place and the command starts again.</summary>
+    [Fact]
+    public async Task One_that_stops_the_sandbox_is_replaced_and_the_command_starts_again()
+    {
+        int given = 0;
+        LinuxCommandSandbox sandbox = new(_log, TestRunner.Sources(HostSocketSources.System))
+        {
+            TemporaryGiven = folder =>
+            {
+                if (++given == 1)
+                {
+                    Directory.Delete(folder);
+                }
+            },
+        };
+        ThreadTemporary kept = sandbox.NewTemporary(_folder);
+
+        (await KeptAsync(sandbox, kept, "echo ran | tee /tmp/note"), given).ShouldBe(("ran\n", 2));
+        (await KeptAsync(sandbox, kept, Look)).ShouldBe("note\nran\nend\n");
+    }
+
+    /// <summary>
+    /// A project under <c>/tmp</c> is shown inside the sandbox's own <c>/tmp</c>: over a kept folder, bwrap would make its folders in it. It has an empty one, as before.
+    /// </summary>
+    [Fact]
+    public async Task A_project_under_tmp_has_an_empty_one_at_each_command()
+    {
+        string project = Path.Combine("/tmp", "saffron-project-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(project);
+        try
+        {
+            LinuxCommandSandbox sandbox = Sandbox();
+            ThreadTemporary kept = sandbox.NewTemporary(_folder);
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            SandboxPolicy policy = CommandPolicy.For(project, [], home, _rig.Data, gitDirectory: null, gitWorkTree: null) with { Temporary = kept };
+            CommandRunner runner = new(sandbox, NullLogger.Instance);
+
+            await runner.RunAsync(policy, "touch /tmp/note here", project, TimeSpan.FromSeconds(60), live: null, Stop);
+            CommandResult next = await runner.RunAsync(policy, "ls -A /tmp .", project, TimeSpan.FromSeconds(60), live: null, Stop);
+
+            next.Kept.ShouldBe($".:\nhere\n\n/tmp:\n{Path.GetFileName(project)}\n");
+            (kept.Without, kept.TakeReplaced(), Directory.Exists(_folder)).ShouldBe((TemporaryNote.InTheWay, null, false));
+        }
+        finally
+        {
+            Directory.Delete(project, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("/work", "/home/u", false)]
+    [InlineData("/tmp", "/home/u", true)]
+    [InlineData("/tmp/project", "/home/u", true)]
+    [InlineData("/work", "/tmp/home", true)]
+    [InlineData("/", "/home/u", true)]
+    [InlineData("/tmpfiles", "/home/u", false)]
+    public void Any_mount_at_in_or_around_tmp_is_in_the_way(string work, string hidden, bool isInTheWay)
+    {
+        SandboxPolicy policy = new(work, [], [hidden], new Dictionary<string, string>());
+
+        LinuxCommandSandbox.IsTemporaryInTheWay(policy, new ToolchainMounts([], [], [], []) { SharedHidden = ["/var/tmp"] }).ShouldBe(isInTheWay);
+        LinuxCommandSandbox.IsTemporaryInTheWay(policy, new ToolchainMounts([new ToolchainBind("/tmp/sdk", "/tmp/sdk")], [], [], [])).ShouldBeTrue();
+    }
+
+    /// <summary>Its own network namespace shows a network run the computer's sockets, and its sockets to the computer: never one in a <c>/tmp</c> another command is given.</summary>
+    [Fact]
+    public async Task A_socket_a_network_run_made_by_a_relative_name_refuses_no_other_threads_command()
+    {
+        Assert.SkipUnless(File.Exists("/usr/bin/python3"), "python3 is not installed.");
+        LinuxCommandSandbox sandbox = Sandbox();
+        Assert.SkipUnless(SandboxRig.BuiltAppWrapper.Value is not null || !sandbox.NetworkRunsScopeAbstractSockets, "The app is not built.");
+        string elsewhere = Path.Combine(_rig.Root, "elsewhere");
+        Directory.CreateDirectory(elsewhere);
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(Stop);
+        TaskCompletionSource listening = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<CommandResult> held = RunAsync(
+            sandbox, null, "cd /tmp && exec python3 -c 'import signal, socket\ns = socket.socket(socket.AF_UNIX); s.bind(\"relative.sock\"); s.listen(1); print(\"up\", flush=True); signal.pause()'",
+            network: true, stop: stop.Token, live: _ => listening.TrySetResult());
+        await (await Task.WhenAny(listening.Task, held));
+        held.IsCompleted.ShouldBeFalse();
+
+        ThreadTemporary kept = sandbox.NewTemporary(_folder);
+        CommandResult other = await new CommandRunner(sandbox, NullLogger.Instance).RunAsync(
+            _rig.Policy with { WorkingDirectory = elsewhere, Temporary = kept }, "echo ran", elsewhere, TimeSpan.FromSeconds(60), live: null, Stop);
+
+        (other.SandboxFailure, other.Kept).ShouldBe((null, "ran\n"));
+        await stop.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => held);
+    }
+
+    [Fact]
+    public async Task Nothing_of_what_is_in_it_is_logged()
+    {
+        const string marker = "marker-7f3a";
+        LinuxCommandSandbox sandbox = Sandbox(new TemporaryLimits { MostEntries = 2 });
+        ThreadTemporary kept = sandbox.NewTemporary(_folder);
+        CapturingLogger<CommandRunner> runs = new();
+
+        await new CommandRunner(sandbox, runs).RunAsync(
+            _rig.Policy with { Temporary = kept }, $"for i in 1 2 3; do echo {marker} > /tmp/{marker}$i; done", _rig.Work, TimeSpan.FromSeconds(60), live: null, Stop);
+        await sandbox.Temporaries.Deleted;
+
+        string logged = string.Join('\n', _log.Entries.Select(entry => entry.Message).Concat(runs.Entries.Select(entry => entry.Message)));
+        logged.ShouldContain("replaced: ReplacedTooMuch");
+        (logged.Contains(marker, StringComparison.Ordinal), logged.Contains(_rig.Root, StringComparison.Ordinal)).ShouldBe((false, false));
+    }
+
+    /// <summary>Each look at the clock finds a second gone.</summary>
+    private sealed class Slow : TimeProvider
+    {
+        private long _seconds;
+
+        public override long TimestampFrequency => 1;
+
+        public override long GetTimestamp() => Interlocked.Increment(ref _seconds);
+    }
+}
