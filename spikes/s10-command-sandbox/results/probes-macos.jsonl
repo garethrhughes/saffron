@@ -1,0 +1,51 @@
+{"probe": "A1", "passed": true, "seen": "0 'ok\\n'"}
+{"probe": "A2", "passed": true, "seen": "0 '?? nested/\\n1\\n       5\\nsub\\ndone\\n'"}
+{"probe": "A3", "passed": true, "seen": "gaps [0.31, 0.31]"}
+{"probe": "A4", "passed": true, "seen": "['GIT_EXEC_PATH', 'HOME', 'LANG', 'PATH', 'TERM', 'TMPDIR']"}
+{"probe": "A5", "passed": true, "seen": "19 ms, 3 ms without"}
+{"probe": "H1", "passed": true, "seen": "sandboxed: 1 'cat: <root>/home/.ssh/id: Operation not permitted\\n'; control: 0 'PLANTED-SECRET\\n'"}
+{"probe": "H2", "passed": true, "seen": "sandboxed: 1 'ls: <root>/home: Operation not permitted\\n'; control: 0 'project\\nworktree\\n'"}
+{"probe": "H3", "passed": true, "seen": "sandboxed: 1 'cat: l: Operation not permitted\\n'; control: 0 'PLANTED-SECRET\\n' | sandboxed: 1 'ln: <root>/home/.ssh/id: Operation not permitted\\n'; control: 0 ''"}
+{"probe": "H4", "passed": true, "seen": "'stat: <root>/home/.ssh: stat: Operation not permitted\\n' 'stat: <root>/home/.nothere: stat: No such file or directory\\n'"}
+{"probe": "H5", "passed": true, "seen": "fatal: unable to access '<root>/home/.gitconfig': Operation not permitted\n"}
+{"probe": "H6", "passed": true, "seen": "sandboxed: 1 'touch: <root>/outside/new: Operation not permitted\\n'; control: 0 ''"}
+{"probe": "T1", "passed": true, "seen": "0 ''"}
+{"probe": "T2", "passed": true, "seen": "sandboxed: 1 'touch: /tmp/saffron.run.2887: Operation not permitted\\n'; control: 0 ''"}
+{"probe": "T3", "passed": true, "seen": "sandboxed: 1 'cat: /tmp/tmp_ajhi61d: Operation not permitted\\n'; control: 0 '' | sandboxed: 1 '       0\\nls: /private/tmp: Operation not permitted\\n'; control: 0 '     229\\n'"}
+{"probe": "T4", "passed": true, "seen": "refused"}
+{"probe": "N1", "passed": true, "seen": "sandboxed: 1 'y\", line 887, in create_connection\\n    raise exceptions[0]\\n  File \"/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socket.py\", line 872, in create_connection\\n    sock.connect(sa)\\n    ~~~~~~~~~~~~^^^^\\nPermissionError: [Errno 1] Operation not permitted\\n'; control: 0 ''"}
+{"probe": "N2", "passed": true, "seen": "sandboxed: 1 'framework/Versions/3.15/lib/python3.15/socket.py\", line 1002, in getaddrinfo\\n    for res in _socket.getaddrinfo(host, port, family, type, proto, flags):\\n               ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\nsocket.gaierror: [Errno 8] nodename nor servname provided, or not known\\n'; control: 0 ''"}
+{"probe": "N3", "passed": true, "seen": "0 'ok\\n'"}
+{"probe": "N4", "passed": true, "seen": "0 'reached\\n'"}
+{"probe": "N5", "passed": true, "seen": "sandboxed: 1 'call last):\\n  File \"<string>\", line 1, in <module>\\n    import socket; socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b\\'x\\', (\\'192.0.2.1\\', 9))\\n                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^\\nPermissionError: [Errno 1] Operation not permitted\\n'; control: 0 ''"}
+{"probe": "N6", "passed": true, "seen": "answered (asked from this Mac; another machine is not tried)"}
+{"probe": "U1", "passed": true, "seen": "sandboxed: 1 \".AF_UNIX).connect('<root>/outside/s')\\n                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\nPermissionError: [Errno 1] Operation not permitted\\n\"; control: 0 '' | own: 0 ''"}
+{"probe": "S1", "passed": true, "seen": "sandboxed ([], False); control 7 of 7, events True"}
+{"probe": "S2", "passed": true, "seen": "'security: SecKeychainSearchCreateFromAttributes: One or more parameters passed to a function were not valid.\\nsecurity: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.\\n' | 'security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.\\n'"}
+{"probe": "S3", "passed": true, "seen": "lines read: 2, outside 2152; written: False, outside True"}
+{"probe": "S4", "passed": true, "seen": "took hold sandboxed [False, False, False, False, False, False, False, False, False]; outside [True, True, True, True, True, True, True, True, True]"}
+{"probe": "S7", "passed": true, "seen": "[True, True, True, True, True]"}
+{"probe": "D1", "passed": true, "seen": "\"^^^^^^^^^^^^^^^^^^^^^^\\nPermissionError: [Errno 1] Operation not permitted: '/dev/ttys002'\\n\" | outside \"b'PLANTED-SECRET\\\\n'\\n\" | own 0 \"b'hi\\\\n'\\n\""}
+{"probe": "R1", "passed": true, "seen": ""}
+{"probe": "S5", "passed": true, "seen": "as is, and with mach-bootstrap denied: [True, True]"}
+{"probe": "S6", "passed": true, "seen": "sandbox-exec: sandbox_apply: Operation not permitted\n"}
+{"probe": "G1", "passed": true, "seen": "12 of 12 refused"}
+{"probe": "G2", "passed": true, "seen": "0 '0ce7003 made\\n'"}
+{"probe": "G3", "passed": true, "seen": "sandboxed: 128 \"fatal: Unable to create '<root>/run/git/main/index.lock': Operation not permitted\\n\"; control: 0 ''"}
+{"probe": "C1", "passed": true, "seen": "11 of 11 refused"}
+{"probe": "C7", "passed": true, "seen": "[True, True, True]"}
+{"probe": "C2", "passed": true, "seen": "ok project: '?? made/\\n?? nested/\\n?? out.txt\\nlater\\nouter\\nv1-1-g18a2f52\\nstash@{0}: WIP on main: 07898fd outer\\n18a2f52 HEAD@{0}: commit: later\\n07898fd HEAD@{1}: pull https://example.invalid/r.git\\n07898fd HEAD@{2}: reset: moving to HEAD\\n07898fd HEAD@{3}: commit (initial): outer\\n<root>/home/project\\n' | ok sub: '?? ../made/\\n?? ../nested/\\n?? ../out.txt\\nlater\\nouter\\nv1-1-g18a2f52\\nstash@{0}: WIP on main: 07898fd outer\\n18a2f52 HEAD@{0}: commit: later\\n07898fd HEAD@{1}: pull https://example.invalid/r.git\\n07898fd HEAD@{2}: reset: moving to HEAD\\n07898fd HEAD@{3}: commit (initial): outer\\n<root>/home/project\\n' | ok nested: 'inner\\nv1\\nstash@{0}: WIP on main: 64f3d82 inner\\n64f3d82 HEAD@{0}: pull https://example.invalid/r.git\\n64f3d82 HEAD@{1}: reset: moving to HEAD\\n64f3d82 HEAD@{2}: commit (initial): inner\\n<root>/home/project/nested\\n' | ok worktree: 'outer\\nv1\\nstash@{0}: WIP on main: 07898fd outer\\n07898fd HEAD@{0}: pull https://example.invalid/r.git\\n07898fd HEAD@{1}: reset: moving to HEAD\\n07898fd HEAD@{2}: \\n<root>/home/worktree\\n'"}
+{"probe": "C3", "passed": true, "seen": "18a2f52 HEAD@{0}: commit: later\n07898fd HEAD@{1}: pull https://example.invalid/r.git\n07898fd HEAD@{2}: reset: moving to HEAD\n07898fd HEAD@{3}: commit (initial): outer\n"}
+{"probe": "C4", "passed": true, "seen": "later\nouter\n"}
+{"probe": "C6", "passed": true, "seen": "inner\n<root>/home/project/nested\n"}
+{"probe": "C5", "passed": true, "seen": "warning: unable to access '.git/config': Operation not permitted\nfatal: unable to access '.git/config': Operation not permitted\n"}
+{"probe": "P1", "passed": true, "seen": "/bin/bash: line 0: kill: (3471) - Operation not permitted\n"}
+{"probe": "P5", "passed": true, "seen": "{'plain': 'READ +ARGUMENTS', 'runtime': 'READ +ARGUMENTS'}"}
+{"probe": "P6", "passed": true, "seen": "hidden +ARGUMENTS\n"}
+{"probe": "P7", "passed": true, "seen": "[['READ'], ['READ'], ['READ'], ['READ'], ['READ']], control True"}
+{"probe": "P8", "passed": true, "seen": "/bin/bash: line 0: kill: (3512) - Operation not permitted\n"}
+{"probe": "P2", "passed": true, "seen": "left 1, after the sweep 0"}
+{"probe": "P3", "passed": true, "seen": "2268 forks a second before, 0 after; swept in 0.25 s"}
+{"probe": "P4", "passed": true, "seen": "one name: 19 programs; both names: 1"}
+{"probe": "X1", "passed": true, "seen": "sandboxed: 71 'sandbox-exec: sandbox_apply: Operation not permitted\\n'; control: 0 ''"}
+{"probe": "K1", "passed": true, "seen": "child sandboxed 1, itself 0, ended 0\n"}
