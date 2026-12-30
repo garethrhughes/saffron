@@ -1,7 +1,7 @@
 # 0054 — Fewer wasted commands
 
 **Date:** 2026-12-30
-**Status:** Planned. Infosec's design review (2026-12-30): REQUIRES CHANGES, 1 High, 9 Medium, 7 Low, all taken in below, AC-19 in a narrower form that infosec looks at again. Pieces 1 to 3 are no security exception; piece 4 waits for the owner.
+**Status:** Planned. Infosec's design review (2026-12-30): REQUIRES CHANGES, 1 High, 9 Medium, 7 Low, all taken in below, but M-3, M-4, M-8 and M-9: the owner (Gareth Hughes) accepted a `/tmp` shared by the whole thread, without questions of its own, 2026-12-30: "I don't want it to always come to me, defeats the point of the agent, I think sharing /tmp is fine, it's standard way to use a computer".
 **Decision:** [ADR 0088](../decisions/0088-the-fixes-from-the-first-real-run-come-before-slice-8.md), part 4; [ADR 0091](../decisions/0091-a-threads-tmp-is-kept-and-plain-git-may-stand-in-a-list.md)
 
 ## Summary
@@ -50,14 +50,14 @@ The guard is not the lock; the sandbox is (ADR 0081). What it calls plain must s
 
 ## 4. A `/tmp` that is kept (piece 4)
 
-- **AC-12** A file an agent's command wrote in `/tmp` is there at its next command, also in a later turn of a thread with one agent.
-- **AC-13** It isn't there in another thread, in the next step of a workflow, in the same step's next round, in a check, in a `run` step, in a step that is retried, in a run with the network (whose agent is told so), after the user changes the thread's agent, or after Saffron starts again.
+- **AC-12** A file an agent's command wrote in `/tmp` is there at the thread's next command: in a later turn, in the next step of its workflow, in the next round.
+- **AC-13** It isn't there in another thread, in a check, in a `run` step, in a run with the network (whose agent is told so), or after Saffron starts again. It is never the computer's own `/tmp`.
 - **AC-14** The folder is in Saffron's data folder, the user's alone, and on the list of what no command can otherwise see. Saffron never follows a link in it when it measures, cleans or deletes it. It is renamed aside, then deleted; what is left from before is cleared at start, before any command can run.
 - **AC-15** It holds at most 2 GiB and 100,000 entries, by size on disk and by apparent size, measured after each command within 2 s. After each command, once all its processes have ended, sockets, pipes, devices and setuid bits are removed. If they may not have ended, or it is past a limit, or anything can't be read, the folder is replaced with an empty one and the result says so. Nothing in it is looked at for git. Nothing left there refuses a later command: such a refusal replaces the folder and the command starts again.
 - **AC-16** Where the working folder or the target of another mount is at, under or above `/tmp`, commands get an empty one as today, and the agent is told that.
 - **AC-17** Only an agent's own command asks for the kept `/tmp`, in one place; the default is an empty one. So a check, a `run` step, a self-test, a run with the network and `command-finder` get an empty one. The sandbox's arguments for them are, byte for byte, those of piece 3.
 - **AC-18** The words that say `/tmp` is empty at each call (`McpResults`, `SaffronPreamble`) are true for who reads them.
-- **AC-19** A command that names `/tmp` other than in a reading form gets no Always allow, matches no such rule and is covered by no thread allowance. A pytest operand that is absolute or leaves the working folder is no known build. A model answers such a command only when each `/tmp` in it is where output goes (a `>` or `>>` to a written-out path) or an argument of a reading form or of `mkdir`; one that could run or be steered by a file kept there goes to the user. The model's instructions stay as tested.
+- **AC-19** A command that names `/tmp` is asked about like any other: by the thread's rules and allowances, by the approving agent where it is on, else by the user (owner, 2026-12-30). What the approving agent is told of `/tmp` is put right in part 5, with that part's live test; until then its instructions stay as tested.
 
 ## Pieces
 
@@ -66,7 +66,7 @@ The guard is not the lock; the sandbox is (ADR 0081). What it calls plain must s
 | 1 Words and the folder note | AC-1 to AC-5 | nothing |
 | 2 Git in a list | AC-6a first, then AC-6 to AC-10 | nothing |
 | 3 The tool home moves | AC-11 | not at the same time as proposal 0005's part 3 |
-| 4 The kept `/tmp` | AC-12 to AC-19 | piece 3; the owner's answer |
+| 4 The kept `/tmp` | AC-12 to AC-19 | piece 3 |
 
 With piece 1 or before it: issue #114, a workflow's own changes shown as made outside the thread.
 
@@ -78,9 +78,9 @@ With piece 1 or before it: issue #114, a workflow's own changes shown as made ou
 
 | # | Question | Answer | Why |
 |---|---|---|---|
-| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | Yes | What commands write to `/tmp`, which can hold anything a project holds, is on disk for a step, a thread or until Saffron starts again. None of it is logged |
-| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | Only the same agent, in the same step or thread, sees it, as it could within one command |
-| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | Yes | From one command to a step or a thread, and never past Saffron's next start |
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | Yes | What commands write to `/tmp`, which can hold anything a project holds, is on disk until the thread is deleted or Saffron starts again. None of it is logged |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | Only the agents of the same thread see it; they already share its files |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | Yes | From one command to the thread's life, and never past Saffron's next start |
 | 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | The provider is told a folder's name it was given by the agent itself |
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is derived |
 
