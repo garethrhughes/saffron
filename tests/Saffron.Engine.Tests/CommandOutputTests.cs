@@ -155,6 +155,7 @@ public sealed class CommandOutputTests : IAsyncDisposable
         // The Stop's first callback is the test's: it holds the others, the look's among them, until the turn has ended. So only what was kept as the command ended can be there.
         PermissionRequest request = Command("c1", "echo 'npm: command not found' && ./npm test");
         TaskCompletionSource looking = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource listening = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource stopAsked = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim held = new();
         _fixture.Files.Looking = path =>
@@ -181,6 +182,7 @@ public sealed class CommandOutputTests : IAsyncDisposable
                     stopAsked.SetResult();
                     held.Wait(Token);
                 });
+                listening.SetResult();
                 await stopAsked.Task.WaitAsync(Token);
                 throw new OperationCanceledException(stop);
             });
@@ -190,7 +192,8 @@ public sealed class CommandOutputTests : IAsyncDisposable
             await using (view)
             {
                 await AllowAsync(thread, view, "echo");
-                await looking.Task.WaitAsync(Token);
+                // A Stop that came before the turn listens for it would run its callback in the turn itself, which would then never end.
+                await listening.Task.WaitAsync(Token);
 
                 Task stopping = Task.Run(() => _fixture.Engine.Threads.PauseAsync(thread, Token), Token);
                 await view.WaitForStateAsync(ThreadState.Stopped);
