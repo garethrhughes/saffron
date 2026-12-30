@@ -1,7 +1,7 @@
 # 0091 — A thread's /tmp is kept, and plain git may stand in a list
 
 **Date:** 2026-12-30
-**Status:** Planned. The direction is the owner's ([0088](0088-the-fixes-from-the-first-real-run-come-before-slice-8.md), part 4, "Yes to all", 2026-12-29). Point 1 waits for infosec's design review and then the owner's answer; the rest is on record, unless infosec calls a point a security exception.
+**Status:** Planned. The direction is the owner's ([0088](0088-the-fixes-from-the-first-real-run-come-before-slice-8.md), part 4, "Yes to all", 2026-12-29). Point 1 accepted by the owner (Gareth Hughes), 2026-12-30, as a security exception: "I don't want it to always come to me, defeats the point of the agent, I think sharing /tmp is fine, it's standard way to use a computer". The rest is on record, after infosec's design review.
 **Amends:** [0038](0038-saffron-runs-commands-in-its-own-sandbox.md), 0040 and [0059](0059-the-sandbox-mounts-named-toolchain-folders-read-only.md) (an empty `/tmp` for every command; where the tool home is), 0030 (what may stand beside git).
 **Related:** feature [0054](../features/0054-fewer-wasted-commands.md); [0072](0072-allow-reading-and-builds-for-a-thread.md), [0081](0081-git-folders-in-the-working-folder-are-read-only.md), [0090](0090-commands-on-a-mac-run-in-a-seatbelt-sandbox.md).
 
@@ -11,8 +11,8 @@ In the first real run, 14 commands were refused and 18 more failed. The refusals
 
 ## Decision
 
-1. **An agent's `/tmp` is kept from one of its commands to the next.** It is a folder of Saffron's own, in its data folder, mounted at `/tmp`. Each workflow step begins with an empty one; a thread with one agent keeps its own across turns. It goes when the step hands over, when the thread is deleted and when Saffron starts.
-2. **A check, a workflow's `run` step and a self-test always get an empty `/tmp`,** as every command does today, so nothing an agent left there can sway a check.
+1. **An agent's `/tmp` is kept from one of its commands to the next.** It is a folder of Saffron's own, in its data folder, mounted at `/tmp`. The whole thread shares it: its turns, and the steps of its workflow. No other thread sees it, and it is not the computer's own `/tmp`. It goes when the thread is deleted and when Saffron starts.
+2. **A check, a workflow's `run` step, a self-test, `command-finder` and a run with the network always get an empty `/tmp`,** as every command does today, so nothing an agent left there can sway a check.
 3. **The tool home and the runtime folder leave `/tmp`** for `/run`, which stays empty for every command. Otherwise a file kept in `/tmp` could steer a later command's tools.
 4. **What an agent leaves in `/tmp` never stops a later command.** Past its limit, or when it can't be read, it is replaced with an empty one, and the agent is told.
 5. **A literal `cd`, and text that only mentions git, may stand beside plain read-only git.** Assignments, `export`, functions, substitution and `git -C` stay refused beside it. A here-document that mentions git stays refused.
@@ -22,7 +22,7 @@ In the first real run, 14 commands were refused and 18 more failed. The refusals
 
 ## Not chosen
 
-- **One `/tmp` for a whole workflow.** A developer could leave a reviewer a false log that no change shows.
+- **An empty `/tmp` for each step, and commands that name `/tmp` always asked of the user** (infosec's M-3, M-4 and M-8). The owner chose against it: it would bring back the questions the approving agent is there to answer. What stays open: a step can leave the next one a file that no change shows, and a script kept there can change after it was allowed.
 - **The runtime folder or a tmpfs kept alive.** The first can fill the user's session; the second needs a process that outlives commands.
 - **`git status` in ADR 0072's Reading.** A repository can still choose a filter that git runs. Exact forms under Builds and tests are possible later, with the owner's yes.
 - **`cd /tmp/…`.** It stays refused (ADR 0066); the refusal says that full paths under `/tmp` work.
@@ -31,6 +31,6 @@ In the first real run, 14 commands were refused and 18 more failed. The refusals
 ## Consequences
 
 - **Positive:** fewer refusals, fewer repeated runs, fewer long scripts to read.
-- **Trade-offs:** what commands write to `/tmp` is on disk until the step, the thread or Saffron's run ends, where it was in memory for one command.
-- **Risks:** a script kept in `/tmp` isn't in the changes, and an exact rule could run it after it changed (R-030). Rows are written with infosec.
+- **Trade-offs:** what commands write to `/tmp` is on disk until the thread or Saffron's run ends, where it was in memory for one command.
+- **Risks:** a script kept in `/tmp` isn't in the changes, and an exact rule could run it after it changed (R-030). All of it is R-108.
 - **The Mac:** points 1 to 3 change the Linux command path. They land wholly before proposal 0005's part 3, or wholly after it. Point 5's reasoning is checked again for a Mac.
