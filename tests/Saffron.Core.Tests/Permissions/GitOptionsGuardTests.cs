@@ -121,6 +121,26 @@ public sealed class GitOptionsGuardTests
         "git ls-files --name-rev",
         "git version --all",
 
+        // A listing branch has no word of its own: with one, --sort and --format make a branch.
+        "git branch --sort=refname new",
+        "git branch --format=%h new",
+        "git branch -v new",
+        "git branch --list new",
+        "git branch --merged HEAD new",
+        "git branch --contains --sort=refname new",
+        "git branch --contains -D main",
+        "git branch --format",
+        "git branch --edit-description",
+        "git branch '--format=%(signature)'",
+        "git branch --format '%(*signature:key)'",
+        "git branch --sort=signature",
+        "git log -G --output=f",
+        "git diff -M --output=f",
+        "git merge-base --is-ancestor=x a b",
+        "git apply --reverse --unsafe-paths x.patch",
+        "git apply --reverse=x x.patch",
+        "git grep --untracked -O./x.sh pat",
+
         // A format that asks for a signature runs the program that checks it.
         "git log --format=%G?",
         "git log --format=%GS",
@@ -155,6 +175,32 @@ public sealed class GitOptionsGuardTests
 
     [Theory]
     [InlineData("git grep -n pat")]
+    [InlineData("git diff -M HEAD~1")]
+    [InlineData("git diff -M50% -W -R")]
+    [InlineData("git log --find-renames=50% --compact-summary")]
+    [InlineData("git show --no-renames --histogram HEAD")]
+    [InlineData("git log -G 'a|b' --oneline")]
+    [InlineData("git diff -Gword")]
+    [InlineData("git log --branches --oneline")]
+    [InlineData("git ls-files --stage")]
+    [InlineData("git ls-files -s")]
+    [InlineData("git branch -a --contains HEAD")]
+    [InlineData("git branch --contains")]
+    [InlineData("git branch --merged")]
+    [InlineData("git branch -r --no-merged main")]
+    [InlineData("git branch --no-contains=HEAD")]
+    [InlineData("git branch --sort=-committerdate --format='%(refname:short)'")]
+    [InlineData("git branch -avv")]
+    [InlineData("git grep -W pat")]
+    [InlineData("git grep -nP pat")]
+    [InlineData("git grep --untracked pat")]
+    [InlineData("git blame -w a.txt")]
+    [InlineData("git merge-base --is-ancestor main HEAD")]
+    [InlineData("git status --show-stash")]
+    [InlineData("git --version")]
+    [InlineData("git apply --reverse x.patch")]
+    [InlineData("git apply -R --check x.patch")]
+    [InlineData("git log --branches='feature/*'")]
     [InlineData("git grep -L pat")]
     [InlineData("git grep -nE 'a|b' src")]
     [InlineData("git grep -e pat -- src")]

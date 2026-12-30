@@ -280,7 +280,7 @@ public sealed class PermissionTests : IAsyncDisposable
     /// <summary>Feature 0004, AC-5: a commit is refused with no card and no Allow, and the turn goes on to its end.</summary>
     [Theory]
     [InlineData("ls && git commit -am x", "deny/fixed:git_publish", "Saffron never lets an agent commit, push or open a pull request. Leave your changes in the folder; the user publishes them.")]
-    [InlineData("sh -c 'git push'", "deny/fixed:git_unsure", "This command runs or names git beside something Saffron can't be sure of, so it did not run. Run git in a command of its own. Beside it, on one line, may stand only cd, commands that read, and plain builds and tests.")]
+    [InlineData("sh -c 'git push'", "deny/fixed:git_unsure", "This names git, or something called git, other than as the program it runs, so Saffron can't tell what it would do. Run git as a command of its own, or leave the word out.")]
     public async Task A_refused_git_command_raises_no_card_and_the_turn_continues(string command, string decision, string message)
     {
         await _fixture.StartAsync();

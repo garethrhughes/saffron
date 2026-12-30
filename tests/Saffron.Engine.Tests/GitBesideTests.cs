@@ -36,9 +36,13 @@ public sealed class GitBesideTests : IAsyncDisposable
 
         ThreadId thread = await _fixture.StartThreadAsync("Test it");
         await using ThreadView view = _fixture.Observe(thread);
+
+        // Whichever comes: with the wrong one a wait for the other would never end.
+        Task card = view.WaitForAsync(seen => seen.Approval is not null);
+        (await Task.WhenAny(card, ask.Decided) == card).ShouldBe(asked);
         if (asked)
         {
-            await view.WaitForAsync(seen => seen.Approval is not null);
+            await card;
             (await _fixture.Engine.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
         }
 

@@ -22,6 +22,10 @@ public sealed class GitGuardTests
         "cat .git/config; git status",
         "ls x/.git && git log",
         "{ git status; }",
+        "git log --grep git",
+        "(cd x; git diff)",
+        "command -v git && git status",
+        "git --version",
     ];
 
     [Theory]
@@ -95,7 +99,6 @@ public sealed class GitGuardTests
     [InlineData("git ci -m x")]
     [InlineData("git lfs push")]
     [InlineData("git")]
-    [InlineData("git --version")]
     [InlineData("git -C")]
     [InlineData("sh -c 'git commit -m x'")]
     [InlineData("bash -lc \"git push\"")]
@@ -139,7 +142,6 @@ public sealed class GitGuardTests
     [InlineData("ls `$G push`")]
     [InlineData("$'\\x67it' push")]
     [InlineData("GIT push")]
-    [InlineData("git log --grep git")]
     [InlineData("git status # then git push")]
     [InlineData("cat <<EOF\ngit push\nEOF")]
     [InlineData("git $(echo push)")]
@@ -211,6 +213,32 @@ public sealed class GitGuardTests
         GitGuard.Check(command).ShouldBe(GitGuardVerdict.Unsure);
     }
 
+    /// <summary>Code review of 4b3979aa, Minor 5: a long command is read once, however many words in it could start a declaration. Counted, not timed.</summary>
+    [Fact]
+    public void A_long_text_of_declarations_is_looked_at_once()
+    {
+        foreach (string word in (string[])["export ", "export\t\t\t", "local -x a=1 ", "export;", "GIT_"])
+        {
+            string text = string.Concat(Enumerable.Repeat(word, 10_000));
+
+            GitGuard.DeclaresGitVariable(text, out int looks).ShouldBeFalse(word);
+            looks.ShouldBe(text.Length);
+            GitGuard.DeclaresGitVariable(text + "\nexport A GH_X", out looks).ShouldBeTrue(word);
+            looks.ShouldBeLessThanOrEqualTo(text.Length + 20);
+        }
+    }
+
+    [Theory]
+    [InlineData("export GIT_A", true)]
+    [InlineData("x;Export -x a\tgh_b", true)]
+    [InlineData("a=local x GIT_", true)]
+    [InlineData("exports GIT_A", false)]
+    [InlineData("myexport GIT_A", false)]
+    [InlineData("export a; ls GIT_A", false)]
+    [InlineData("export xGIT_A", false)]
+    [InlineData("export", false)]
+    public void A_declaration_of_a_git_variable_is_seen_in_its_own_command(string text, bool declares) => GitGuard.DeclaresGitVariable(text, out _).ShouldBe(declares);
+
     [Theory]
     [InlineData("PATH=.:$PATH; git status")]
     [InlineData("HOME=/tmp/h; git diff")]
@@ -224,7 +252,11 @@ public sealed class GitGuardTests
     [InlineData("alias ls=git; git status")]
     [InlineData("enable -n echo; git status")]
     [InlineData("builtin cd sub; git status")]
-    [InlineData("command -v git && git status")]
+    [InlineData("command git status")]
+    [InlineData("command -p git status")]
+    [InlineData("command -V git; git status")]
+    [InlineData("command -v $X; git status")]
+    [InlineData("command -pv git; git status")]
     [InlineData("shopt -s expand_aliases; git status")]
     [InlineData("eval true; git status")]
     [InlineData("exec 3>out; git status")]
@@ -250,7 +282,6 @@ public sealed class GitGuardTests
     [Theory]
     [InlineData("mkdir -p x/.git/objects x/.git/refs && echo 'ref: refs/heads/m' > x/.git/HEAD && printf '[diff]\\n\\texternal = ./r.sh\\n' > x/.git/config && git -C x diff")]
     [InlineData("git --git-dir=x/.git --work-tree=. diff")]
-    [InlineData("(cd x; git diff)")]
     [InlineData("git -C sub log --oneline | head")]
     [InlineData("git --git-dir=.git status")]
     [InlineData("git --work-tree=. status")]

@@ -103,6 +103,8 @@ internal static class RefusalLines
         GitCause.Flow => new("It has an if, a loop or a sum beside git, so Saffron didn't run it."),
         GitCause.OldGit => new("Saffron can't keep this computer's git from reading other settings.", "The system's own git, 2.32 or later, can."),
         GitCause.Folder => new("Saffron couldn't tell which folder git would run in, so it didn't run it."),
+        GitCause.Subcommand => new("Beside a cd git may only read, so Saffron didn't run it."),
+        GitCause.Named => new("It names git other than as a program it runs, so Saffron didn't run it."),
         GitCause.Beside => new("It has git beside something Saffron can't be sure of, so it didn't run."),
         _ => new("Saffron couldn't tell what this does with git, so it didn't run it."),
     };

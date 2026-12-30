@@ -210,7 +210,7 @@ Feature [0054](../features/0054-fewer-wasted-commands.md), AC-6a to AC-10; [0091
    A positive rule replaced a list of what changes the shell, which leaked at each review.
    The second: a command it refuses only for a `cd`, a mention of git or the name of a file that steers it is read whole
    by `ShellWords`. It is plain when every part is a `cd` to one written-out folder that stays in the working folder with links followed, a listed git
-   command, a reading form ([0072](0072-allow-reading-and-builds-for-a-thread.md)) or a known build. One `{ …; }` of listed git commands, alone, may
+   command, `command -v`, a reading form ([0072](0072-allow-reading-and-builds-for-a-thread.md)) or a known build; one `( … )` around it all changes nothing. In a plain git command a word that is written out is only text, whatever it names, but for the files that steer git. One `{ …; }` of listed git commands, alone, may
    write to a path under `/tmp/`. Everything else is refused as before.
 3. **Git's user settings are pinned to an empty file** for a run of a command the guard calls plain (`GIT_CONFIG_GLOBAL`, git 2.32). `.gitconfig` and `.config/git` are among the names
    that steer git. Where the sandbox's git isn't the system's own at 2.32 or later, only reading forms and such a `cd` may stand beside it: there a command such as
@@ -218,8 +218,8 @@ Feature [0054](../features/0054-fewer-wasted-commands.md), AC-6a to AC-10; [0091
 4. **A refusal has a cause** (`GitCause`), in one order with publishing first, and one fixed sentence each for the agent and for the user's row.
 5. **On a Mac** the reason a `cd` is safe must be checked again: on Linux every run has git's repository pinned
    ([0090](0090-commands-on-a-mac-run-in-a-seatbelt-sandbox.md)).
-   The same goes for a `cd` that is skipped or fails: `StaysInside` counts it as taken, so a later `cd ..` may lead above the working folder. On
-   Linux git's repository, work tree and settings are pinned whatever the folder, and the sandbox shows only the folders it was given.
+   The same goes for a folder or link that a command changes after the guard looked. A `cd` that may be skipped or fail is checked from where the shell may still be
+   (`StaysInside`). On Linux git's repository, work tree and settings are pinned whatever the folder, and the sandbox shows only the folders it was given.
 6. **A command that only mentions git runs no git by its own words,** so a thread allowance, a rule or the approving agent may answer for it.
 
 Plain still never means allowed, and the guard is still not the lock.

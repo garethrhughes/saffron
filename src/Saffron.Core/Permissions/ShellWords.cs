@@ -34,7 +34,8 @@ internal static class ShellWords
     /// The command's parts, each its words in order with its redirects left out, or null when the command has any form this
     /// reader does not allow. A trailing line break or white space is allowed; any other line break is not.
     /// </summary>
-    public static IReadOnlyList<IReadOnlyList<ShellWord>>? Parts(string command)
+    /// <param name="joins">Filled, when given, with the operator after each part but the last.</param>
+    public static IReadOnlyList<IReadOnlyList<ShellWord>>? Parts(string command, List<string>? joins = null)
     {
         ArgumentNullException.ThrowIfNull(command);
         string text = command.TrimEnd(' ', '\t', '\n');
@@ -129,6 +130,7 @@ internal static class ShellWords
                         return null;
                     }
 
+                    joins?.Add(text[index..(index + pipe)]);
                     index += pipe;
                     continue;
                 case ';':
@@ -137,6 +139,7 @@ internal static class ShellWords
                         return null;
                     }
 
+                    joins?.Add(";");
                     index++;
                     continue;
                 case '&':
@@ -146,6 +149,7 @@ internal static class ShellWords
                         return null;
                     }
 
+                    joins?.Add("&&");
                     index += 2;
                     continue;
                 case '>':

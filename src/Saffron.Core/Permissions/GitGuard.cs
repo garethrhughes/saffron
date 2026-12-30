@@ -23,8 +23,8 @@ public enum GitGuardVerdict
 /// Pure, and **not the lock**: the sandbox is. ADR 0081 says which git folders it makes read-only (section 5.3), and the package
 /// registries aside a run has no network, unless the user approved the run with it (ADR 0068): that run may reach a forge, with
 /// any credential it can read (R-003). What the guard
-/// guarantees is narrower: a command it calls Plain names git only as the literal word <c>git</c> (no path) in top-level
-/// command words; holds no assignment of any variable, no builtin that changes the shell's state (<c>export</c>,
+/// guarantees is narrower: a command it calls Plain runs git only as the literal word <c>git</c> (no path) in command words of its own, never in a
+/// substitution; holds no assignment of any variable, no builtin that changes the shell's state (<c>export</c>,
 /// <c>unset</c>, <c>source</c>, <c>alias</c>, <c>hash</c>, <c>exec</c> and the rest of <see cref="StateBuiltins"/>) and no
 /// function definition, so nothing in it changes which program <c>git</c> is or which configuration it reads from the
 /// environment; and each git command is a built-in from a short list, in a form whose every option is on that
@@ -35,8 +35,9 @@ public enum GitGuardVerdict
 /// <list type="number">
 /// <item>Mentions: with every quote and backslash (and line continuation) removed, a run of name characters whose last
 /// <c>/</c>-part is <c>git</c>, starts with <c>git-</c>, or is a forge CLI (<c>gh</c>, <c>hub</c>, <c>glab</c>), in any case.</item>
-/// <item>Each mention must be the command word of a top-level simple command, with no assignment before it, written as
-/// a literal word; git's global options from a fixed set; a subcommand from a fixed positive list, with only its safe
+/// <item>Each mention must be the command word of a simple command, with no assignment before it, written as
+/// a literal word, or a written-out argument of such a command; the command as a whole must be straight (<see cref="IsStraight"/>) or read whole
+/// (<see cref="PlainCommand.IsReadBesideGit"/>), or a list (<see cref="IsList"/>); git's global options from a fixed set; a subcommand from a fixed positive list, with only its safe
 /// options, every word before <c>--</c> read (<see cref="GitOptions"/>), and literal arguments (an expansion only after <c>--</c>). Anything else is unsure.</item>
 /// <item>With a mention, any assignment, <c>export</c>, <c>declare</c>, <c>typeset</c>, <c>readonly</c> or <c>local</c> of
 /// a name starting <c>GIT_</c> or <c>GH_</c> (any case), anywhere in the command, is unsure (review B1).</item>
@@ -85,6 +86,9 @@ public static partial class GitGuard
         "--no-pager", "-P", "--no-replace-objects", "--literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs",
         "--icase-pathspecs", "--no-optional-locks",
     };
+
+    /// <summary>Alone, it prints git's version, as the subcommand <c>version</c> does.</summary>
+    private const string AsksItsVersion = "--version";
 
     /// <summary>
     /// Global options that point git at another repository, folder or program (review round 3): their value is skipped so
@@ -145,6 +149,10 @@ public static partial class GitGuard
                     case GitGuardVerdict.Unsure:
                         unsure = true;
                         break;
+                    default:
+                        // In a form its table holds, a word that is written out is only text to git: a path, a pattern or a revision.
+                        accounted += words.Skip(1).Where(word => word.IsLiteral).Sum(word => CountMentions(word.Value));
+                        break;
                 }
             }
         }
@@ -168,7 +176,7 @@ public static partial class GitGuard
         }
 
         bool wouldDoWithANewerGit = plain || (!unsure && IsList(command, surroundings with { PinsSettings = true }));
-        return new GitFinding(GitGuardVerdict.Unsure, wouldDoWithANewerGit ? GitCause.OldGit : CauseOf(command, parsed, surroundings));
+        return new GitFinding(GitGuardVerdict.Unsure, wouldDoWithANewerGit ? GitCause.OldGit : CauseOf(command, parsed, surroundings, namedOtherwise: mentions > accounted));
     }
 
     private static bool IsPlainGit(IReadOnlyList<(string Text, bool Expands, bool Globs)> words) =>
@@ -177,6 +185,11 @@ public static partial class GitGuard
     /// <summary>Rules 4 and 5, then step 3, for a simple command whose command word is git.</summary>
     private static GitGuardVerdict ClassifyGit(IReadOnlyList<Word> words)
     {
+        if (words is [_, { IsLiteral: true, Value: AsksItsVersion }])
+        {
+            return GitGuardVerdict.Plain;
+        }
+
         int index = 1;
         bool redirected = false;
         while (index < words.Count)
@@ -255,7 +268,9 @@ public static partial class GitGuard
         switch (subcommand)
         {
             case "branch":
-                return values is ["--show-current"] || values.All(value => value is "-a" or "--all" or "-r" or "--remotes" or "--list" or "-l" or "-v" or "-vv");
+                // At the end, one that takes a commit takes HEAD.
+                return values is ["--show-current"]
+                    || GitOptions.Accepts(subcommand, values is [.., "--contains" or "--no-contains" or "--merged" or "--no-merged"] ? [.. values, "HEAD"] : values);
             case "reflog":
                 return values.Length == 0 || (values.Length == 1 && values[0] == "show");
             case "remote":
@@ -325,7 +340,7 @@ public static partial class GitGuard
         foreach (IReadOnlyList<Word> simple in parsed.Commands)
         {
             IReadOnlyList<Word> words = AfterReservedWords(simple);
-            if (words.Count > 0 && ((Shell.IsAssignment(words[0].Value) && words is not [{ Value: "IFS=" }, { Value: "read" }, ..]) || StateBuiltins.Contains(words[0].Value)
+            if (words.Count > 0 && ((Shell.IsAssignment(words[0].Value) && words is not [{ Value: "IFS=" }, { Value: "read" }, ..]) || (StateBuiltins.Contains(words[0].Value) && !AsksWhereAProgramIs(words))
                 || (words[0].Value == "set" && !SetsPlainly(words))))
             {
                 return true;
@@ -334,6 +349,9 @@ public static partial class GitGuard
 
         return false;
     }
+
+    /// <summary><c>command -v name …</c>, which prints a path and runs nothing.</summary>
+    private static bool AsksWhereAProgramIs(IReadOnlyList<Word> words) => words is [{ Value: "command" }, { Value: "-v" }, _, ..] && words.All(word => word.IsLiteral);
 
     private static bool SetsPlainly(IReadOnlyList<Word> words) =>
         words.All(word => word.IsLiteral) && PlainCommand.SetBesideGit().IsMatch(string.Join(' ', words.Skip(1).Select(word => word.Value)));
@@ -399,14 +417,47 @@ public static partial class GitGuard
     private static bool SetsGitVariable(string command)
     {
         string text = Unquoted(command);
-        return AssignsGitVariable().IsMatch(text) || DeclaresGitVariable().IsMatch(text);
+        return AssignsGitVariable().IsMatch(text) || DeclaresGitVariable(text, out _);
+    }
+
+    private static readonly string[] Declarations = ["export", "declare", "typeset", "readonly", "local"];
+
+    private static readonly string[] GitVariableStarts = ["GIT_", "GH_"];
+
+    /// <summary>
+    /// Whether a command in <paramref name="text"/> declares variables and has, after that word, one that starts <c>GIT_</c> or <c>GH_</c> (any case). One pass: a
+    /// text of many such words must not take longer than its length.
+    /// </summary>
+    /// <param name="looks">How many places were looked at, for the test.</param>
+    internal static bool DeclaresGitVariable(string text, out int looks)
+    {
+        looks = 0;
+        bool declares = false;
+        for (int index = 0; index < text.Length; index++)
+        {
+            looks++;
+            if (text[index] is ';' or '&' or '|' or '\n')
+            {
+                declares = false;
+            }
+            else if (declares && text[index] is ' ' or '\t' && StartsAny(GitVariableStarts, index + 1) is not null)
+            {
+                return true;
+            }
+            else if (!declares && (index == 0 || !(char.IsAsciiLetterOrDigit(text[index - 1]) || text[index - 1] == '_')) && StartsAny(Declarations, index) is { } word)
+            {
+                int after = index + word.Length;
+                declares = after < text.Length && text[after] is ' ' or '\t';
+            }
+        }
+
+        return false;
+
+        string? StartsAny(string[] words, int at) => Array.Find(words, word => string.Compare(text, at, word, 0, word.Length, StringComparison.OrdinalIgnoreCase) == 0);
     }
 
     [System.Text.RegularExpressions.GeneratedRegex(@"(?i)(^|[^A-Za-z0-9_])(GIT|GH)_[A-Za-z0-9_]*\+?=")]
     private static partial System.Text.RegularExpressions.Regex AssignsGitVariable();
-
-    [System.Text.RegularExpressions.GeneratedRegex(@"(?i)(^|[^A-Za-z0-9_])(export|declare|typeset|readonly|local)([ \t]+[^;&|\n]*)?[ \t](GIT|GH)_")]
-    private static partial System.Text.RegularExpressions.Regex DeclaresGitVariable();
 
     /// <summary>Rule "also refused": a command word that holds an expansion, a glob or a brace, or <c>eval</c>, at any depth.</summary>
     private static bool HasUnreadableCommandWord(Parsed parsed, int depth)
@@ -524,7 +575,8 @@ public static partial class GitGuard
     /// <param name="Bodies">The text of every here-document.</param>
     /// <param name="WritesFile">Output is redirected to a file that is not <c>/dev/null</c>.</param>
     /// <param name="Evaluates">An expansion that isn't one of <see cref="PlainCommand"/>'s, arithmetic, or a <c>{name}&gt;</c>: each can assign or run.</param>
-    private sealed record Parsed(IReadOnlyList<IReadOnlyList<Word>> Commands, IReadOnlyList<string> Substitutions, bool Malformed, IReadOnlyList<string> Bodies, bool WritesFile, bool Evaluates);
+    /// <param name="HasSubshell">A <c>(</c> of its own.</param>
+    private sealed record Parsed(IReadOnlyList<IReadOnlyList<Word>> Commands, IReadOnlyList<string> Substitutions, bool Malformed, IReadOnlyList<string> Bodies, bool WritesFile, bool Evaluates, bool HasSubshell);
 
     /// <summary>
     /// A small bash-like lexer (section 6.2, step 2): quotes, backslashes, the operators <c>; &amp;&amp; || | &amp;</c>,
@@ -551,6 +603,7 @@ public static partial class GitGuard
         private bool _output;
         private bool _writesFile;
         private bool _evaluates;
+        private bool _hasSubshell;
 
         private enum Redirect { None, Target, HereDocument, StrippedHereDocument }
 
@@ -560,7 +613,7 @@ public static partial class GitGuard
         {
             Shell shell = new(text);
             shell.Run();
-            return new Parsed(shell._commands, shell._substitutions, shell._malformed, shell._bodies, shell._writesFile, shell._evaluates);
+            return new Parsed(shell._commands, shell._substitutions, shell._malformed, shell._bodies, shell._writesFile, shell._evaluates, shell._hasSubshell);
         }
 
         private void Run()
@@ -588,6 +641,7 @@ public static partial class GitGuard
 
                         break;
                     case ';' or '(' or ')':
+                        _hasSubshell |= c == '(';
                         _evaluates |= c == '(' && ContinuationsSkipped(_index + 1).StartsWith('(');
                         EndCommand();
                         _index++;
@@ -672,7 +726,7 @@ public static partial class GitGuard
                     _pendingBodies.Add((value, _redirect == Redirect.StrippedHereDocument, !_quoted));
                     break;
                 default:
-                    bool assignment = _words.TrueForAll(word => word.IsAssignment) && IsAssignment(value);
+                    bool assignment = (_words.Count == 0 || _words[^1].IsAssignment) && IsAssignment(value);
                     _words.Add(new Word(value, _expands, _globs, assignment));
                     break;
             }
@@ -737,17 +791,17 @@ public static partial class GitGuard
 
             int length = 1;
             Redirect kind = Redirect.Target;
-            string rest = _text[_index..];
-            if (rest.StartsWith("<<<", StringComparison.Ordinal))
+            ReadOnlySpan<char> rest = _text.AsSpan(_index);
+            if (rest.StartsWith("<<<"))
             {
                 length = 3;
             }
-            else if (rest.StartsWith("<<-", StringComparison.Ordinal))
+            else if (rest.StartsWith("<<-"))
             {
                 length = 3;
                 kind = Redirect.StrippedHereDocument;
             }
-            else if (rest.StartsWith("<<", StringComparison.Ordinal))
+            else if (rest.StartsWith("<<"))
             {
                 length = 2;
                 kind = Redirect.HereDocument;

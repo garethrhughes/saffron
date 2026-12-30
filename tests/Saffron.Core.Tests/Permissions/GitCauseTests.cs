@@ -70,13 +70,57 @@ public sealed class GitCauseTests
     [InlineData("cd s*; git status", GitCause.Folder)]
     [InlineData("cd sub; ./build.sh; git status", GitCause.Beside)]
     [InlineData("cd sub\ngit status", GitCause.Beside)]
-    [InlineData("sh -c 'git status'", GitCause.Beside)]
-    [InlineData("echo 'git push' | sh", GitCause.Beside)]
-    [InlineData("echo $(git status)", GitCause.Beside)]
-    [InlineData("./git status", GitCause.Beside)]
-    [InlineData("git log --grep git", GitCause.Beside)]
+    [InlineData("./x src/hub; git status", GitCause.Beside)]
     public void An_unsure_command_has_the_cause_that_comes_first(string command, GitCause cause) =>
         GitGuard.Read(command, GitSurroundings.Widest).ShouldBe(new GitFinding(GitGuardVerdict.Unsure, cause));
+
+    /// <summary>Code review of 4b3979aa: what an agent reads for ordinary commands, each true of the command and with something to do. Null: it goes on to the user.</summary>
+    [Theory]
+    [InlineData("git log --grep git", null)]
+    [InlineData("git diff -- src/hub", null)]
+    [InlineData("git diff docs/git-guide.md", null)]
+    [InlineData("(cd web && git status)", null)]
+    [InlineData("cd src/git && ls", null)]
+    [InlineData("command -v git", null)]
+    [InlineData("for f in a b; do git log -- \"$f\"; done", null)]
+    [InlineData("npm run git", Named)]
+    [InlineData("make git", Named)]
+    [InlineData("sh -c 'git status'", Named)]
+    [InlineData("env git status", Named)]
+    [InlineData("./git status", Named)]
+    [InlineData("echo 'git push' | sh", Named)]
+    [InlineData("echo $(git status)", Named)]
+    [InlineData("git diff > hub", Named)]
+    [InlineData("git status # then git push", Named)]
+    [InlineData("cd src/git; git status", Named)]
+    [InlineData("cd web && git add a.txt", Subcommand)]
+    [InlineData("cd web; git remote -v", Subcommand)]
+    [InlineData("(cd web && ./x; git status)", Group)]
+    [InlineData("(cd web && git add a.txt)", Group)]
+    [InlineData("[ -d web ] && git status", Group)]
+    [InlineData("cd web; ./x; git status", PermissionMessages.GitBeside)]
+    [InlineData("cd web\ngit status", PermissionMessages.GitBeside)]
+    [InlineData("./x src/hub; git status", PermissionMessages.GitBeside)]
+    [InlineData("cd $X; git status", PermissionMessages.GitFolder)]
+    [InlineData("git -C web status", PermissionMessages.GitElsewhere)]
+    [InlineData("git branch topic", PermissionMessages.GitForm)]
+    [InlineData("git log --ext-diff src/hub", PermissionMessages.GitForm)]
+    [InlineData("for f in a b; do ./x \"$f\"; done; git status", PermissionMessages.GitFlow)]
+    [InlineData("FOO=1 git status", PermissionMessages.GitVariable)]
+    [InlineData("export FOO=1; git status", PermissionMessages.GitShellState)]
+    public void What_the_agent_reads_is_true_of_the_command_and_says_what_to_do(string command, string? message)
+    {
+        GitFinding finding = GitGuard.Read(command, GitSurroundings.Widest);
+
+        (finding.Cause is { } cause ? PermissionMessages.GitUnsure(cause, fileTools: true) : null).ShouldBe(message);
+        finding.Verdict.ShouldBe(message is null ? GitGuardVerdict.Plain : GitGuardVerdict.Unsure);
+    }
+
+    private const string Named = "This names git, or something called git, other than as the program it runs, so Saffron can't tell what it would do. Run git as a command of its own, or leave the word out.";
+
+    private const string Subcommand = "Beside a cd, git may only read, as git status, git diff and git log do. Run this use of git in a command of its own, with no cd.";
+
+    private const string Group = "Run git in a command of its own: this one has a ( ) or { } group, or a [ ] test.";
 
     /// <summary>Each command has its own cause and every one after it.</summary>
     [Theory]
@@ -90,6 +134,7 @@ public sealed class GitCauseTests
     [InlineData("git status; $X; for f in a; do ls; done; cd; ./x", GitCause.Unreadable)]
     [InlineData("git status; for f in a; do ls; done; cd; ./x", GitCause.Flow)]
     [InlineData("git status; cd; ./x", GitCause.Folder)]
+    [InlineData("git status; git remote; cd; ./x", GitCause.Folder)]
     [InlineData("git status; cd sub; ./x", GitCause.Beside)]
     public void The_causes_have_one_order_and_publishing_comes_before_them_all(string command, GitCause cause)
     {

@@ -5,6 +5,7 @@ using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Commands;
 using Saffron.Core.Diagnostics;
+using Saffron.Core.Git;
 using Saffron.Core.Permissions;
 using Saffron.Core.Projects;
 using Saffron.Core.Providers;
@@ -186,6 +187,25 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         (view.Failure!.Kind, view.Approval).ShouldBe((RunErrorKind.RunDenied, null));
         Fixture.CommandSandbox.Arguments.ShouldBeEmpty();
         view.ToolCalls.Single().Status.ShouldBe(ToolCallStatus.Refused);
+    }
+
+    /// <summary>Feature 0054, AC-8: a check's line is judged by the git the sandbox finds, as an agent's command is.</summary>
+    [Theory]
+    [InlineData("2.32.0", true)]
+    [InlineData("2.31.8", false)]
+    public async Task A_check_with_git_beside_another_program_is_asked_about_only_where_gits_settings_can_be_pinned(string version, bool asked)
+    {
+        Fixture.Git.Found = new GitAvailability(GitStatus.Found, version, null, "/usr/bin/git", ChosenAnyway: false);
+        Fixture.Programs = new SystemPrograms(() => [], path => path.StartsWith("/usr/bin/", StringComparison.Ordinal));
+        Part("api", PartKinds.Node, "echo api >> ../order");
+        Part("web", PartKinds.Node, "npm test; git status");
+        await using ThreadView view = await StartAsync();
+
+        await view.WaitForAsync(seen => seen.Approval is not null || seen.Header?.State == ThreadState.Failed);
+
+        (view.Approval is not null).ShouldBe(asked);
+        Fixture.Column("SELECT json_extract(payload_json, '$.rule') FROM event WHERE kind = 'decision'").Contains(PermissionRules.GitUnsure).ShouldBe(!asked);
+        Fixture.CommandSandbox.Arguments.ShouldBeEmpty();
     }
 
     [Fact]

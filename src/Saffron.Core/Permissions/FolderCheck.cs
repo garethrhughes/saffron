@@ -33,6 +33,9 @@ public static class FolderCheck
     /// <summary>Shells whose <c>-c</c> script is read as a command of its own.</summary>
     private static readonly HashSet<string> Shells = new(StringComparer.Ordinal) { "sh", "bash", "dash", "zsh", "ksh" };
 
+    /// <summary>More places than this that a list of <c>cd</c>s may lead to are not followed.</summary>
+    private const int MostPlaces = 64;
+
     private const int NotArithmetic = -1;
 
     private const int Unreadable = -2;
@@ -69,25 +72,45 @@ public static class FolderCheck
 
     /// <summary>
     /// Whether each of the folders <paramref name="targets"/> names, one <c>cd</c> after the other from <paramref name="startFolder"/>, is in the working
-    /// folder with every link on its way followed (feature 0054, AC-6). It looks at the links there are now, and counts each <c>cd</c> as taken: one that is
-    /// skipped (<c>false &amp;&amp; cd a</c>) or fails leaves the ones after it a folder higher than is read here, so <c>cd a; cd ..; git status</c> may run above
-    /// the working folder. What holds then, and when a command changes a link meanwhile: on Linux git's repository, work tree and settings are pinned
+    /// folder with every link on its way followed (feature 0054, AC-6). One that may be skipped, or whose folder isn't there now, may leave the shell where it was, and
+    /// so may every one after it: each place it may be is checked. It looks at the links and folders there are now. What holds when a command changes one meanwhile: on Linux git's repository, work tree and settings are pinned
     /// for every run (<see cref="Commands.CommandPolicy"/>), so the folder decides neither, and the sandbox shows only the folders it was given. A Mac must be
     /// checked for both (ADR 0030, amendment 2, point 5).
     /// </summary>
-    internal static bool StaysInside(IReadOnlyList<string> targets, string workingFolder, string startFolder)
+    internal static bool StaysInside(IReadOnlyList<FolderChange> targets, string workingFolder, string startFolder)
     {
         string working = Trimmed(workingFolder);
-        string current = Trimmed(startFolder);
-        foreach (string target in targets)
+        HashSet<string> places = new(StringComparer.Ordinal) { Trimmed(startFolder) };
+        bool taken = true;
+        foreach (FolderChange target in targets)
         {
-            // The shell takes a ".." from the path as written, and from where the links lead when that fails: both must be inside.
-            string next = Path.Combine(current, target);
-            current = Path.GetFullPath(next);
-            if (Inside(Trimmed(current), working) is null || !FolderPaths.IsInside(next, working) || !FolderPaths.IsInside(current, working))
+            HashSet<string> after = new(StringComparer.Ordinal);
+            taken &= target.Taken;
+            foreach (string place in places)
+            {
+                // The shell takes a ".." from the path as written, and from where the links lead when that fails: both must be inside.
+                string next = Path.Combine(place, target.Folder);
+                string current = Path.GetFullPath(next);
+                if (Inside(Trimmed(current), working) is null || !FolderPaths.IsInside(next, working) || !FolderPaths.IsInside(current, working))
+                {
+                    return false;
+                }
+
+                _ = after.Add(Trimmed(current));
+                taken &= Directory.Exists(next);
+            }
+
+            if (!taken)
+            {
+                after.UnionWith(places);
+            }
+
+            if (after.Count > MostPlaces)
             {
                 return false;
             }
+
+            places = after;
         }
 
         return true;

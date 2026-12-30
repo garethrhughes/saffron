@@ -10,10 +10,10 @@ public static partial class GitGuard
     private static readonly HashSet<string> GroupWords = new(StringComparer.Ordinal) { "{", "}", "[", "[[" };
 
     /// <summary>The first cause of <see cref="GitCause"/>'s order that holds for a command with a mention of git.</summary>
-    private static GitCause CauseOf(string command, Parsed parsed, GitSurroundings surroundings)
+    private static GitCause CauseOf(string command, Parsed parsed, GitSurroundings surroundings, bool namedOtherwise)
     {
         string withoutBodies = parsed.Bodies.Where(body => body.Length > 0).Aggregate(command, (text, body) => text.Replace(body, string.Empty, StringComparison.Ordinal));
-        IReadOnlyList<Word>[] gits = [.. parsed.Commands.Where(simple => simple.Count > 0 && simple[0] is { IsLiteral: true, Value: "git" })];
+        IReadOnlyList<Word>[] gits = [.. parsed.Commands.Select(AfterReservedWords).Where(IsRunGit)];
         return 0 switch
         {
             _ when NamesGitSteeringPath(withoutBodies) => GitCause.SteeringFile,
@@ -22,11 +22,14 @@ public static partial class GitGuard
                 || parsed.Commands.Any(simple => AfterReservedWords(simple) is [var first, ..] && Shell.IsAssignment(first.Value) && first.Value != "IFS=") => GitCause.Variable,
             _ when ChangesShellState(parsed) || DefinesFunction().IsMatch(command) => GitCause.ShellState,
             _ when gits.Any(PointsElsewhere) => GitCause.Elsewhere,
-            _ when gits.Any(words => ClassifyGit(words) != GitGuardVerdict.Plain && !words.Skip(1).Any(word => CountMentions(word.Value) > 0)) => GitCause.Form,
-            _ when parsed.Commands.Any(simple => AfterReservedWords(simple) is [var first, ..] && GroupWords.Contains(first.Value) && (first.Value != "[" || first == simple[0])) => GitCause.Group,
+            _ when gits.Any(words => ClassifyGit(words) != GitGuardVerdict.Plain) => GitCause.Form,
+            _ when parsed.HasSubshell || parsed.Commands.Any(simple => AfterReservedWords(simple) is [var first, ..] && GroupWords.Contains(first.Value) && (first.Value != "[" || first == simple[0])) => GitCause.Group,
             _ when parsed.Malformed || HasUnreadableCommandWord(parsed, depth: 0) || HasUnreadableAfterReservedWords(parsed) => GitCause.Unreadable,
             _ when parsed.Evaluates || parsed.Commands.Any(simple => FlowWords.Contains(simple[0].Value)) => GitCause.Flow,
-            _ when !ChangesToWrittenFolders(parsed, surroundings) => GitCause.Folder,
+            _ when !ChangesToWrittenFolders(command, parsed, surroundings) => GitCause.Folder,
+            _ when ChangesFolder(parsed) && gits.Any(words => !IsListedSubcommand(words)) => GitCause.Subcommand,
+            _ when namedOtherwise && parsed.Commands.All(simple => AfterReservedWords(simple) is [{ Value: ChangeFolder }, ..] or [] || IsRunGit(AfterReservedWords(simple))) => GitCause.Named,
+            _ when gits.Length == 0 => GitCause.Named,
             _ => GitCause.Beside,
         };
     }
@@ -44,11 +47,19 @@ public static partial class GitGuard
     private static bool PointsElsewhere(IReadOnlyList<Word> words) => words.Skip(1).TakeWhile(word => word.Value.StartsWith('-'))
         .Any(word => word.Value == "--bare" || RedirectingValueOptions.Any(option => word.Value == option || word.Value.StartsWith(option + "=", StringComparison.Ordinal)));
 
+    private static bool IsRunGit(IReadOnlyList<Word> words) => words is [{ IsLiteral: true, Value: "git" }, ..];
+
     /// <summary>Whether every <c>cd</c> is to one written-out folder that stays in the working folder.</summary>
-    private static bool ChangesToWrittenFolders(Parsed parsed, GitSurroundings surroundings)
+    private static bool ChangesToWrittenFolders(string command, Parsed parsed, GitSurroundings surroundings)
     {
         IReadOnlyList<Word>[] changes = [.. parsed.Commands.Select(AfterReservedWords).Where(words => words is [{ Value: ChangeFolder }, ..])];
-        return changes.Length == 0 || (changes.All(simple => simple is [_, { IsLiteral: true, Value: [not ('-' or '~'), ..] } folder] && !Names(folder.Value))
-            && surroundings.StaysInside([.. changes.Select(simple => simple[1].Value)]));
+        if (!changes.All(simple => simple is [_, { IsLiteral: true, Value: [not ('-' or '~'), ..] }]))
+        {
+            return false;
+        }
+
+        List<string> joins = [];
+        IReadOnlyList<FolderChange> folders = ShellWords.Parts(command, joins) is { } parts ? FolderChanges(parts, joins) : [.. changes.Select(simple => new FolderChange(simple[1].Value, Taken: true))];
+        return changes.Length == 0 || surroundings.StaysInside(folders);
     }
 }

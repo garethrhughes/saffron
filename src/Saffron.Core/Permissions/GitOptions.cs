@@ -14,15 +14,18 @@ namespace Saffron.Core.Permissions;
 /// </summary>
 internal static partial class GitOptions
 {
+    /// <summary>It lists branches only with no word of its own: given one, it makes that branch, whatever <c>--sort</c> or <c>--format</c> say.</summary>
+    private const string Branch = "branch";
+
     /// <summary>What a diff may be asked to show, for every subcommand that makes one.</summary>
     private static readonly string[] DiffNone =
     [
         "--patch", "--no-patch", "--raw", "--shortstat", "--numstat", "--summary", "--name-only", "--name-status", "--full-index", "--check", "--quiet",
-        "--exit-code", "--minimal", "--function-context", "--ignore-all-space", "--ignore-space-change", "--ignore-space-at-eol",
+        "--exit-code", "--minimal", "--histogram", "--function-context", "--no-renames", "--compact-summary", "--ignore-all-space", "--ignore-space-change", "--ignore-space-at-eol",
         "--ignore-blank-lines", "--no-color", "--no-ext-diff", "--no-textconv",
     ];
 
-    private static readonly string[] DiffOptional = ["--stat", "--unified", "--abbrev", "--color", "--color-words", "--word-diff"];
+    private static readonly string[] DiffOptional = ["--stat", "--unified", "--abbrev", "--color", "--color-words", "--word-diff", "--find-renames"];
 
     private static readonly string[] DiffRequired = ["--diff-filter"];
 
@@ -33,7 +36,7 @@ internal static partial class GitOptions
         "--left-right", "--cherry-pick", "--boundary", "--topo-order", "--date-order",
     ];
 
-    private static readonly string[] WalkOptional = ["--tags", "--remotes"];
+    private static readonly string[] WalkOptional = ["--branches", "--tags", "--remotes"];
 
     private static readonly string[] WalkRequired = ["--max-count", "--skip", "--author", "--committer", "--since", "--after", "--until", "--before", "--grep"];
 
@@ -45,7 +48,7 @@ internal static partial class GitOptions
     private static readonly string[] CommitAttached = ["--format"];
 
     private static readonly ProgramOptions Log = Table(
-        "abpsuwzrqiEF", required: "nSLlI", optional: "U",
+        "abpsuwzrqiEFWR", required: "nSGLlI", optional: "UM",
         none: [.. DiffNone, .. WalkNone, .. CommitNone, "--no-decorate", "--source", "--follow", "--stdin"],
         withValue: [.. DiffRequired, .. WalkRequired, "--date"],
         withOptional: [.. DiffOptional, .. WalkOptional, .. CommitOptional, "--decorate"],
@@ -57,14 +60,16 @@ internal static partial class GitOptions
         attached: CommitAttached);
 
     private static readonly ProgramOptions Blame = Table(
-        "bspnel", required: "L", none: ["--first-parent", "--porcelain", "--minimal"], withValue: ["--date", "--since"], withOptional: ["--abbrev"]);
+        "bspnelw", required: "L", none: ["--first-parent", "--porcelain", "--minimal"], withValue: ["--date", "--since"], withOptional: ["--abbrev"]);
 
     private static readonly Dictionary<string, ProgramOptions> Tables = new(StringComparer.Ordinal)
     {
         ["add"] = Table("nuv", none: ["--all", "--dry-run"]),
         ["annotate"] = Blame,
-        ["apply"] = Table("qvz", required: "p", none: ["--stat", "--numstat", "--summary", "--check", "--cached", "--ignore-space-change"]),
+        ["apply"] = Table("qvzR", required: "p", none: ["--reverse", "--stat", "--numstat", "--summary", "--check", "--cached", "--ignore-space-change"]),
         ["blame"] = Blame,
+        [Branch] = Table(
+            "arlv", none: ["--all", "--remotes", "--list"], withValue: ["--contains", "--no-contains", "--merged", "--no-merged", "--sort", "--format"]),
         ["cat-file"] = Table("epst"),
         ["check-attr"] = Table("az", none: ["--all", "--cached", "--stdin"], withValue: ["--source"]),
         ["check-ignore"] = Table("nqvz", none: ["--quiet", "--stdin", "--no-index"]),
@@ -76,7 +81,7 @@ internal static partial class GitOptions
         ["count-objects"] = Table("vH"),
         ["describe"] = Table(string.Empty, none: ["--all", "--tags", "--long", "--always", "--contains", "--first-parent"], withOptional: ["--abbrev"]),
         ["diff"] = Table(
-            "abpsuwzrq", required: "SlI", optional: "U",
+            "abpsuwzrqWR", required: "SGlI", optional: "UM",
             none: [.. DiffNone, "--cached", "--staged", "--no-index"], withValue: DiffRequired, withOptional: DiffOptional, numeric: true),
         ["diff-files"] = DiffPlumbing,
         ["diff-index"] = Table(
@@ -87,20 +92,20 @@ internal static partial class GitOptions
             withValue: ["--count", "--format", "--sort", "--points-at", "--contains", "--merged", "--no-merged"], withOptional: ["--color"]),
         ["fsck"] = Table("v", none: ["--tags"]),
         ["grep"] = Table(
-            "EFHILachilnopqrvz", required: "eABC",
+            "EFHILPWachilnopqrvz", required: "eABC",
             none:
             [
-                "--cached", "--no-index", "--exclude-standard", "--quiet", "--line-number", "--ignore-case", "--word-regexp", "--extended-regexp",
+                "--cached", "--untracked", "--no-index", "--exclude-standard", "--quiet", "--line-number", "--ignore-case", "--word-regexp", "--extended-regexp",
                 "--fixed-strings", "--files-with-matches", "--name-only", "--full-name", "--count", "--function-context", "--no-color", "--no-textconv",
             ],
             withValue: ["--max-count"], withOptional: ["--color"], numeric: true),
         ["log"] = Log,
         ["ls-files"] = Table(
             "cdsimotuvz",
-            none: ["--cached", "--deleted", "--modified", "--others", "--ignored", "--exclude-standard", "--error-unmatch", "--full-name"],
+            none: ["--cached", "--stage", "--deleted", "--modified", "--others", "--ignored", "--exclude-standard", "--error-unmatch", "--full-name"],
             withValue: ["--format"], withOptional: ["--abbrev"]),
         ["ls-tree"] = Table("lrz", none: ["--long", "--name-only", "--name-status", "--full-name"], withValue: ["--format"], withOptional: ["--abbrev"]),
-        ["merge-base"] = Table("a", none: ["--all"]),
+        ["merge-base"] = Table("a", none: ["--all", "--is-ancestor"]),
         ["mv"] = Table("nv", none: ["--dry-run"]),
         ["name-rev"] = Table(string.Empty, none: ["--all", "--always", "--name-only", "--tags"]),
         ["range-diff"] = Table("abpsuz", required: "SlI", optional: "U", none: DiffNone, withValue: DiffRequired, withOptional: DiffOptional),
@@ -123,7 +128,7 @@ internal static partial class GitOptions
         ["show"] = Log,
         ["show-branch"] = Table("ar", none: ["--all", "--remotes", "--list", "--topo-order", "--date-order", "--no-color"], withOptional: ["--color"]),
         ["show-ref"] = Table("qs", none: ["--quiet", "--tags", "--heads", "--verify"], withOptional: ["--abbrev"]),
-        ["status"] = Table("bsvz", optional: "u", none: ["--short", "--branch", "--long"], withOptional: ["--porcelain", "--untracked-files", "--ignored"]),
+        ["status"] = Table("bsvz", optional: "u", none: ["--short", "--branch", "--long", "--show-stash"], withOptional: ["--porcelain", "--untracked-files", "--ignored"]),
         ["switch"] = Table("q", none: ["--quiet", "--detach"]),
         ["var"] = Table("l"),
         ["version"] = Table(string.Empty),
@@ -151,7 +156,7 @@ internal static partial class GitOptions
         // A value written as a word of its own is the very word given; one in its option's word is a new one.
         List<ShellWord> arguments = [.. words.Select(word => new ShellWord(word, HasGlob: false, Quoted: false))];
         bool misread = false;
-        return table.Operands(arguments, given: Given) is not null && !misread;
+        return table.Operands(arguments, given: Given) is { } operands && !misread && (subcommand != Branch || operands.Count == 0);
 
         void Given(string option, ShellWord? value)
         {
@@ -162,10 +167,10 @@ internal static partial class GitOptions
 
     /// <summary>
     /// A format that asks whether a commit is signed (<c>%G?</c>, <c>%+GS</c>) runs the program that checks it, wherever in the word it stands; so does
-    /// <c>for-each-ref</c>'s <c>signature</c>, as a field or to sort by.
+    /// <c>for-each-ref</c>'s and <c>branch</c>'s <c>signature</c>, as a field or to sort by.
     /// </summary>
     private static bool AsksForASignature(string subcommand, string word) =>
-        SignatureInFormat().IsMatch(word) || (subcommand == "for-each-ref" && word.Contains("signature", StringComparison.OrdinalIgnoreCase));
+        SignatureInFormat().IsMatch(word) || (subcommand is "for-each-ref" or Branch && word.Contains("signature", StringComparison.OrdinalIgnoreCase));
 
     [GeneratedRegex("%[-+ ]?G", RegexOptions.CultureInvariant)]
     private static partial Regex SignatureInFormat();

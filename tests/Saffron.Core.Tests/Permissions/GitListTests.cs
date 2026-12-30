@@ -37,6 +37,16 @@ public sealed class GitListTests : IDisposable
         { "{ git diff --name-only HEAD; git ls-files --others --exclude-standard; } > /tmp/saffron-git-list-test/f", ["diff", "ls-files"] },
         { "{ git status --short && git log --oneline; }", ["status", "log"] },
         { "{ git status 2>/dev/null; }", ["status"] },
+        { "(cd sub && git status --short)", ["status"] },
+        { " ( cd sub; ls | head -3; git diff -- '*.txt' ) ", ["diff"] },
+        { "git log --grep git", ["log"] },
+        { "git log --grep='git push' --author hub -S gh -G glab", ["log"] },
+        { "git diff -- src/hub", ["diff"] },
+        { "git diff docs/git-guide.md | head -5", ["diff"] },
+        { "cd sub; git grep -n git", ["grep"] },
+        { "if git diff --quiet -- src/hub; then ls; fi", ["diff"] },
+        { "cd src/hub && ls", [] },
+        { "cd sub; git --version", ["--version"] },
         { "cd sub; git status > /dev/null 2>&1 && git diff 2> /dev/null | head -5; git branch --show-current", ["status", "diff", "branch"] },
     };
 
@@ -48,13 +58,15 @@ public sealed class GitListTests : IDisposable
         "cd $X; git status", "cd \"$X\"; git status", "cd {sub,x}; git status", "cd -P sub; git status", "cd -- sub; git status", "cd sub sub; git status", "\"cd\" sub; git status",
         "cd sub; timeout 5 cd x; git status", "cd .git; git status", "cd sub/.git; git log", "cd src/git; git status", "cd hub; git status", "cd .config/git; git status",
         "CDPATH=/ cd sub; git status", "CDPATH=/; cd sub; git status", "export CDPATH=/; cd sub; git status", "pushd sub; git status", "popd; git status", "builtin cd sub; git status",
-        "(cd sub; git status)", "{ cd sub; git status; }", "cd sub &\ngit status", "cd sub\ngit status", "cd sub & git status",
+        "{ cd sub; git status; }", "cd sub &\ngit status", "cd sub\ngit status", "cd sub & git status",
 
         // Quoting, option-like names and globs.
         "cd sub; \"git\" status", "cd sub; g'i't status", "cd sub; g\\it status", "cd sub; git $'status'", "cd sub; git diff *", "cd sub; git diff --s*", "cd sub; git log --ext-dif",
         "cd sub; git --paginate log", "cd sub; git -p log", "cd sub; git --paginate diff", "cd sub; git log --output=x", "cd sub; git log --format=%G?", "cd sub; git diff --ext-diff",
         "cd sub; ./git status", "cd sub; /usr/bin/git status", "cd sub; GIT status", "cd sub; git -C x status", "cd sub; git --git-dir=x status", "cd sub; git -c core.pager=x log",
-        "cd sub; git config --list", "cd sub; git checkout main", "cd sub; git add .", "cd sub; git remote -v", "cd sub; git", "cd sub; git --version",
+        "cd sub; git config --list", "cd sub; git checkout main", "cd sub; git add .", "cd sub; git remote -v", "cd sub; git", "cd sub; git --version x", "git --version --build-options", "(cd sub; git status); ls", "(cd sub; git status) > x", "((cd sub; git status))", "(cd sub; ./x; git status)", "(cd sub\ngit status)",
+        "(cd sub; git status) | sh", "(cd $X; git status)", "(cd .git; git status)", "(cd sub; git add a)", "git diff > hub", "git diff -- \"$(git push)\"", "git diff -- src/hub; ./x git", "git log --grep git | sh git", "git diff -- .git",
+        "git log --grep .gitattributes", "timeout 5 command -v git", "command -v git > x; sh x", "cd sub; command -v .gitconfig; git status",
         "cd sub; timeout 5 git status", "timeout 5 git status; ls", "nice git status; ls", "cd sub; time git status",
 
         // A mention that isn't only text.
@@ -82,7 +94,7 @@ public sealed class GitListTests : IDisposable
     [MemberData(nameof(Freed))]
     public void Git_beside_a_cd_reading_commands_and_known_builds_goes_on_to_the_user(string command, string[] asked)
     {
-        _ = asked;
+        _ = Directory.CreateDirectory(Path.Combine(_folder.Repository, "sub"));
         GitGuard.Check(command).ShouldBe(GitGuardVerdict.Plain);
 
         // Plain never means allowed: with git in it, it asks, whatever the thread allows, and nothing is offered for it that covers another.
@@ -127,6 +139,19 @@ public sealed class GitListTests : IDisposable
             Evaluate(kept).Outcome.ShouldBe(PermissionOutcome.Ask, kept);
         }
 
+        // Code review of 4b3979aa, Minor 3: a cd that may not be taken leaves the ".." after it a folder higher.
+        foreach (string kept in (string[])["ls; cd sub && ls; cd ..; git status", "cd sub && cd ../within && cd ..; git status", "ls && cd sub; git status", "cd sub || ls; cd ..; git status", "cd nosuch; git status"])
+        {
+            Evaluate(kept).Outcome.ShouldBe(PermissionOutcome.Ask, kept);
+        }
+
+        foreach (string higher in (string[])["cd nosuch || cd ..; git status", "cd nosuch; cd ..; git status", "ls && cd sub; cd ..; git status", "ls || cd sub; cd ..; git status", "ls | cd sub; cd ..; git status",
+            "cd sub | ls; cd ..; git status", "cd nosuch && cd sub; cd ..; git status", "(cd nosuch || cd ..; git status)", "ls && cd sub && cd ../sub && cd ..; git status"])
+        {
+            PermissionEvaluation evaluation = Evaluate(higher);
+            (evaluation.Rule, evaluation.GitCause).ShouldBe((PermissionRules.GitUnsure, higher[0] == '(' ? GitCause.Group : GitCause.Folder), higher);
+        }
+
         foreach (string link in (string[])["cd out; git status", "cd sub; cd ../out; git status", "cd out/..; git status", "cd within; cd ../out && git diff"])
         {
             Evaluate(link).Rule.ShouldBe(PermissionRules.GitUnsure, link);
@@ -136,6 +161,17 @@ public sealed class GitListTests : IDisposable
         {
             Evaluate(left).Rule.ShouldBe(PermissionRules.LeavesWorkingFolder, left);
         }
+    }
+
+    /// <summary>It prints where a program is, and runs none.</summary>
+    [Theory]
+    [InlineData("command -v git")]
+    [InlineData("command -v git gh && git status")]
+    [InlineData("command -v node; ./build.sh; git status")]
+    public void Asking_where_a_program_is_goes_on_to_the_user(string command)
+    {
+        GitGuard.Check(command).ShouldBe(GitGuardVerdict.Plain);
+        Evaluate(command, [ThreadAllowance.Reading]).Outcome.ShouldBe(PermissionOutcome.Ask);
     }
 
     [Fact]
@@ -181,7 +217,7 @@ public sealed class GitListTests : IDisposable
 
         foreach (string command in GitGuardTests.FreedInAList.Select(row => row.Data))
         {
-            Asked(command).ShouldAllBe(subcommand => subcommand == "status" || subcommand == "log");
+            Asked(command).ShouldAllBe(subcommand => subcommand == "status" || subcommand == "log" || subcommand == "diff" || subcommand == "--version");
         }
     }
 

@@ -143,7 +143,7 @@ public sealed class PermissionEngineTests
 
         PermissionEvaluation evaluation = PermissionEngine.Evaluate(request, Granted, [CommandRule.Exact("r1", "Bash", "sh -c 'git push'")]);
 
-        evaluation.ShouldBe(PermissionEvaluation.Deny(PermissionRules.GitUnsure, PermissionMessages.GitBeside) with { GitCause = GitCause.Beside });
+        evaluation.ShouldBe(PermissionEvaluation.Deny(PermissionRules.GitUnsure, PermissionMessages.GitNamed) with { GitCause = GitCause.Named });
     }
 
     [Fact]
