@@ -43,14 +43,14 @@ public sealed class TestRunnerTests : IDisposable
     /// <summary>
     /// Review of issue #31: a probe file that builds a sandbox against the host without <see cref="TestRunner.Sources"/>
     /// would bring the runner's pipes back, and stay green wherever <c>/tmp</c> is a tmpfs. Only the files that never read the
-    /// host's processes (a dump that throws, fakes, reasons alone) may build one without it.
+    /// host's processes (a dump that throws, fakes, reasons alone, or the golden test, which never starts a sandbox) may build one without it.
     /// It reads whole files: a second sandbox in a file that already uses it, or a target-typed <c>new</c> with another
     /// logger, is not caught.
     /// </summary>
     [Fact]
     public void Every_test_file_that_builds_a_sandbox_against_the_host_goes_through_the_runner_less_sources()
     {
-        string[] neverReadProcesses = ["HostSocketTests.cs", "SandboxReasonTests.cs"];
+        string[] neverReadProcesses = ["HostSocketTests.cs", "SandboxReasonTests.cs", "CommandGoldenTests.cs"];
         string folder = RepositoryRoot.Combine("tests", "Saffron.Sandbox.Tests");
 
         Directory.EnumerateFiles(folder, "*.cs")

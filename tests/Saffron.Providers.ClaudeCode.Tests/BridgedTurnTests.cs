@@ -153,7 +153,7 @@ public sealed class BridgedTurnTests : IDisposable
         _fixture.Host.Requests.ShouldHaveSingleItem().Flags.ShouldBe(PermissionFlags.UnsandboxedRequested);
     }
 
-    /// <summary>Feature 0054, AC-3: the bridge's text for the command tool goes by the tools the turn was granted.</summary>
+    /// <summary>Feature 0055, AC-3: the bridge's text for the command tool goes by the tools the turn was granted.</summary>
     [Theory]
     [InlineData("Read Grep Glob Edit Write Bash", true)]
     [InlineData("Read Edit Bash", true)]

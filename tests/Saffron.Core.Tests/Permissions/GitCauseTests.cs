@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Saffron.Core.Tests.Permissions;
 
-/// <summary>Feature 0054, AC-9: a refusal beside git gives its own cause, one of a fixed set, in a fixed order, and quotes nothing.</summary>
+/// <summary>Feature 0055, AC-9: a refusal beside git gives its own cause, one of a fixed set, in a fixed order, and quotes nothing.</summary>
 public sealed class GitCauseTests
 {
     private const string Folder = "/w/p";

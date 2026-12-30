@@ -39,7 +39,7 @@ public sealed class FolderCheckTests
     public void A_cd_or_pushd_out_of_the_working_folder_is_refused(string command) =>
         FolderCheck.Leaves(command, Working, Working).ShouldBeTrue();
 
-    /// <summary>Feature 0054 (infosec, L-2): bash ends a word, a quote or a text elsewhere than it looks, so a <c>cd</c> could go unseen.</summary>
+    /// <summary>Feature 0055 (infosec, L-2): bash ends a word, a quote or a text elsewhere than it looks, so a <c>cd</c> could go unseen.</summary>
     [Theory]
     [InlineData(">&-cd /; ls")]
     [InlineData(">& -cd /; ls")]

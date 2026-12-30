@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Saffron.Core.Tests.Permissions;
 
-/// <summary>Feature 0054: a blank before <c>/dev/null</c> is read as none (feature 0031's redirects), and nothing else is taken for it.</summary>
+/// <summary>Feature 0055: a blank before <c>/dev/null</c> is read as none (feature 0031's redirects), and nothing else is taken for it.</summary>
 public sealed class ShellWordsRedirectTests
 {
     [Theory]

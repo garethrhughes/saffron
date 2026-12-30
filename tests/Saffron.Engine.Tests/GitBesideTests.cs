@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Saffron.Engine.Tests;
 
-/// <summary>Feature 0054, AC-8: what may stand beside git depends on the git the sandbox finds.</summary>
+/// <summary>Feature 0055, AC-8: what may stand beside git depends on the git the sandbox finds.</summary>
 public sealed class GitBesideTests : IAsyncDisposable
 {
     private readonly EngineFixture _fixture = new();
@@ -28,7 +28,7 @@ public sealed class GitBesideTests : IAsyncDisposable
     public async Task A_program_beside_git_is_asked_about_only_where_gits_settings_can_be_pinned(string? version, string? found, string? ahead, bool asked)
     {
         _fixture.Git.Found = new GitAvailability(GitStatus.Found, version, null, found, ChosenAnyway: version is null);
-        _fixture.Programs = new SystemPrograms(() => [], path => path.StartsWith("/usr/bin/", StringComparison.Ordinal) || path == ahead);
+        _fixture.Programs = new SystemPrograms(() => [], FakeCommandSandbox.HostPlatform, path => path.StartsWith("/usr/bin/", StringComparison.Ordinal) || path == ahead);
         await _fixture.StartAsync();
         FakeAsk ask = FakeAsk.Command("c1", "npm test; git status");
         _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(new ToolCallStarted("c1", ask.Request.Tool, ask.Request.Effect, ask.Request.Target, ask.Request.InputJson, ask.Request.Verdict)).Ask(ask)
@@ -37,12 +37,11 @@ public sealed class GitBesideTests : IAsyncDisposable
         ThreadId thread = await _fixture.StartThreadAsync("Test it");
         await using ThreadView view = _fixture.Observe(thread);
 
-        // Whichever comes: with the wrong one a wait for the other would never end.
-        Task card = view.WaitForAsync(seen => seen.Approval is not null);
-        (await Task.WhenAny(card, ask.Decided) == card).ShouldBe(asked);
+        // Whichever comes, in one wait: one left behind for a card that never comes would run out, and shorten every later wait of the run.
+        await view.WaitForAsync(seen => seen.Approval is not null || seen.Header?.State == ThreadState.Done);
+        (view.Approval is not null).ShouldBe(asked);
         if (asked)
         {
-            await card;
             (await _fixture.Engine.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
         }
 

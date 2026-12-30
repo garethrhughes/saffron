@@ -42,10 +42,10 @@ internal sealed partial class ThreadEngine
     /// </summary>
     public Permissions.SystemPrograms? Programs { get; init; }
 
-    private Permissions.SystemPrograms ProgramLookup => _programs ??= Programs ?? new Permissions.SystemPrograms(() => Toolchains?.Current ?? []);
+    private Permissions.SystemPrograms ProgramLookup => _programs ??= Programs ?? new Permissions.SystemPrograms(() => Toolchains?.Current ?? [], commands.Platform);
 
-    /// <summary>Feature 0054, AC-8: whether the git a command runs can be told to read no user's settings.</summary>
-    private bool PinsGitSettings => git.Availability.PinsUserSettings && ProgramLookup.Resolves("git");
+    /// <summary>Feature 0055, AC-8: whether the git a command runs can be told to read no user's settings.</summary>
+    private bool PinsGitSettings => git.Availability is { PinsUserSettings: true } found && ProgramLookup.Holds(found.FoundPath, "git") && ProgramLookup.Resolves("git");
 
     /// <summary>The <c>request</c>'s reason, as the state's: the thread needs the user's approval.</summary>
     private const string ApprovalReason = "approval";

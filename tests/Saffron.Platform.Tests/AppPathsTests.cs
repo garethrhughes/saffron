@@ -127,7 +127,7 @@ public sealed class AppPathsTests
         paths.SnapshotDirectory(Thread).ShouldBe(Path.Combine(data, "snapshots", Thread));
     }
 
-    /// <summary>Feature 0054, AC-14.</summary>
+    /// <summary>Feature 0055, AC-14.</summary>
     [Fact]
     public void A_threads_kept_tmp_is_one_folder_under_the_data_folder_named_after_the_thread()
     {

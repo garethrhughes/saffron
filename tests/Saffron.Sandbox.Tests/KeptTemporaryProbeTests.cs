@@ -9,7 +9,7 @@ using Xunit;
 namespace Saffron.Sandbox.Tests;
 
 /// <summary>
-/// Feature 0054, AC-12 to AC-16, against the real bwrap: the <c>/tmp</c> a thread's agents share, what is made of what a command left there, and who sees nothing of it.
+/// Feature 0055, AC-12 to AC-16, against the real bwrap: the <c>/tmp</c> a thread's agents share, what is made of what a command left there, and who sees nothing of it.
 /// </summary>
 [HostOnly(HostNeed.BwrapAndNetwork)]
 public sealed class KeptTemporaryProbeTests : IDisposable

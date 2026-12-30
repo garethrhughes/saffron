@@ -12,7 +12,7 @@ internal sealed record ShellWord(string Text, bool HasGlob, bool Quoted);
 /// Saffron's reader for the few shell forms a thread allowance can cover (feature 0031, "Structure allowed"; ADR 0072, point
 /// 4): simple commands joined by <c>|</c>, <c>;</c>, <c>&amp;&amp;</c> and <c>||</c>; words unquoted, single-quoted, or
 /// double-quoted with nothing that expands inside; the redirects <c>2&gt;&amp;1</c>, <c>2&gt;/dev/null</c>,
-/// <c>&gt;/dev/null</c> and <c>&amp;&gt;/dev/null</c>, the second and third also with blanks before the target (feature 0054). Anything else, or anything it cannot read, is null: it fails closed.
+/// <c>&gt;/dev/null</c> and <c>&amp;&gt;/dev/null</c>, the second and third also with blanks before the target (feature 0055). Anything else, or anything it cannot read, is null: it fails closed.
 /// </summary>
 internal static class ShellWords
 {

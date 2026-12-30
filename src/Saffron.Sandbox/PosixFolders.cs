@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace Saffron.Sandbox;
 
-/// <summary>What cleaning and deleting a folder a command wrote in needs (feature 0054, AC-14 and AC-15). By descriptors and raw names, and never through a link.</summary>
+/// <summary>What cleaning and deleting a folder a command wrote in needs (feature 0055, AC-14 and AC-15). By descriptors and raw names, and never through a link.</summary>
 internal static unsafe partial class Posix
 {
     private const int RemoveFolder = 0x200;

@@ -77,7 +77,7 @@ mitigations grown, R-066 raised (a home or denied folder kept as a git repositor
 
 ## Amended 2026-12-30
 
-An agent's own command without the network no longer starts with an empty `/tmp`: the thread's agents share one, a folder in Saffron's data folder ([0091](0091-a-threads-tmp-is-kept-and-plain-git-may-stand-in-a-list.md), points 1 to 4, owner, security exception; [feature 0054](../features/0054-fewer-wasted-commands.md), section 4). It is still never the computer's own. Every other command's stays private and empty.
+An agent's own command without the network no longer starts with an empty `/tmp`: the thread's agents share one, a folder in Saffron's data folder ([0091](0091-a-threads-tmp-is-kept-and-plain-git-may-stand-in-a-list.md), points 1 to 4, owner, security exception; [feature 0055](../features/0055-fewer-wasted-commands.md), section 4). It is still never the computer's own. Every other command's stays private and empty.
 
 ## Related Decisions
 

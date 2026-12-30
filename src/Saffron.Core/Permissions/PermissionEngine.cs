@@ -211,7 +211,7 @@ public static class PermissionMessages
     public const string Expired = "The agent stopped waiting.";
     public const string GitPublish = "Saffron never lets an agent commit, push or open a pull request. Leave your changes in the folder; the user publishes them.";
 
-    // Feature 0054, AC-9: one for each GitCause, and none of them holds anything of the command.
+    // Feature 0055, AC-9: one for each GitCause, and none of them holds anything of the command.
     public const string GitSteeringFile = "This command names a file that steers git, such as .gitattributes, .gitconfig or a .git folder, so it did not run. Leave that file as it is.";
     public const string GitWrittenText = "The text you are writing mentions git. Write the file with your file tools instead. Don't put git commands in a script.";
     public const string GitWrittenTextNoFileTools = "The text you are writing mentions git, so Saffron did not run this. Leave git out of the text, and don't put git commands in a script.";
@@ -228,7 +228,7 @@ public static class PermissionMessages
     public const string GitNamed = "This names git, or something called git, other than as the program it runs, so Saffron can't tell what it would do. Run git as a command of its own, or leave the word out.";
     public const string GitBeside = "This command runs or names git beside something Saffron can't be sure of, so it did not run. Run git in a command of its own. Beside it, on one line, may stand only cd, commands that read, and plain builds and tests.";
 
-    /// <summary>What the agent is told of a command refused as unsure (feature 0054, AC-9).</summary>
+    /// <summary>What the agent is told of a command refused as unsure (feature 0055, AC-9).</summary>
     /// <param name="fileTools">Whether the agent was given a tool that writes files.</param>
     public static string GitUnsure(GitCause cause, bool fileTools) => cause switch
     {
@@ -259,7 +259,7 @@ public static class PermissionMessages
     /// <summary>A command that leaves the working folder (feature 0022, AC-10).</summary>
     public const string LeavesWorkingFolder = "Saffron refused this command: it leaves the project folder. Commands run inside the project folder; use paths inside it.";
 
-    /// <summary>The same for a <c>cd</c> to <c>/tmp</c> or a folder in it (feature 0054, AC-5). It doesn't say that what is there stays.</summary>
+    /// <summary>The same for a <c>cd</c> to <c>/tmp</c> or a folder in it (feature 0055, AC-5). It doesn't say that what is there stays.</summary>
     public const string LeavesForTmp = LeavesWorkingFolder + " Full paths under /tmp work without cd.";
 
     /// <summary>The user answered but the decision could not be written (review fixes B): nothing runs on an unrecorded answer.</summary>
@@ -341,7 +341,7 @@ public static class PermissionEngine
     /// <param name="projectFolder">For a run of a <paramref name="projectCommand"/>, the folder of its part (feature 0051, AC-13); empty for the top folder.</param>
     /// <param name="keepsNothing">The command is a project's line in a folder that is shown with codes (feature 0051, infosec L-1): nothing the user could keep would say which folder, so nothing is offered.</param>
     /// <param name="systemProgram">Whether the sandbox's search path finds a program in the system's own folders (<see cref="SystemPrograms"/>); none when null.</param>
-    /// <param name="gitSettingsPinned">Whether the sandbox's git can be told to read no user's settings (feature 0054, AC-8). False lets less stand beside git.</param>
+    /// <param name="gitSettingsPinned">Whether the sandbox's git can be told to read no user's settings (feature 0055, AC-8). False lets less stand beside git.</param>
     public static PermissionEvaluation Evaluate(
         PermissionRequest request, IReadOnlyCollection<string> granted, IReadOnlyList<CommandRule> threadRules, string? commandsUnavailable = null, IReadOnlyList<string>? askFolders = null,
         bool workflowRun = false, CommandFolders? folders = null, string? projectCommand = null, IReadOnlyCollection<ThreadAllowance>? allowances = null,

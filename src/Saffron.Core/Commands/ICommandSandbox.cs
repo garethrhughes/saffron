@@ -5,13 +5,14 @@ namespace Saffron.Core.Commands;
 /// <summary>
 /// What one command may see and do (proposal 0002, section 4; feature 0006, section 3). Core builds one per call from
 /// the thread's folder; the sandbox turns it into its own arguments and adds nothing to it but its fixed parts (a
-/// read-only root, a private <c>/tmp</c> (empty but for <see cref="Temporary"/>) and <c>/run</c>, no network unless <see cref="Network"/>, the syscall filter) and, for the toolchain folders
-/// the deny list allows, their read-only binds, PATH entries and tool variables (ADR 0059).
+/// read-only root, private temporary folders (empty but for <see cref="Temporary"/>), no network unless <see cref="Network"/>, the syscall filter) and, for the toolchain folders
+/// the deny list allows, their read-only binds, PATH entries and tool variables (ADR 0059), and what belongs to the platform and the run
+/// (<see cref="CommandPolicy.ForRun"/>).
 /// </summary>
 /// <param name="WorkingDirectory">Absolute. The one folder the command may write, and the folder it starts in.</param>
 /// <param name="ReadOnlyInside">Absolute folders made visible read-only after the working folder: a repository's git dir, its common dir, a tree hooks folder. Each one that does not exist is left out.</param>
 /// <param name="Hidden">Absolute folders replaced by an empty one before the working folder is bound: the home folder and Saffron's data folder.</param>
-/// <param name="Environment">The command's whole environment. Nothing of Saffron's own environment is added.</param>
+/// <param name="Environment">The command's environment, but for what the sandbox adds. Nothing of Saffron's own environment is added.</param>
 public sealed record SandboxPolicy(
     string WorkingDirectory, IReadOnlyList<string> ReadOnlyInside, IReadOnlyList<string> Hidden, IReadOnlyDictionary<string, string> Environment)
 {
@@ -24,9 +25,15 @@ public sealed record SandboxPolicy(
     /// <summary>
     /// Files laid read-only over their path after every bind (R-054 option (b); issue #2): a host file whose content a command
     /// must not read, shown as <see cref="SandboxFile.Content"/> instead (a worktree's main repository config), or a file of
-    /// Saffron's made in the sandbox's own <c>/run</c>. A host file that is not there is left out.
+    /// Saffron's that the sandbox makes in a folder of its own. A host file that is not there is left out.
     /// </summary>
     public IReadOnlyList<SandboxFile> Files { get; init; } = [];
+
+    /// <summary>
+    /// Issue #2: what the command's git is to ignore besides the project's own ignore files, as an exclude file's lines; null for nothing. The
+    /// sandbox makes the file and says where it is (feature 0054, D-2).
+    /// </summary>
+    public string? GitExcludes { get; init; }
 
     /// <summary>
     /// The toolchain folders from the user's own settings, bound read-only where the sandbox's deny list allows (ADR 0059);
@@ -65,8 +72,8 @@ public sealed record SandboxPolicy(
     internal bool WantsProxy => !Network && (Registries.Count > 0 || NamedHosts.Count > 0);
 
     /// <summary>
-    /// Feature 0025, AC-2 and AC-6: this run's proxy socket on the host, in Saffron's own run folder, which the sandbox binds
-    /// read-only at <see cref="Registry.RegistrySandbox.SocketInSandbox"/> and reaches through its forwarder. Set only by the
+    /// Feature 0025, AC-2 and AC-6: this run's proxy socket on the host, in Saffron's own run folder, which the sandbox shows
+    /// read-only at a path of its own and reaches through its forwarder. Set only by the
     /// command runner, with the proxy variables (<see cref="Registry.RegistrySandbox.WithProxy"/>); null for none.
     /// </summary>
     public string? RegistrySocket { get; init; }
@@ -78,7 +85,7 @@ public sealed record SandboxPolicy(
     public ThreadRepositories? Repositories { get; init; }
 
     /// <summary>
-    /// Feature 0054, AC-17: the thread's kept <c>/tmp</c>, for an agent's own command without the network; null, for every other, gives it an empty one. Set in one
+    /// Feature 0055, AC-17: the thread's kept temporary folder, for an agent's own command without the network; null, for every other, gives it an empty one. Set in one
     /// place (<c>ThreadEngine.RunCommandAsync</c>).
     /// </summary>
     public ThreadTemporary? Temporary { get; init; }
@@ -117,6 +124,9 @@ public sealed record SandboxFile(string Path, string Content)
 /// </summary>
 public interface ICommandSandbox
 {
+    /// <summary>The platform's own values for commands (feature 0054). No default: a new sandbox says its own (D-3).</summary>
+    CommandPlatform Platform { get; }
+
     /// <summary>
     /// What is missing for any command to run here, found without running one: null when nothing is, else one of
     /// <see cref="SandboxReasons"/>. Cheap enough to call once per app session; the self-test runs after it.
@@ -148,20 +158,20 @@ public interface ICommandSandbox
     ThreadRepositories? NewRepositories() => null;
 
     /// <summary>
-    /// A thread's kept <c>/tmp</c> (<see cref="SandboxPolicy.Temporary"/>) in <paramref name="folder"/>, a place in Saffron's data folder that is the thread's
+    /// A thread's kept temporary folder (<see cref="SandboxPolicy.Temporary"/>) in <paramref name="folder"/>, a place in Saffron's data folder that is the thread's
     /// alone. Nothing is made until a command is given it, and nothing there from before is ever shown to one. Null from a sandbox that keeps none.
     /// </summary>
     ThreadTemporary? NewTemporary(string folder) => null;
 
     /// <summary>
-    /// Feature 0054, AC-14: as the app starts, before any command can run, puts every folder in <paramref name="root"/> that <see cref="NewTemporary"/> made in an
+    /// Feature 0055, AC-14: as the app starts, before any command can run, puts every folder in <paramref name="root"/> that <see cref="NewTemporary"/> made in an
     /// earlier run of the app out of the way, and deletes them after that: the task completes then. It never fails: what cannot be deleted is tried again, and
     /// at the next start.
     /// </summary>
     Task SweepTemporaries(string root) => Task.CompletedTask;
 
     /// <summary>
-    /// Puts a thread's kept <c>/tmp</c> made in <paramref name="folder"/> out of every command's reach and deletes it, with what was replaced of it. False when something of
+    /// Puts a thread's kept temporary folder made in <paramref name="folder"/> out of every command's reach and deletes it, with what was replaced of it. False when something of
     /// it is left, or it takes long: it goes on, and is tried again at the next start.
     /// </summary>
     Task<bool> DeleteTemporaryAsync(string folder) => Task.FromResult(true);

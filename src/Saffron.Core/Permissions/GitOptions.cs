@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 namespace Saffron.Core.Permissions;
 
 /// <summary>
-/// The options each git subcommand may carry, and what each takes (feature 0054, AC-6a; ADR 0030, amendment 2), a positive list per subcommand,
+/// The options each git subcommand may carry, and what each takes (feature 0055, AC-6a; ADR 0030, amendment 2), a positive list per subcommand,
 /// matched exactly: a shortened long option isn't on it. Every word before <c>--</c> is read. A value in a word of its own never starts with a
 /// dash, so that a word that git would read as an option after all is never taken for one's value. Kept out of every table, as they run a program, write a file or use the
 /// filters a repository names: <c>--ext-diff</c>, <c>--textconv</c>, <c>--filters</c>, <c>--output</c>, <c>-O</c> and <c>--open-files-in-pager</c>,

@@ -5,7 +5,7 @@ using Xunit;
 namespace Saffron.Core.Tests.Permissions;
 
 /// <summary>
-/// Feature 0054, AC-6a: every word before <c>--</c> is read by the table of its own subcommand, so no word stands unread behind an option that
+/// Feature 0055, AC-6a: every word before <c>--</c> is read by the table of its own subcommand, so no word stands unread behind an option that
 /// takes nothing there. Each form is refused alone and beside other commands.
 /// </summary>
 public sealed class GitOptionsGuardTests

@@ -5,8 +5,8 @@ using Saffron.Core.Diagnostics;
 namespace Saffron.Core.Commands.Registry;
 
 /// <summary>
-/// Feature 0025, AC-6 and AC-7 (ADR 0068, point 5): where a command finds the registry proxy. The run's socket is bound
-/// read-only at <see cref="SocketInSandbox"/>; the forwarder, Saffron's own binary started first in the sandbox, listens on
+/// Feature 0025, AC-6 and AC-7 (ADR 0068, point 5): where a command finds the registry proxy. The run's socket is shown
+/// read-only where the sandbox says; the forwarder, Saffron's own binary started first in the sandbox, listens on
 /// <see cref="Port"/> on loopback in the command's own network (each run has its own namespace, so the port is fixed) and
 /// forwards each connection to that socket. The proxy variables point every tool at it.
 /// </summary>
@@ -14,9 +14,6 @@ public static class RegistrySandbox
 {
     /// <summary>The forwarder's port on <c>127.0.0.1</c> in the command's own network namespace.</summary>
     public const int Port = 39119;
-
-    /// <summary>Where the run's proxy socket is bound in the sandbox, under its own empty <c>/run</c>.</summary>
-    public const string SocketInSandbox = "/run/saffron/registry.sock";
 
     /// <summary>What the proxy variables say: the forwarder, as an HTTP proxy (it takes <c>CONNECT</c> only).</summary>
     public const string ProxyAddress = "http://127.0.0.1:39119";

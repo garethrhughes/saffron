@@ -99,7 +99,7 @@ public sealed class HubTests : IAsyncLifetime
         _log.All.ShouldNotContain("notes__");
     }
 
-    /// <summary>Feature 0054, AC-3: the bridge's own text goes by what the run's agent may do.</summary>
+    /// <summary>Feature 0055, AC-3: the bridge's own text goes by what the run's agent may do.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

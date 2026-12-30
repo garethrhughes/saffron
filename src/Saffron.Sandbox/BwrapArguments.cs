@@ -43,14 +43,14 @@ public sealed record ToolchainMounts(IReadOnlyList<ToolchainBind> Binds, IReadOn
     public IReadOnlyList<string> SharedHidden { get; init; } = [];
 
     /// <summary>
-    /// Feature 0025, AC-6: the run's registry proxy socket, bound read-only at <see cref="Core.Commands.Registry.RegistrySandbox.SocketInSandbox"/>
+    /// Feature 0025, AC-6: the run's registry proxy socket, bound read-only at <see cref="RegistryForward.SocketInSandbox"/>
     /// after every other mount, and the forwarder started in place of the program; null for none. The socket cover is worked out
     /// from the mounts without it: the socket is Saffron's own (its folders, the forwarder's, are among <see cref="Binds"/>).
     /// </summary>
     public RegistryMount? Registry { get; init; }
 
     /// <summary>
-    /// Feature 0054, AC-12: the folder the thread's agents share as <c>/tmp</c>, for an agent's own command; null for an empty one. As the registry socket, it is not among
+    /// Feature 0055, AC-12: the folder the thread's agents share as <c>/tmp</c>, for an agent's own command; null for an empty one. As the registry socket, it is not among
     /// the mounts the socket cover and the git folders are looked for from: nothing in it is looked at for either (AC-15).
     /// </summary>
     public string? Temporary { get; init; }
@@ -64,8 +64,8 @@ public sealed record ToolchainMounts(IReadOnlyList<ToolchainBind> Binds, IReadOn
 /// In order: every namespace bwrap can make (user, pid, net, ipc, uts, cgroup) so there is no network but loopback, save
 /// the network namespace for a run the user allowed with the network (<c>--share-net</c>, feature 0024); the
 /// sandbox ends with Saffron, and its program gets a session of its own; <c>/</c> read-only; a minimal <c>/dev</c>, the
-/// pid namespace's <c>/proc</c>; a private <c>/tmp</c>, empty or the thread's kept one (feature 0054), and a private, empty <c>/run</c>; each hidden folder replaced by an empty one;
-/// each toolchain folder the user listed bound read-only and the 0700 tool home and runtime folder made in that <c>/run</c> (ADR 0059; feature 0054, AC-11); the rest of the work
+/// pid namespace's <c>/proc</c>; a private <c>/tmp</c>, empty or the thread's kept one (feature 0055), and a private, empty <c>/run</c>; each hidden folder replaced by an empty one;
+/// each toolchain folder the user listed bound read-only and the 0700 tool home and runtime folder made in that <c>/run</c> (ADR 0059; feature 0055, AC-11); the rest of the work
 /// tree read-only; the working folder bound read-write; each read-only folder, and each git folder found in it (ADR 0081), bound over it; the hidden folders inside a
 /// shown one hidden again; then the masks, after every bind: each key store, denied folder and credential file a shown
 /// folder holds laid over with an empty one; the environment cleared and set from the policy, sorted by name; the filter
@@ -101,7 +101,7 @@ public static class BwrapArguments
         // Feature 0024, AC-4 (ADR 0068, points 1 and 2): a run the user allowed with the network keeps every other namespace,
         // and every mount after this; only the network namespace is the host's.
         IReadOnlyList<string> namespaces = policy.Network ? ["--unshare-all", "--share-net"] : ["--unshare-all"];
-        // Feature 0054, AC-12: the thread's kept folder at the same place, for an agent's own command alone.
+        // Feature 0055, AC-12: the thread's kept folder at the same place, for an agent's own command alone.
         IReadOnlyList<string> temporary = mounts.Temporary is string kept ? ["--bind", kept, Temporary] : ["--tmpfs", Temporary];
         List<string> list =
         [
@@ -202,7 +202,7 @@ public static class BwrapArguments
         RegistryMount? registry = mounts.Registry;
         if (registry is not null)
         {
-            list.AddRange(["--ro-bind", registry.Socket, Core.Commands.Registry.RegistrySandbox.SocketInSandbox]);
+            list.AddRange(["--ro-bind", registry.Socket, RegistryForward.SocketInSandbox]);
         }
 
         // With a forwarder, it is started with its own environment alone, and gives the command the policy's, as its arguments.

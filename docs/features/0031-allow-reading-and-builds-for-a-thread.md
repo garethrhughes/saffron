@@ -253,7 +253,7 @@ ripgrep 15.1, GNU diffutils 3.12, uutils coreutils 0.10 for `sort`, `uniq`, `cut
 bidirectional or zero-width character is not. Outside quotes a character above `~` is refused; inside quotes only letters,
 digits, punctuation and symbols (no tab). A `~` is refused where the shell expands it (a word's start, after `=` or `:`); in a
 word's middle it is literal (`FullyQualifiedName~X`). A `#` at a word's start (a comment) is refused. The four redirects must
-each be a word of their own (since feature 0054, 2026-12-30, blanks may stand before the target of `> /dev/null` and `2> /dev/null`, and only when it is
+each be a word of their own (since feature 0055, 2026-12-30, blanks may stand before the target of `> /dev/null` and `2> /dev/null`, and only when it is
 `/dev/null` written out exactly). A `timeout <duration>` may lead any part, not only
 the first; `timeout` with an option, or twice, is not covered.
 

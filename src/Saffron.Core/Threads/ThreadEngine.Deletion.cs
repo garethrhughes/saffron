@@ -34,7 +34,7 @@ internal sealed partial class ThreadEngine
     /// </summary>
     public async Task SweepAsync(CancellationToken cancellationToken)
     {
-        // Feature 0054, AC-14: no thread's kept /tmp outlives the run of the app. What is there is out of every command's reach from here on; its deletion is waited for by nobody.
+        // Feature 0055, AC-14: no thread's kept /tmp outlives the run of the app. What is there is out of every command's reach from here on; its deletion is waited for by nobody.
         _ = commands.SweepTemporaries(paths.TemporaryRoot);
 
         HashSet<string> live = [.. catalog.All().Select(entry => entry.Id)];
@@ -483,7 +483,7 @@ internal sealed partial class ThreadEngine
             reportsGone = false;
         }
 
-        // 4f. Its kept /tmp (feature 0054, AC-14): at start the sweep under way has it, and so has each later one while any of it is left.
+        // 4f. Its kept /tmp (feature 0055, AC-14): at start the sweep under way has it, and so has each later one while any of it is left.
         bool temporaryGone = isStart || await commands.DeleteTemporaryAsync(paths.TemporaryDirectory(threadId)).ConfigureAwait(false);
         if (!temporaryGone)
         {

@@ -196,7 +196,7 @@ build the forms that got through.
 
 ## Amendment 2 (accepted on record, 2026-12-30): a table for each subcommand, and git in a list
 
-Feature [0054](../features/0054-fewer-wasted-commands.md), AC-6a to AC-10; [0091](0091-a-threads-tmp-is-kept-and-plain-git-may-stand-in-a-list.md) points 5 and 6.
+Feature [0055](../features/0055-fewer-wasted-commands.md), AC-6a to AC-10; [0091](0091-a-threads-tmp-is-kept-and-plain-git-may-stand-in-a-list.md) points 5 and 6.
 
 1. **Each subcommand has a table of its own** (`GitOptions`): the options it may carry and what each takes. Every word before `--` is read.
    A value given as a word of its own may not start with `-`, and a format may not ask for a signature. The tables are compared with the installed git by

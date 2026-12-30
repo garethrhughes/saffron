@@ -42,7 +42,7 @@ public sealed class BridgeHostTests
         reply["result"]!["content"]![0]!["text"]!.GetValue<string>().ShouldBe("""{"behavior":"allow"}""");
     }
 
-    /// <summary>Feature 0054, AC-3.</summary>
+    /// <summary>Feature 0055, AC-3.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

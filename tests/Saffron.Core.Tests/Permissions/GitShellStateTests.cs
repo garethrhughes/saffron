@@ -6,7 +6,7 @@ using Xunit;
 namespace Saffron.Core.Tests.Permissions;
 
 /// <summary>
-/// Feature 0054 (infosec, M-1): what changes the shell for a git after it is seen behind a reserved word too, and by whichever command or expansion it is done.
+/// Feature 0055 (infosec, M-1): what changes the shell for a git after it is seen behind a reserved word too, and by whichever command or expansion it is done.
 /// </summary>
 [System.Runtime.Versioning.SupportedOSPlatform("linux")]
 public sealed class GitShellStateTests : IDisposable

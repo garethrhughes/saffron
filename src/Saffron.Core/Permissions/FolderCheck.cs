@@ -51,7 +51,7 @@ public static partial class FolderCheck
     /// <param name="startFolder">The folder the command starts in, resolved; taken as the working folder when it is outside it (AC-11).</param>
     public static bool Leaves(string command, string workingFolder, string startFolder) => Leaves(command, workingFolder, startFolder, out _);
 
-    /// <param name="forTmp">It is refused for a <c>cd</c> or <c>pushd</c> to <c>/tmp</c> or a folder in it, written out: what it does there works with full paths (feature 0054, AC-5).</param>
+    /// <param name="forTmp">It is refused for a <c>cd</c> or <c>pushd</c> to <c>/tmp</c> or a folder in it, written out: what it does there works with full paths (feature 0055, AC-5).</param>
     public static bool Leaves(string command, string workingFolder, string startFolder, out bool forTmp)
     {
         forTmp = false;
@@ -83,7 +83,7 @@ public static partial class FolderCheck
 
     /// <summary>
     /// Whether each of the folders <paramref name="targets"/> names, one <c>cd</c> after the other from <paramref name="startFolder"/>, is in the working
-    /// folder with every link on its way followed (feature 0054, AC-6). One that may be skipped, or whose folder isn't there now, may leave the shell where it was, and
+    /// folder with every link on its way followed (feature 0055, AC-6). One that may be skipped, or whose folder isn't there now, may leave the shell where it was, and
     /// so may every one after it: each place it may be is checked. It looks at the links and folders there are now. What holds when a command changes one meanwhile: on Linux git's repository, work tree and settings are pinned
     /// for every run (<see cref="Commands.CommandPolicy"/>), so the folder decides neither, and the sandbox shows only the folders it was given. A Mac must be
     /// checked for both (ADR 0030, amendment 2, point 5). A folder that is there but can't be entered counts as entered: a Mac must check that too.
@@ -201,7 +201,7 @@ public static partial class FolderCheck
     private sealed record Heredoc(string Word, bool StripsTabs, bool Expands, int Depth);
 
     /// <summary>
-    /// Feature 0054 (infosec, L-2): from a redirection's first character, one whose end bash sees elsewhere than it looks. A line continuation parts or follows the
+    /// Feature 0055 (infosec, L-2): from a redirection's first character, one whose end bash sees elsewhere than it looks. A line continuation parts or follows the
     /// operator, or a <c>-</c> that closes a stream has a word right after it, which starts the next one.
     /// </summary>
     [GeneratedRegex(@"\G(?:[<>](?:\\\n|[<>&|]+-?\\\n)|[<>]&(?:[ \t]|\\\n)*-[^ \t\n;&|<>()])")]

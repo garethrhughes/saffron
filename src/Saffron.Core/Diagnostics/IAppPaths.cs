@@ -66,7 +66,7 @@ public interface IAppPaths
     /// </summary>
     string ReportDirectory(string threadId);
 
-    /// <summary>The folder that holds one kept <c>/tmp</c> per thread (feature 0054, AC-14). Emptied at every start.</summary>
+    /// <summary>The folder that holds one kept <c>/tmp</c> per thread (feature 0055, AC-14). Emptied at every start.</summary>
     string TemporaryRoot { get; }
 
     /// <summary>

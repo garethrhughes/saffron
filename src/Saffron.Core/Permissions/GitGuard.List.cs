@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 namespace Saffron.Core.Permissions;
 
 /// <summary>
-/// The guard's second reading (feature 0054, AC-6 and AC-7): a command it is unsure of only for a <c>cd</c> or a mention is read whole by
+/// The guard's second reading (feature 0055, AC-6 and AC-7): a command it is unsure of only for a <c>cd</c> or a mention is read whole by
 /// <see cref="ShellWords"/>, and is plain only when every part is on one of the lists here. It fails closed.
 /// </summary>
 public static partial class GitGuard

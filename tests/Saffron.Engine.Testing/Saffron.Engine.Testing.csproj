@@ -7,6 +7,10 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Feature 0054: the stand-in sandbox has the platform's real values. As source: a reference would change the lockfiles of every project that uses this one. -->
+    <Compile Include="..\..\src\Saffron.Sandbox\CommandPlatforms.cs" Link="CommandPlatforms.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Saffron.Core\Saffron.Core.csproj" />
   </ItemGroup>
 </Project>

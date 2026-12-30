@@ -83,7 +83,7 @@ public static class McpResults
     /// <remarks>As an agent with no file tool that writes is told it; <see cref="RunDescriptionFor"/> gives each its own.</remarks>
     public const string RunDescription = RunUntilFiles + RunAfterFiles;
 
-    /// <summary>For an agent that has a file tool that writes (feature 0054, AC-3); another is told nothing of it.</summary>
+    /// <summary>For an agent that has a file tool that writes (feature 0055, AC-3); another is told nothing of it.</summary>
     private const string ChangeFilesWithTools =
         " Make and change files with your file tools, never with a command: no here-document, `sed -i` or script that writes them.";
 

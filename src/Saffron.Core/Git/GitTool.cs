@@ -19,10 +19,10 @@ public sealed record GitAvailability(GitStatus Status, string? Version, string? 
     private static readonly Version FirstToPin = new(2, 32);
 
     /// <summary>
-    /// Whether this is the system's own git, the one a sandboxed command finds, and it can be told to read no user's settings (feature 0054, AC-8). False when
-    /// either can't be told.
+    /// Whether it can be told to read no user's settings (feature 0055, AC-8). False when that can't be told. Whether it is the git a sandboxed command finds is
+    /// <see cref="Permissions.SystemPrograms.Holds"/>'s to say.
     /// </summary>
-    internal bool PinsUserSettings => Status == GitStatus.Found && FoundPath is "/usr/bin/git" or "/bin/git" && System.Version.TryParse(Version, out Version? version) && version >= FirstToPin;
+    internal bool PinsUserSettings => Status == GitStatus.Found && System.Version.TryParse(Version, out Version? version) && version >= FirstToPin;
 
     public static GitAvailability NotResolved { get; } = new(GitStatus.Missing, null, "git_not_resolved");
 }

@@ -9,7 +9,7 @@ using Xunit;
 namespace Saffron.Sandbox.Tests;
 
 /// <summary>
-/// Feature 0054: short texts put together at random, each read by Saffron and then by real bash. A git in one the guard calls plain has the folder and the
+/// Feature 0055: short texts put together at random, each read by Saffron and then by real bash. A git in one the guard calls plain has the folder and the
 /// environment it would have alone, and one the folder check lets through ends in the folder it began in.
 /// <para>
 /// Nothing here can do harm, whatever bash makes of it. A text is made of <see cref="Pieces"/> alone, which name no program but git, no path and no number; none can

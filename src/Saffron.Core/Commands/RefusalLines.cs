@@ -81,7 +81,7 @@ internal static class RefusalLines
     };
 
     /// <summary>For a fixed rule that refuses a command (<see cref="PermissionRules"/>); null for any other rule, whose row keeps its tail.</summary>
-    /// <param name="cause">For <see cref="PermissionRules.GitUnsure"/>: why (feature 0054, AC-9; provisional words).</param>
+    /// <param name="cause">For <see cref="PermissionRules.GitUnsure"/>: why (feature 0055, AC-9; provisional words).</param>
     public static WhyLines? ForRule(string rule, GitCause? cause = null) => rule switch
     {
         PermissionRules.LeavesWorkingFolder => new(LeavesTheFolder, "Commands run inside it: use paths inside this thread's folder."),

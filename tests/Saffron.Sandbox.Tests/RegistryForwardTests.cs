@@ -293,7 +293,7 @@ public sealed class RegistryForwardTests
         List<string> covered = [.. Mounts(BwrapArguments.For(Work, 42, [], view, CommandRunner.Shell, []))];
         List<string> run = [.. Mounts(BwrapArguments.For(Work, 42, [], full, CommandRunner.Shell, []))];
 
-        run.ShouldBe([.. covered, "--ro-bind", "/run/user/1/saffron/registry-ab.sock", RegistrySandbox.SocketInSandbox]);
+        run.ShouldBe([.. covered, "--ro-bind", "/run/user/1/saffron/registry-ab.sock", RegistryForward.SocketInSandbox]);
     }
 
     [Fact]
@@ -302,7 +302,7 @@ public sealed class RegistryForwardTests
         ToolchainMounts full = new([], [], [], []) { Registry = new RegistryMount("/run/user/1/saffron/registry-ab.sock", Forwarder) };
 
         HostSockets.SeenAt(BwrapArguments.For(Work, 42, [], full, CommandRunner.Shell, []), "/run/user/1/saffron/registry-ab.sock")
-            .ShouldBe([RegistrySandbox.SocketInSandbox]);
+            .ShouldBe([RegistryForward.SocketInSandbox]);
     }
 
     [Fact]

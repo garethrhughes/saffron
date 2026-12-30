@@ -21,7 +21,7 @@ public sealed partial class GitArgumentsTests
     /// </summary>
     private const string Guard = "src/Saffron.Core/Permissions/GitGuard.cs";
 
-    /// <summary>The guard's tables of each subcommand's options (feature 0054, AC-6a), exempt and checked as the guard is.</summary>
+    /// <summary>The guard's tables of each subcommand's options (feature 0055, AC-6a), exempt and checked as the guard is.</summary>
     private const string GuardTables = "src/Saffron.Core/Permissions/GitOptions.cs";
 
     /// <summary>

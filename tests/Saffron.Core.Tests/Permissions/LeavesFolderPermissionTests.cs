@@ -30,7 +30,7 @@ public sealed class LeavesFolderPermissionTests
             "Saffron refused this command: it leaves the project folder. Commands run inside the project folder; use paths inside it.");
     }
 
-    /// <summary>Feature 0054, AC-5.</summary>
+    /// <summary>Feature 0055, AC-5.</summary>
     [Theory]
     [InlineData("cd /tmp/logs && ls")]
     [InlineData("mkdir -p /tmp/logs && cd '/tmp/logs' && ls")]

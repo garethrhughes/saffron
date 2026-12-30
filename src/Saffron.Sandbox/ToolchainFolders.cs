@@ -75,7 +75,7 @@ public static class ToolchainFolders
     ];
 
     /// <summary>
-    /// The writable scratch the tool home variables name: in the sandbox's own <c>/run</c>, which is empty for every command (feature 0054, AC-11; ADR 0091, point 3).
+    /// The writable scratch the tool home variables name: in the sandbox's own <c>/run</c>, which is empty for every command (feature 0055, AC-11; ADR 0091, point 3).
     /// Never in <c>/tmp</c>, which an agent's commands keep: what one left there could steer a later one's tools. The folder that holds it, where the registry
     /// socket is bound, is not it.
     /// </summary>

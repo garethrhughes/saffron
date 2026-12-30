@@ -9,7 +9,7 @@ using Xunit;
 namespace Saffron.Engine.Tests;
 
 /// <summary>
-/// Feature 0054, AC-4: a command's result says when the next one starts in another folder than this one did. The engine, a real SQLite file and the stand-in sandbox, which runs each
+/// Feature 0055, AC-4: a command's result says when the next one starts in another folder than this one did. The engine, a real SQLite file and the stand-in sandbox, which runs each
 /// command as a plain child process.
 /// </summary>
 public sealed class NextFolderTests : IAsyncDisposable

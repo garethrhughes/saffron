@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Saffron.Core.Tests.Permissions;
 
-/// <summary>Feature 0054, AC-6 to AC-8 and AC-10: git beside a <c>cd</c>, reading commands and known builds, and what stays refused there.</summary>
+/// <summary>Feature 0055, AC-6 to AC-8 and AC-10: git beside a <c>cd</c>, reading commands and known builds, and what stays refused there.</summary>
 [System.Runtime.Versioning.SupportedOSPlatform("linux")]
 public sealed class GitListTests : IDisposable
 {

@@ -106,6 +106,8 @@ public sealed class SelfTestMaskProbeTests : IDisposable
 
     private sealed class NamingAMaskItNeverLays(ICommandSandbox inner, string path) : ICommandSandbox
     {
+        public CommandPlatform Platform => inner.Platform;
+
         public string SelfTestScript => inner.SelfTestScript;
 
         public string? Unavailable() => inner.Unavailable();

@@ -16,7 +16,7 @@ public sealed class PreamblePartsTests
             "```\n[the top folder]\ncheck: dotnet test\n\n[web/]\ncheck: npm test\nlint: npm run lint\n```", SaffronPreamble.PartCommandsRunExactly));
     }
 
-    /// <summary>Feature 0054, AC-1: a cd in the same line, or in brackets with it, is a line no rule or allowance knows.</summary>
+    /// <summary>Feature 0055, AC-1: a cd in the same line, or in brackets with it, is a line no rule or allowance knows.</summary>
     [Fact]
     public void One_in_a_folder_is_run_as_written_after_a_cd_of_its_own() =>
         SaffronPreamble.PartCommandsRunExactly.ShouldBe(

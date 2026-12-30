@@ -35,10 +35,10 @@ public sealed record PreambleContext(IReadOnlyList<KeyValuePair<string, string>>
     /// <summary>Feature 0046, AC-14a: the user turned the checker on in the thread.</summary>
     public bool CheckerAnswers { get; init; }
 
-    /// <summary>Feature 0054, AC-1: the agent has the command tool.</summary>
+    /// <summary>Feature 0055, AC-1: the agent has the command tool.</summary>
     public bool RunsCommands { get; init; }
 
-    /// <summary>Feature 0054, AC-3: the agent has a file tool that writes.</summary>
+    /// <summary>Feature 0055, AC-3: the agent has a file tool that writes.</summary>
     public bool ChangesFiles { get; init; }
 }
 
@@ -129,7 +129,7 @@ public static class SaffronPreamble
     private const string SandboxOutput = " Command output is already cut to fit, so do not pipe it through tail or head.";
 
     /// <summary>
-    /// An agent that runs commands (feature 0054, AC-1; ADR 0091, point 8). No brackets and no cd in the same line are shown: such a line matches no allowance and no rule of the thread, and
+    /// An agent that runs commands (feature 0055, AC-1; ADR 0091, point 8). No brackets and no cd in the same line are shown: such a line matches no allowance and no rule of the thread, and
     /// the git guard refuses git in brackets. A command shown stands between backticks, and each is one an allowance reads or the guard calls plain. "The top folder" is also true in the
     /// Scratchpad, which has no project.
     /// </summary>

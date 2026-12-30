@@ -1,6 +1,6 @@
 namespace Saffron.Core.Permissions;
 
-/// <summary>Why the guard refuses a command as unsure (feature 0054, AC-9). It only words a refusal: nothing here lets a command through.</summary>
+/// <summary>Why the guard refuses a command as unsure (feature 0055, AC-9). It only words a refusal: nothing here lets a command through.</summary>
 public static partial class GitGuard
 {
     /// <summary>The programs an agent writes a file's text with.</summary>

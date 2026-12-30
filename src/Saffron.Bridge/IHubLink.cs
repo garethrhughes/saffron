@@ -12,7 +12,7 @@ public interface IHubLink
     /// <summary>The run's connection tools, whole before the runtime is answered at all (feature 0039). None when the hub was not reached.</summary>
     IReadOnlyList<ToolDefinition> Tools => [];
 
-    /// <summary>The run's agent has a file tool that writes, as the hub said beside <see cref="Tools"/> (feature 0054, AC-3).</summary>
+    /// <summary>The run's agent has a file tool that writes, as the hub said beside <see cref="Tools"/> (feature 0055, AC-3).</summary>
     bool ChangesFiles => false;
 
     /// <summary>

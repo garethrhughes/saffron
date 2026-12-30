@@ -85,7 +85,7 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         Fixture.Provider.Requests[0].UserMessage.ShouldContain("3 of 3 projects ran");
     }
 
-    /// <summary>Feature 0054, AC-13: what an agent left in <c>/tmp</c> changes no check's answer.</summary>
+    /// <summary>Feature 0055, AC-13: what an agent left in <c>/tmp</c> changes no check's answer.</summary>
     [Fact]
     public async Task No_part_is_given_the_tmp_the_agents_share()
     {
@@ -203,14 +203,14 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         view.ToolCalls.Single().Status.ShouldBe(ToolCallStatus.Refused);
     }
 
-    /// <summary>Feature 0054, AC-8: a check's line is judged by the git the sandbox finds, as an agent's command is.</summary>
+    /// <summary>Feature 0055, AC-8: a check's line is judged by the git the sandbox finds, as an agent's command is.</summary>
     [Theory]
     [InlineData("2.32.0", true)]
     [InlineData("2.31.8", false)]
     public async Task A_check_with_git_beside_another_program_is_asked_about_only_where_gits_settings_can_be_pinned(string version, bool asked)
     {
         Fixture.Git.Found = new GitAvailability(GitStatus.Found, version, null, "/usr/bin/git", ChosenAnyway: false);
-        Fixture.Programs = new SystemPrograms(() => [], path => path.StartsWith("/usr/bin/", StringComparison.Ordinal));
+        Fixture.Programs = new SystemPrograms(() => [], FakeCommandSandbox.HostPlatform, path => path.StartsWith("/usr/bin/", StringComparison.Ordinal));
         Part("api", PartKinds.Node, "echo api >> ../order");
         Part("web", PartKinds.Node, "npm test; git status");
         await using ThreadView view = await StartAsync();

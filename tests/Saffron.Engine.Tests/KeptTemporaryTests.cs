@@ -4,6 +4,7 @@ using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Commands;
 using Saffron.Core.Providers;
+using Saffron.Core.Threads;
 using Saffron.Engine.Testing;
 using Shouldly;
 using Xunit;
@@ -12,7 +13,7 @@ using FakeTemporary = Saffron.Engine.Testing.FakeCommandSandbox.FakeTemporary;
 namespace Saffron.Engine.Tests;
 
 /// <summary>
-/// Feature 0054, AC-12 to AC-17 and AC-19: which commands are given the <c>/tmp</c> a thread's agents share, what the agents are told of it, and when it goes. What the
+/// Feature 0055, AC-12 to AC-17 and AC-19: which commands are given the <c>/tmp</c> a thread's agents share, what the agents are told of it, and when it goes. What the
 /// sandbox makes of it is tested in <c>Saffron.Sandbox.Tests</c>.
 /// </summary>
 public sealed class KeptTemporaryTests : IAsyncDisposable

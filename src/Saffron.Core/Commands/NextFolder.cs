@@ -4,7 +4,7 @@ using Saffron.Core.Permissions;
 namespace Saffron.Core.Commands;
 
 /// <summary>
-/// Where an agent's next command starts, and what the result of one says of it (feature 0022, AC-11; feature 0054, AC-4). A command can forge the line that says where it ended, so
+/// Where an agent's next command starts, and what the result of one says of it (feature 0022, AC-11; feature 0055, AC-4). A command can forge the line that says where it ended, so
 /// what is said is read from the folder on disk that Saffron starts in, never from the line.
 /// </summary>
 internal static class NextFolder

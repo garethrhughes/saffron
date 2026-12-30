@@ -60,7 +60,7 @@ internal sealed partial class PlainCommand
     }
 
     /// <summary>
-    /// Feature 0054 (rule (b)): whether <paramref name="command"/>, which has git in it, is read whole and every command in it is a listed one, git in a form that
+    /// Feature 0055 (rule (b)): whether <paramref name="command"/>, which has git in it, is read whole and every command in it is a listed one, git in a form that
     /// <paramref name="isPlainGit"/> knows, a <c>for</c> or a <c>read</c> that sets only names nothing else reads, or a plain <c>set</c>. No <c>cd</c> and no assignment.
     /// </summary>
     /// <param name="isPlainGit">Told each word's text, and whether it expands or globs.</param>

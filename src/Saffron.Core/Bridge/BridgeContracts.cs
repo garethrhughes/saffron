@@ -25,7 +25,7 @@ public readonly record struct BridgeReply(string? Text, string? ErrorCode, bool 
 /// </summary>
 public interface IBridgeHandler
 {
-    /// <summary>The run's agent has a file tool that writes: the bridge's text for its command tool goes by it (feature 0054, AC-3).</summary>
+    /// <summary>The run's agent has a file tool that writes: the bridge's text for its command tool goes by it (feature 0055, AC-3).</summary>
     bool ChangesFiles => false;
 
     /// <param name="arguments">The <c>tools/call</c> arguments, unparsed.</param>

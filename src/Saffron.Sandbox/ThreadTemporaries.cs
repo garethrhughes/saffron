@@ -5,7 +5,7 @@ using Saffron.Core.Diagnostics;
 
 namespace Saffron.Sandbox;
 
-/// <summary>How much a thread's kept <c>/tmp</c> may hold, and how long it may take to look through after a command (feature 0054, AC-15). A test sets less.</summary>
+/// <summary>How much a thread's kept <c>/tmp</c> may hold, and how long it may take to look through after a command (feature 0055, AC-15). A test sets less.</summary>
 internal sealed record TemporaryLimits
 {
     /// <summary>By what it takes on disk, and by its files' own sizes.</summary>
@@ -26,7 +26,7 @@ internal sealed record TemporaryLimits
 }
 
 /// <summary>
-/// The kept <c>/tmp</c> folders on disk (feature 0054, AC-14 and AC-15): put out of the way by a rename in the folder that holds them, then deleted one after another in the
+/// The kept <c>/tmp</c> folders on disk (feature 0055, AC-14 and AC-15): put out of the way by a rename in the folder that holds them, then deleted one after another in the
 /// background. What cannot be deleted is tried again with the next, and at the next start. Anything a command can leave is dealt with by descriptors and raw names, and no
 /// link is ever followed. Nothing about a path is logged.
 /// </summary>

@@ -1,7 +1,7 @@
 namespace Saffron.Core.Permissions;
 
 /// <summary>
-/// Why the guard refuses a command as unsure (feature 0054, AC-9), in the order a command with several is told them; publishing, which has a rule
+/// Why the guard refuses a command as unsure (feature 0055, AC-9), in the order a command with several is told them; publishing, which has a rule
 /// of its own, comes before them all.
 /// </summary>
 public enum GitCause
@@ -58,7 +58,7 @@ public sealed record GitFinding(GitGuardVerdict Verdict, GitCause? Cause = null)
 /// <param name="Taken">Whether it is sure to be tried, in the shell the commands after it run in.</param>
 public sealed record FolderChange(string Folder, bool Taken);
 
-/// <summary>What the guard is told that a command's text doesn't say (feature 0054, AC-6 and AC-8).</summary>
+/// <summary>What the guard is told that a command's text doesn't say (feature 0055, AC-6 and AC-8).</summary>
 /// <param name="StaysInside">Whether the folders a command's <c>cd</c>s name, in order, are all in the working folder.</param>
 /// <param name="PinsSettings">Whether the git that runs reads no user's settings when told so (2.32 or later).</param>
 public sealed record GitSurroundings(Func<IReadOnlyList<FolderChange>, bool> StaysInside, bool PinsSettings)

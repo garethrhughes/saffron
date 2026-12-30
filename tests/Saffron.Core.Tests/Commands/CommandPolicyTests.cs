@@ -1,4 +1,5 @@
 using Saffron.Core.Commands;
+using Saffron.Core.Diagnostics;
 using Shouldly;
 using Xunit;
 
@@ -10,7 +11,8 @@ namespace Saffron.Core.Tests.Commands;
 /// </summary>
 public sealed class CommandPolicyTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "saffron-policy-" + Guid.NewGuid().ToString("N"));
+    /// <summary>Resolved: a Mac's temporary folder is reached through a link, and a stub reached through one is never named.</summary>
+    private readonly string _root = FolderPaths.Resolved(Directory.CreateTempSubdirectory("saffron-policy-").FullName)!;
 
     public CommandPolicyTests()
     {
@@ -223,18 +225,43 @@ public sealed class CommandPolicyTests : IDisposable
     // --- the runtime's stubs (issue #2)
 
     [Fact]
-    public void Empty_stubs_are_ignored_by_the_agents_git_through_a_file_in_the_sandboxs_run()
+    public void Empty_stubs_are_ignored_by_the_agents_git_through_a_file_of_the_sandboxs()
     {
         File.WriteAllText(Path.Combine(Work, ".env"), string.Empty);
         File.WriteAllText(Path.Combine(Work, "package.json"), string.Empty);
 
         SandboxPolicy policy = CommandPolicy.IgnoringRuntimeStubs(Policy(), [Path.Combine(Work, ".env"), Path.Combine(Work, "package.json")]);
 
-        policy.Files.ShouldBe([new SandboxFile(CommandPolicy.RuntimeStubsExcludeFile, "/.env\n/package.json\n")]);
-        int count = int.Parse(policy.Environment["GIT_CONFIG_COUNT"], System.Globalization.CultureInfo.InvariantCulture);
+        (policy.GitExcludes, policy.Files.Count).ShouldBe(("/.env\n/package.json\n", 0));
+        IReadOnlyDictionary<string, string> environment = CommandPolicy.ForRun(policy, Platform, "/run-1/tmp", "/run-1/excludes").Environment;
+        int count = int.Parse(environment["GIT_CONFIG_COUNT"], System.Globalization.CultureInfo.InvariantCulture);
         count.ShouldBe(CommandPolicy.GitOverrides.Count + 1);
-        policy.Environment["GIT_CONFIG_KEY_" + (count - 1)].ShouldBe("core.excludesFile");
-        policy.Environment["GIT_CONFIG_VALUE_" + (count - 1)].ShouldBe(CommandPolicy.RuntimeStubsExcludeFile);
+        environment["GIT_CONFIG_KEY_" + (count - 1)].ShouldBe("core.excludesFile");
+        environment["GIT_CONFIG_VALUE_" + (count - 1)].ShouldBe("/run-1/excludes");
+    }
+
+    // --- what the sandbox adds as a run starts (feature 0054, D-2)
+
+    private static readonly CommandPlatform Platform = new(["/own"], ["/sys"], [], "/sys/true");
+
+    [Fact]
+    public void A_policy_has_no_search_path_or_temporary_folder_until_its_sandbox_gives_them()
+    {
+        SandboxPolicy policy = Policy();
+
+        SandboxPolicy run = CommandPolicy.ForRun(policy, Platform, "/run-1/tmp", "/run-1/excludes");
+
+        policy.Environment.Keys.ShouldNotContain(name => name == "PATH" || name == "TMPDIR");
+        run.Environment.Except(policy.Environment).OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .ShouldBe([new("PATH", "/own:/sys"), new("TMPDIR", "/run-1/tmp")]);
+    }
+
+    [Fact]
+    public void A_search_path_the_policy_has_gives_way_to_the_platforms()
+    {
+        SandboxPolicy policy = new(Work, [], [], new Dictionary<string, string> { ["PATH"] = "/only" });
+
+        CommandPolicy.ForRun(policy, Platform, "/t", "/e").Environment["PATH"].ShouldBe("/own:/sys");
     }
 
     [Fact]
@@ -258,7 +285,7 @@ public sealed class CommandPolicyTests : IDisposable
 
         SandboxPolicy policy = CommandPolicy.IgnoringRuntimeStubs(Policy(sub), [Path.Combine(sub, ".npmrc")]);
 
-        policy.Files.ShouldBe([new SandboxFile(CommandPolicy.RuntimeStubsExcludeFile, "/sub/.npmrc\n")]);
+        policy.GitExcludes.ShouldBe("/sub/.npmrc\n");
     }
 
     [Fact]
@@ -268,7 +295,7 @@ public sealed class CommandPolicyTests : IDisposable
 
         SandboxPolicy policy = CommandPolicy.IgnoringRuntimeStubs(Policy(), [Path.Combine(Work, "a*b[1]?")]);
 
-        policy.Files.ShouldBe([new SandboxFile(CommandPolicy.RuntimeStubsExcludeFile, "/a\\*b\\[1]\\?\n")]);
+        policy.GitExcludes.ShouldBe("/a\\*b\\[1]\\?\n");
     }
 
     [Fact]

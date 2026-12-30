@@ -12,7 +12,7 @@ namespace Saffron.Core.Tests.Permissions;
 /// </summary>
 public sealed class GitGuardTests
 {
-    /// <summary>What these tests held as refused until feature 0054 (AC-6 and AC-7) freed it, by name (<see cref="GitListTests"/>); every other one stays refused.</summary>
+    /// <summary>What these tests held as refused until feature 0055 (AC-6 and AC-7) freed it, by name (<see cref="GitListTests"/>); every other one stays refused.</summary>
     public static TheoryData<string> FreedInAList { get; } =
     [
         "echo git",
@@ -295,7 +295,7 @@ public sealed class GitGuardTests
     public void Pointing_git_at_another_repository_or_folder_is_unsure(string command)
     {
         // Review round 3 (Major): -C, --git-dir and --work-tree put a repository's config the agent chose behind git. A cd stands beside it only in a
-        // list (feature 0054; GitListTests).
+        // list (feature 0055; GitListTests).
         GitGuard.Check(command).ShouldBe(GitGuardVerdict.Unsure);
     }
 

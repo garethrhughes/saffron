@@ -231,7 +231,7 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
             + "reason in description; the user approves each time. Prefer one restore with the network, then build and test without it.");
     }
 
-    // --- how to run commands and change files (feature 0054, AC-1 to AC-3)
+    // --- how to run commands and change files (feature 0055, AC-1 to AC-3)
 
     private const string Folders = "Use paths from the top folder, not cd: a cd stays in effect for the turn, as the result says. "
         + "When one command needs another folder, give it the path (`ls web`), or `cd web` first in a command of its own.";

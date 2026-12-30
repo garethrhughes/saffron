@@ -89,7 +89,7 @@ public sealed class McpResultTests
         JsonSerializer.Serialize(McpResults.ToolsList(Server), McpJsonContext.Default.ToolsListResult)
             .ShouldContain("""{"name":"approve","description":"Asks Saffron whether a tool call may run.","inputSchema":{"type":"object","properties":{"tool_name":{"type":"string"},"input":{"type":"object"},"tool_use_id":{"type":"string"}},"required":["tool_name","input"]}},{"name":"run",""");
 
-    /// <summary>Feature 0054, AC-18: what is in <c>/tmp</c> may be anyone's of the thread, and some runs don't see it.</summary>
+    /// <summary>Feature 0055, AC-18: what is in <c>/tmp</c> may be anyone's of the thread, and some runs don't see it.</summary>
     [Fact]
     public void The_run_tool_says_that_tmp_is_kept_whose_it_is_and_who_does_not_see_it()
     {
@@ -108,7 +108,7 @@ public sealed class McpResultTests
             "- There is no network unless you pass network: true, with the reason in description; the user approves each such run, and may run it without the network.\n");
     }
 
-    /// <summary>Feature 0054, AC-3.</summary>
+    /// <summary>Feature 0055, AC-3.</summary>
     [Fact]
     public void The_run_tool_sends_an_agent_that_has_the_file_tools_to_them_to_change_files()
     {

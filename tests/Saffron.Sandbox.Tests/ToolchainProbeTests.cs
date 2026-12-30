@@ -70,7 +70,7 @@ public sealed class ToolchainProbeTests : IDisposable
 
         result.ExitCode.ShouldBe(0, result.Kept);
         result.Kept.ShouldContain("tool-ran");
-        result.Kept.ShouldContain(In(".tool/bin") + ":" + CommandPolicy.SearchPath);
+        result.Kept.ShouldContain(In(".tool/bin") + ":" + CommandPlatforms.Linux.SearchPath);
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public sealed class ToolchainProbeTests : IDisposable
         result.Kept.ShouldContain("scratch-ok");
     }
 
-    /// <summary>Feature 0054, AC-11: both are the user's alone, on a file system of the command's own, and neither is the folder the registry socket is in.</summary>
+    /// <summary>Feature 0055, AC-11: both are the user's alone, on a file system of the command's own, and neither is the folder the registry socket is in.</summary>
     [Fact]
     public async Task The_tool_home_and_the_runtime_folder_are_private_and_empty_at_each_command_and_programs_run_from_them()
     {

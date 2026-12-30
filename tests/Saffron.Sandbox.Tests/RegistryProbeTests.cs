@@ -13,7 +13,7 @@ namespace Saffron.Sandbox.Tests;
 /// Feature 0025, AC-6, AC-7, AC-9 and AC-12, against the real bwrap and the app's own built binary as the forwarder: loopback is
 /// up in a run's own network and the forwarder listens there; the command's exit code and environment come through it; the
 /// self-test with registry access passes, with no internet; a run's proxy socket is covered like any other host socket at its
-/// own path and reached only at <see cref="RegistrySandbox.SocketInSandbox"/>; a network run has none of it. With the internet,
+/// own path and reached only at <see cref="RegistryForward.SocketInSandbox"/>; a network run has none of it. With the internet,
 /// a listed registry is reached through the proxy and a host not on the list is refused, and a restore of a small project
 /// succeeds; each skips, with the reason, when the host itself cannot reach the registry (a definite answer, before any sandbox
 /// runs).
@@ -128,7 +128,7 @@ public sealed class RegistryProbeTests : IDisposable
     [Fact]
     public async Task A_run_without_registries_has_no_forwarder_and_no_variable()
     {
-        CommandResult result = await RunAsync(_rig.Policy, $"echo \"${{HTTPS_PROXY-none}}\"; bash -c 'exec 3<>/dev/tcp/127.0.0.1/{RegistrySandbox.Port}' 2>/dev/null || echo CLOSED; test -e {RegistrySandbox.SocketInSandbox} || echo NO-SOCKET");
+        CommandResult result = await RunAsync(_rig.Policy, $"echo \"${{HTTPS_PROXY-none}}\"; bash -c 'exec 3<>/dev/tcp/127.0.0.1/{RegistrySandbox.Port}' 2>/dev/null || echo CLOSED; test -e {RegistryForward.SocketInSandbox} || echo NO-SOCKET");
 
         (result.Kept, result.Registry).ShouldBe(("none\nCLOSED\nNO-SOCKET\n", null), result.ForUserOnly ?? result.ForModel);
     }
@@ -142,7 +142,7 @@ public sealed class RegistryProbeTests : IDisposable
         PrivateFiles.CreateDirectory(socketFolder);
         SandboxPolicy policy = WithRegistries() with { Toolchains = new ToolchainRequest(_rig.Root, _rig.Data, [socketFolder]) };
 
-        CommandResult result = await RunAsync(policy, $"ls {socketFolder} | grep -c '\\.sock$'; for s in {socketFolder}/*.sock; do test -S \"$s\" && echo SOCKET-SEEN; done; test -S {RegistrySandbox.SocketInSandbox} && echo PROXY");
+        CommandResult result = await RunAsync(policy, $"ls {socketFolder} | grep -c '\\.sock$'; for s in {socketFolder}/*.sock; do test -S \"$s\" && echo SOCKET-SEEN; done; test -S {RegistryForward.SocketInSandbox} && echo PROXY");
 
         result.Kept.ShouldBe("1\nPROXY\n", result.ForUserOnly ?? result.ForModel);
     }

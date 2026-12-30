@@ -9,7 +9,7 @@ using Xunit;
 namespace Saffron.Core.Tests.Commands;
 
 /// <summary>
-/// Feature 0054, AC-8 and AC-10: a command the guard calls plain runs with git's user settings pinned to an empty file, so that no settings file it finds in
+/// Feature 0055, AC-8 and AC-10: a command the guard calls plain runs with git's user settings pinned to an empty file, so that no settings file it finds in
 /// the home folder is read, whoever wrote it there. With the installed git, on a terminal, where git would start a pager.
 /// </summary>
 [System.Runtime.Versioning.SupportedOSPlatform("linux")]

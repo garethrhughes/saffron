@@ -53,7 +53,7 @@ public static partial class GitGuard
 
     /// <summary>
     /// Built-in subcommands that go on to the user (rule 5), a positive list, each with the options its table holds
-    /// (<see cref="GitOptions"/>; review B2; feature 0054, AC-6a). Left out because a form of them rewrites refs or config or runs a program:
+    /// (<see cref="GitOptions"/>; review B2; feature 0055, AC-6a). Left out because a form of them rewrites refs or config or runs a program:
     /// <c>config</c>, <c>reset</c>, <c>symbolic-ref</c>, <c>help</c>, <c>init</c>, <c>sparse-checkout</c>,
     /// <c>verify-commit</c>, <c>verify-tag</c>, and <c>fetch</c>, <c>ls-remote</c>, <c>archive</c> (<c>--upload-pack</c>,
     /// <c>--exec</c>). <c>branch</c>, <c>reflog</c> and <c>remote</c> are asked only in their listing forms (<see cref="SafeForm"/>).
@@ -96,7 +96,7 @@ public static partial class GitGuard
     /// </summary>
     private static readonly string[] RedirectingValueOptions = ["-C", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--exec-path", "--config-env", "-c"];
 
-    /// <summary>Whether a run of <paramref name="command"/>, once allowed, is of one the guard calls plain: git's user settings are then pinned (feature 0054, AC-8).</summary>
+    /// <summary>Whether a run of <paramref name="command"/>, once allowed, is of one the guard calls plain: git's user settings are then pinned (feature 0055, AC-8).</summary>
     internal static bool IsPlain(string command) => Check(command) == GitGuardVerdict.Plain;
 
     /// <summary>The widest reading of a command (<see cref="GitSurroundings.Widest"/>); what decides whether one may run is <see cref="Read"/>.</summary>
@@ -104,7 +104,7 @@ public static partial class GitGuard
 
     /// <summary>
     /// Reads <paramref name="command"/> as a whole. One that is unsure only for a <c>cd</c> or a mention is read again as a list
-    /// (<see cref="IsList"/>; feature 0054, AC-6); where git's settings can't be pinned, only such a list without a build may stand beside git (AC-8).
+    /// (<see cref="IsList"/>; feature 0055, AC-6); where git's settings can't be pinned, only such a list without a build may stand beside git (AC-8).
     /// </summary>
     public static GitFinding Read(string command, GitSurroundings surroundings)
     {
@@ -369,7 +369,7 @@ public static partial class GitGuard
         words.All(word => word.IsLiteral) && PlainCommand.SetBesideGit().IsMatch(string.Join(' ', words.Skip(1).Select(word => word.Value)));
 
     /// <summary>
-    /// Rule (a) of feature 0054 (infosec, M-1): commands one after the other, with no control flow but <c>!</c> and <c>time</c>, no test, no arithmetic, no
+    /// Rule (a) of feature 0055 (infosec, M-1): commands one after the other, with no control flow but <c>!</c> and <c>time</c>, no test, no arithmetic, no
     /// expansion but the plain ones, and every builtin's arguments written out. So nothing here sets a variable, and what a file or a variable holds is given
     /// only to other programs.
     /// </summary>
@@ -389,7 +389,7 @@ public static partial class GitGuard
     };
 
     /// <summary>
-    /// A simple command without the reserved words before its command word (<c>!</c>, <c>if</c>, <c>then</c>, <c>time -p</c>; infosec over feature 0054, M-1). The one
+    /// A simple command without the reserved words before its command word (<c>!</c>, <c>if</c>, <c>then</c>, <c>time -p</c>; infosec over feature 0055, M-1). The one
     /// other the shell has there, <c>{</c>, is left: it reads as a command word that can't be read.
     /// </summary>
     private static IReadOnlyList<Word> AfterReservedWords(IReadOnlyList<Word> simple)
@@ -528,7 +528,7 @@ public static partial class GitGuard
         return count;
     }
 
-    /// <summary>The path parts that steer git when written: a git folder, attributes (filters), submodules (review round 4) and the user's settings (feature 0054, AC-8).</summary>
+    /// <summary>The path parts that steer git when written: a git folder, attributes (filters), submodules (review round 4) and the user's settings (feature 0055, AC-8).</summary>
     private static readonly HashSet<string> SteeringParts = new(StringComparer.OrdinalIgnoreCase) { ".git", ".gitattributes", ".gitmodules", ".gitconfig" };
 
     /// <summary>The user's settings in their other place, two parts of a path one after the other.</summary>

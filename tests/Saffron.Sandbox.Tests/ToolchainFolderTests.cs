@@ -195,7 +195,7 @@ public sealed class ToolchainFolderTests : IDisposable
 
         ToolchainPlan plan = ToolchainFolders.Plan(new ToolchainRequest(Home, Data, [In(".dotnet"), In(".nuget/packages")]), accountHome: null);
 
-        // Feature 0054, AC-11: in the sandbox's own /run, which is empty for every command, and never in /tmp, which an agent's commands keep.
+        // Feature 0055, AC-11: in the sandbox's own /run, which is empty for every command, and never in /tmp, which an agent's commands keep.
         plan.Environment["DOTNET_CLI_HOME"].ShouldBe("/run/saffron/home");
 
         // The .NET runtime keeps its named mutexes' files in $XDG_RUNTIME_DIR, which must exist, else in $HOME/.dotnet, bound

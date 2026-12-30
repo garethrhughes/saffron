@@ -5,7 +5,7 @@ using Xunit;
 namespace Saffron.Core.Tests.Permissions;
 
 /// <summary>
-/// Feature 0054, AC-6a: the guard's tables against the installed git. An option the table says takes nothing, or a value only after <c>=</c>, must leave the
+/// Feature 0055, AC-6a: the guard's tables against the installed git. An option the table says takes nothing, or a value only after <c>=</c>, must leave the
 /// next word to be read as an option of its own; one it says takes a value must take it. Fails when git is missing, as the Git tests do.
 /// </summary>
 public sealed class GitOptionTablesTests
