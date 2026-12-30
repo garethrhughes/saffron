@@ -226,6 +226,12 @@ internal sealed partial class ThreadEngine
         }
     }
 
+    private PushRefused PushLeftForItsOwnPress()
+    {
+        PushNotMade(logger, CodeOf(PushRefusal.CommitsNotMadeBySaffron), remote: string.Empty, hooksRan: false, milliseconds: 0);
+        return new PushRefused(PushRefusal.CommitsNotMadeBySaffron);
+    }
+
     /// <summary>The project as the thread found it: a worktree's base commit, or a checkout's first snapshot, the user's own uncommitted files with it. Null when not recorded.</summary>
     private static ConfigBaseline? StartOf(ThreadEntry entry, Looked looked)
     {
@@ -633,6 +639,7 @@ internal sealed partial class ThreadEngine
         PushRefusal.BranchMoved => PushCodes.BranchMoved,
         PushRefusal.DestinationChanged => PushCodes.DestinationChanged,
         PushRefusal.Cancelled => PushCodes.Cancelled,
+        PushRefusal.CommitsNotMadeBySaffron => "commits_not_made_by_saffron",
         _ => PushCodes.Failed,
     };
 

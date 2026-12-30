@@ -62,7 +62,8 @@ their controls are drawn off, each with its reason.
   untrusted review shows as `NotTrusted`. A step that recorded no root (an older event) is not trusted.
 - **AC-3:** When a thread reaches Done with changes, the right panel switches from Diff to Commit (`WsDone`). It can
   also be switched to by hand. The panel shows:
-  - the file list, from the store's whole-thread list, with A/M/D marks;
+  - the file list, from the store's whole-thread list, with A/M/D marks (since feature 0057, only what still differs from
+    `HEAD`, whoever committed the rest);
   - "View the whole diff";
   - the message box;
   - "Drafted from the diff. Edit it before you commit.";

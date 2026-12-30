@@ -314,6 +314,25 @@ public interface IGitTool
     /// tell is left out. Empty when it can't be told, or the configuration is one Saffron refuses.
     /// </summary>
     Task<IReadOnlyList<ReadOnlyMemory<byte>>> ListSameAsHeadAsync(CommitPlace place, IReadOnlyList<ReadOnlyMemory<byte>> paths, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The commits a push to <paramref name="destination"/> would send, counted from two places (feature 0057, AC-2). Null when they can't be read. Reads only, no network.
+    /// </summary>
+    /// <param name="start">The commit the thread started from; null when there was none.</param>
+    /// <param name="pushed">Commits that Saffron itself pushed before: they, and all that they have, are left out of the count from the start. One git no longer has is passed over.</param>
+    Task<CommitsToSend?> ListCommitsToSendAsync(CommitPlace place, PushDestination destination, string? start, IReadOnlyList<string> pushed, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// What each of <paramref name="commits"/> says and changes, in their order, beside <paramref name="tip"/>'s files (feature 0057, AC-2). All are object ids. Null when they can't be
+    /// read. Reads only: no signature is checked, and no external diff or text conversion runs.
+    /// </summary>
+    Task<IReadOnlyList<CommitDetails>?> DescribeCommitsAsync(CommitPlace place, string tip, IReadOnlyList<string> commits, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The files that are there and that git was told not to look at (<c>assume-unchanged</c>, <c>skip-worktree</c>), by the place's own index or the thread's private one (feature 0057,
+    /// AC-2). Null when it can't be told. Behind the thread's snapshot gate.
+    /// </summary>
+    Task<IReadOnlyList<ReadOnlyMemory<byte>>?> ListNotLookedAtAsync(CommitPlace place, SnapshotPlace snapshots, CancellationToken cancellationToken);
 }
 
 /// <summary>

@@ -1,0 +1,51 @@
+{
+ "frame": "WsDoneOutside",
+ "title": "the line for the commits Saffron did not make, over Push, with the link to their list.",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "div",
+   "label": "commit body",
+   "x": 1021,
+   "y": 189.5,
+   "w": 419,
+   "h": 562
+  },
+  {
+   "tag": "div",
+   "label": "outside commits",
+   "x": 1037,
+   "y": 762.5,
+   "w": 387,
+   "h": 73
+  },
+  {
+   "tag": "span",
+   "label": "outside commits line",
+   "x": 1037,
+   "y": 762.5,
+   "w": 325,
+   "h": 73
+  },
+  {
+   "tag": "button",
+   "label": "See them",
+   "x": 1370,
+   "y": 762.5,
+   "w": 54,
+   "h": 17
+  },
+  {
+   "tag": "div",
+   "label": "commit footer",
+   "x": 1021,
+   "y": 847,
+   "w": 419,
+   "h": 53
+  }
+ ]
+}

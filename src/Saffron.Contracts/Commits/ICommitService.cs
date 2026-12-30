@@ -209,6 +209,9 @@ public sealed record CommitState(
     /// <summary>The pull request part (feature 0036): the PR switch, its reason when not offered, and the thread's pull request.</summary>
     public PullRequestFacts PullRequest { get; init; } = PullRequestFacts.None;
 
+    /// <summary>Saffron pushed the thread's branch before (feature 0057, AC-1): a pull request can be offered with no commit of Saffron's.</summary>
+    public bool HasPushed { get; init; }
+
     /// <summary>The most files the state lists; the rest are counted in <see cref="MoreFiles"/>.</summary>
     public const int MostListed = 500;
 
@@ -542,6 +545,12 @@ public sealed record PushFacts(
     /// <summary>With <see cref="Setting"/>: why, for the way out the panel gives.</summary>
     public ProgramCause Cause { get; init; }
 
+    /// <summary>
+    /// The commits to be sent that Saffron didn't make (feature 0057, AC-2); null when there are none, or no destination. While there are some, a commit is never pushed with the same press
+    /// (<see cref="PushRefusal.CommitsNotMadeBySaffron"/>).
+    /// </summary>
+    public OutsideCommits? Outside { get; init; }
+
     /// <summary>There is a destination and something to send: the panel offers the push.</summary>
     public bool CanPush => Unavailable == PushUnavailable.None && SomethingToPush;
 
@@ -659,6 +668,12 @@ public enum PushRefusal
 
     /// <summary>The project's <c>.lfsconfig</c>, changed in this thread, sends large files to an address: see <see cref="PushRefused.LfsHost"/>.</summary>
     LfsAddressChanged,
+
+    /// <summary>
+    /// "Commit and push" with commits to be sent that Saffron didn't make (feature 0057, AC-2): the commit was made, and the push is a press of its own. A thread held at a <c>publish</c> step
+    /// stays there for it.
+    /// </summary>
+    CommitsNotMadeBySaffron,
 
     /// <summary>Git refused for another reason, a <c>pre-push</c> hook among them: <see cref="PushRefused.GitReason"/> says why.</summary>
     Failed,

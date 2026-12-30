@@ -80,6 +80,23 @@ public sealed class GitCommandsTests
         },
         { "commits on no branch", [.. GitCommands.CommitsOnNoBranch(Common, Sha)], ["--no-pager", "--git-dir=" + Common, "rev-list", "--count", "HEAD", "--not", Sha, "--branches", "--tags", "--remotes"] },
         {
+            "commits not of", [.. GitCommands.CommitsNotOf(Common, 10)],
+            ["--no-pager", "--git-dir=" + Common, "rev-list", "--topo-order", "--max-count=10", "--ignore-missing", "--stdin"]
+        },
+        {
+            "commits not of a remote", [.. GitCommands.CommitsNotOfRemote(Common, Sha, "origin", 10)],
+            ["--no-pager", "--git-dir=" + Common, "rev-list", "--topo-order", "--max-count=10", Sha, "--not", "--remotes=origin"]
+        },
+        { "any commit of a remote", [.. GitCommands.AnyCommitOfRemote(Common, "origin")], ["--no-pager", "--git-dir=" + Common, "rev-list", "--max-count=1", "--remotes=origin"] },
+        {
+            "subjects", [.. GitCommands.Subjects(Common)],
+            ["--no-pager", "--git-dir=" + Common, "log", "--no-walk=unsorted", "--stdin", "-z", "-s", "--no-show-signature", "--no-notes", "--no-mailmap", "--no-color", "--encoding=UTF-8", "--format=%H%x1f%P%x1f%s"]
+        },
+        {
+            "changes of pairs", [.. GitCommands.ChangesOfPairs(Common)],
+            ["--no-pager", "--git-dir=" + Common, "diff-tree", "--stdin", "--root", "-r", "--raw", "-z", "--no-renames", "--no-abbrev", "--no-ext-diff", "--no-textconv"]
+        },
+        {
             "changed from head", [.. GitCommands.ChangedFromHead(Common, Top)],
             ["--no-pager", "--no-optional-locks", "-C", Top, "--git-dir=" + Common, "--work-tree=" + Top, "diff-index", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "HEAD", "--"]
         },

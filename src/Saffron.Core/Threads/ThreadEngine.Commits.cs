@@ -113,14 +113,21 @@ internal sealed partial class ThreadEngine : ICommitService
 
         // Infosec over feature 0035, L-3: Commit without review never pushes, whatever the request says. Nor does Commit without hooks (ADR 0075,
         // amendment 8): its press is for the one commit, and the push is judged afresh when the user asks for it.
-        PushResult? push = request.Push && !waived && !request.WithoutHooks ? await PushCoreAsync(entry, committed.Commit.Commit, request.PushShown, request.PullRequest, withoutHooks: false, cancellationToken).ConfigureAwait(false) : null;
+        bool pushes = request.Push && !waived && !request.WithoutHooks;
+
+        // Feature 0057, AC-2: with a commit in the branch that Saffron didn't make, the push is a press of its own, after its line was there to read. Looked at now: one may have been made
+        // since the panel was read.
+        bool waits = !waived && (pushes || IsHeldAtPublish(entry)) && await HasOutsideCommitsAsync(entry, cancellationToken).ConfigureAwait(false);
+        PushResult? push = !pushes ? null
+            : waits ? PushLeftForItsOwnPress()
+            : await PushCoreAsync(entry, committed.Commit.Commit, request.PushShown, request.PullRequest, withoutHooks: false, cancellationToken).ConfigureAwait(false);
 
         // Feature 0036, AC-7: "Commit, push and open PR" opens it once the push is made; each part stands.
         PullRequestResult? opened = push is BranchPushed && request.PullRequest is PullRequestEdit edit
             ? await OpenAfterPushAsync(entry, edit, cancellationToken).ConfigureAwait(false)
             : null;
         bool pushStillWanted = request is { Push: true, WithoutHooks: true } && !waived;
-        if (push is BranchPushed || (push is null && !pushStillWanted))
+        if (push is BranchPushed || (push is null && !pushStillWanted && !waits))
         {
             await CompleteHeldPublishAsync(entry, (push as BranchPushed)?.Push).ConfigureAwait(false);
         }
@@ -368,6 +375,12 @@ internal sealed partial class ThreadEngine : ICommitService
 
         /// <summary>The thread's commits before its last.</summary>
         public int EarlierCommits { get; init; }
+
+        /// <summary>The ids of every commit Saffron made for the thread (feature 0057, AC-2).</summary>
+        public IReadOnlySet<string> Made { get; init; } = new HashSet<string>();
+
+        /// <summary>The thread's pushes, oldest first.</summary>
+        public List<BranchPushedPayload> Pushes { get; init; } = [];
     }
 
     private static bool Working(ThreadEntry entry)
@@ -483,6 +496,7 @@ internal sealed partial class ThreadEngine : ICommitService
         HooksFacts hooks = await git.ReadHooksAsync(commitPlace, cancellationToken).ConfigureAwait(false);
         HooksAnswer answer = HooksAnswers is null ? HooksAnswer.NotAsked : await HooksAnswers.ReadAsync(looked.ProjectId!, cancellationToken).ConfigureAwait(false);
         (PushFacts push, PushDestinationRead destination) = await ReadPushFactsAsync(commitPlace, hooks, cancellationToken).ConfigureAwait(false);
+        push = push with { Outside = await OutsideCommitsAsync(entry, looked, commitPlace, rows[0], history, destination, cancellationToken).ConfigureAwait(false) };
         bool pushOn = PushSwitches is not null && await PushSwitches.ReadAsync(looked.ProjectId!, cancellationToken).ConfigureAwait(false);
         CommitState state = new(new ThreadId(entry.Id), CommitUnavailable.None, tree, files, list.Count - files.Count, check, history.LastCommit)
         {
@@ -496,6 +510,7 @@ internal sealed partial class ThreadEngine : ICommitService
             EarlierCommits = history.EarlierCommits,
             PushedWithoutHooks = history.PushedWithoutHooks is { } sent && string.Equals(sent, push.Commit, StringComparison.Ordinal),
             PushOn = pushOn,
+            HasPushed = history.Pushes.Count > 0,
         };
         return new Prepared(state, paths, covering, history.HooksBaseline, destination);
     }
@@ -544,6 +559,8 @@ internal sealed partial class ThreadEngine : ICommitService
         bool ranBefore = false;
         SessionInputs inputs = new(FreshSteps(entry));
         string? pushedWithoutHooks = null;
+        HashSet<string> commitsMade = new(StringComparer.Ordinal);
+        List<BranchPushedPayload> pushes = [];
         int commits = 0;
         long after = 0;
         while (true)
@@ -586,9 +603,20 @@ internal sealed partial class ThreadEngine : ICommitService
                     case EventKinds.CommitMade:
                         lastCommit = stored;
                         commits++;
+                        if (ReadPayload(stored.PayloadJson, EventJson.Default.CommitMadePayload) is { } own)
+                        {
+                            commitsMade.Add(own.Commit);
+                        }
+
                         break;
                     case EventKinds.BranchPushed:
-                        pushedWithoutHooks = ReadPayload(stored.PayloadJson, EventJson.Default.BranchPushedPayload) is { WithoutHooks: true } pushed ? pushed.Commit : null;
+                        BranchPushedPayload? pushed = ReadPayload(stored.PayloadJson, EventJson.Default.BranchPushedPayload);
+                        pushedWithoutHooks = pushed is { WithoutHooks: true } ? pushed.Commit : null;
+                        if (pushed is not null)
+                        {
+                            pushes.Add(pushed);
+                        }
+
                         break;
                     default:
                         break;
@@ -617,6 +645,8 @@ internal sealed partial class ThreadEngine : ICommitService
             LastCommitSeq = lastCommit?.Seq ?? 0,
             PushedWithoutHooks = pushedWithoutHooks,
             EarlierCommits = Math.Max(0, commits - 1),
+            Made = commitsMade,
+            Pushes = pushes,
         };
     }
 

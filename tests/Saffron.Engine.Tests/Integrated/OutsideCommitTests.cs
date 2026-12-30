@@ -219,6 +219,223 @@ public sealed class OutsideCommitTests : IAsyncDisposable
         asked.ShouldNotContain("new.txt");
     }
 
+    // AC-2: the commits a push would send that Saffron didn't make.
+
+    [Fact]
+    public async Task With_no_commit_but_saffrons_own_nothing_is_said()
+    {
+        ThreadId thread = await ChangedAsync(Change);
+        (await Commits.ReadStateAsync(thread, Token)).Push.Outside.ShouldBeNull();
+        await CommittedBySaffronAsync(thread);
+
+        (await Commits.ReadStateAsync(thread, Token)).Push.Outside.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Commits_saffron_did_not_make_are_counted_and_listed_with_their_files_and_saffrons_own_by_its_record()
+    {
+        ThreadId thread = await ChangedAsync(Change);
+        string worktree = _world.WorkingDirectory(thread);
+        CommitPaths(worktree, "by hand", "new.txt");
+        string outside = Head(worktree);
+        CommitMade own = await CommittedBySaffronAsync(thread);
+
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        OutsideCommits commits = state.Push.Outside.ShouldNotBeNull();
+        (commits.Count, commits.OfCommits, commits.IsAtLeast, commits.IsUnread, commits.MoreCommits).ShouldBe((1, 2, false, false, 0));
+        OutsideCommit commit = commits.Listed.ShouldHaveSingleItem();
+        (commit.ShortId, commit.Subject, commit.MoreFiles, commit.NotInTheEnd, commit.IsUnread).ShouldBe((outside[..7], "by hand", 0, 0, false));
+        commit.Files.ShouldBe([new OutsideCommitFile(ChangeKind.Added, "new.txt")]);
+        own.Commit.ShouldBe(state.Push.Commit);
+    }
+
+    [Fact]
+    public async Task An_author_and_a_message_like_saffrons_do_not_make_a_commit_saffrons()
+    {
+        ThreadId thread = await ChangedAsync(Change);
+        string worktree = _world.WorkingDirectory(thread);
+        CommitPaths(worktree, "first", "new.txt");
+        CommitMade own = await CommittedBySaffronAsync(thread);
+        _world.PlainGit(worktree, "commit", "-q", "--amend", "--no-edit");
+        Head(worktree).ShouldNotBe(own.Commit);
+
+        OutsideCommits commits = (await Commits.ReadStateAsync(thread, Token)).Push.Outside.ShouldNotBeNull();
+
+        (commits.Count, commits.OfCommits).ShouldBe((2, 2));
+    }
+
+    [Fact]
+    public async Task A_commit_that_holds_what_the_final_files_do_not_says_which()
+    {
+        ThreadId thread = await ChangedAsync(folder =>
+        {
+            File.WriteAllText(Path.Combine(folder, "secret.txt"), "a password\n");
+            File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nfirst\n");
+            File.WriteAllText(Path.Combine(folder, "aaa.txt"), "the same to the end\n");
+        });
+        string worktree = _world.WorkingDirectory(thread);
+        CommitAll(worktree, "holds it");
+        File.Delete(Path.Combine(worktree, "secret.txt"));
+        File.WriteAllText(Path.Combine(worktree, "src", "a.txt"), "one\nsecond\n");
+        CommitAll(worktree, "takes it out");
+
+        OutsideCommits commits = (await Commits.ReadStateAsync(thread, Token)).Push.Outside.ShouldNotBeNull();
+
+        commits.Listed.Select(commit => (commit.Subject, commit.NotInTheEnd)).ShouldBe([("takes it out", 0), ("holds it", 2)]);
+        commits.Listed[1].Files.ShouldBe(
+        [
+            new OutsideCommitFile(ChangeKind.Added, "secret.txt", InTheEnd.Gone),
+            new OutsideCommitFile(ChangeKind.Modified, "src/a.txt", InTheEnd.Changed),
+            new OutsideCommitFile(ChangeKind.Added, "aaa.txt"),
+        ]);
+        commits.Listed[0].Files.ShouldBe([new OutsideCommitFile(ChangeKind.Deleted, "secret.txt"), new OutsideCommitFile(ChangeKind.Modified, "src/a.txt")]);
+    }
+
+    [Fact]
+    public async Task A_commit_hidden_by_a_changed_record_of_the_remote_is_still_counted()
+    {
+        // What the repository says of its remote is a file an agent without the sandbox can write; the start of the thread is Saffron's own.
+        ThreadId thread = await ChangedAsync(Change);
+        string worktree = _world.WorkingDirectory(thread);
+        CommitPaths(worktree, "by hand", "new.txt");
+        string branch = _world.PlainGit(worktree, "symbolic-ref", "--short", "HEAD").Trim();
+        _world.PlainGit(worktree, "update-ref", "refs/remotes/origin/" + branch, "HEAD");
+
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        (state.Push.SomethingToPush, state.Push.Outside?.Count, state.HasChanges).ShouldBe((false, 1, true));
+    }
+
+    [Fact]
+    public async Task What_saffron_pushed_already_is_not_counted_again()
+    {
+        ThreadId thread = await ChangedAsync(Change);
+        string worktree = _world.WorkingDirectory(thread);
+        CommitPaths(worktree, "by hand", "new.txt");
+        (await Commits.PushAsync(new PushRequest(thread, Head(worktree)), Token)).ShouldBeOfType<BranchPushed>();
+
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        (state.HasChanges, state.HasPushed, state.Push.Outside).ShouldBe((true, true, null));
+    }
+
+    [Fact]
+    public async Task In_my_checkout_commits_the_user_had_not_pushed_before_the_thread_are_counted_as_not_saffrons()
+    {
+        _world.MakeRepository();
+        AddRemote();
+        _world.PlainGit(_world.Repository, "push", "-q", "-u", "origin", "main");
+        _world.Commit("before the thread");
+        ThreadId thread = await ChangedAsync(Change, SnapshotWorld.Checkout, made: true, remote: false);
+
+        OutsideCommits commits = (await Commits.ReadStateAsync(thread, Token)).Push.Outside.ShouldNotBeNull();
+
+        (commits.Count, commits.OfCommits, commits.Listed.Single().Subject).ShouldBe((1, 1, "before the thread"));
+    }
+
+    [Fact]
+    public async Task A_commit_saffron_made_for_another_thread_in_the_same_folder_is_saffrons()
+    {
+        ThreadId first = await ChangedAsync(Change, SnapshotWorld.Checkout);
+        ThreadId second = await RunAgainAsync(folder => File.WriteAllText(Path.Combine(folder, "second.txt"), "second\n"), SnapshotWorld.Checkout);
+        CommitState state = await Commits.ReadStateAsync(first, Token);
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(first, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+
+        (await Commits.ReadStateAsync(second, Token)).Push.Outside.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_merge_of_other_peoples_commits_counts_them()
+    {
+        ThreadId thread = await ChangedAsync(Change);
+        string worktree = _world.WorkingDirectory(thread);
+        File.WriteAllText(Path.Combine(_world.Repository, "theirs.txt"), "from another\n");
+        _world.Commit("on main");
+        await CommittedBySaffronAsync(thread);
+        _world.PlainGit(worktree, "-c", RealGitWorld.Identity, "-c", RealGitWorld.Email, "merge", "-q", "--no-edit", "main");
+
+        OutsideCommits commits = (await Commits.ReadStateAsync(thread, Token)).Push.Outside.ShouldNotBeNull();
+
+        (commits.Count, commits.OfCommits).ShouldBe((2, 3));
+        commits.Listed.Select(commit => commit.Files.Single().Path).ShouldBe(["theirs.txt", "theirs.txt"]);
+    }
+
+    [Fact]
+    public async Task Files_git_was_told_not_to_look_at_are_named_with_the_commits()
+    {
+        ThreadId thread = await ChangedAsync(Change);
+        string worktree = _world.WorkingDirectory(thread);
+        CommitPaths(worktree, "by hand", "new.txt");
+        _world.PlainGit(worktree, "update-index", "--assume-unchanged", "README.md");
+        _world.PlainGit(worktree, "update-index", "--skip-worktree", "gone.txt", "src/a.txt");
+        File.Delete(Path.Combine(worktree, "gone.txt"));
+
+        OutsideCommits commits = (await Commits.ReadStateAsync(thread, Token)).Push.Outside.ShouldNotBeNull();
+
+        // A file that isn't there, as in a sparse checkout, hides nothing.
+        (commits.MoreNotLookedAt, commits.NotLookedAtUnread).ShouldBe((0, false));
+        commits.NotLookedAt.ShouldBe(["README.md", "src/a.txt"]);
+    }
+
+    [Fact]
+    public async Task More_commits_than_are_listed_are_counted()
+    {
+        ThreadId thread = await ChangedAsync(Change);
+        string worktree = _world.WorkingDirectory(thread);
+        for (int number = 0; number <= OutsideCommits.MostListed; number++)
+        {
+            _world.PlainGit(worktree, "-c", RealGitWorld.Identity, "-c", RealGitWorld.Email, "commit", "-q", "--allow-empty", "-m", "empty");
+        }
+
+        OutsideCommits commits = (await Commits.ReadStateAsync(thread, Token)).Push.Outside.ShouldNotBeNull();
+
+        (commits.Count, commits.Listed.Count, commits.MoreCommits).ShouldBe((OutsideCommits.MostListed + 1, OutsideCommits.MostListed, 1));
+    }
+
+    [Fact]
+    public async Task Commit_and_push_with_commits_saffron_did_not_make_commits_and_leaves_the_push_to_its_own_press()
+    {
+        ThreadId thread = await ChangedAsync(Change);
+        string worktree = _world.WorkingDirectory(thread);
+        CommitPaths(worktree, "by hand", "new.txt");
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+
+        committed.Push.ShouldBe(new PushRefused(PushRefusal.CommitsNotMadeBySaffron));
+        _world.TryPlainGit(Remote, "rev-parse", "--verify", "-q", "refs/heads/" + state.Push.Branch).Exit.ShouldNotBe(0);
+        (await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit), Token)).ShouldBeOfType<BranchPushed>();
+        (await Commits.ReadStateAsync(thread, Token)).Push.Outside.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_thread_held_at_publish_waits_there_for_the_push_after_the_commit(bool push)
+    {
+        Flow("steps:\n  - agent: developer\n  - agent: reviewer\n  - id: publish\n    publish: {}\n");
+        _world.MakeRepository();
+        AddRemote();
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Acting(folder =>
+        {
+            Change(folder);
+            CommitPaths(folder, "by hand", "new.txt");
+        }).Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        ThreadId thread = await StartAsync(SnapshotWorld.Worktree);
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Header?.PublishStep is not null, refuted: Ended);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = push }, Token)).ShouldBeOfType<Committed>();
+
+        (await Commits.ReadStateAsync(thread, Token)).PublishStep.ShouldBe("publish");
+        (await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit), Token)).ShouldBeOfType<BranchPushed>();
+        await view.WaitForStateAsync(ThreadState.Done);
+    }
+
     private static void Change(string folder)
     {
         File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nTWO\n");
@@ -233,15 +450,24 @@ public sealed class OutsideCommitTests : IAsyncDisposable
     private void Flow(string steps) => WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), "name: Flow\n" + steps);
 
     /// <summary>A thread whose developer does <paramref name="act"/> and whose reviewer passes, done; its repository has a remote with nothing on it.</summary>
-    private async Task<ThreadId> ChangedAsync(Action<string> act, Placement? placement = null, bool made = false)
+    private async Task<ThreadId> ChangedAsync(Action<string> act, Placement? placement = null, bool made = false, bool remote = true)
     {
         if (!made)
         {
             _world.MakeRepository();
         }
 
-        AddRemote();
+        if (remote)
+        {
+            AddRemote();
+        }
+
         await _world.StartAsync();
+        return await RunAgainAsync(act, placement);
+    }
+
+    private async Task<ThreadId> RunAgainAsync(Action<string> act, Placement? placement = null)
+    {
         Fixture.Provider.Enqueue(_world.Acting(act).Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
         Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
         ThreadId thread = await StartAsync(placement ?? SnapshotWorld.Worktree);

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Saffron.Contracts.Hosting;
 using Saffron.Core.Git;
 
@@ -432,6 +433,40 @@ public static class GitCommands
     /// </summary>
     public static IReadOnlyList<string> ChangedFromHead(string gitDirectory, string workTree) =>
         [NoPager, "--no-optional-locks", In, workTree, GitDir + gitDirectory, WorkTree + workTree, "diff-index", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "HEAD", "--"];
+
+    /// <summary>Between the fields <see cref="Subjects"/> prints: a character no id has, and a subject comes last.</summary>
+    public const char FieldEnd = '\u001f';
+
+    /// <summary>
+    /// Feature 0057, AC-2: the commits of one that others don't have, newest first, at most <paramref name="most"/>. Standard input names them, one a line: an id, and <c>^</c> and an id for one
+    /// left out with all it has. One the repository no longer holds is passed over. Reads only.
+    /// </summary>
+    public static IReadOnlyList<string> CommitsNotOf(string gitDirectory, int most) =>
+        [NoPager, GitDir + gitDirectory, "rev-list", "--topo-order", MostCommits(most), "--ignore-missing", "--stdin"];
+
+    /// <summary>The same for a first push: the commits that no branch of the remote has, as last fetched. A remote's name holds no pattern: git refuses one.</summary>
+    public static IReadOnlyList<string> CommitsNotOfRemote(string gitDirectory, string commit, string remote, int most) =>
+        [NoPager, GitDir + gitDirectory, "rev-list", "--topo-order", MostCommits(most), commit, "--not", "--remotes=" + remote];
+
+    /// <summary>One commit of any branch of the remote, as last fetched; nothing when no branch of it is known.</summary>
+    public static IReadOnlyList<string> AnyCommitOfRemote(string gitDirectory, string remote) =>
+        [NoPager, GitDir + gitDirectory, "rev-list", MostCommits(1), "--remotes=" + remote];
+
+    private static string MostCommits(int most) => "--max-count=" + most.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>The id, the parents and the subject of each commit named on standard input. No signature is checked, which would run a program, and no note or mailmap is read.</summary>
+    public static IReadOnlyList<string> Subjects(string gitDirectory) =>
+    [
+        NoPager, GitDir + gitDirectory, "log", "--no-walk=unsorted", "--stdin", "-z", "-s", "--no-show-signature", "--no-notes", "--no-mailmap", "--no-color", "--encoding=UTF-8",
+        "--format=%H%x1f%P%x1f%s",
+    ];
+
+    /// <summary>
+    /// What each line of standard input changes: "a commit and another" is from the other to the commit, one alone is from nothing. Each is printed as its id and then its raw entries. Trees
+    /// alone are read: no external diff or text conversion runs.
+    /// </summary>
+    public static IReadOnlyList<string> ChangesOfPairs(string gitDirectory) =>
+        [NoPager, GitDir + gitDirectory, "diff-tree", "--stdin", "--root", "-r", "--raw", "-z", "--no-renames", "--no-abbrev", "--no-ext-diff", "--no-textconv"];
 
     /// <summary>The commit a clone checked out, read through the clone's own git folder.</summary>
     public static IReadOnlyList<string> CloneHead(string gitDirectory) => [NoPager, GitDir + gitDirectory, "rev-parse", "--verify", EndOfOptions, "HEAD^{commit}"];

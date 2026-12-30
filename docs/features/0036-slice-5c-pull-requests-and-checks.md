@@ -221,6 +221,7 @@ request and, once it merges, removes the worktree and local branch if neither ch
     for the thread. Otherwise the result is `branch_moved`.
   - It reads the status of the work tree, with untracked files counted and ignored ones not. Anything listed is
     `work_tree_changed`.
+  - `HEAD` must be on that branch or hold nothing the branch lacks. Otherwise the result is `head_elsewhere` (feature 0057, AC-3).
   - Then it calls `IGitTool.RemoveAsync(worktree, deleteBranch: true, ...)` with `BranchTip` set to that commit, so the deletion
     code's own moved-branch check applies too. A failure is `removal_failed`, and the watch ends.
   - It never runs a push, a `push --delete` or any call on the remote. A test asserts the remote's branch is still there.

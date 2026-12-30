@@ -1,0 +1,16 @@
+{
+  "frame": "WsDoneOutsideListMinimum",
+  "note": "Feature 0057, AC-2. A REGRESSION GUARD measured from the app, not a designer frame; its words are provisional: the list of those commits with their files.",
+  "elements": [
+    {
+      "id": "div:dialog"
+    },
+    {
+      "id": "div:dialog text"
+    },
+    {
+      "id": "button:dialog Close",
+      "below": "div:dialog text"
+    }
+  ]
+}

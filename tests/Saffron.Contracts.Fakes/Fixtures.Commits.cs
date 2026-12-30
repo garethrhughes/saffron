@@ -96,6 +96,12 @@ public static partial class Fixtures
     /// <summary>Everything committed and nothing pushed, the PR switch on, and drafts held until the user acts: "Not drafted yet." with "Draft it" beside it (DQ-533).</summary>
     public const string HeldPullRequest = "held-pull-request";
 
+    /// <summary>Feature 0057, AC-2: everything committed, three of the five commits to push not made by Saffron: the line over Push.</summary>
+    public const string WsDoneOutside = "changes-ws-done-outside";
+
+    /// <summary>The same with the list of those commits, which the app opens as the fixture opens.</summary>
+    public const string WsDoneOutsideList = "changes-ws-done-outside-list";
+
     /// <summary>The pull request the open fixtures show.</summary>
     public const int WsDonePullRequestNumber = 12;
 
@@ -232,6 +238,31 @@ public static partial class Fixtures
     {
         FakeWorld world = Done(time);
         world.Commits.Set(WarningsState(time));
+        return world;
+    }
+
+    private static FakeWorld DoneWithOutsideCommits(TimeProvider? time)
+    {
+        FakeWorld world = Done(time);
+        CommitState state = PushedState(time);
+        world.Commits.Set(state with
+        {
+            Push = state.Push with
+            {
+                SomethingToPush = true,
+                Outside = new OutsideCommits(3, 5,
+                [
+                    new OutsideCommit("7c1d9e2", "Take the key out again", [new(ChangeKind.Modified, SessionPath)], MoreFiles: 0),
+                    new OutsideCommit(
+                        "b48f013", "Try the provider against the real service", [new(ChangeKind.Added, "scripts/try-provider.env", InTheEnd.Gone), new(ChangeKind.Modified, SessionPath, InTheEnd.Changed), new(ChangeKind.Added, CancelTestPath)],
+                        MoreFiles: 0) { NotInTheEnd = 2 },
+                    new OutsideCommit("e90a6b5", "Merge branch 'main' into feat/provider-interface", [.. Enumerable.Range(1, OutsideCommits.MostFiles).Select(n => new OutsideCommitFile(ChangeKind.Modified, $"src/core/part-{n}.ts"))], MoreFiles: 14),
+                ])
+                {
+                    NotLookedAt = ["config/local.json"],
+                },
+            },
+        });
         return world;
     }
 

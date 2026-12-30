@@ -1,0 +1,35 @@
+{
+ "frame": "WsDoneOutsideListMinimum",
+ "title": "the list of the commits Saffron did not make, with their files.",
+ "viewport": {
+  "w": 960,
+  "h": 640
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "div",
+   "label": "dialog",
+   "x": 220,
+   "y": 42.65,
+   "w": 520,
+   "h": 554
+  },
+  {
+   "tag": "div",
+   "label": "dialog text",
+   "x": 241,
+   "y": 215.35,
+   "w": 478,
+   "h": 314
+  },
+  {
+   "tag": "button",
+   "label": "dialog Close",
+   "x": 658,
+   "y": 545.35,
+   "w": 61,
+   "h": 33
+  }
+ ]
+}

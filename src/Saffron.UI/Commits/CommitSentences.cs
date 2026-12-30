@@ -280,6 +280,7 @@ public static class CommitSentences
             Contracts.Commits.PushRefusal.Unreachable => "Saffron couldn't reach the remote. Nothing was pushed.",
             Contracts.Commits.PushRefusal.TimedOut => "The push took more than 10 minutes, so Saffron stopped it.",
             Contracts.Commits.PushRefusal.Cancelled => "You cancelled the push.",
+            Contracts.Commits.PushRefusal.CommitsNotMadeBySaffron => "Not pushed yet: a commit on this branch wasn't made by Saffron. Look at it, then push.",
             Contracts.Commits.PushRefusal.GitUnavailable => "Saffron can't run git, so nothing was pushed.",
             Contracts.Commits.PushRefusal.RepositoryUnsupported => "This repository's git settings are ones Saffron won't push with.",
             Contracts.Commits.PushRefusal.DestinationChanged => "Where this branch goes changed as Saffron was about to push. Nothing was pushed. Check it, then push again.",

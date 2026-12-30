@@ -477,7 +477,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     public bool ShowsRuleUnderSwitches => HasChanges && HasRule && RuleMet;
 
     /// <summary>The strip of warnings over the footer has something to say.</summary>
-    public bool ShowsWarnings => ShowsHooksLine || ShowsPrePushLine || ShowsAttributesWarning || ShowsCommandsWarning || ShowsActionsWarning;
+    public bool ShowsWarnings => ShowsOutsideLine || ShowsHooksLine || ShowsPrePushLine || ShowsAttributesWarning || ShowsCommandsWarning || ShowsActionsWarning;
 
     /// <summary>The strip with why the last thing asked for was not done, or what can't be read.</summary>
     public bool ShowsRefusals => ShowsRefusal || ShowsRefusalDetail || ShowsReadFailed;
@@ -686,8 +686,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// </summary>
     public bool ShowsPushRow => HasChanges || CanOfferPush;
 
-    /// <summary>The working switch: only with something to commit, as it chooses Commit or Commit and push.</summary>
-    public bool ShowsPushToggle => HasChanges && ShowsPushSwitch;
+    /// <summary>The working switch: only with something to commit, as it chooses Commit or Commit and push; not while the push is a press of its own (feature 0057, AC-2).</summary>
+    public bool ShowsPushToggle => HasChanges && ShowsPushSwitch && !PushIsItsOwnPress;
 
     /// <summary>The push switch, as the user last left it in this project (AC-9); off the first time.</summary>
     [ObservableProperty]
@@ -710,7 +710,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// WsDone's primary button: "Commit and push" with the switch on and something to commit; "Commit" otherwise (AC-9). Feature 0036
     /// (AC-7): "Commit, push and open PR" with the PR switch on too.
     /// </summary>
-    public string CommitButtonText => !(HasChanges && PushOn && ShowsPushSwitch) ? CommitSentences.Commit
+    public string CommitButtonText => !PushesWithCommit ? CommitSentences.Commit
         : WantsPullRequest ? CommitSentences.CommitPushAndOpen : CommitSentences.CommitAndPush;
 
     /// <summary>Nothing to commit, but commits the remote has not got (AC-10): the panel offers Push, at a publish stop or not.</summary>
@@ -784,6 +784,33 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// <summary>"Pushing to origin…" while a push is under way.</summary>
     [ObservableProperty]
     public partial string PushProgressLine { get; private set; } = string.Empty;
+
+    /// <summary>Feature 0057, AC-2: how many of the commits a push would send Saffron didn't make; empty when there are none, or nothing to push or commit.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsOutsideLine), nameof(ShowsWarnings), nameof(ShowsStrips))]
+    public partial string OutsideLine { get; private set; } = string.Empty;
+
+    public bool ShowsOutsideLine => OutsideLine.Length > 0;
+
+    /// <summary>The line opens the list of them: not when Saffron couldn't tell which they are.</summary>
+    [ObservableProperty]
+    public partial bool ShowsOutsideList { get; private set; }
+
+    [RelayCommand]
+    private async Task ShowOutsideCommitsAsync()
+    {
+        AllowDrafts();
+        if (_state?.Push.Outside is { IsUnread: false } outside)
+        {
+            await _dialogs.ShowFromAnyThreadAsync(_ui, OutsideCommitSentences.List(outside)).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Feature 0057, AC-2: while a commit to be sent isn't Saffron's, Commit and Push are two presses, whatever the switches say.</summary>
+    private bool PushIsItsOwnPress => _state?.Push.Outside is not null;
+
+    /// <summary>The primary button pushes what it commits.</summary>
+    private bool PushesWithCommit => HasChanges && PushOn && ShowsPushSwitch && !PushIsItsOwnPress;
 
     /// <summary>When the user's pre-push hook will run on a push, and whether it runs (AC-8, DQ-247).</summary>
     [ObservableProperty]
@@ -1333,6 +1360,11 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         CanOfferPush = reachable && !state.HasChanges && state.Push.CanPush && state.Push.Commit is not null;
         PushOfferName = ShowsPushSwitch ? CommitSentences.PushOfferName(state.Push) : CommitSentences.PushOffer;
         IsPublishStop = state.PublishStep is not null;
+        bool pushes = CanOfferPush || (state.HasChanges && ShowsPushSwitch);
+        OutsideLine = pushes && state.Push.Outside is { } outside ? OutsideCommitSentences.Line(outside, commitsFirst: state.HasChanges) : string.Empty;
+        ShowsOutsideList = OutsideLine.Length > 0 && state.Push.Outside is { IsUnread: false };
+        OnPropertyChanged(nameof(ShowsPushToggle));
+        OnPropertyChanged(nameof(CommitButtonText));
         ShowPrePushLine();
     }
 
@@ -1349,7 +1381,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// </summary>
     private void ShowPrePushLine()
     {
-        if (_holdsHookLines || _state is not { } state || !ShowsPushSwitch || !state.Push.PrePushHookWillRun || !((PushOn && state.HasChanges) || CanOfferPush))
+        if (_holdsHookLines || _state is not { } state || !ShowsPushSwitch || !state.Push.PrePushHookWillRun || !((PushOn && state.HasChanges && !PushIsItsOwnPress) || CanOfferPush))
         {
             PrePushLine = string.Empty;
             return;
@@ -1487,7 +1519,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         tree = withoutHooks?.Tree ?? tree;
         string message = Message;
         // Decided on record (review of stream C, Major 2): Commit without review never pushes; the Push offer follows the commit.
-        bool push = !withoutReview && PushOn && ShowsPushSwitch;
+        bool push = !withoutReview && PushOn && ShowsPushSwitch && !PushIsItsOwnPress;
         bool pushesNow = push && withoutHooks is null;
 
         // Feature 0036, AC-7: so it never opens a pull request either. What is opened is exactly the editor's text (AC-5).
@@ -2012,12 +2044,12 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
         HasPullRequest = opened is not null;
         CanOfferOpen = available && opened is null && state is { HasChanges: false, Push: { Unavailable: PushUnavailable.None, CanPush: false, Commit: not null } } pushed
-            && (pushed.LastCommit is not null || facts.StepAsks);
+            && (pushed.LastCommit is not null || pushed.HasPushed || facts.StepAsks);
         ShowsPullRequestRow = reachable && (HasChanges || CanOfferPush) && opened is null;
-        ShowsPullRequestToggle = ShowsPullRequestRow && available;
+        ShowsPullRequestToggle = ShowsPullRequestRow && available && !(HasChanges && PushIsItsOwnPress);
         PullRequestCaption = !reachable ? string.Empty : available ? CommitSentences.PullRequestCaption(facts.Host ?? string.Empty, facts.Repository) : reason;
         WantsPullRequest = available && opened is null
-            && ((PullRequestOn && ((HasChanges && PushOn && ShowsPushSwitch) || CanOfferPush)) || CanOfferOpen);
+            && ((PullRequestOn && (PushesWithCommit || CanOfferPush)) || CanOfferOpen);
         PullRequestProblem = WantsPullRequest ? ProblemOfEditor() : string.Empty;
 
         bool ended = opened?.Watch.Status is MergeWatchStatus.Removed or MergeWatchStatus.KeptBranchMoved or MergeWatchStatus.KeptWorkTreeChanged
