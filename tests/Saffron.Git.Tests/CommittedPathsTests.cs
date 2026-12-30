@@ -79,9 +79,15 @@ public sealed class CommittedPathsTests : IDisposable
     public async Task A_list_that_is_late_gives_no_name()
     {
         string repository = Filled("a/package.json");
-        GitTool tool = await _sandbox.ToolAsync();
+        string real = ExecutableSearch.Find("git", _sandbox.PathValue)!;
+        string script = _sandbox.Combine("bin", "git");
+        Directory.CreateDirectory(Path.GetDirectoryName(script)!);
 
-        CommittedPaths listed = await tool.ListCommittedPathsAsync(await FactsAsync(tool, repository), Plenty, TimeSpan.Zero, Token);
+        // The listing never ends by itself, so only the limit under test can end it.
+        GitSandbox.WriteExecutable(script, $"#!/bin/sh\ncase \" $* \" in *\" ls-tree \"*) exec sleep 300;; esac\nexec '{real}' \"$@\"\n");
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with { FindExecutable = (_, _) => script, ReadFirstBytes = _ => [0x7F, (byte)'E', (byte)'L', (byte)'F'] });
+
+        CommittedPaths listed = await tool.ListCommittedPathsAsync(await FactsAsync(tool, repository), Plenty, TimeSpan.FromMilliseconds(1), Token);
 
         (listed.State, listed.Paths.Count).ShouldBe((CommittedPathsState.Late, 0));
     }
