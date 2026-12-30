@@ -108,6 +108,20 @@ public sealed class OutsideChangesTests : IAsyncDisposable
         await SaysOutsideAsync(thread, false);
     }
 
+    /// <summary>The app died while a step worked: the snapshot owed for it is taken at the next start, and holds what the step changed.</summary>
+    [Fact]
+    public async Task A_snapshot_owed_from_the_last_run_is_marked_as_the_threads_own_work()
+    {
+        TurnGate hold = new();
+        ThreadId thread = await BeginAsync("  - agent: developer\n", _world.Acting(folder => SnapshotWorld.Write(folder, "a.txt", "half\n")).Wait(hold));
+        await hold.Reached;
+        await _world.AttemptsAsync(thread, 1);
+
+        await Fixture.StartAfterAKillAsync();
+
+        (await _world.RowsAsync(thread, attempts: 2)).Select(row => (row.Kind, row.OwnWork)).ShouldBe([(SnapshotKinds.Baseline, false), (SnapshotKinds.AfterTurn, true)]);
+    }
+
     /// <summary>A row from before it was looked for: of a workflow it can't be told whose change it was, so nothing is said.</summary>
     [Fact]
     public async Task A_workflow_from_before_it_was_looked_for_says_nothing()
