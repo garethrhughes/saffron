@@ -618,6 +618,12 @@ public sealed partial class CommandRunner
         long started = Stopwatch.GetTimestamp();
         CommandOutput output = watch.Output;
 
+        // Feature 0054, AC-8: here, where every command starts, so that no way to run one leaves it out.
+        if (Permissions.GitGuard.IsPlain(command))
+        {
+            policy = CommandPolicy.WithoutUserGitSettings(policy);
+        }
+
         // Feature 0025, AC-2 and AC-5: the run's own proxy, closed with every tunnel when the run ends or is cancelled.
         (policy, RegistryProxy? proxy) = WithRegistry(policy, isSelfTest: false);
         ControlText control;

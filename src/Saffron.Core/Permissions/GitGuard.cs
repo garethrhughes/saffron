@@ -92,6 +92,9 @@ public static partial class GitGuard
     /// </summary>
     private static readonly string[] RedirectingValueOptions = ["-C", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--exec-path", "--config-env", "-c"];
 
+    /// <summary>Whether a run of <paramref name="command"/>, once allowed, is of one the guard calls plain: git's user settings are then pinned (feature 0054, AC-8).</summary>
+    internal static bool IsPlain(string command) => Check(command) == GitGuardVerdict.Plain;
+
     public static GitGuardVerdict Check(string command)
     {
         ArgumentNullException.ThrowIfNull(command);
@@ -367,12 +370,15 @@ public static partial class GitGuard
         return count;
     }
 
-    /// <summary>The path parts that steer git when written: a git folder, attributes (filters) and submodules (review round 4).</summary>
-    private static readonly HashSet<string> SteeringParts = new(StringComparer.OrdinalIgnoreCase) { ".git", ".gitattributes", ".gitmodules" };
+    /// <summary>The path parts that steer git when written: a git folder, attributes (filters), submodules (review round 4) and the user's settings (feature 0054, AC-8).</summary>
+    private static readonly HashSet<string> SteeringParts = new(StringComparer.OrdinalIgnoreCase) { ".git", ".gitattributes", ".gitmodules", ".gitconfig" };
+
+    /// <summary>The user's settings in their other place, two parts of a path one after the other.</summary>
+    private static readonly (string Folder, string In) SteeringFolder = (".config", "git");
 
     /// <summary>
-    /// Review round 4 (Major): a word with a path part <c>.git</c>, <c>.gitattributes</c> or <c>.gitmodules</c> (any case), read
-    /// as the mentions are. In a folder with no repository pinned, an agent-made <c>.git</c> would put its config behind
+    /// Review round 4 (Major): a word with a path part <c>.git</c>, <c>.gitattributes</c>, <c>.gitmodules</c> or <c>.gitconfig</c>, or
+    /// <c>.config/git</c> (any case), read as the mentions are. In a folder with no repository pinned, an agent-made <c>.git</c> would put its config behind
     /// <c>git</c>; attributes and submodules name filters and nested repositories. <c>.gitignore</c> and <c>.github</c> do not.
     /// </summary>
     private static bool NamesGitSteeringPath(string command)
@@ -388,7 +394,9 @@ public static partial class GitGuard
             }
             else if (!inRun && start >= 0)
             {
-                if (text[start..index].Split('/').Any(SteeringParts.Contains))
+                string[] parts = [.. text[start..index].Split('/').Where(part => part is not ("" or "."))];
+                if (parts.Any(SteeringParts.Contains) || parts.Zip(parts.Skip(1)).Any(pair =>
+                    pair.First.Equals(SteeringFolder.Folder, StringComparison.OrdinalIgnoreCase) && pair.Second.Equals(SteeringFolder.In, StringComparison.OrdinalIgnoreCase)))
                 {
                     return true;
                 }

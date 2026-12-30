@@ -130,6 +130,17 @@ public static class CommandPolicy
     }
 
     /// <summary>
+    /// <paramref name="policy"/> with git's user settings an empty file (feature 0054, AC-8): the home folder's <c>.gitconfig</c> and <c>.config/git/config</c>
+    /// are not read, whatever put them there. For a run of a command the guard calls plain, and only for it. Git before 2.32 does not know the
+    /// variable, so there the guard lets less stand beside git.
+    /// </summary>
+    public static SandboxPolicy WithoutUserGitSettings(SandboxPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        return policy with { Environment = new Dictionary<string, string>(policy.Environment, StringComparer.Ordinal) { ["GIT_CONFIG_GLOBAL"] = "/dev/null" } };
+    }
+
+    /// <summary>
     /// Folders the rest of a work tree may not be, nor hold: a home folder kept as a git work tree (a dotfiles repository)
     /// with a project inside it that has no repository of its own would otherwise show all of home to every command. A
     /// worktree inside the data folder may still be shown around its project.
