@@ -23,12 +23,10 @@ public sealed class ReplyLinkStopsTests : IDisposable
 
     private readonly List<(TextLink Link, string Text)> _opened = [];
 
-    private readonly List<ContentButton> _focused = [];
 
     public void Dispose()
     {
-        KeyboardStop.Reset();
-        _focused.ForEach(button => button.SetKeyboardFocus(false));
+        KeyboardState.Reset();
     }
 
     private AgentBlockRow Row(TextBlock block, int index = 0) => new(2, index, block) { OpenLink = (link, text) => _opened.Add((link, text)) };
@@ -71,10 +69,9 @@ public sealed class ReplyLinkStopsTests : IDisposable
         return true;
     }
 
-    private void Focus(ContentButton stop)
+    private static void Focus(ContentButton stop)
     {
         stop.SetKeyboardFocus(true);
-        _focused.Add(stop);
     }
 
     [Fact]

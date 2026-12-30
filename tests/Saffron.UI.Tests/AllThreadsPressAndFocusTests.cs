@@ -41,7 +41,7 @@ public sealed class AllThreadsPressAndFocusTests : IDisposable
 
     public void Dispose()
     {
-        ContentButton.KeyboardFocused?.SetKeyboardFocus(false);
+        KeyboardState.Reset();
         _all.Dispose();
         _harness.Dispose();
     }

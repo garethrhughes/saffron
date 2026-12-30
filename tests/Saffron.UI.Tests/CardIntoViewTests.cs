@@ -38,8 +38,7 @@ public sealed class CardIntoViewTests : IDisposable
 
     public void Dispose()
     {
-        ContentButton.KeyboardFocused?.SetKeyboardFocus(false);
-        KeyboardStop.Reset();
+        KeyboardState.Reset();
         _harness.End(_thread);
     }
 
