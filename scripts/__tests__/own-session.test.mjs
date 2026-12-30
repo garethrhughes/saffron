@@ -66,6 +66,11 @@ function inTheRun(tag) {
   return found;
 }
 
+// The bus says on its stderr what it starts. Only whole lines of its own are left out.
+function withoutTheBus(text) {
+  return text.replace(/^dbus-daemon\[\d+\]:.*\n/gm, '');
+}
+
 async function within(promise, what) {
   let timer;
   const hang = new Promise((_, reject) => {
@@ -109,8 +114,8 @@ async function withRun(script, use, wrap = null) {
   const command = [script, script === RUN_HEADLESS ? file('out') : file('drive')];
   const [program, ...rest] = wrap === null ? command : ['bash', '-c', wrap, 'caller', ...command];
   const outer = spawn(program, rest, { env, stdio: ['ignore', 'pipe', 'pipe'] });
-  let output = '';
-  let errors = ''; // the bus's own lines too, so no test compares them
+  let output = ''; // on Ubuntu 24.04 with what the run writes to stderr: its xvfb-run joins the two
+  let errors = '';
   outer.stdout.on('data', (data) => { output += data; });
   outer.stderr.on('data', (data) => { errors += data; });
   const closed = new Promise((resolve) => { outer.on('close', (code, signal) => resolve({ code, signal })); });
@@ -129,7 +134,7 @@ async function withRun(script, use, wrap = null) {
       end: () => within(closed, 'the end of everything the run started'),
       left: () => inTheRun(tag),
       file,
-      output: () => output,
+      output: () => withoutTheBus(output),
       errors: () => errors,
     });
     assert.equal(bystander.exitCode ?? bystander.signalCode, null, 'a program outside the run was stopped');
@@ -153,6 +158,7 @@ for (const [name, script] of [['run-headless.sh', RUN_HEADLESS], ['private-displ
       assert.deepEqual(await run.end(), { code: script === RUN_HEADLESS ? 0 : 7, signal: null });
       assert.deepEqual(run.left(), []);
       assert.equal(run.output(), 'driven\n');
+      assert.doesNotMatch(run.errors(), /^own-session: /m);
     });
   });
 
