@@ -53,8 +53,8 @@ internal sealed partial class ThreadEngine
         return [.. set.ChecksHere.Select(check => new PartToCheck(check, kinds.GetValueOrDefault(check.Folder, string.Empty)))];
     }
 
-    /// <summary>Feature 0051, AC-15: the folders a run of the project's check is over; none when it is one line's, which is never run again before a loop ends.</summary>
-    internal static IReadOnlyList<string> FoldersToCheck(ProjectCommandSet set) => HasPartsToCheck(set) ? [.. set.ChecksHere.Select(check => check.Folder)] : [];
+    /// <summary>Feature 0051, AC-15: the folders with a check in a repository of several projects, though that is one; none for one project, whose check never runs again before a loop ends.</summary>
+    internal static IReadOnlyList<string> FoldersToCheck(ProjectCommandSet set) => HasPartsToCheck(set) && CheckCoverage.CountOf(set) > 1 ? [.. set.ChecksHere.Select(check => check.Folder)] : [];
 
     private static bool HasPartsToCheck(ProjectCommandSet set) =>
         set.OwnCheck is null && CheckCoverage.CountOf(set) is int found and > 0 && !(found == 1 && set.Parts.Parts[0].Folder == ProjectPart.Top);
@@ -80,7 +80,7 @@ internal sealed partial class ThreadEngine
             ThreadWorkflow workflow = entry.Workflow!;
             (history, again, inLoop) = (workflow.Checks, workflow.CheckAgain, workflow.Walker.IsCheckInLoop(workflow.Frames));
             lastWhole = history.LastWhole(folders, workflow.Frames);
-            place = parts.Count > 1 ? PlaceOf(entry) : null;
+            place = CheckCoverage.CountOf(set) > 1 ? PlaceOf(entry) : null;
         }
 
         for (bool mayCarry = again; ; mayCarry = false)

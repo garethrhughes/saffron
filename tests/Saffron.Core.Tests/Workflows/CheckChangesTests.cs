@@ -130,7 +130,7 @@ public sealed class CheckHistoryTests
     }
 
     [Fact]
-    public void It_is_owed_while_one_of_several_has_not_passed_on_these_files_or_they_can_not_be_read()
+    public void It_is_owed_while_one_has_not_passed_on_these_files_or_they_can_not_be_read()
     {
         CheckHistory history = CheckHistory.None.With("tests", Output(Ran("api", 0, "t1"), Ran("web", 0, "t1")), Round(1));
 
@@ -138,7 +138,8 @@ public sealed class CheckHistoryTests
         history.IsOwed(Both, "t2").ShouldBeTrue();
         history.IsOwed(Both, null).ShouldBeTrue();
         history.IsOwed([.. Both, "infra"], "t1").ShouldBeTrue();
-        history.IsOwed(["api"], "t2").ShouldBeFalse("a project of one part is never run again");
+        history.IsOwed(["api"], "t1").ShouldBeFalse();
+        history.IsOwed(["api"], "t2").ShouldBeTrue("the only one of several with a check");
         history.IsOwed([], null).ShouldBeFalse();
     }
 

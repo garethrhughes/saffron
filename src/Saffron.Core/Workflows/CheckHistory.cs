@@ -41,11 +41,11 @@ public sealed class CheckHistory
 
     public bool HasPassedOn(string folder, string tree) => _latest.GetValueOrDefault(folder) is { Passed: true, Tree: string on } && string.Equals(on, tree, StringComparison.Ordinal);
 
-    /// <summary>AC-15: some project of several hasn't passed on the files as they are. While those can't be read, none is known to have.</summary>
+    /// <summary>AC-15: some project of <paramref name="folders"/> hasn't passed on the files as they are. While those can't be read, none is known to have.</summary>
     public bool IsOwed(IReadOnlyList<string> folders, string? tree)
     {
         ArgumentNullException.ThrowIfNull(folders);
-        return folders.Count > 1 && (tree is null || folders.Any(folder => !HasPassedOn(folder, tree)));
+        return folders.Count > 0 && (tree is null || folders.Any(folder => !HasPassedOn(folder, tree)));
     }
 
     /// <summary>Where the step's last run stands among all of them, the later the higher; -1 for none.</summary>

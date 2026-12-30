@@ -54,6 +54,7 @@ public sealed class ChangedProjectsCheckTests : IAsyncDisposable
     private readonly TaskCompletionSource _detected = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly List<ProjectPart> _parts = [];
     private readonly List<ProjectCommandLine> _lines = [];
+    private readonly List<string> _leftOut = [];
     private ThreadId _thread;
     private long _lastCard;
 
@@ -478,7 +479,7 @@ public sealed class ChangedProjectsCheckTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task With_one_project_that_has_a_check_nothing_runs_again()
+    public async Task The_only_project_with_a_check_does_not_run_again_on_the_files_it_passed_on()
     {
         Parts("api");
         _parts.Add(new ProjectPart("web", PartKinds.Node));
@@ -487,6 +488,45 @@ public sealed class ChangedProjectsCheckTests : IAsyncDisposable
 
         Order().ShouldBe(["api", "api"]);
         Summaries().Single().ShouldBe("1 of 2 projects ran: api passed. Covered: api/. Not covered: web/ (Node), which has no check. Not covered: web/ (Node), which this thread changed.");
+    }
+
+    /// <summary>Review of ce897a38, Major: a repository of several projects, of which one has a check, or one is left in. What a step after it broke is found before the loop ends.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_only_check_of_several_projects_runs_again_when_a_step_after_it_changed_a_file(bool leftOut)
+    {
+        Part("api", $"echo api >> '{OrderFile}'; ! grep -q broken page.js");
+        Write("api/page.js");
+        if (leftOut)
+        {
+            Parts("web");
+            _leftOut.Add("web");
+        }
+        else
+        {
+            _parts.Add(new ProjectPart("web", PartKinds.Node));
+        }
+
+        Flow(Reviewed);
+
+        await using ThreadView view = await StartAsync(() => Write("api/page.js", "changed"), () => Write("api/page.js", "broken"));
+        await view.WaitWhileAtWorkAsync(seen => seen.Rounds is not null);
+
+        Order().ShouldBe(["api", "api", "api"]);
+        Summaries()[^1].ShouldStartWith("1 of 2 projects ran: api failed (exited 1). ");
+    }
+
+    /// <summary>AC-15, "a repository of several": the one project there is, though not at the top, is as today (AC-18).</summary>
+    [Fact]
+    public async Task The_check_of_a_repository_of_one_project_never_runs_again()
+    {
+        Parts("api");
+        Flow(Reviewed);
+
+        await RunAsync(() => Write("api/page.js"), () => Write("api/page.js", "tidied"));
+
+        Order().ShouldBe(["api", "api"]);
     }
 
     /// <summary>What had passed did so on other files than these, so an answer about the rest is not enough; and the answer isn't used for what it wasn't asked about.</summary>
@@ -646,6 +686,11 @@ public sealed class ChangedProjectsCheckTests : IAsyncDisposable
         await Fixture.StartAsync();
         string projectId = ((ProjectAdded)await Fixture.Engine.Workspace.AddProjectAsync(Project, Token)).ProjectId;
         await _detected.Task.WaitAsync(Token);
+        foreach (string folder in _leftOut)
+        {
+            (await Fixture.Engine.ProjectSettings.SetPartLeftOutAsync(projectId, folder, leftOut: true, Token)).ShouldNotBeNull();
+        }
+
         foreach (Action turn in (Action[])[.. turns, () => { }])
         {
             Fixture.Provider.Enqueue(Turn(turn));
