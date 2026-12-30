@@ -21,7 +21,7 @@ public sealed class HandledEventTests
         _keyboard.HandledKey(0xff09);
         _keyboard.IsMovingFocus.ShouldBeTrue();
 
-        NextTurn();
+        GLibTurns.RunWaiting();
 
         _keyboard.IsMovingFocus.ShouldBeFalse();
     }
@@ -39,7 +39,7 @@ public sealed class HandledEventTests
         _keyboard.Handled(type);
         _keyboard.IsScrolling.ShouldBe(scrolls);
 
-        NextTurn();
+        GLibTurns.RunWaiting();
 
         _keyboard.IsScrolling.ShouldBeFalse();
     }
@@ -55,15 +55,6 @@ public sealed class HandledEventTests
         _keyboard.Handled(Gdk.EventType.ButtonRelease);
         _keyboard.Handled(Gdk.EventType.MotionNotify);
         _keyboard.IsScrolling.ShouldBeFalse();
-        NextTurn();
-    }
-
-    private static void NextTurn()
-    {
-        GLib.MainContext context = GLib.MainContext.Default();
-        while (context.Pending())
-        {
-            context.Iteration(false);
-        }
+        GLibTurns.RunWaiting();
     }
 }

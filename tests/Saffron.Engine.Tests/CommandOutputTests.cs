@@ -150,6 +150,66 @@ public sealed class CommandOutputTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_stopped_turn_that_ends_before_the_look_for_versions_does_keeps_the_code_an_agents_command_ended_with()
+    {
+        // The Stop's first callback is the test's: it holds the others, the look's among them, until the turn has ended. So only what was kept as the command ended can be there.
+        PermissionRequest request = Command("c1", "echo 'npm: command not found' && ./npm test");
+        TaskCompletionSource looking = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource stopAsked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim held = new();
+        _fixture.Files.Looking = path =>
+        {
+            if (path.EndsWith(".tool-versions", StringComparison.Ordinal))
+            {
+                looking.TrySetResult();
+                held.Wait(Token);
+            }
+        };
+        Task<CommandReply> ran = Task.FromException<CommandReply>(new InvalidOperationException("It never began."));
+        FakeTurn turn = new FakeTurn().Session()
+            .Emit(new ToolCallStarted(request.CallId, request.Tool, request.Effect, request.Target, request.InputJson, request.Verdict))
+            .Host((host, stop) =>
+            {
+                ran = Task.Run(() => host.RunCommandAsync(request, timeout: null, stop).AsTask(), CancellationToken.None);
+                return Task.CompletedTask;
+            })
+            .Host(async (_, stop) =>
+            {
+                await looking.Task.WaitAsync(Token);
+                stop.Register(() =>
+                {
+                    stopAsked.SetResult();
+                    held.Wait(Token);
+                });
+                await stopAsked.Task.WaitAsync(Token);
+                throw new OperationCanceledException(stop);
+            });
+        (ThreadId thread, ThreadView view) = await StartAsync(turn);
+        try
+        {
+            await using (view)
+            {
+                await AllowAsync(thread, view, "echo");
+                await looking.Task.WaitAsync(Token);
+
+                Task stopping = Task.Run(() => _fixture.Engine.Threads.PauseAsync(thread, Token), Token);
+                await view.WaitForStateAsync(ThreadState.Stopped);
+                CommandRun kept = view.ToolCalls.Single().Run!;
+                ran.IsCompleted.ShouldBeFalse("the look is still held");
+                held.Set();
+                await stopping;
+                await ran;
+
+                (kept.State, kept.ExitCode).ShouldBe((CommandState.Exited, 127));
+            }
+        }
+        finally
+        {
+            held.Set();
+        }
+    }
+
+    [Fact]
     public async Task An_opened_finished_command_reads_its_whole_kept_output_cleaned_as_lines()
     {
         // AC-3: past the event's inline size, the output is in its blob.

@@ -145,8 +145,8 @@ internal sealed class ProjectSettingsService(
             PartsLookState.Late => PartsNotLookedFor.TookTooLong,
             _ => PartsNotLookedFor.CouldNotList,
         };
-        List<NotKnownCovered> notKnown = [.. look.Members.GroupBy(member => member.Of, StringComparer.Ordinal)
-            .Select(of => new NotKnownCovered([.. of.Take(MostNamed).Select(member => Shown(member.Folder))], Math.Max(0, of.Count() - MostNamed), Shown(of.Key)))];
+        List<NotKnownCovered> notKnown = [.. look.Members.GroupBy(member => (member.IsBelowPytest, member.Of))
+            .Select(of => new NotKnownCovered([.. of.Take(MostNamed).Select(member => Shown(member.Folder))], Math.Max(0, of.Count() - MostNamed), Shown(of.Key.Of)) { IsBelowPytest = of.Key.IsBelowPytest })];
         if (look.MoreMembers > 0 && notKnown.Count > 0)
         {
             notKnown[^1] = notKnown[^1] with { More = notKnown[^1].More + look.MoreMembers };

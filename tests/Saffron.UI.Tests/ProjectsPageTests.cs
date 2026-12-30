@@ -503,7 +503,7 @@ public sealed class ProjectsPageTests : IDisposable
         {
             NotThere = 2,
             Unread = 2,
-            NotKnown = [new NotKnownCovered(["packages/api/"], 0, ""), new NotKnownCovered(["web/a/", "web/b/", "web/c/"], 4, "web/")],
+            NotKnown = [new NotKnownCovered(["packages/api/"], 0, ""), new NotKnownCovered(["web/a/", "web/b/", "web/c/"], 4, "web/"), new NotKnownCovered(["tools/x/"], 0, "") { IsBelowPytest = true }, new NotKnownCovered(["py/a/", "py/b/"], 0, "py/") { IsBelowPytest = true }],
         };
 
         ProjectSentences.FolderNotes(With(Part("", ".NET")) with { Notes = notes }).ShouldBe(
@@ -517,6 +517,8 @@ public sealed class ProjectsPageTests : IDisposable
             "2 folders with project files couldn't be read, and are left out.",
             "Not known to be covered: packages/api/, a member of the top folder's workspace.",
             "Not known to be covered: web/a/, web/b/, web/c/ and 4 more, members of web/'s workspace.",
+            "Not known to be covered: tools/x/, below a folder that runs pytest.",
+            "Not known to be covered: py/a/, py/b/, below a folder that runs pytest.",
         ]);
         ProjectSentences.FolderNotes(With(Part("", ".NET")) with { Notes = ProjectPartsNotes.None with { NotThere = 1, Unread = 1 } }).ShouldBe(
         [

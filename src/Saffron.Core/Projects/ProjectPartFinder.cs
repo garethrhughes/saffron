@@ -105,7 +105,7 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
             if (candidate.Markers.Count == 0 && pytestAbove is not null)
             {
                 // Only a tests folder, and a part above whose pytest looks below its own folder, unless its settings keep it out: they aren't worked out.
-                AddMember(candidate, Naming.NotKnown, pytestAbove);
+                AddMember(candidate, Naming.NotKnown, string.Empty);
                 continue;
             }
 
@@ -172,7 +172,10 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
         {
             if (naming == Naming.NotKnown && members.Count < MostMembersKept)
             {
-                members.Add(new PartMember(candidate.Folder, of));
+                // Its Python tests alone are enough not to know, whoever names the folder.
+                members.Add(candidate.HasPythonTests && PytestAbove(candidate.Folder, parts) is { } pytest
+                    ? new PartMember(candidate.Folder, pytest) { IsBelowPytest = true }
+                    : new PartMember(candidate.Folder, of));
             }
             else if (naming == Naming.NotKnown)
             {

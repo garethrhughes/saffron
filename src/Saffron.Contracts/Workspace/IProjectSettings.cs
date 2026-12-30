@@ -92,7 +92,11 @@ public sealed record ProjectPartsNotes(PartsNotLookedFor NotLookedFor, int PastC
 /// <param name="Folders">To be drawn, as <see cref="ProjectPartRow.Shown"/>: the first few.</param>
 /// <param name="More">How many others there are.</param>
 /// <param name="Of">The part's <see cref="ProjectPartRow.Shown"/>; empty for the top folder.</param>
-public sealed record NotKnownCovered(IReadOnlyList<string> Folders, int More, string Of);
+public sealed record NotKnownCovered(IReadOnlyList<string> Folders, int More, string Of)
+{
+    /// <summary>They have Python tests below a part that runs pytest; otherwise they are members of the part's workspace.</summary>
+    public bool IsBelowPytest { get; init; }
+}
 
 /// <param name="Line">Its one line, hidden characters replaced: to be shown, never to be run.</param>
 /// <param name="IsAccepted">False for a file's or an agent's command that waits for the user's answer at a thread's start.</param>

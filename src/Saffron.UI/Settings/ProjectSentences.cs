@@ -145,7 +145,8 @@ public static class ProjectSentences
         {
             string names = string.Join(", ", part.Folders) + (part.More > 0 ? $" and {part.More} more" : string.Empty);
             string members = part.Folders.Count + part.More == 1 ? "a member" : "members";
-            yield return $"Not known to be covered: {names}, {members} of {(part.Of.Length == 0 ? "the top folder" : part.Of)}'s workspace.";
+            string why = part.IsBelowPytest ? "below a folder that runs pytest" : $"{members} of {(part.Of.Length == 0 ? "the top folder" : part.Of)}'s workspace";
+            yield return $"Not known to be covered: {names}, {why}.";
         }
     }
 

@@ -128,9 +128,12 @@ public sealed record ProjectPartsLook(PartsLookState State, int Over = 0, int To
     public override string ToString() => $"{nameof(ProjectPartsLook)} {{ {State}, {Over}, {TooDeep}, {Skipped}, {NotText}, {NotThere}, {Unread}, {Members.Count + MoreMembers} }}";
 }
 
-/// <param name="Of">The folder of the part whose workspace names it.</param>
+/// <param name="Of">The folder of the part whose workspace names it, or whose pytest may look in it.</param>
 public sealed record PartMember(string Folder, string Of)
 {
+    /// <summary>It has Python tests, and is below a part that runs pytest, whose settings may keep it out. Whether a workspace names it too isn't said.</summary>
+    public bool IsBelowPytest { get; init; }
+
     public override string ToString() => nameof(PartMember);
 }
 

@@ -117,7 +117,7 @@ public sealed class ProjectPartFinderTests : IDisposable
         ProjectCommandDetection found = await (await DetectorAsync()).DetectAsync(repository, Token);
 
         found.Parts.Select(part => part.Folder).ShouldBe(["", "py"]);
-        found.Look.Members.ShouldBe([new PartMember("py/svc", "")], "the solution's check tests its project, and nothing says for sure that pytest looks there");
+        found.Look.Members.ShouldBe([new PartMember("py/svc", "py") { IsBelowPytest = true }], "the solution's check tests its project, and nothing says for sure that pytest looks there");
     }
 
     /// <summary>pytest's own settings can keep it out of a folder below, so a part above that runs pytest says nothing for sure of another folder's tests.</summary>
@@ -131,7 +131,7 @@ public sealed class ProjectPartFinderTests : IDisposable
         ProjectCommandDetection found = await (await DetectorAsync()).DetectAsync(repository, Token);
 
         found.Parts.Select(part => part.Folder).ShouldBe(["", "web"]);
-        found.Look.Members.ShouldBe([new PartMember("svc", ""), new PartMember("web/app", "web")]);
+        found.Look.Members.ShouldBe([new PartMember("svc", "") { IsBelowPytest = true }, new PartMember("web/app", "web") { IsBelowPytest = true }]);
         found.Look.TooDeep.ShouldBe(1, "it isn't known to be tested");
     }
 
@@ -162,7 +162,9 @@ public sealed class ProjectPartFinderTests : IDisposable
     [InlineData("svc/Makefile", "html:\n\tx\n", false)]
     [InlineData("svc/pyproject.toml", "[build]\n", false)]
     [InlineData("svc/Extra.csproj", "<Project />", false)]
+    [InlineData("svc/package.json", "{}", false)]
     [InlineData("svc/Makefile", "test:\n\tx\n", true)]
+    [InlineData("svc/package.json", "{\"scripts\":{\"test\":\"x\"}}", true)]
     [InlineData("svc/pyproject.toml", "[tool.pytest]\n", true)]
     [InlineData("svc/go.mod", "module x", true)]
     public async Task A_marker_that_gives_no_command_makes_no_part_of_a_folder_another_marker_of_which_is_named_above(string path, string text, bool isPart)

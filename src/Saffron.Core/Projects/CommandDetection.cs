@@ -268,11 +268,11 @@ public static partial class CommandDetection
     /// <summary>Whether that tool is pytest, which looks for tests below its own folder too.</summary>
     internal static bool TestsWithPytest(CommandDetectionResult detected) => TestToolOf(detected) is "uv" or "python";
 
-    /// <summary>The names of the marker files that give no command, each kind looked at by itself; a folder's <c>tests/</c> is none of theirs.</summary>
+    /// <summary>The names of the marker files that give no command but to install, each kind looked at by itself; a folder's <c>tests/</c> is none of theirs.</summary>
     internal static HashSet<string> GivingNoCommand(MarkerFiles markers)
     {
         MarkerFiles files = new(markers.Files, hasPythonTests: false, markers.Overflowed);
-        return [.. files.AtRoot.Select(file => file.Path).Where(name => RowOf(name).Count == 0)];
+        return [.. files.AtRoot.Select(file => file.Path).Where(name => RowOf(name).Keys.All(command => command == Install))];
 
         Dictionary<string, DetectedCommand> RowOf(string name) => name switch
         {
