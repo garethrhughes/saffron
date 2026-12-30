@@ -51,7 +51,34 @@ public sealed class GitOptionsGuardTests
         "git grep -nO./x.sh pat",
         "git grep -nLO./x.sh pat",
         "git grep -inO pat",
+        "git grep -coO./x.sh pat",
+        "git grep -nOc pat",
         "git add -ne",
+
+        // How many lines beside a match: a number, and nothing in its place.
+        "git grep -A -O./x.sh pat",
+        "git grep -B --open-files-in-pager=./x.sh pat",
+        "git grep -C pat",
+        "git grep -A pat pat",
+        "git grep -A 1k pat",
+        "git grep -A1O./x.sh pat",
+        "git grep -nC-1 pat",
+        "git grep -A",
+        "git grep -c=3 pat",
+
+        // Letters let in for one subcommand are not another's.
+        "git log -c",
+        "git log -o f",
+        "git diff -A 3",
+        "git diff -C 3",
+        "git blame -S f a.txt",
+        "git status -c",
+        "git status -w",
+        "git ls-files -w",
+        "git ls-files -C",
+        "git diff --ignore-blank-lines=1",
+        "git diff --ignore-blank",
+        "git diff -wO./x",
         "git add -np",
         "git checkout -qb x",
         "git switch -qc x",
@@ -78,9 +105,8 @@ public sealed class GitOptionsGuardTests
         "git log --oneline=f",
         "git diff --cached=f",
 
-        // -m and -o are ls-files's alone.
+        // -m is ls-files's alone, and -o git grep's too.
         "git checkout -m main",
-        "git grep -o pat",
         "git grep -m 1 pat",
         "git switch -m main",
         "git diff -m",
@@ -134,6 +160,19 @@ public sealed class GitOptionsGuardTests
     [InlineData("git grep -e pat -- src")]
     [InlineData("git grep -epat")]
     [InlineData("git grep -5 pat")]
+    [InlineData("git grep -A 3 pat")]
+    [InlineData("git grep -A3 -B 2 -nC10 pat src")]
+    [InlineData("git grep -c pat")]
+    [InlineData("git grep -o pat")]
+    [InlineData("git grep -nho pat")]
+    [InlineData("git ls-files -c")]
+    [InlineData("git ls-files -d")]
+    [InlineData("git ls-files -t")]
+    [InlineData("git ls-files -cdmot")]
+    [InlineData("git diff -w")]
+    [InlineData("git diff -wb --ignore-space-at-eol --ignore-blank-lines HEAD")]
+    [InlineData("git log -p -w --ignore-blank-lines")]
+    [InlineData("git show -b --ignore-space-at-eol HEAD")]
     [InlineData("git log -n 3")]
     [InlineData("git log -n3 --oneline")]
     [InlineData("git log --since '2 weeks ago' --stat=80")]

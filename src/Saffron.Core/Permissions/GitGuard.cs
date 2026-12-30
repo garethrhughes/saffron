@@ -250,7 +250,7 @@ public static partial class GitGuard
         switch (subcommand)
         {
             case "branch":
-                return values.All(value => value is "-a" or "--all" or "-r" or "--remotes" or "--list" or "-l" or "-v" or "-vv");
+                return values is ["--show-current"] || values.All(value => value is "-a" or "--all" or "-r" or "--remotes" or "--list" or "-l" or "-v" or "-vv");
             case "reflog":
                 return values.Length == 0 || (values.Length == 1 && values[0] == "show");
             case "remote":

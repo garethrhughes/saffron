@@ -18,7 +18,8 @@ internal static partial class GitOptions
     private static readonly string[] DiffNone =
     [
         "--patch", "--no-patch", "--raw", "--shortstat", "--numstat", "--summary", "--name-only", "--name-status", "--full-index", "--check", "--quiet",
-        "--exit-code", "--minimal", "--function-context", "--ignore-all-space", "--ignore-space-change", "--no-color", "--no-ext-diff", "--no-textconv",
+        "--exit-code", "--minimal", "--function-context", "--ignore-all-space", "--ignore-space-change", "--ignore-space-at-eol",
+        "--ignore-blank-lines", "--no-color", "--no-ext-diff", "--no-textconv",
     ];
 
     private static readonly string[] DiffOptional = ["--stat", "--unified", "--abbrev", "--color", "--color-words", "--word-diff"];
@@ -44,7 +45,7 @@ internal static partial class GitOptions
     private static readonly string[] CommitAttached = ["--format"];
 
     private static readonly ProgramOptions Log = Table(
-        "abpsuzrqiEF", required: "nSLlI", optional: "U",
+        "abpsuwzrqiEF", required: "nSLlI", optional: "U",
         none: [.. DiffNone, .. WalkNone, .. CommitNone, "--no-decorate", "--source", "--follow", "--stdin"],
         withValue: [.. DiffRequired, .. WalkRequired, "--date"],
         withOptional: [.. DiffOptional, .. WalkOptional, .. CommitOptional, "--decorate"],
@@ -75,7 +76,7 @@ internal static partial class GitOptions
         ["count-objects"] = Table("vH"),
         ["describe"] = Table(string.Empty, none: ["--all", "--tags", "--long", "--always", "--contains", "--first-parent"], withOptional: ["--abbrev"]),
         ["diff"] = Table(
-            "abpsuzrq", required: "SlI", optional: "U",
+            "abpsuwzrq", required: "SlI", optional: "U",
             none: [.. DiffNone, "--cached", "--staged", "--no-index"], withValue: DiffRequired, withOptional: DiffOptional, numeric: true),
         ["diff-files"] = DiffPlumbing,
         ["diff-index"] = Table(
@@ -86,7 +87,7 @@ internal static partial class GitOptions
             withValue: ["--count", "--format", "--sort", "--points-at", "--contains", "--merged", "--no-merged"], withOptional: ["--color"]),
         ["fsck"] = Table("v", none: ["--tags"]),
         ["grep"] = Table(
-            "EFHILahilnpqrvz", required: "e",
+            "EFHILachilnopqrvz", required: "eABC",
             none:
             [
                 "--cached", "--no-index", "--exclude-standard", "--quiet", "--line-number", "--ignore-case", "--word-regexp", "--extended-regexp",
@@ -95,7 +96,7 @@ internal static partial class GitOptions
             withValue: ["--max-count"], withOptional: ["--color"], numeric: true),
         ["log"] = Log,
         ["ls-files"] = Table(
-            "simouvz",
+            "cdsimotuvz",
             none: ["--cached", "--deleted", "--modified", "--others", "--ignored", "--exclude-standard", "--error-unmatch", "--full-name"],
             withValue: ["--format"], withOptional: ["--abbrev"]),
         ["ls-tree"] = Table("lrz", none: ["--long", "--name-only", "--name-status", "--full-name"], withValue: ["--format"], withOptional: ["--abbrev"]),
@@ -149,8 +150,14 @@ internal static partial class GitOptions
 
         // A value written as a word of its own is the very word given; one in its option's word is a new one.
         List<ShellWord> arguments = [.. words.Select(word => new ShellWord(word, HasGlob: false, Quoted: false))];
-        bool dash = false;
-        return table.Operands(arguments, given: (_, value) => dash |= value is { Text: ['-', ..] } && arguments.Exists(word => ReferenceEquals(word, value))) is not null && !dash;
+        bool misread = false;
+        return table.Operands(arguments, given: Given) is not null && !misread;
+
+        void Given(string option, ShellWord? value)
+        {
+            misread |= value is { Text: ['-', ..] } && arguments.Exists(word => ReferenceEquals(word, value));
+            misread |= subcommand == "grep" && option is "-A" or "-B" or "-C" && value?.Text.All(char.IsAsciiDigit) != true;
+        }
     }
 
     /// <summary>
