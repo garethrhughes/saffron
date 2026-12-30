@@ -24,7 +24,7 @@ namespace Saffron.Core.Threads;
 internal sealed partial class ThreadEngine
 {
     internal const string Allow = "allow";
-    private const string Deny = "deny";
+    internal const string Deny = "deny";
     private const string ScopeOnce = "once";
     private const string ScopeAlways = "always";
 
@@ -573,13 +573,19 @@ internal sealed partial class ThreadEngine
                 else if (evaluation.Outcome == PermissionOutcome.Ask)
                 {
                     entry.CheckerNotes.Remove(request.CallId);
+                    (IReadOnlyList<string>? sites, string? noSites) = SitesAskedFor(request, evaluation);
+                    CheckerCardNote? note = CardNoteOf(entry, outcome, checking);
                     StoredEvent asked = NewEvent(
                         entry, EventKinds.Request,
                         JsonSerializer.Serialize(
                             new RequestPayload(request.CallId, request.Tool, ApprovalReason, evaluation.Rule, Snake(evaluation.Offer!.Kind.ToString()), evaluation.Offer.Words)
                             {
                                 Allowance = evaluation.Offer.Allowance is ThreadAllowance offered ? PermissionRules.AllowanceName(offered) : null,
-                                Checker = outcome,
+                                Checker = outcome ?? NotLookedTo(entry, runStep),
+                                CheckerReason = note?.Reason,
+                                CheckerModel = IsAnswered(outcome) ? checking!.AnsweredBy : CommandRules.ReasonForDisplay(note?.Model),
+                                Sites = sites,
+                                NoSites = noSites,
                                 Lines = lines,
                             },
                             EventJson.Default.RequestPayload),
@@ -590,7 +596,8 @@ internal sealed partial class ThreadEngine
                         CardSentence(evaluation, listedLine: runStep is null && committed, IsShownAltered(named), lastCommit),
                         evaluation.Offer!.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, source, evaluation.Offer.Allowance, StartFolderOf(folders))
                     {
-                        Checker = CardNoteOf(entry, outcome, checking),
+                        Checker = note,
+                        Sites = sites ?? (noSites is null ? null : []),
 
                         // Drawn letter for letter, what looks like a code in it is the command's own.
                         InputMayHoldCodes = input != (request.Command ?? request.Target),

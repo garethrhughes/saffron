@@ -299,6 +299,12 @@ public interface IThreadService
     /// </summary>
     Task<IReadOnlyList<string>?> ReadAttachmentAsync(ThreadId thread, long messageSeq, int index, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Every request of the thread that was answered, in the order they were (feature 0056, AC-4), from what is stored: by the user, by the model that answers for them, by a
+    /// rule or by an allowance. One that Saffron itself settled, or that nobody answered, is none. Empty for a thread that is gone.
+    /// </summary>
+    Task<IReadOnlyList<AnsweredRequest>> ReadAnswersAsync(ThreadId thread, CancellationToken cancellationToken);
+
     Task<ThreadPage> ReadOlderAsync(ThreadId thread, long beforeSeq, int count, CancellationToken cancellationToken);
 
     IAsyncEnumerable<EventLogBatch> ObserveEventLogAsync(ThreadId thread, int newestRows, CancellationToken cancellationToken);

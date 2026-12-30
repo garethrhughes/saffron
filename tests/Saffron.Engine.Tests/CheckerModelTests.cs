@@ -131,6 +131,9 @@ public sealed class CheckerModelTests : IAsyncDisposable
         _world.Threads.CheckerIn(_world.Thread).ShouldBe(new ThreadCheckerRecord("fake-large", CheckerWorld.Untested, Untested: true));
     }
 
+    /// <summary>Feature 0056: the model each request to the user was about.</summary>
+    private List<string> KeptModels() => Fixture.Column("SELECT coalesce(json_extract(payload_json, '$.checker_model'), 'absent') FROM event WHERE kind = 'request' ORDER BY seq");
+
     /// <summary>In a thread turned on with the model that passed.</summary>
     [Theory]
     [InlineData("fake-2-default", "another_model")]
@@ -154,6 +157,7 @@ public sealed class CheckerModelTests : IAsyncDisposable
             await _world.AnswerAsync(card, ApprovalAnswer.Deny);
             await reply;
             _world.Codes()[^1].ShouldBe(because);
+            KeptModels()[^1].ShouldBe(code == "another_model" ? reported : "absent");
         }
     }
 
@@ -172,6 +176,7 @@ public sealed class CheckerModelTests : IAsyncDisposable
 
         (card.Checker!.Why, card.Checker.Model).ShouldBe((CheckerCardReason.ModelFailed, "fake-0-bad"));
         _world.Codes().ShouldBe(["failed_model"]);
+        KeptModels().ShouldBe(["fake-0-bad"]);
     }
 
     [Theory]

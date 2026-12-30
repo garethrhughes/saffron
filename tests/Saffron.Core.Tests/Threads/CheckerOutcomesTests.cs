@@ -12,7 +12,8 @@ public sealed class CheckerOutcomesTests
 {
     /// <summary>These say nothing on a card: there is none, or the checker had no part in it.</summary>
     private static readonly string[] Silent =
-        [CheckerOutcomes.Allowed, CheckerOutcomes.Refused, CheckerOutcomes.SwitchedOff, CheckerOutcomes.Changed, CheckerOutcomes.Stopped, CheckerOutcomes.GaveUp];
+        [CheckerOutcomes.Allowed, CheckerOutcomes.Refused, CheckerOutcomes.SwitchedOff, CheckerOutcomes.Changed, CheckerOutcomes.Stopped, CheckerOutcomes.GaveUp,
+            CheckerOutcomes.ConnectionCall, CheckerOutcomes.SeveralProjects, CheckerOutcomes.NotLookedTo];
 
     private static List<string> Codes => [.. typeof(CheckerOutcomes).GetFields(BindingFlags.Public | BindingFlags.Static).Select(code => (string)code.GetRawConstantValue()!)];
 

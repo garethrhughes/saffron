@@ -1073,6 +1073,17 @@ public sealed class FakeThreadService : IThreadService
         }
     }
 
+    /// <summary>What <see cref="ReadAnswersAsync"/> reads, by thread; none for one that isn't here.</summary>
+    public Dictionary<ThreadId, IReadOnlyList<AnsweredRequest>> Answered { get; } = [];
+
+    public Task<IReadOnlyList<AnsweredRequest>> ReadAnswersAsync(ThreadId thread, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            return Task.FromResult(Answered.GetValueOrDefault(thread) ?? []);
+        }
+    }
+
     /// <summary>As the contract: the caller asks <see cref="MessageAttachments.Check"/> first.</summary>
     private static void Require(IReadOnlyList<MessageAttachment> attachments)
     {
