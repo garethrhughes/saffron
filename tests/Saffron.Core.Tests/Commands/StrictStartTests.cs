@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Saffron.Core.Commands;
+using Saffron.Core.Diagnostics;
 using Saffron.Engine.Testing;
 using Shouldly;
 using Xunit;
@@ -11,22 +12,38 @@ namespace Saffron.Core.Tests.Commands;
 /// lease held, and the shell looks again before it runs the line; an agent's own command keeps its fallback.
 /// </summary>
 [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+[System.Runtime.Versioning.SupportedOSPlatform("macos")]
 public sealed class StrictStartTests : IDisposable
 {
-    private readonly string _root = Directory.CreateTempSubdirectory("saffron-strict-").FullName;
+    /// <summary>What the shell of a command that starts strictly runs.</summary>
+    private const string StrictShell =
+        """
+        exec 3>&2 2>&1; unset RUST_SIGPIPE
+        trap 'trap "" PIPE; if [ -e /dev/fd/10 ]; then printf "\nSAFFRON-CWD:%s\n" "$PWD" 2>/dev/null >&10; else printf "\nSAFFRON-CWD:%s\n" "$PWD" 2>/dev/null >&3; fi' EXIT
+        trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 131' QUIT; trap 'exit 138' USR1; trap 'exit 140' USR2; trap 'exit 142' ALRM; trap 'exit 143' TERM
+        cd -- "$1" 2>/dev/null && [ "$(pwd -P; printf x)" = "$1"$'\n'x ] || { trap - EXIT; printf "\nSAFFRON-FOLDER-GONE\n" >&3; exit 125; }
+        { eval "$3"; } 3>&-
+
+        """;
+
+    /// <summary>Linux's values, written out: what the hash below was made with, on whichever platform the tests run.</summary>
+    private static readonly CommandPlatform Linux = new(["/usr/local/bin"], ["/usr/bin", "/bin"], ["/usr/bin/env", "--default-signal"], "/bin/true");
+
+    /// <summary>Resolved: a Mac's temporary folder is reached through a link, and the command's shell says where it really is.</summary>
+    private readonly string _root = FolderPaths.Resolved(Directory.CreateTempSubdirectory("saffron-strict-").FullName)!;
     private readonly FakeCommandSandbox _sandbox = new();
     private readonly CommandRunner _runner;
 
     public StrictStartTests()
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "The stand-in sandbox runs bash.");
+        Assert.SkipUnless(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS(), "The stand-in sandbox runs bash.");
         Directory.CreateDirectory(Path.Combine(Work, "backend", "api"));
         _runner = new CommandRunner(_sandbox, NullLogger.Instance);
     }
 
     private string Work => Path.Combine(_root, "work");
 
-    private SandboxPolicy Policy => new(Work, [], [], new Dictionary<string, string> { ["PATH"] = "/usr/bin:/bin" });
+    private SandboxPolicy Policy => new(Work, [], [], new Dictionary<string, string>());
 
     private string Ran => Path.Combine(Work, "ran.txt");
 
@@ -163,8 +180,20 @@ public sealed class StrictStartTests : IDisposable
     /// <summary>What a command in the top folder, and an agent's in any, is started with stays byte for byte as it was before the strict start came.</summary>
     [Fact]
     public void An_ordinary_commands_shell_is_as_it_was() =>
-        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join('\0', CommandRunner.Arguments(_sandbox.Platform, "/a", "/b", "c")))))
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join('\0', CommandRunner.Arguments(Linux, "/a", "/b", "c")))))
             .ShouldBe("afcce994632a5df6de9e5ac854a3b2cfae7d787a3dd2fbc9c87d20faa1ba76cb");
+
+    /// <summary>A strict start differs from an ordinary one, which the hash holds, only in its shell's text, written out here (feature 0054, AC-1).</summary>
+    [Fact]
+    public async Task A_strict_start_is_an_ordinary_one_with_another_shell()
+    {
+        await RunAsync("backend", "true");
+
+        string start = Path.Combine(Work, "backend");
+        string[] expected = [.. CommandRunner.Arguments(_sandbox.Platform, start, start, "true")];
+        expected[3] = StrictShell;
+        _sandbox.Arguments.ShouldHaveSingleItem().ShouldBe(expected);
+    }
 
     private async Task ShouldRunNowhereAsync(string folder)
     {

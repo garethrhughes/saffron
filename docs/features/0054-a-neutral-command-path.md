@@ -1,7 +1,7 @@
 # 0054 — A neutral command path
 
 **Date:** 2026-12-30
-**Status:** Built, 2026-12-30. Reviewer PASS WITH COMMENTS and infosec APPROVED WITH COMMENTS, both of the code before the last small fixes; their points are fixed or in proposal 0005's cautions. Waiting for Linux's CI, the only place bwrap's probes run
+**Status:** Built, 2026-12-30. Reviewer PASS WITH COMMENTS and infosec APPROVED WITH COMMENTS, both again after the merge with feature 0051; their points are fixed or in proposal 0005's cautions. Waiting for Linux's CI, the only place bwrap's probes run
 **Source:** Manual (Gareth Hughes, 2026-12-29)
 **Related proposal:** [0005](../proposals/0005-saffron-on-the-mac.md), part 3 · ADR [0090](../decisions/0090-commands-on-a-mac-run-in-a-seatbelt-sandbox.md)
 
@@ -55,6 +55,7 @@ builds, so this part's own mistakes would pass it.
 - **AC-4** Given `SystemPrograms`, when a program is looked up, then the folders are those of D-1's record; with no sandbox nothing is found.
 - **AC-5** Given a Mac, when `CommandExitTests` runs, then it runs with the Mac's bash 3.2 and values and passes. A case that needs
   Linux's `/proc` has a Mac counterpart, or says why there is none. The number skipped is written here: 0 of 70 (macOS 27.2, 2026-12-30).
+  `StrictStartTests`, which came with feature 0051, runs on a Mac too: 0 of 25 skipped.
 - **AC-6** Given a program that can't be started after the signals were put back, when the wrapper ends, then the status is not 0. Given
   the cleared environment of a real command, then the control stream holds only Saffron's own lines.
 - **AC-7** Given a Mac, when the app is composed, then it has no command sandbox and a command is refused with `unsupported_platform`.

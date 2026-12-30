@@ -226,7 +226,7 @@ public sealed class FakeCommandSandbox : ICommandSandbox
 
         if (!selfTest && Programs is string programs)
         {
-            info.Environment["PATH"] = programs + ":" + policy.Environment.GetValueOrDefault("PATH");
+            info.Environment["PATH"] = programs + ":" + info.Environment["PATH"];
         }
 
         OnStart?.Invoke(policy);
