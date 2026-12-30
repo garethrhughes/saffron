@@ -1,4 +1,5 @@
 using System.Runtime.Versioning;
+using System.Text.Json;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
@@ -87,6 +88,52 @@ public sealed class RepositoryCheckTests : IAsyncDisposable
         ToolCallItem row = view.ToolCalls[^1];
         row.Covered!.Lines.ShouldBe(["Covered: the top folder, backend/, frontend/, infra/, mcp/, scripts/, site/."]);
         row.Covered.NotLines.ShouldBe(["Not known to be covered: site/packages/ui/, a member of site's workspace."]);
+    }
+
+    /// <summary>Infosec M-1 and M-3, with the real look: every check passes, a folder git ignores is named to the user alone, and what is too far down is counted.</summary>
+    [Fact]
+    public async Task The_name_of_a_folder_that_git_ignores_reaches_no_agent_and_what_can_not_be_seen_is_said()
+    {
+        MakeRepository();
+        Flow("steps:\n  - agent: developer\n  - id: tests\n    run: project.commands.check\n  - agent: developer\n    id: last\n    with:\n      check: tests.summary\n      output: tests.output\n  - report:\n      from: all\n");
+        Fixture.Provider.Enqueue(Turn(folder =>
+        {
+            File.WriteAllText(Path.Combine(folder, "mcp", "mended"), "1\n");
+            foreach (string made in (string[])["ignored/client-canary", "site/packages/member-canary", "a/b/c/d/e"])
+            {
+                Directory.CreateDirectory(Path.Combine(folder, made));
+                File.WriteAllText(Path.Combine(folder, made, "package.json"), Node);
+            }
+        }));
+        Fixture.Provider.Enqueue(Turn(_ => { }));
+        ThreadId thread = await StartAsync("main");
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+        (await _world.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
+        (await _world.Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.None);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        view.ToolCalls[^1].Covered!.NotLines.ShouldBe(
+        [
+            "Not covered: ignored/client-canary/ (Node), not among this thread's projects.",
+            "Not known to be covered: site/packages/member-canary/, site/packages/ui/, members of site's workspace.",
+            "Not covered: 1 folder with project files, too far down.",
+        ]);
+        string returned = Fixture.Column("SELECT payload_json FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'tests'").Single();
+        returned.ShouldNotContain("canary");
+        using JsonDocument kept = JsonDocument.Parse(returned);
+        kept.RootElement.GetProperty("output").GetProperty("exit_code").GetInt32().ShouldBe(0);
+        kept.RootElement.GetProperty("output").GetProperty("summary").GetString()!.ShouldEndWith(
+            "Not covered: 1 folder with project files that isn't among this thread's projects. Not known to be covered: site/packages/ui/, a member of site's workspace. "
+            + "Not known to be covered: 1 folder with project files that isn't among this thread's projects. Not covered: 1 folder with project files, too far down.");
+        Fixture.Provider.Requests.Count.ShouldBe(2);
+        Fixture.Provider.Requests[1].UserMessage.ShouldContain("isn't among this thread's projects");
+        Fixture.Provider.Requests.ShouldAllBe(request => !request.UserMessage.Contains("canary", StringComparison.Ordinal));
+        string report = Fixture.Column("SELECT json_extract(payload_json, '$.path') FROM event WHERE kind = 'report_written'").Single();
+        string written = await File.ReadAllTextAsync(Path.Combine(Fixture.Paths.ReportDirectory(thread.Value), report), Token);
+        written.ShouldContain("isn't among this thread's projects");
+        written.ShouldNotContain("canary");
     }
 
     /// <summary>AC-33, test 2: the thread's branch begins at a commit from before a project was there.</summary>

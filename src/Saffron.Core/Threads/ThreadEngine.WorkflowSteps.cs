@@ -174,9 +174,14 @@ internal sealed partial class ThreadEngine
             return await EndUnknownAsync(entry, stepExecutionId, callId, result).ConfigureAwait(false);
         }
 
-        CheckCoverage? coverage = !isCheck ? null
-            : CheckCoverage.Of(set, [new CheckPart(Projects.ProjectPart.Top, string.Empty, result.TimedOut ? CheckPartEnd.TimedOut : CheckPartEnd.Exited, result.ExitCode)], look);
-        result = result with { Covered = CoveredOf(coverage) };
+        if (look is not null)
+        {
+            look = Later(look, await LookForProjectsAsync(folder.WorkingDirectory, turn.Token).ConfigureAwait(false));
+        }
+
+        CheckPart[] ran = [new CheckPart(Projects.ProjectPart.Top, string.Empty, result.TimedOut ? CheckPartEnd.TimedOut : CheckPartEnd.Exited, result.ExitCode)];
+        CheckCoverage? told = isCheck ? CheckCoverage.Of(set, ran, look, forAgents: true) : null;
+        result = result with { Covered = isCheck ? CoveredOf(CheckCoverage.Of(set, ran, look)) : null };
         lock (entry.Gate)
         {
             // Recorded as it ran, whole, as an agent's command is (feature 0006, section 3.4).
@@ -189,7 +194,7 @@ internal sealed partial class ThreadEngine
         string output = tail.WholeLines();
         RunStepEnded(logger, result.TimedOut ? "timed_out" : "exited", result.ExitCode ?? -1, output.Length);
         // A timeout says the limit it ran into, not the moment the kill was seen.
-        string summary = string.Join(' ', [RunStepOutput.Summary(result.ExitCode, result.TimedOut ? RunStepTimeout : took), .. coverage?.Sentences ?? []]);
+        string summary = string.Join(' ', [RunStepOutput.Summary(result.ExitCode, result.TimedOut ? RunStepTimeout : took), .. told?.Sentences ?? []]);
         JsonElement returned = RunStepOutput.Of(result.ExitCode, summary, output, tail.WasCut, result.Note);
 
         // Stopped while its result was written: a stopped step doesn't go on to what comes after it, a gate included.

@@ -28,7 +28,18 @@ public sealed record CheckCoverage(IReadOnlyList<string> Covered, IReadOnlyList<
     public override string ToString() => $"{nameof(CheckCoverage)} {{ {Covered.Count}, {NotCovered.Count} }}";
 
     /// <summary>A folder as a sentence names it: "backend/", or "the top folder".</summary>
-    public static string FolderName(string folder) => folder.Length == 0 ? TopFolder : Text.HiddenCharacters.Replace(folder) + "/";
+    public static string FolderName(string folder) => folder.Length == 0 ? TopFolder : Quoted(Text.HiddenCharacters.Replace(folder), "/");
+
+    /// <summary>A folder in a sentence about its project: without the slash.</summary>
+    internal static string ProjectName(string folder) => folder.Length == 0 ? TopFolder : Quoted(Text.HiddenCharacters.Replace(folder), string.Empty);
+
+    /// <summary>
+    /// <paramref name="drawn"/> as it stands in a sentence of Saffron's (infosec M-2): in double quotes unless it is made of letters, digits, ".", "_", "-" and "/" alone, so that no name reads
+    /// as a list, as how a check ended or as the top folder, whose words hold spaces. A quote inside is U+FFFD.
+    /// </summary>
+    internal static string Quoted(string drawn, string end) => drawn.All(character => char.IsLetterOrDigit(character) || character is '.' or '_' or '-' or '/')
+        ? drawn + end
+        : $"\"{drawn.Replace('"', Text.HiddenCharacters.Replacement)}{end}\"";
 
     /// <summary>How many projects Saffron found in <paramref name="set"/>, those past its cap too.</summary>
     public static int CountOf(ProjectCommandSet set)
@@ -48,7 +59,11 @@ public sealed record CheckCoverage(IReadOnlyList<string> Covered, IReadOnlyList<
     /// </summary>
     /// <param name="ran">The parts that were to run, in their order.</param>
     /// <param name="look">What is in the thread's folder now; null when it wasn't looked at.</param>
-    public static CheckCoverage? Of(ProjectCommandSet set, IReadOnlyList<CheckPart> ran, ProjectLook? look)
+    /// <param name="forAgents">
+    /// For what later steps' agents, and so the provider, are given: a folder that isn't among what the thread keeps of the last commit, an ignored one for example, is only
+    /// counted. The user's row names it.
+    /// </param>
+    public static CheckCoverage? Of(ProjectCommandSet set, IReadOnlyList<CheckPart> ran, ProjectLook? look, bool forAgents = false)
     {
         ArgumentNullException.ThrowIfNull(set);
         ArgumentNullException.ThrowIfNull(ran);
@@ -78,8 +93,23 @@ public sealed record CheckCoverage(IReadOnlyList<string> Covered, IReadOnlyList<
         if (look is not null)
         {
             HashSet<string> known = [.. set.Parts.Parts.Select(part => part.Folder)];
-            Say(look.Parts.Where(part => !known.Contains(part.Folder)), "not among this thread's projects", "not among this thread's projects");
-            Members(set, ran, look, isAlone, warnings);
+            ProjectPart[] others = [.. look.Parts.Where(part => !known.Contains(part.Folder))];
+
+            // Those past the look's cap that have no name here, but for as many as the thread knows of itself.
+            int unnamed = Math.Max(0, look.Over - look.Parts.Count(part => part.PastCap) - (OverOf(set) - set.Parts.Parts.Count(part => part.PastCap)));
+            if (forAgents)
+            {
+                Members(set, ran, look, isAlone, warnings, others.Length + unnamed);
+            }
+            else
+            {
+                Say(others, "not among this thread's projects", "not among this thread's projects", unnamed);
+                Members(set, ran, look, isAlone, warnings, notKept: null);
+            }
+
+            Count(look.TooDeep, "folder with project files, too far down", "folders with project files, too far down");
+            Count(look.Unread, "folder that Saffron couldn't read", "folders that Saffron couldn't read");
+            Count(look.NotText, "folder whose name isn't text", "folders whose names aren't text");
             if (look.State != PartsLookState.Whole)
             {
                 warnings.Add(look.State switch
@@ -109,6 +139,14 @@ public sealed record CheckCoverage(IReadOnlyList<string> Covered, IReadOnlyList<
             }
         }
 
+        void Count(int count, string one, string many)
+        {
+            if (count > 0)
+            {
+                warnings.Add(string.Create(CultureInfo.InvariantCulture, $"Not covered: {count} {(count == 1 ? one : many)}."));
+            }
+        }
+
         void Say(IEnumerable<ProjectPart> parts, string why, string whyAll, int more = 0)
         {
             string[] names = [.. parts.Select(part => FolderName(part.Folder) + (PartKinds.Shown(part.Kind) is { Length: > 0 } kind ? $" ({kind})" : string.Empty))];
@@ -120,7 +158,10 @@ public sealed record CheckCoverage(IReadOnlyList<string> Covered, IReadOnlyList<
     }
 
     /// <summary>The folders and tests that depend on a part's own detected check.</summary>
-    private static void Members(ProjectCommandSet set, IReadOnlyList<CheckPart> ran, ProjectLook look, bool isAlone, List<string> warnings)
+    /// <param name="notKept">
+    /// For agents: how many other folders the thread keeps no name of. The members it keeps none of are counted with them. Null for the user's row, which names each.
+    /// </param>
+    private static void Members(ProjectCommandSet set, IReadOnlyList<CheckPart> ran, ProjectLook look, bool isAlone, List<string> warnings, int? notKept)
     {
         // Only Saffron's own line is known to build and test them: not the user's in its place, nor an agent's.
         Dictionary<string, string> detected = new(StringComparer.Ordinal);
@@ -129,19 +170,33 @@ public sealed record CheckCoverage(IReadOnlyList<string> Covered, IReadOnlyList<
             detected.TryAdd(check.Folder, check.Line);
         }
 
-        foreach (IGrouping<string, PartMember> members in look.Known.Where(member => !detected.ContainsKey(member.Of)).GroupBy(member => member.Of, StringComparer.Ordinal))
+        PartMember[] untested = [.. look.Known.Where(member => !detected.ContainsKey(member.Of))];
+        if (notKept is int others)
         {
-            warnings.Add($"Not covered: {Of(members, 0)}.");
+            // The thread keeps no names of those a check covers, so none of them is known to be in the last commit.
+            CountNotKept("Not covered", others + untested.Length);
+        }
+        else
+        {
+            foreach (IGrouping<string, PartMember> members in untested.GroupBy(member => member.Of, StringComparer.Ordinal))
+            {
+                warnings.Add($"Not covered: {Of(members, 0)}.");
+            }
         }
 
         if (!isAlone)
         {
             // Of a project of one part this is only said of a changed one (AC-4, AC-18).
-            IGrouping<(string Of, bool IsBelowPytest), PartMember>[] groups = [.. look.NotKnown.GroupBy(member => (member.IsBelowPytest ? string.Empty : member.Of, member.IsBelowPytest))];
+            HashSet<string>? kept = notKept is null ? null : [.. set.Parts.Look?.Members.Select(member => member.Folder) ?? []];
+            PartMember[] named = [.. look.NotKnown.Where(member => kept is null || kept.Contains(member.Folder))];
+            int more = kept is null ? look.MoreNotKnown : 0;
+            IGrouping<(string Of, bool IsBelowPytest), PartMember>[] groups = [.. named.GroupBy(member => (member.IsBelowPytest ? string.Empty : member.Of, member.IsBelowPytest))];
             for (int index = 0; index < groups.Length; index++)
             {
-                warnings.Add($"Not known to be covered: {Of(groups[index], index == groups.Length - 1 ? look.MoreNotKnown : 0)}.");
+                warnings.Add($"Not known to be covered: {Of(groups[index], index == groups.Length - 1 ? more : 0)}.");
             }
+
+            CountNotKept("Not known to be covered", kept is null ? 0 : look.NotKnown.Count - named.Length + look.MoreNotKnown);
         }
 
         foreach (UntestedKinds left in look.Untested.Where(left => detected.GetValueOrDefault(left.Folder) == left.Check))
@@ -149,12 +204,20 @@ public sealed record CheckCoverage(IReadOnlyList<string> Covered, IReadOnlyList<
             warnings.Add($"Not covered: the {PartKinds.Shown(left.Kinds).Replace(", ", " and ", StringComparison.Ordinal)} tests in {FolderName(left.Folder)}.");
         }
 
+        void CountNotKept(string lead, int count)
+        {
+            if (count > 0)
+            {
+                warnings.Add(string.Create(CultureInfo.InvariantCulture, $"{lead}: {count} {(count == 1 ? "folder with project files that isn't" : "folders with project files that aren't")} among this thread's projects."));
+            }
+        }
+
         static string Of(IEnumerable<PartMember> members, int more)
         {
             PartMember[] all = [.. members];
             string names = Listed([.. all.Select(member => FolderName(member.Folder))], more);
             return all[0].IsBelowPytest ? names + ", below a folder that runs pytest"
-                : $"{names}, {(all.Length + more == 1 ? "a member" : "members")} of {(all[0].Of.Length == 0 ? TopFolder : Text.HiddenCharacters.Replace(all[0].Of))}'s workspace";
+                : $"{names}, {(all.Length + more == 1 ? "a member" : "members")} of {ProjectName(all[0].Of)}'s workspace";
         }
     }
 
@@ -167,7 +230,7 @@ public sealed record CheckCoverage(IReadOnlyList<string> Covered, IReadOnlyList<
     private static string Counted(int more) => string.Create(CultureInfo.InvariantCulture, $"{more} more");
 
     /// <summary>A folder where a sentence begins, as the brief names it: without its slash.</summary>
-    private static string Start(string folder) => folder.Length == 0 ? "The top folder" : Text.HiddenCharacters.Replace(folder);
+    private static string Start(string folder) => folder.Length == 0 ? "The top folder" : ProjectName(folder);
 
     internal void Write(Utf8JsonWriter writer, string name)
     {

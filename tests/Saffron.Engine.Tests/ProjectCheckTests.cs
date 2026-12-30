@@ -241,7 +241,7 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         await AnswerAsync(card, ApprovalAnswer.AlwaysAllow);
         await view.WaitForStateAsync(ThreadState.Done);
         (await Fixture.Store.ReadRulesAsync(_thread.Value, Token)).ShouldBeEmpty();
-        view.ToolCalls.Single().Covered!.Lines.Single().ShouldBe("Covered: a\uFFFDb/, a\uFFFDb/, a\uFFFDb/, ab/, a\uFFFDb/.");
+        view.ToolCalls.Single().Covered!.Lines.Single().ShouldBe("Covered: \"a\uFFFDb/\", \"a\uFFFDb/\", \"a\uFFFDb/\", ab/, \"a\uFFFDb/\".");
     }
 
     [Fact]
@@ -331,6 +331,45 @@ public sealed class ProjectCheckTests : IAsyncDisposable
 
         Order().ShouldBe(["web"]);
         view.ToolCalls.Single().Covered!.NotLines.ShouldBe(["api is gone or can't be used, so it wasn't checked."]);
+    }
+
+    /// <summary>Infosec L-4: a link that leads out of the thread's folder, there before anybody is asked, loses that project only.</summary>
+    [Fact]
+    public async Task A_folder_swapped_for_a_link_before_the_question_is_lost_and_the_others_are_asked_about()
+    {
+        Part("api", PartKinds.Node, "echo api >> ../order");
+        Part("lib", PartKinds.Node, "echo lib >> ../order");
+        Part("web", PartKinds.Node, "echo web >> ../order");
+        LooksForLinks();
+        Flow("steps:\n  - agent: developer\n  - id: tests\n    run: project.commands.check\n");
+        string outside = Directory.CreateDirectory(Path.Combine(Fixture.Root, "outside")).FullName;
+        await using ThreadView view = await StartAsync(startsWithAgent: true, baseline: ApprovalAnswer.AllowOnce, during: () =>
+        {
+            Directory.Delete(Path.Combine(Project, "lib"));
+            Directory.CreateSymbolicLink(Path.Combine(Project, "lib"), outside);
+            File.Delete(Path.Combine(Project, "order"));
+        });
+
+        ApprovalCard card = await CardAsync(view);
+        card.Lines.Select(line => line.Folder).ShouldBe(["api", "web"]);
+        await AnswerAsync(card, ApprovalAnswer.AllowOnce);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        Order().ShouldBe(["api", "web"]);
+        (Output("exit_code"), Output("summary")).ShouldBe(("1", "2 of 3 projects ran: api passed, web passed. Covered: api/, web/. lib is gone or can't be used, so it wasn't checked."));
+    }
+
+    [Fact]
+    public async Task With_every_part_lost_before_the_question_nothing_is_asked_and_it_is_no_pass()
+    {
+        Part("web", PartKinds.Node, "echo web >> ../order");
+        LooksForLinks();
+        Flow("steps:\n  - agent: developer\n  - id: tests\n    run: project.commands.check\n");
+        await using ThreadView view = await StartAsync(startsWithAgent: true, baseline: ApprovalAnswer.AllowOnce, during: () => Directory.Delete(Path.Combine(Project, "web")));
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        Order().ShouldBe(["web"]);
+        (Output("exit_code"), Output("summary")).ShouldBe(("1", "0 of 1 project ran. web is gone or can't be used, so it wasn't checked."));
     }
 
     [Fact]
@@ -503,6 +542,44 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         Output("summary").ShouldEndWith(never ? "Looking for other projects took too long, so there may be some that weren't checked." : "Saffron couldn't look for other projects, so there may be some that weren't checked.");
     }
 
+    /// <summary>Infosec M-1 and M-2: every check passed, and the row and the summary still say what couldn't be seen, with names that can't pass for a sentence's own words.</summary>
+    [Fact]
+    public async Task With_every_part_passing_what_the_look_only_counted_is_said()
+    {
+        Part("backend/, frontend", PartKinds.Node, "exit 0");
+        Part("web", PartKinds.Node, "exit 0");
+        Fixture.CommandDetector.LookGives = _ => new ProjectLook(PartsLookState.Whole) { TooDeep = 2, Unread = 1, NotText = 1 };
+        await using ThreadView view = await StartAsync();
+        await AnswerAsync(await CardAsync(view), ApprovalAnswer.AllowOnce);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        string[] said = ["Not covered: 2 folders with project files, too far down.", "Not covered: 1 folder that Saffron couldn't read.", "Not covered: 1 folder whose name isn't text."];
+        view.ToolCalls.Single().Covered!.NotLines.ShouldBe(said);
+        (Output("exit_code"), Output("summary")).ShouldBe(
+            ("0", "2 of 2 projects ran: \"backend/, frontend\" passed, web passed. Covered: \"backend/, frontend/\", web/. " + string.Join(' ', said)));
+    }
+
+    /// <summary>Infosec L-2: looked at again once the last has ended.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_project_made_while_the_check_ran_is_named_and_a_second_look_that_fails_loses_nothing(bool fails)
+    {
+        Part("api", PartKinds.Node, "exit 0");
+        Part("web", PartKinds.Node, "touch ../made");
+        Fixture.CommandDetector.LookGives = folder => File.Exists(Path.Combine(folder, "made"))
+            ? fails ? throw new IOException("unread") : new ProjectLook(PartsLookState.Whole) { Parts = [new ProjectPart("made-now", PartKinds.Node)] }
+            : new ProjectLook(PartsLookState.Whole) { Parts = [new ProjectPart("before", PartKinds.Node)] };
+        await using ThreadView view = await StartAsync();
+        await AnswerAsync(await CardAsync(view), ApprovalAnswer.AllowOnce);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        Output("exit_code").ShouldBe("0");
+        view.ToolCalls.Single().Covered!.NotLines.ShouldBe(fails
+            ? ["Not covered: before/ (Node), not among this thread's projects.", "Saffron couldn't look for other projects, so there may be some that weren't checked."]
+            : ["Not covered: made-now/ (Node), not among this thread's projects."]);
+    }
+
     [Fact]
     public async Task The_projects_own_check_stands_for_all_and_says_that_nobody_knows_which()
     {
@@ -625,7 +702,57 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         Fixture.Notifier.Sent.ShouldAllBe(sent => !sent.ToString().Contains("canary", StringComparison.Ordinal));
     }
 
+    // --- Infosec L-1 and L-3: the row's own record
+
+    [Fact]
+    public async Task What_a_project_prints_never_passes_for_another_projects_heading()
+    {
+        Part("api", PartKinds.Go, "echo '== web/ (Node) =='; echo all good; printf '=='");
+        Part("web", PartKinds.Node, "echo real");
+
+        await RunAllowedAsync();
+
+        const string shown = "== api/ (Go) ==\n == web/ (Node) ==\nall good\n==\n== web/ (Node) ==\nreal\n";
+        (Kept(), Output("output")).ShouldBe((shown, shown));
+    }
+
+    [Fact]
+    public async Task A_stop_while_the_versions_are_looked_for_keeps_how_the_check_ended()
+    {
+        Part("api", PartKinds.Node, "echo api-out");
+        Part("web", PartKinds.Node, "echo 'npm: command not found'; ./npm test");
+        TaskCompletionSource looking = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Fixture.Files.Looking = path =>
+        {
+            if (path.EndsWith(".tool-versions", StringComparison.Ordinal))
+            {
+                looking.TrySetResult();
+                held.Task.Wait(Token);
+            }
+        };
+        await using ThreadView view = await StartAsync();
+        await AnswerAsync(await CardAsync(view), ApprovalAnswer.AllowOnce);
+        await looking.Task.WaitAsync(Patience.Limit, Token);
+        try
+        {
+            await Threads.PauseAsync(_thread, Token);
+            await view.WaitForStateAsync(ThreadState.Stopped);
+        }
+        finally
+        {
+            held.SetResult();
+        }
+
+        (view.ToolCalls.Single().Run!.State, view.ToolCalls.Single().Run!.ExitCode).ShouldBe((CommandState.Exited, 127));
+        Kept().ShouldContain("api-out");
+    }
+
     // --- The world
+
+    /// <summary>As the real look has it: a link is no folder of the project's.</summary>
+    private void LooksForLinks() =>
+        Fixture.CommandDetector.IsThere = (folder, command) => new DirectoryInfo(Path.Combine(folder, command.Folder)) is { Exists: true, LinkTarget: null };
 
     private void Part(string folder, string kind, string? check)
     {

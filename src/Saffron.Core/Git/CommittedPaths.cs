@@ -25,4 +25,10 @@ public enum CommittedPathsState
 public sealed record CommittedPaths(CommittedPathsState State, IReadOnlyList<string> Paths, int NotText)
 {
     public static CommittedPaths None(CommittedPathsState state) => new(state, [], NotText: 0);
+
+    /// <summary>From a walk of the disk where there is no commit: folders that couldn't be listed. Always 0 for a commit's list.</summary>
+    public int Unlisted { get; init; }
+
+    /// <summary>From a walk: of <see cref="NotText"/>, those that are folders. Always 0 for a commit's list, which has files only.</summary>
+    public int FoldersNotText { get; init; }
 }

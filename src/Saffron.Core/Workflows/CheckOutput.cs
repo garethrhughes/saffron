@@ -112,7 +112,7 @@ public static class CheckOutput
 
     /// <summary>What Saffron adds of the parts that seem not to have started, each after its folder; null when there is none.</summary>
     internal static string? NoteOf(IReadOnlyList<CheckPart> parts) =>
-        string.Join(' ', parts.Where(part => part.Note is not null).Select(part => $"{NameOf(part.Folder)}: {part.Note}")) is { Length: > 0 } notes ? notes : null;
+        string.Join(' ', parts.Where(part => part.Note is not null).Select(part => $"{CheckCoverage.ProjectName(part.Folder)}: {part.Note}")) is { Length: > 0 } notes ? notes : null;
 
     private static void WritePart(Utf8JsonWriter writer, CheckPart part, TestFailures failures, (int At, int Length) place)
     {
@@ -158,7 +158,7 @@ public static class CheckOutput
         }
 
         Judgement[] judged = [.. parts.Select(part => RunStepOutput.Judge(part.ToJudge, part.End == LostName ? null : before.GetValueOrDefault(part.Folder) is { End: not LostName } earlier ? earlier.ToJudge : null))];
-        string[] unjudged = [.. parts.Select((part, index) => judged[index].NotJudged is string why ? $"{NameOf(part.Folder)}, {why}" : null).OfType<string>()];
+        string[] unjudged = [.. parts.Select((part, index) => judged[index].NotJudged is string why ? $"{CheckCoverage.ProjectName(part.Folder)}, {why}" : null).OfType<string>()];
         return RunStepOutput.Written(writer =>
         {
             foreach (JsonProperty property in own.EnumerateObject())
@@ -230,10 +230,11 @@ public static class CheckOutput
         return string.Concat(shown.Select((each, index) => HeadingOf(each.Part.Folder, each.Part.Kind) + Ended(RunStepOutput.LastLines(each.Text, lines[index]))));
     }
 
-    /// <summary>AC-22: "2 of 6 projects: infra/, mcp/." of an output of several parts, those that didn't pass; null for any other, and when none failed.</summary>
+    /// <summary>AC-22: "2 of 6 projects: infra/, mcp/." of an output of several parts, those that didn't pass, hidden characters in a name as codes, as the card has them (AC-25); null for any other, and when none failed.</summary>
     public static string? FailedProjects(JsonElement output)
     {
-        string[] failed = [.. RecordsOf(output).Where(part => part.Failed).Select(part => CheckCoverage.FolderName(part.Folder))];
+        string[] failed = [.. RecordsOf(output).Where(part => part.Failed)
+            .Select(part => part.Folder.Length == 0 ? CheckCoverage.TopFolder : CheckCoverage.Quoted(Text.ServerText.OnOneLine(part.Folder), "/"))];
         if (failed.Length == 0 || !output.TryGetProperty(Found, out JsonElement count) || count.ValueKind != JsonValueKind.Number || !count.TryGetInt32(out int found) || found < 2)
         {
             return null;
@@ -247,7 +248,7 @@ public static class CheckOutput
     {
         List<CheckPart> ran = [.. parts.Where(part => part.End != CheckPartEnd.Lost)];
         string counted = string.Create(CultureInfo.InvariantCulture, $"{ran.Count} of {found} {(found == 1 ? "project" : "projects")} ran");
-        return ran.Count == 0 ? counted + "." : counted + ": " + string.Join(", ", ran.Select(part => NameOf(part.Folder) + part switch
+        return ran.Count == 0 ? counted + "." : counted + ": " + string.Join(", ", ran.Select(part => CheckCoverage.ProjectName(part.Folder) + part switch
         {
             { End: CheckPartEnd.TimedOut } => string.Create(CultureInfo.InvariantCulture, $" timed out after {(long)part.Limit.TotalSeconds} s"),
             { ExitCode: 0 } => " passed",
@@ -264,13 +265,15 @@ public static class CheckOutput
     /// <summary>The parts' texts under their folders, the failed ones last, the characters shared among the failed ones first.</summary>
     private static (string Output, (int At, int Length)[] Places) Joined(IReadOnlyList<CheckPart> parts, int most)
     {
-        int[] kept = Shared([.. parts.Select(part => part.Output.Length)], [.. parts.Select(part => !part.Passed)], most);
+        // What a project printed is judged as it is; here it stands under headings, which it must not pass for (infosec L-1).
+        string[] printed = [.. parts.Select(part => HeadingGuard.Of(part.Output))];
+        int[] kept = Shared([.. printed.Select(text => text.Length)], [.. parts.Select(part => !part.Passed)], most);
         (int At, int Length)[] places = new (int, int)[parts.Count];
         StringBuilder joined = new();
         foreach (int index in Enumerable.Range(0, parts.Count).Where(index => parts[index].End != CheckPartEnd.Lost).OrderBy(index => !parts[index].Passed))
         {
             joined.Append(HeadingOf(parts[index].Folder, parts[index].Kind));
-            string text = WholeLinesFrom(parts[index].Output, kept[index]);
+            string text = WholeLinesFrom(printed[index], kept[index]);
             places[index] = (joined.Length, text.Length);
             joined.Append(Ended(text));
         }
@@ -318,10 +321,7 @@ public static class CheckOutput
 
     private static int LinesIn(string text) => text.Count(character => character == '\n') + (text.Length > 0 && text[^1] != '\n' ? 1 : 0);
 
-    /// <summary>A folder in a sentence about its project: without the slash.</summary>
-    private static string NameOf(string folder) => folder.Length == 0 ? CheckCoverage.TopFolder : Text.HiddenCharacters.Replace(folder);
-
-    private static string Named(string folder, string failure) => $"{NameOf(folder)}: {failure}";
+    private static string Named(string folder, string failure) => $"{CheckCoverage.ProjectName(folder)}: {failure}";
 
     private static string TextOf(JsonElement output) =>
         output.ValueKind == JsonValueKind.Object && output.TryGetProperty(RunStepOutput.OutputField, out JsonElement text) && text.ValueKind == JsonValueKind.String ? text.GetString()! : string.Empty;

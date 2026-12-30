@@ -411,6 +411,63 @@ public sealed class ProjectPartFinderTests : IDisposable
         look.Untested.ShouldBeEmpty();
     }
 
+    /// <summary>Infosec M-1: what a look could only count, or couldn't see into, comes with it.</summary>
+    [Fact]
+    public async Task A_look_counts_what_is_too_far_down_and_what_it_could_not_list()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has no permission bits.");
+        Assert.SkipWhen(Environment.IsPrivilegedProcess, "Nothing is kept from root.");
+        string repository = Repository(("web/package.json", Node), ("a/b/c/d/e/package.json", Node), ("shut/x/package.json", Node), ("closed/package.json", Node), ("closed/readable", "x"));
+        string[] shut = [Path.Combine(repository, "shut"), Path.Combine(repository, "closed", "package.json")];
+        Array.ForEach(shut, path => Permit(path, UnixFileMode.None));
+        try
+        {
+            ProjectLook look = await (await DetectorAsync()).LookAsync(repository, Token);
+
+            (look.State, look.TooDeep, look.Unread, look.NotText, look.Over).ShouldBe((PartsLookState.Whole, 1, 2, 0, 0));
+            look.Parts.ShouldBe([new ProjectPart("web", "node")]);
+        }
+        finally
+        {
+            Array.ForEach(shut, path => Permit(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute));
+        }
+    }
+
+    [Fact]
+    public async Task A_look_counts_the_folders_whose_names_are_not_text_and_not_the_files()
+    {
+        string repository = Repository(("web/package.json", Node));
+        await ShellAsync("mkdir \"$(printf 'b\\377d')\" && echo x > \"$(printf 'f\\377le')\"");
+        try
+        {
+            ProjectLook look = await (await DetectorAsync()).LookAsync(repository, Token);
+
+            (look.NotText, look.Unread).ShouldBe((1, 0));
+        }
+        finally
+        {
+            // .NET can't name them, so it can't remove them.
+            await ShellAsync("rmdir \"$(printf 'b\\377d')\" && rm \"$(printf 'f\\377le')\"");
+        }
+
+        async Task ShellAsync(string line)
+        {
+            using Process shell = Process.Start(new ProcessStartInfo("/bin/sh", ["-c", line]) { WorkingDirectory = repository })!;
+            await shell.WaitForExitAsync(CancellationToken.None);
+            shell.ExitCode.ShouldBe(0);
+        }
+    }
+
+    [Fact]
+    public async Task A_look_gives_every_folder_that_a_part_above_tests()
+    {
+        int many = ProjectPartFinder.MostMembersKept + 6;
+        string solution = string.Concat(Enumerable.Range(0, many).Select(number => $"<Project Path=\"p{number}/P{number}.Tests.csproj\" />"));
+        string repository = Repository([("App.slnx", $"<Solution>{solution}</Solution>"), .. Enumerable.Range(0, many).Select(number => ($"p{number}/P{number}.Tests.csproj", "<Project />"))]);
+
+        (await (await DetectorAsync()).LookAsync(repository, Token)).Known.Count.ShouldBe(many);
+    }
+
     [Fact]
     public async Task A_look_that_was_cut_gives_the_top_folder_only()
     {

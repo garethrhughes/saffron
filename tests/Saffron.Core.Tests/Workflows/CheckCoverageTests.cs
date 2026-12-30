@@ -126,6 +126,70 @@ public sealed class CheckCoverageTests
         Of(Set([Top, Web], null, "", "web"), [Ran("", 0), Ran("web", 0)], look).NotCovered.ShouldBe(["Not covered: the Node and Python tests in the top folder."]);
     }
 
+    /// <summary>Infosec M-1: what the look counted or couldn't see is said, also where every check passed.</summary>
+    [Theory]
+    [InlineData(1, "Not covered: 1 folder with project files, too far down.", "Not covered: 1 folder that Saffron couldn't read.", "Not covered: 1 folder whose name isn't text.")]
+    [InlineData(3, "Not covered: 3 folders with project files, too far down.", "Not covered: 3 folders that Saffron couldn't read.", "Not covered: 3 folders whose names aren't text.")]
+    public void What_the_look_could_only_count_is_said(int count, params string[] said)
+    {
+        ProjectLook look = new(PartsLookState.Whole) { Parts = [Top, Web], TooDeep = count, Unread = count, NotText = count };
+
+        Of(Set([Top, Web], null, "", "web"), [Ran("", 0), Ran("web", 0)], look).NotCovered.ShouldBe(said);
+        CheckCoverage.Of(Set([Top], null, ""), [Ran("", 0)], look with { Parts = [Top] }, forAgents: true)!.NotCovered.ShouldBe(said);
+    }
+
+    [Fact]
+    public void New_projects_past_the_most_that_are_named_are_counted()
+    {
+        ProjectLook look = new(PartsLookState.Whole) { Parts = [Top, new("a", "node") { PastCap = true }], Over = 3 };
+
+        Of(Set([Top], null, ""), [Ran("", 0)], look).NotCovered.ShouldBe(["Not covered: a/ (Node) and 2 more, not among this thread's projects."]);
+        Of(Set([Top], ProjectPartsLook.Whole with { Over = 3 }, ""), [Ran("", 0)], look with { Parts = [Top] }).NotCovered.ShouldBe(["Not covered: 3 more, more than Saffron takes."]);
+    }
+
+    /// <summary>Infosec M-2: a folder's name can't pass for a list, for what a check did or for another folder.</summary>
+    [Fact]
+    public void A_name_that_reads_as_a_part_of_the_sentence_stands_in_quotes()
+    {
+        ProjectPart[] parts = [new("backend/, frontend", "node"), new("the top folder", "node"), new("web passed, api", "node"), new("a\"b/c", "node"), new("Bücher_1.x-y/z", "node")];
+
+        CheckCoverage coverage = Of(Set(parts), [Ran("backend/, frontend", 0), Ran("the top folder", 0), new CheckPart("web passed, api", "node", CheckPartEnd.Lost, null)]);
+
+        coverage.Covered.ShouldBe(["Covered: \"backend/, frontend/\", \"the top folder/\"."]);
+        coverage.NotCovered.ShouldBe(["\"web passed, api\" is gone or can't be used, so it wasn't checked.", "Not covered: \"a\uFFFDb/c/\" (Node), Bücher_1.x-y/z/ (Node), which have no check."]);
+        ProjectLook look = new(PartsLookState.Whole) { NotKnown = [new("a, b", "the top folder")] };
+        Of(Set([Top, Web], null, "", "web"), [Ran("", 0), Ran("web", 0)], look).NotCovered.ShouldBe(["Not known to be covered: \"a, b/\", a member of \"the top folder\"'s workspace."]);
+    }
+
+    /// <summary>Infosec M-3: an agent is told only the names that are in the last commit; of any other folder, that there is one.</summary>
+    [Fact]
+    public void For_agents_a_folder_that_the_thread_does_not_keep_is_only_counted()
+    {
+        ProjectLook look = new(PartsLookState.Whole)
+        {
+            Parts = [Top, Web, new("secret-client", "node")],
+            Known = [new("src/hidden", "")],
+            NotKnown = [new("web/a", "web"), new("web/ignored", "web"), new("web/ignored-2", "web")],
+            MoreNotKnown = 4,
+        };
+        ProjectCommandSet set = new(
+            [Check("", ProjectCommandSource.Agent), Check("web", ProjectCommandSource.Detected)], null,
+            new ThreadProjectParts([Top, Web], ProjectPartsLook.Whole with { Members = [new("web/a", "web")] }));
+
+        CheckCoverage.Of(set, [Ran("", 0), Ran("web", 0)], look, forAgents: true)!.NotCovered.ShouldBe(
+        [
+            "Not covered: 2 folders with project files that aren't among this thread's projects.",
+            "Not known to be covered: web/a/, a member of web's workspace.",
+            "Not known to be covered: 6 folders with project files that aren't among this thread's projects.",
+        ]);
+        string.Join(' ', Of(set, [Ran("", 0), Ran("web", 0)], look).NotCovered).ShouldSatisfyAllConditions(
+            row => row.ShouldContain("Not covered: secret-client/ (Node), not among this thread's projects."),
+            row => row.ShouldContain("Not covered: src/hidden/, a member of the top folder's workspace."),
+            row => row.ShouldContain("web/a/, web/ignored/, web/ignored-2/ and 4 more, members of web's workspace."));
+        CheckCoverage.Of(Set([Top], null, ""), [Ran("", 0)], new ProjectLook(PartsLookState.Whole) { Parts = [Top, new("x", "node")] }, forAgents: true)!.NotCovered
+            .ShouldBe(["Not covered: 1 folder with project files that isn't among this thread's projects."]);
+    }
+
     [Fact]
     public void A_long_list_is_counted_and_a_name_is_drawn_safe()
     {
@@ -133,8 +197,8 @@ public sealed class CheckCoverageTests
 
         string said = Of(Set(parts, null, ""), [Ran("", 0)]).NotCovered.ShouldHaveSingleItem();
 
-        said.ShouldStartWith("Not covered: p\uFFFD00/ (Node), p\uFFFD01/ (Node), ");
-        said.ShouldEndWith("p\uFFFD15/ (Node) and 4 more, which have no check.");
+        said.ShouldStartWith("Not covered: \"p\uFFFD00/\" (Node), \"p\uFFFD01/\" (Node), ");
+        said.ShouldEndWith("\"p\uFFFD15/\" (Node) and 4 more, which have no check.");
     }
 
     private static CheckPart Ran(string folder, int code) => new(folder, "node", CheckPartEnd.Exited, code);

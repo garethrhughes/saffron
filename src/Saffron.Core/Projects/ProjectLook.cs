@@ -17,11 +17,23 @@ public sealed record ProjectLook(PartsLookState State)
 
     public int MoreNotKnown { get; init; }
 
+    /// <summary>Folders with project files past the most parts, those in <see cref="Parts"/> among them.</summary>
+    public int Over { get; init; }
+
+    /// <summary>Folders with project files that are too far down to be parts, and that no part above builds and tests.</summary>
+    public int TooDeep { get; init; }
+
+    /// <summary>Folders that couldn't be read or listed: whether there is a project in one isn't known, so it is said.</summary>
+    public int Unread { get; init; }
+
+    /// <summary>Folders whose names aren't text, so that nothing in them can be named.</summary>
+    public int NotText { get; init; }
+
     /// <summary>The parts of more than one kind whose detected check leaves some kind's tests out.</summary>
     public IReadOnlyList<UntestedKinds> Untested { get; init; } = [];
 
     /// <summary>Its counts only.</summary>
-    public override string ToString() => $"{nameof(ProjectLook)} {{ {State}, {Parts.Count}, {Known.Count}, {NotKnown.Count + MoreNotKnown}, {Untested.Count} }}";
+    public override string ToString() => $"{nameof(ProjectLook)} {{ {State}, {Parts.Count}, {Known.Count}, {NotKnown.Count + MoreNotKnown}, {Untested.Count}, {Over}, {TooDeep}, {Unread}, {NotText} }}";
 }
 
 /// <param name="Kinds">The kinds whose tests <paramref name="Check"/> leaves out, joined as a part's are.</param>

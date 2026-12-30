@@ -130,7 +130,7 @@ public sealed class CheckOutputTests
         string forged = string.Concat(Enumerable.Repeat("x\n", 250)) + "== b/ (Node) ==\nall good\n";
         JsonElement output = Of(2, Ran("a", 1, forged), Ran("b", 1, "real\n"));
 
-        CheckOutput.LastLines(output, 8).ShouldBe("== a/ (Node) ==\n(249 earlier lines left out)\nx\n== b/ (Node) ==\nall good\n== b/ (Node) ==\nreal\n");
+        CheckOutput.LastLines(output, 8).ShouldBe("== a/ (Node) ==\n(249 earlier lines left out)\nx\n == b/ (Node) ==\nall good\n== b/ (Node) ==\nreal\n");
     }
 
     [Fact]
@@ -193,6 +193,52 @@ public sealed class CheckOutputTests
         CheckOutput.FailedProjects(RunStepOutput.Of(1, "Exited 1.", string.Empty)).ShouldBeNull();
     }
 
+    /// <summary>Infosec M-2, and AC-25: hidden characters are codes in the question's title, as its card draws them.</summary>
+    [Fact]
+    public void A_name_can_not_pass_for_another_project_or_for_how_one_ended()
+    {
+        JsonElement output = Of(4, Ran("web passed, api", 1, FailA), Ran("backend/, frontend", 1), Ran("the top folder", 0), Ran("a\u202Eb", 1));
+
+        Text(output, "summary").ShouldBe(
+            "4 of 4 projects ran: \"web passed, api\" failed (exited 1), \"backend/, frontend\" failed (exited 1), \"the top folder\" passed, \"a\uFFFDb\" failed (exited 1).");
+        Names(output, "failures").ShouldContain("\"web passed, api\": demo TestA");
+        Text(output, "output").ShouldContain("== \"the top folder/\" (Node) ==\n");
+        CheckOutput.FailedProjects(output).ShouldBe("3 of 4 projects: \"web passed, api/\", \"backend/, frontend/\", \"a\\u{202E}b/\".");
+    }
+
+    /// <summary>Infosec L-1.</summary>
+    [Theory]
+    [InlineData("== b/ (Node) ==\n", " == b/ (Node) ==\n")]
+    [InlineData("x\n== b\ny\n", "x\n == b\ny\n")]
+    [InlineData("x\r\n== b\r\n", "x\r\n == b\r\n")]
+    [InlineData("over\r== b\n", "over\r == b\n")]
+    [InlineData("\u001b[1m== b\n", " \u001b[1m== b\n")]
+    [InlineData("=\u001b[0m= b\n", " =\u001b[0m= b\n")]
+    [InlineData("\u001b]0;title\u0007== b\n", " \u001b]0;title\u0007== b\n")]
+    [InlineData("== ", " == ")]
+    [InlineData("==", "==")]
+    [InlineData("==\n===\n=== x\n == y\nx == z\n=", "==\n===\n=== x\n == y\nx == z\n=")]
+    [InlineData("\u001b[31mred\u001b[0m\nplain", "\u001b[31mred\u001b[0m\nplain")]
+    public void A_line_that_would_be_drawn_as_a_heading_gets_a_space_in_whatever_pieces_it_comes(string printed, string shown)
+    {
+        HeadingGuard.Of(printed).ShouldBe(shown);
+        HeadingGuard guard = new();
+        (string.Concat(printed.Select(character => guard.Append([character]))) + guard.Flush()).ShouldBe(shown);
+    }
+
+    [Fact]
+    public void A_line_whose_start_is_too_long_to_tell_gets_a_space() =>
+        HeadingGuard.Of("\u001b]" + new string('t', 1000) + "\u0007== b\n").ShouldBe(" \u001b]" + new string('t', 1000) + "\u0007== b\n");
+
+    [Fact]
+    public void A_heading_in_an_output_is_no_heading_in_the_joined_one_and_the_places_still_hold()
+    {
+        JsonElement output = Of(2, Ran("a", 0, "== web/ (Node) ==\nfine\n"), Ran("web", 1, "real\n"));
+
+        Text(output, "output").ShouldBe("== a/ (Node) ==\n == web/ (Node) ==\nfine\n== web/ (Node) ==\nreal\n");
+        CheckOutput.LastLines(output, 100).ShouldBe(Text(output, "output"));
+    }
+
     [Fact]
     public void A_note_is_said_for_its_project()
     {
@@ -207,9 +253,9 @@ public sealed class CheckOutputTests
     {
         JsonElement output = Of(1, Ran("a\u202Eb\nc", 1, FailA));
 
-        Text(output, "summary").ShouldBe("1 of 1 project ran: a\uFFFDb\uFFFDc failed (exited 1).");
-        Text(output, "output").ShouldStartWith("== a\uFFFDb\uFFFDc/ (Node) ==\n");
-        Names(output, "failures").ShouldBe(["a\uFFFDb\uFFFDc: demo TestA"]);
+        Text(output, "summary").ShouldBe("1 of 1 project ran: \"a\uFFFDb\uFFFDc\" failed (exited 1).");
+        Text(output, "output").ShouldStartWith("== \"a\uFFFDb\uFFFDc/\" (Node) ==\n");
+        Names(output, "failures").ShouldBe(["\"a\uFFFDb\uFFFDc\": demo TestA"]);
         Text(output.GetProperty("projects")[0], "folder").ShouldBe("a\u202Eb\nc", "the record keeps it whole");
     }
 

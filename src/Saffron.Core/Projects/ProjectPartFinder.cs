@@ -18,8 +18,14 @@ internal sealed record FoundPart(string Folder, string Kind, CommandDetectionRes
 /// <param name="Parts">The parts in the order of their folders, the top folder first when it is one.</param>
 internal sealed record FoundParts(MarkerFiles Top, IReadOnlyList<FoundPart> Parts, ProjectPartsLook Look)
 {
-    /// <summary>The first <see cref="ProjectPartFinder.MostMembersKept"/> folders that a part above builds and tests.</summary>
+    /// <summary>The folders that a part above builds and tests: nothing keeps them, so all there are.</summary>
     public IReadOnlyList<PartMember> Known { get; init; } = [];
+
+    /// <summary>From a walk: folders that couldn't be listed, so that nothing is known of what is in them.</summary>
+    public int Unlisted { get; init; }
+
+    /// <summary>From a walk: folders whose names aren't text.</summary>
+    public int FoldersNotText { get; init; }
 }
 
 /// <summary>
@@ -79,6 +85,12 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
         Known = found.Known,
         NotKnown = found.Look.Members,
         MoreNotKnown = found.Look.MoreMembers,
+        Over = found.Look.Over,
+        TooDeep = found.Look.TooDeep,
+
+        // One that went, or was changed for a link, between the walk and the read is one that wasn't read.
+        Unread = found.Look.Unread + found.Look.NotThere + found.Unlisted,
+        NotText = found.FoldersNotText,
         Untested = [.. found.Parts.Where(part => part.Untested.Length > 0).Select(part => new UntestedKinds(part.Folder, part.Untested, part.Detected.Line(CommandDetection.Check) ?? string.Empty))],
     };
 
@@ -207,7 +219,7 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
             tooDeep += isTested ? 0 : 1;
         }
 
-        return new FoundParts(top, parts, new ProjectPartsLook(PartsLookState.Whole, over, tooDeep, candidates.Skipped, listed.NotText) { Members = members, MoreMembers = more, NotThere = notThere, Unread = unread }) { Known = known };
+        return new FoundParts(top, parts, new ProjectPartsLook(PartsLookState.Whole, over, tooDeep, candidates.Skipped, listed.NotText) { Members = members, MoreMembers = more, NotThere = notThere, Unread = unread }) { Known = known, Unlisted = listed.Unlisted, FoldersNotText = listed.FoldersNotText };
 
         bool AreThere(PartCandidate candidate, MarkerFiles? read)
         {
@@ -230,7 +242,7 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
             {
                 more++;
             }
-            else if (known.Count < MostMembersKept)
+            else
             {
                 known.Add(new PartMember(candidate.Folder, of));
             }
@@ -304,6 +316,8 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
     {
         List<string> found = [];
         int notText = 0;
+        int foldersNotText = 0;
+        int unlisted = 0;
         int entries = 0;
         Stack<string> folders = new([string.Empty]);
         while (folders.TryPop(out string? folder))
@@ -323,6 +337,7 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
                     if (entry.Name.Contains('\uFFFD', StringComparison.Ordinal))
                     {
                         notText++;
+                        foldersNotText += entry is DirectoryInfo && entry.LinkTarget is null ? 1 : 0;
                     }
                     else if (entry.LinkTarget is not null)
                     {
@@ -343,12 +358,12 @@ internal sealed class ProjectPartFinder(IFileIdentityReader files, IGitTool git)
             }
             catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
             {
-                // A folder that can't be listed holds no part; the top folder's own look says the rest.
-                continue;
+                // A folder that can't be listed holds no part that is known.
+                unlisted++;
             }
         }
 
-        return new CommittedPaths(CommittedPathsState.Listed, found, notText);
+        return new CommittedPaths(CommittedPathsState.Listed, found, notText) { Unlisted = unlisted, FoldersNotText = foldersNotText };
     }
 
     private static readonly EnumerationOptions WalkOptions = new() { AttributesToSkip = 0, IgnoreInaccessible = false, RecurseSubdirectories = false, ReturnSpecialDirectories = false };

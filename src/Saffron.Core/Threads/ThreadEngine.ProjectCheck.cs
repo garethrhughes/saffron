@@ -59,10 +59,20 @@ internal sealed partial class ThreadEngine
     private async Task<TurnEnd> CheckPartsAsync(ThreadEntry entry, ActiveTurn turn, RunBlock run, TurnFolder folder, string stepExecutionId, ProjectCommandSet set, IReadOnlyList<PartToCheck> parts)
     {
         ProjectLook? look = await LookForProjectsAsync(folder.WorkingDirectory, turn.Token).ConfigureAwait(false);
-        if (parts.Count == 0)
+        List<PartToCheck> here = [];
+        foreach (PartToCheck part in parts)
         {
-            // None of them is in this thread's folder: there is nothing to ask about, and no pass either.
-            return CheckReturned(entry, turn, run, set, look, [], out _);
+            // Infosec L-4: one that can't start now is lost, and nobody is asked about it.
+            if (await CanStartAsync(folder.WorkingDirectory, part, turn.Token).ConfigureAwait(false))
+            {
+                here.Add(part);
+            }
+        }
+
+        if (here.Count == 0)
+        {
+            // None of them is in this thread's folder, or none is any more: there is nothing to ask about, and no pass either.
+            return CheckReturned(entry, turn, run, set, look, [.. parts.Select(LostPart)], out _);
         }
 
         (SandboxPolicy? policy, SandboxCheck check) = await StepPolicyAsync(entry, turn, folder).ConfigureAwait(false);
@@ -72,31 +82,38 @@ internal sealed partial class ThreadEngine
             SayInRow(entry, callId, RowWords.Of(check.Reason, check.Detail));
         }
 
-        RunStepAsk asked = AskOf(entry, run, parts);
-        PermissionRequest request = parts is [var only]
+        RunStepAsk asked = AskOf(entry, run, here);
+        PermissionRequest request = here is [var only]
             ? new(callId, CommandTool, ToolEffect.Runs, TargetOf(only.Line), CommandInput(only.Line), ToolVerdict.Allowed, only.Line, Reason: null, PermissionFlags.None)
-            : new(callId, CommandTool, ToolEffect.Runs, string.Create(CultureInfo.InvariantCulture, $"check in {parts.Count} projects"), LinesInput(parts), ToolVerdict.Allowed, Command: null, Reason: null, PermissionFlags.None);
+            : new(callId, CommandTool, ToolEffect.Runs, string.Create(CultureInfo.InvariantCulture, $"check in {here.Count} projects"), LinesInput(here), ToolVerdict.Allowed, Command: null, Reason: null, PermissionFlags.None);
         PermissionDecision decision = await DecideAsync(
-            entry, turn, [CommandTool], stepExecutionId, request, turn.Token, check.Message, asked, StartOf(policy, parts is [var alone] ? alone.Folder : ProjectPart.Top)).ConfigureAwait(false);
+            entry, turn, [CommandTool], stepExecutionId, request, turn.Token, check.Message, asked, StartOf(policy, here is [var alone] ? alone.Folder : ProjectPart.Top)).ConfigureAwait(false);
         if (decision is PermissionDenied denied)
         {
             return await DeniedStepAsync(entry, turn, stepExecutionId, callId, denied, check.Reason).ConfigureAwait(false);
         }
 
-        (IReadOnlyList<CheckPart> ended, TurnEnd? failed) = await RunPartsAsync(entry, turn, stepExecutionId, callId, folder, policy!, parts).ConfigureAwait(false);
-        return failed ?? await CloseCheckAsync(entry, turn, run, stepExecutionId, callId, set, look, ended).ConfigureAwait(false);
+        (IReadOnlyList<CheckPart> ended, TurnEnd? failed) = await RunPartsAsync(entry, turn, stepExecutionId, callId, folder, policy!, parts, here).ConfigureAwait(false);
+        if (failed is not null)
+        {
+            return failed;
+        }
+
+        look = Later(look, await LookForProjectsAsync(folder.WorkingDirectory, turn.Token).ConfigureAwait(false));
+        return await CloseCheckAsync(entry, turn, run, stepExecutionId, callId, set, look, ended).ConfigureAwait(false);
     }
 
     /// <summary>
     /// AC-12: each part's line in its own folder, in their order; one that fails doesn't stop the next. Stop and Pause end the one that runs, and no other starts. One whose end nothing says, or that the
     /// sandbox refused, fails the step at once (ADR 0079): none after it would change that.
     /// </summary>
+    /// <param name="here">Those the user was asked about; the others of <paramref name="parts"/> were lost before that.</param>
     private async Task<(IReadOnlyList<CheckPart> Ended, TurnEnd? Failed)> RunPartsAsync(
-        ThreadEntry entry, ActiveTurn turn, string stepExecutionId, string callId, TurnFolder folder, SandboxPolicy policy, IReadOnlyList<PartToCheck> parts)
+        ThreadEntry entry, ActiveTurn turn, string stepExecutionId, string callId, TurnFolder folder, SandboxPolicy policy, IReadOnlyList<PartToCheck> parts, IReadOnlyList<PartToCheck> here)
     {
         List<CheckPart> ended = [];
         List<Commands.Registry.RegistryTally> registries = [];
-        RunningCommand running = BeginCommand(entry, turn, callId, isOfSeveral: parts.Count > 1);
+        RunningCommand running = BeginCommand(entry, turn, callId, isOfSeveral: here.Count > 1);
         SnapshotPlace? place;
         lock (entry.Gate)
         {
@@ -119,13 +136,14 @@ internal sealed partial class ThreadEngine
         foreach (PartToCheck part in parts)
         {
             turn.Token.ThrowIfCancellationRequested();
-            if (!await CanStartAsync(folder.WorkingDirectory, part, turn.Token).ConfigureAwait(false))
+            if (!here.Contains(part) || !await CanStartAsync(folder.WorkingDirectory, part, turn.Token).ConfigureAwait(false))
             {
-                ended.Add(new CheckPart(part.Folder, part.Kind, CheckPartEnd.Lost, ExitCode: null));
+                ended.Add(LostPart(part));
                 continue;
             }
 
             OutputTail tail = new(OutputTail.RunStepCharacters);
+            HeadingGuard guard = new();
             CommandResult result = await commands.RunInFolderAsync(
                 policy, part.Line, part.Folder, RunStepTimeout,
                 new CommandWatch(
@@ -133,24 +151,25 @@ internal sealed partial class ThreadEngine
                     chunk =>
                     {
                         tail.Append(chunk);
-                        Show(chunk);
+                        Show(here.Count == 1 ? chunk : guard.Append(chunk));
                     },
                     _ =>
                     {
                         if (!running.Began)
                         {
-                            CommandBegan(entry, callId, running, parts.Count == 1 ? part.Folder : ProjectPart.Top);
+                            CommandBegan(entry, callId, running, here.Count == 1 ? part.Folder : ProjectPart.Top);
                         }
 
-                        if (parts.Count > 1)
+                        if (here.Count > 1)
                         {
                             Show((endsInALine ? string.Empty : "\n") + CheckOutput.HeadingOf(part.Folder, part.Kind));
                         }
                     }),
                 turn.Token).ConfigureAwait(false);
+            Show(guard.Flush());
             if (result.FolderGone)
             {
-                ended.Add(new CheckPart(part.Folder, part.Kind, CheckPartEnd.Lost, ExitCode: null));
+                ended.Add(LostPart(part));
                 continue;
             }
 
@@ -169,6 +188,12 @@ internal sealed partial class ThreadEngine
                 registries.Add(result.Registry);
             }
 
+            if (part == here[^1])
+            {
+                // Infosec L-3: the last has ended, so a Stop from here on finds how the check did. Stopped before that, it was stopped.
+                KeepCheck([.. ended, new CheckPart(part.Folder, part.Kind, result.TimedOut ? CheckPartEnd.TimedOut : CheckPartEnd.Exited, result.ExitCode)]);
+            }
+
             result = await WithToolNoteAsync(policy, part.Line, part.Folder, result, turn.Token).ConfigureAwait(false);
             string? now = tree is null ? null : await CaptureRoundAsync(entry, place!, turn.Token).ConfigureAwait(false);
             ended.Add(new CheckPart(part.Folder, part.Kind, result.TimedOut ? CheckPartEnd.TimedOut : CheckPartEnd.Exited, result.ExitCode)
@@ -182,36 +207,41 @@ internal sealed partial class ThreadEngine
             tree = now;
         }
 
-        lock (entry.Gate)
+        KeepCheck(ended);
+        return (ended, null);
+
+        void KeepCheck(IReadOnlyList<CheckPart> parts)
         {
-            entry.CommandResults[callId] = new CommandResult(string.Empty, running.Output.Kept(), running.Output.Truncated, ExitCode: null, TimedOut: false, Directory: null)
+            int? code = CheckOutput.CodeOf(parts);
+            KeepResult(entry, turn, callId, new CommandResult(
+                string.Empty, running.Output.Kept(), running.Output.Truncated, running.Began ? code : null, TimedOut: running.Began && code is null, Directory: null)
             {
                 TotalCharacters = running.Output.TotalCharacters,
                 Registry = Commands.Registry.RegistryTally.Joined(registries),
-
-                // Until the step says how they ended together.
                 FolderGone = !running.Began,
-            };
+            });
         }
-
-        return (ended, null);
     }
+
+    private static CheckPart LostPart(PartToCheck part) => new(part.Folder, part.Kind, CheckPartEnd.Lost, ExitCode: null);
+
+    /// <summary>What two looks at the folder tell together (infosec L-2): the one after the check, or, when that couldn't be made whole, the one before it with what became of the other.</summary>
+    private static ProjectLook? Later(ProjectLook? before, ProjectLook? after) =>
+        before is { State: PartsLookState.Whole } && after is { State: not PartsLookState.Whole } ? before with { State = after.State } : after;
 
     /// <summary>The step's result, and with it the end of its call: one code for all of them, and what it covered for the row.</summary>
     private async Task<TurnEnd> CloseCheckAsync(
         ThreadEntry entry, ActiveTurn turn, RunBlock run, string stepExecutionId, string callId, ProjectCommandSet set, ProjectLook? look, IReadOnlyList<CheckPart> ended)
     {
-        TurnEnd returned = CheckReturned(entry, turn, run, set, look, ended, out CheckCoverage? coverage);
+        TurnEnd returned = CheckReturned(entry, turn, run, set, look, ended, out CheckCoverage? named);
         int? code = CheckOutput.CodeOf(ended);
         lock (entry.Gate)
         {
             CommandResult kept = entry.CommandResults[callId];
             entry.CommandResults[callId] = kept with
             {
-                ExitCode = kept.FolderGone ? null : code,
-                TimedOut = !kept.FolderGone && code is null,
                 Note = CheckOutput.NoteOf(ended),
-                Covered = CoveredOf(coverage),
+                Covered = CoveredOf(named),
             };
         }
 
@@ -222,14 +252,16 @@ internal sealed partial class ThreadEngine
         return returned;
     }
 
+    /// <param name="named">For the user's row: what the step's own result, which later steps' agents are given, only counts is named here (infosec M-3).</param>
     private Completed CheckReturned(
-        ThreadEntry entry, ActiveTurn turn, RunBlock run, ProjectCommandSet set, ProjectLook? look, IReadOnlyList<CheckPart> ended, out CheckCoverage? coverage)
+        ThreadEntry entry, ActiveTurn turn, RunBlock run, ProjectCommandSet set, ProjectLook? look, IReadOnlyList<CheckPart> ended, out CheckCoverage? named)
     {
         turn.Token.ThrowIfCancellationRequested();
-        coverage = CheckCoverage.Of(set, ended, look);
+        named = CheckCoverage.Of(set, ended, look);
+        CheckCoverage told = CheckCoverage.Of(set, ended, look, forAgents: true) ?? CheckCoverage.None;
         (int passed, int lost, int code) = (ended.Count(part => part.Passed), ended.Count(part => part.End == CheckPartEnd.Lost), CheckOutput.CodeOf(ended) ?? -1);
         CheckEnded(logger, ended.Count, code, passed, lost);
-        return new Completed(Returned: AgainstBaseline(entry, run, CheckOutput.Of(ended, CheckCoverage.CountOf(set), coverage ?? CheckCoverage.None), wasCut: false));
+        return new Completed(Returned: AgainstBaseline(entry, run, CheckOutput.Of(ended, CheckCoverage.CountOf(set), told), wasCut: false));
     }
 
     private static CheckCovered? CoveredOf(CheckCoverage? coverage) => coverage is null ? null : new CheckCovered(coverage.Covered, coverage.NotCovered);
@@ -256,7 +288,7 @@ internal sealed partial class ThreadEngine
         }
     }
 
-    /// <summary>AC-20: the projects in the thread's folder now. One that fails, or takes too long, is said and never used in part; it holds nothing up.</summary>
+    /// <summary>AC-20: the projects in the thread's folder now. One that fails, or takes too long, is said and never used in part. The look before the question can delay it by its limit at most; the one after the last part never holds up or fails the result by more than that.</summary>
     private async Task<ProjectLook?> LookForProjectsAsync(string folder, CancellationToken cancellationToken)
     {
         if (CommandDetector is null)
