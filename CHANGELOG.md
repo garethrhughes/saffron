@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Agents find their files in /tmp again.** What an agent's command writes to /tmp is there for the thread's next command and next step, until the thread is deleted or Saffron starts again. It is never your computer's own /tmp. Checks and commands with the network start with an empty one.
 - **Agents can use git beside other commands.** Looking at git may stand in one command with a cd, reading commands and a build or test, and still asks you as before. When Saffron refuses a command because of git, the row and the agent are told what was in the way.
 - **A check runs every project of a repository.** Saffron finds the projects in a repository's folders. A workflow's check runs each one's own, in its folder, after one question that shows them all. The result names what was covered and what wasn't. Leave one out in Settings, Projects.
 - **A loop checks what changed, then everything.** In a repository of several projects, each round of a loop checks those the thread changed and those that failed. Before the loop ends, the check runs once more for every project that hasn't passed on the files as they are.

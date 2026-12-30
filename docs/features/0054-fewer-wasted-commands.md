@@ -1,7 +1,7 @@
 # 0054 — Fewer wasted commands
 
 **Date:** 2026-12-30
-**Status:** Planned. Infosec's design review (2026-12-30): REQUIRES CHANGES, 1 High, 9 Medium, 7 Low, all taken in below, but M-3, M-4 and M-8; then APPROVED WITH EXCEPTION (R-108), taken in. M-9, what the approving agent is told, waits for part 5's live test: on record, with infosec's agreement. The owner (Gareth Hughes) accepted a `/tmp` shared by the whole thread, without questions of its own, 2026-12-30: "I don't want it to always come to me, defeats the point of the agent, I think sharing /tmp is fine, it's standard way to use a computer".
+**Status:** Pieces 2, 3 and 4 are built (2026-12-30; their reviews to come). Infosec's design review (2026-12-30): REQUIRES CHANGES, 1 High, 9 Medium, 7 Low, all taken in below, but M-3, M-4 and M-8; then APPROVED WITH EXCEPTION (R-108), taken in. M-9, what the approving agent is told, waits for part 5's live test: on record, with infosec's agreement. The owner (Gareth Hughes) accepted a `/tmp` shared by the whole thread, without questions of its own, 2026-12-30: "I don't want it to always come to me, defeats the point of the agent, I think sharing /tmp is fine, it's standard way to use a computer".
 **Decision:** [ADR 0088](../decisions/0088-the-fixes-from-the-first-real-run-come-before-slice-8.md), part 4; [ADR 0091](../decisions/0091-a-threads-tmp-is-kept-and-plain-git-may-stand-in-a-list.md)
 
 ## Summary
@@ -68,6 +68,19 @@ The guard is not the lock; the sandbox is (ADR 0081). What it calls plain must s
 - **AC-17** Only an agent's own command asks for the kept `/tmp`, in one place; the default is an empty one. So a check, a `run` step, a self-test, a run with the network and `command-finder` get an empty one. The sandbox's arguments for them are, byte for byte, those of piece 3.
 - **AC-18** The words that say `/tmp` is empty at each call (`McpResults`, `SaffronPreamble`) are true for who reads them. Agents are told that `/tmp` is shared by the thread's agents, that a log there may be another's or old and proves nothing by itself, and that a run with the network and a check don't see it.
 - **AC-19** A command that names `/tmp` is asked about like any other: by the thread's rules and allowances, by the approving agent where it is on, else by the user (owner, 2026-12-30). What the approving agent is told of `/tmp` is put right in part 5, with that part's live test; until then its instructions stay as tested. It is never told "no agent wrote" of a file under `/tmp`: a test holds that. Part 5's live set has cases split over two commands, one writing to `/tmp` and one using it.
+
+**As built, pieces 3 and 4 (2026-12-30; on a local branch, waits for its reviews):**
+
+- Core has only the contract: `ThreadTemporary` (`src/Saffron.Core/Commands/ThreadTemporary.cs`), `SandboxPolicy.Temporary`, and `NewTemporary`, `SweepTemporaries` and `DeleteTemporary` of `ICommandSandbox`, which do nothing for a sandbox that keeps none. The folder, its limits and its cleaning are `src/Saffron.Sandbox/ThreadTemporaries.cs`. The one place that asks for it is `ThreadEngine.RunCommandAsync`.
+- The folder is bound at `/tmp` only after the sockets and the git folders have been looked for, from mounts with an empty `/tmp`. So nothing in it is looked at for either, or can refuse a command.
+- **The network:** a run the approving agent let reach the sites it names (feature 0046, AC-6a) has an empty one too, and its agent is told.
+- **When it is replaced:** the old folder is renamed beside the new one at once and deleted in the background, one at a time, for at most a minute a try. What is left is tried again with the next one, and at the next start. Each folder in it is moved to its top first, so a tree of any depth, closed folders and names that aren't UTF-8 are all deleted.
+- **When Saffron can't make it:** the command has an empty one, and its agent is told. When bwrap can't bind it, another takes its place and the command starts again, once.
+- A stopped command whose processes are known to have ended leaves what it wrote. On a kernel without pidfd (before 5.3) that is never known, so there the folder is replaced after each command.
+- A file with several names counts once. A folder that can't be opened, or a socket that can't be removed, counts as "can't be read". A file without read permission stays.
+- **What it adds to a command** (this machine, ext4, median of 25, `true`): empty, 19.4 ms against 17.6 without it; 50 files, 20.6 against 19.5; 99,900 files, 199 against 17, all of it the look through them.
+- Tests: `KeptTemporaryProbeTests` (real bwrap), `KeptTemporaryTests`, `ProjectCheckTests.No_part_is_given_the_tmp_the_agents_share`, `ToolchainProbeTests`, `SandboxArgumentsTests`.
+- The words agents get (`TemporaryNotes`, the `run` tool's text) are provisional.
 
 ## Pieces
 

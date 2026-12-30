@@ -138,7 +138,7 @@ accepted on record by the orchestrator ([ADR 0042](0042-what-comes-to-the-owner.
    adapter: it is denied through the adapter's runtime folders, `SpawnContract.LoginDirectories`, under both `$HOME` and
    the password file's home. A path containing `:` is refused. Only folders strictly inside the home folder may be
    listed. A refused folder is left out, with its reason shown in Settings, and the command still runs.
-5. **The environment (makes point 4 exact).** With any folder bound: `DOTNET_CLI_HOME=/tmp/saffron-tool-home`,
+5. **The environment (makes point 4 exact; the two folders moved, 2026-12-30 below).** With any folder bound: `DOTNET_CLI_HOME=/tmp/saffron-tool-home`,
    `XDG_RUNTIME_DIR=/tmp/saffron-runtime` (mode 0700, made by bwrap; .NET's named-mutex files need it),
    `DOTNET_CLI_TELEMETRY_OPTOUT=1`, `DOTNET_NOLOGO=1`, `DOTNET_GENERATE_ASPNET_CERTIFICATE=false`. `DOTNET_ROOT` is set
    to a listed folder that holds `dotnet`; `NUGET_PACKAGES` to a listed `~/.nuget/packages`. PATH gains, for each listed
@@ -170,6 +170,10 @@ The 2026-12-08 points stand; these make them stricter, so each is accepted on re
 
 Residuals, carried in R-065: asdf's per-version npm global config is still not masked; the check-then-mount gap stays
 until bubblewrap 0.10.0.
+
+## Amended 2026-12-30
+
+`DOTNET_CLI_HOME` and `XDG_RUNTIME_DIR` (2026-12-08, point 5) name `/run/saffron/home` and `/run/saffron/runtime`, each made by bwrap with mode 0700 and empty for every command ([0091](0091-a-threads-tmp-is-kept-and-plain-git-may-stand-in-a-list.md), point 3). `/tmp` is now kept for a thread's agents, and what one left there must not steer a later command's tools.
 
 ## Related Decisions
 
