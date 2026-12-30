@@ -28,4 +28,4 @@ Some work can't be done in the sandbox: tests that need Docker or a database, to
 
 - **Positive:** work that needs services, logins or the user's tools can be done in Saffron.
 - **Trade-offs:** a command can read the user's keys and logins, Saffron's own data included, change files anywhere the user can, and send anything out. Snapshots cover the project only. A script can commit or push without Saffron seeing it.
-- **Risk:** a row of its own with the brief.
+- **Risk:** R-111. Privacy: [PIA 0011](../privacy/0011-a-thread-without-the-sandbox.md). Built as feature [0057](../features/0057-a-thread-without-the-sandbox.md).
