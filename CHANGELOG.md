@@ -118,6 +118,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A workflow's own changes are no longer called someone else's.** Changes, Whole thread said "Includes changes made outside this thread." when only the workflow's own steps had changed files. It now says it only when the folder changed while none of them ran.
 - **Long lists scroll to their end.** The changed files, the side panel, the agents, a skill's files, the terminal's tabs and the workflow steps stopped at what first fitted. The wheel and the keys now reach all of them, and the grey bars over the ends of lines are fades.
 - **A review that says no has a cross.** A step whose answer went against its workflow, such as Changes requested, had a tick. It now has a cross, and the same words in the thread, in Stages and in the workflow strip. What a workflow does hasn't changed.
 - **A thread left waiting for hours goes on after your answer.** An approval answered late could end the turn at once with a timeout, though nothing had run for that long.

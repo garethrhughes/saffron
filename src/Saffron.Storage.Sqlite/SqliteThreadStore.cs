@@ -1157,7 +1157,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
         connection =>
         {
             using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = "SELECT n, kind, commit_id, tree_id, head_commit, step_execution_id, event_seq, gap, skipped_large, skipped_nested, skipped_other, created_at, holds_unseen FROM git_snapshot WHERE thread_id = $thread ORDER BY n";
+            command.CommandText = "SELECT n, kind, commit_id, tree_id, head_commit, step_execution_id, event_seq, gap, skipped_large, skipped_nested, skipped_other, created_at, holds_unseen, own_work FROM git_snapshot WHERE thread_id = $thread ORDER BY n";
             command.Parameters.AddWithValue("$thread", threadId);
             using SqliteDataReader reader = command.ExecuteReader();
             List<SnapshotRecord> snapshots = [];
@@ -1169,6 +1169,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
                     DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(11)))
                 {
                     HoldsUnseen = reader.GetInt64(12) != 0,
+                    OwnWork = reader.GetInt64(13) != 0,
                 });
             }
 
@@ -1485,10 +1486,10 @@ public sealed partial class SqliteThreadStore : IThreadStore
             case InsertSnapshot { Snapshot: var snapshot }:
                 Execute(
                     transaction,
-                    "INSERT INTO git_snapshot (thread_id, n, kind, commit_id, tree_id, head_commit, step_execution_id, event_seq, gap, skipped_large, skipped_nested, skipped_other, created_at, holds_unseen) VALUES ($a, $b, $c, $d, $e, $f, $g, $h, $i, $j, $k, $l, $m, $n)",
+                    "INSERT INTO git_snapshot (thread_id, n, kind, commit_id, tree_id, head_commit, step_execution_id, event_seq, gap, skipped_large, skipped_nested, skipped_other, created_at, holds_unseen, own_work) VALUES ($a, $b, $c, $d, $e, $f, $g, $h, $i, $j, $k, $l, $m, $n, $o)",
                     snapshot.ThreadId, snapshot.N, snapshot.Kind, snapshot.CommitId, snapshot.TreeId, snapshot.HeadCommit, snapshot.StepExecutionId, snapshot.EventSeq,
                     snapshot.Gap ? 1 : 0, snapshot.Skips.TooLarge, snapshot.Skips.Nested, snapshot.Skips.Other, snapshot.CreatedAt.ToUnixTimeMilliseconds(),
-                    snapshot.HoldsUnseen ? 1 : 0);
+                    snapshot.HoldsUnseen ? 1 : 0, snapshot.OwnWork ? 1 : 0);
                 break;
             case SetImportOrigin { Origin: var origin }:
                 Execute(

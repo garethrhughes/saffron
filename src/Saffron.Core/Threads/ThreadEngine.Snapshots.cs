@@ -58,6 +58,7 @@ internal sealed partial class ThreadEngine
             IReadOnlyList<StoredEvent> steps = await store.ReadEventsAsync(entry.Id, long.MaxValue, 1, [EventKinds.StepStarted], cancellationToken).ConfigureAwait(false);
             TaskCompletionSource tail = new(TaskCreationOptions.RunContinuationsAsynchronously);
             entry.SnapshotTail = tail.Task;
+            entry.WorkedSinceSnapshot = true;
             _catchUps.Add(new CatchUp(entry, ends[0].StepExecutionId ?? (steps.Count == 0 ? null : steps[0].StepExecutionId), tail));
         }
     }
@@ -361,6 +362,7 @@ internal sealed partial class ThreadEngine
                 using (entry.Enter())
                 {
                     entry.Recording = false;
+                    entry.WorkedSinceSnapshot &= result is not (SnapshotResult.Written or SnapshotResult.NotNeeded);
                 }
 
                 entry.ChangeTicks.Publish(true);
@@ -401,7 +403,11 @@ internal sealed partial class ThreadEngine
                 taken.Kind, SnapshotOutcomes.Written, taken.N, taken.Commit, taken.Changed, Code: null, taken.Gap ? true : null,
                 Count(skips.TooLarge), Count(skips.Nested), Count(skips.Other), hooks);
             StoredEvent stored = NewEvent(entry, EventKinds.Snapshot, JsonSerializer.Serialize(payload, EventJson.Default.SnapshotPayload), stepExecutionId);
-            row = new SnapshotRecord(entry.Id, taken.N, taken.Kind, taken.Commit, taken.Capture.Tree, taken.Capture.Head, stepExecutionId, stored.Seq, taken.Gap, skips, taken.At) { HoldsUnseen = taken.Capture.HoldsUnseen };
+            row = new SnapshotRecord(entry.Id, taken.N, taken.Kind, taken.Commit, taken.Capture.Tree, taken.Capture.Head, stepExecutionId, stored.Seq, taken.Gap, skips, taken.At)
+            {
+                HoldsUnseen = taken.Capture.HoldsUnseen,
+                OwnWork = entry.WorkedSinceSnapshot,
+            };
             entry.Snapshots.Add(row);
             written = Queue(new WriteCommand([new AppendEvent(stored), new InsertSnapshot(row)], Flush: true));
         }
