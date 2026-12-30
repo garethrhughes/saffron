@@ -18,12 +18,13 @@ public static partial class GitGuard
         {
             _ when NamesGitSteeringPath(withoutBodies) => GitCause.SteeringFile,
             _ when WritesAboutGit(parsed) => GitCause.WrittenText,
-            _ when SetsGitVariable(command) || parsed.Commands.Any(simple => simple.Any(word => word.IsAssignment)) => GitCause.Variable,
+            _ when SetsGitVariable(command) || NamesGitVariable(parsed) || AssignsInAnExpansion(command)
+                || parsed.Commands.Any(simple => AfterReservedWords(simple) is [var first, ..] && Shell.IsAssignment(first.Value)) => GitCause.Variable,
             _ when ChangesShellState(parsed) || DefinesFunction().IsMatch(command) => GitCause.ShellState,
             _ when gits.Any(PointsElsewhere) => GitCause.Elsewhere,
             _ when gits.Any(words => ClassifyGit(words) != GitGuardVerdict.Plain && !words.Skip(1).Any(word => CountMentions(word.Value) > 0)) => GitCause.Form,
             _ when parsed.Commands.Any(simple => GroupWords.Contains(simple[0].Value)) => GitCause.Group,
-            _ when parsed.Malformed || HasUnreadableCommandWord(parsed, depth: 0) => GitCause.Unreadable,
+            _ when parsed.Malformed || HasUnreadableCommandWord(parsed, depth: 0) || HasUnreadableAfterReservedWords(parsed) => GitCause.Unreadable,
             _ when !ChangesToWrittenFolders(parsed, surroundings) => GitCause.Folder,
             _ => GitCause.Beside,
         };
@@ -45,7 +46,7 @@ public static partial class GitGuard
     /// <summary>Whether every <c>cd</c> is to one written-out folder that stays in the working folder.</summary>
     private static bool ChangesToWrittenFolders(Parsed parsed, GitSurroundings surroundings)
     {
-        IReadOnlyList<Word>[] changes = [.. parsed.Commands.Where(simple => simple[0].Value == ChangeFolder)];
+        IReadOnlyList<Word>[] changes = [.. parsed.Commands.Select(AfterReservedWords).Where(words => words is [{ Value: ChangeFolder }, ..])];
         return changes.Length == 0 || (changes.All(simple => simple is [_, { IsLiteral: true, Value: [not ('-' or '~'), ..] } folder] && !Names(folder.Value))
             && surroundings.StaysInside([.. changes.Select(simple => simple[1].Value)]));
     }

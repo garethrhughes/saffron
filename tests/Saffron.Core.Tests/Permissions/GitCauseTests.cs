@@ -30,6 +30,14 @@ public sealed class GitCauseTests
     [InlineData("GIT_DIR=x git log", GitCause.Variable)]
     [InlineData("export GIT_PAGER=x; git log", GitCause.Variable)]
     [InlineData("x=$(git rev-parse HEAD); echo $x", GitCause.Variable)]
+    [InlineData("! PATH=./bin; git status", GitCause.Variable)]
+    [InlineData("./x GIT_DIR; git status", GitCause.Variable)]
+    [InlineData("echo ${A:=x}; git status", GitCause.Variable)]
+    [InlineData("! unset HOME; git status", GitCause.ShellState)]
+    [InlineData("for f in a; do ls; done; git status", GitCause.ShellState)]
+    [InlineData("set -a; git status", GitCause.ShellState)]
+    [InlineData("! {cd,x}; git status", GitCause.Unreadable)]
+    [InlineData("! cd $X; git status", GitCause.Folder)]
     [InlineData("export FOO; git status", GitCause.ShellState)]
     [InlineData("unset HOME; git log", GitCause.ShellState)]
     [InlineData("f() { ls; }; git log", GitCause.ShellState)]
@@ -130,7 +138,7 @@ public sealed class GitCauseTests
     {
         PermissionEvaluation evaluation = Evaluate("SECRETNAME=secretvalue; git status", ["Bash"]);
 
-        evaluation.ShouldBe(PermissionEvaluation.Deny(PermissionRules.GitUnsure, "Run git in a command of its own: this one sets a variable.") with { GitCause = GitCause.Variable });
+        evaluation.ShouldBe(PermissionEvaluation.Deny(PermissionRules.GitUnsure, PermissionMessages.GitVariable) with { GitCause = GitCause.Variable });
     }
 
     private static PermissionEvaluation Evaluate(string command, string[] granted) => PermissionEngine.Evaluate(

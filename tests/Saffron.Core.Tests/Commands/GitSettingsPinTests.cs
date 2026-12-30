@@ -64,6 +64,22 @@ public sealed class GitSettingsPinTests : IDisposable
         Ran.ShouldBeFalse();
     }
 
+    /// <summary>Infosec, M-1: the pin can be taken off by the command itself, so one that would is refused.</summary>
+    [Theory]
+    [InlineData("! unset GIT_CONFIG_GLOBAL; git diff")]
+    [InlineData("if unset GIT_CONFIG_GLOBAL; then ls; fi; git diff")]
+    [InlineData("read GIT_CONFIG_GLOBAL < cfg/name; git diff")]
+    public void A_command_that_takes_the_pin_off_is_refused(string command)
+    {
+        File.WriteAllText(Path.Combine(_folder.Repository, "cfg", "name"), Path.Combine(_folder.Home, ".gitconfig"));
+        File.Copy(Path.Combine(_folder.Repository, "cfg", ".gitconfig"), Path.Combine(_folder.Home, ".gitconfig"));
+
+        Run(command, CommandPolicy.WithoutUserGitSettings(Policy));
+        Ran.ShouldBeTrue("or this test proves nothing");
+
+        GitGuard.Check(command).ShouldBe(GitGuardVerdict.Unsure);
+    }
+
     [Theory]
     [InlineData("cp cfg/.gitconfig ~/; git diff")]
     [InlineData("cp x ~/.gitconfig; git diff")]

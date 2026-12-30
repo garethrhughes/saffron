@@ -215,13 +215,13 @@ public static class PermissionMessages
     public const string GitSteeringFile = "This command names a file that steers git, such as .gitattributes, .gitconfig or a .git folder, so it did not run. Leave that file as it is.";
     public const string GitWrittenText = "The text you are writing mentions git. Write the file with your file tools instead. Don't put git commands in a script.";
     public const string GitWrittenTextNoFileTools = "The text you are writing mentions git, so Saffron did not run this. Leave git out of the text, and don't put git commands in a script.";
-    public const string GitVariable = "Run git in a command of its own: this one sets a variable.";
+    public const string GitVariable = "Run git in a command of its own: this one sets a variable, or names one that git reads.";
     public const string GitShellState = "Run git in a command of its own: this one changes the shell, as export, unset, source or a function does.";
     public const string GitElsewhere = "Run git without an option that points it at another folder, repository or setting, such as -C, --git-dir or -c.";
     public const string GitForm = "Saffron can't tell that this use of git only reads, so it did not run. Use a plain form, such as git status, git diff or git log.";
     public const string GitGroup = "Run git in a command of its own: this one has a { } group or a [ ] test.";
     public const string GitUnreadable = "Saffron can't read what this command runs, so it did not run. Write each program's name out, with no variable, pattern or eval in its place, and close every quote.";
-    public const string GitTooOld = "Run git in a command of its own: this computer's git is too old to run beside other programs.";
+    public const string GitTooOld = "Saffron can't keep this computer's git from reading other settings, so it runs only beside reading commands. Run git in a command of its own.";
     public const string GitFolder = "Saffron can't tell which folder git would run in, so this did not run. Use cd with one folder of the project, written out, or run git in a command of its own.";
     public const string GitBeside = "This command runs or names git beside something Saffron can't be sure of, so it did not run. Run git in a command of its own. Beside it, on one line, may stand only cd, commands that read, and plain builds and tests.";
 

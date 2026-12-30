@@ -21,7 +21,8 @@ namespace Saffron.Core.Permissions;
 /// </remarks>
 public static class FolderCheck
 {
-    private static readonly HashSet<string> KeepCommandPosition = new(StringComparer.Ordinal)
+    /// <summary>The shell's words after which another command word follows.</summary>
+    internal static readonly HashSet<string> KeepCommandPosition = new(StringComparer.Ordinal)
     {
         "if", "then", "else", "elif", "do", "while", "until", "!", "{", "time",
     };
@@ -68,8 +69,11 @@ public static class FolderCheck
 
     /// <summary>
     /// Whether each of the folders <paramref name="targets"/> names, one <c>cd</c> after the other from <paramref name="startFolder"/>, is in the working
-    /// folder with every link on its way followed (feature 0054, AC-6). It looks at the links there are now; what a command makes of them later, the
-    /// sandbox and the pinned repository are behind.
+    /// folder with every link on its way followed (feature 0054, AC-6). It looks at the links there are now, and counts each <c>cd</c> as taken: one that is
+    /// skipped (<c>false &amp;&amp; cd a</c>) or fails leaves the ones after it a folder higher than is read here, so <c>cd a; cd ..; git status</c> may run above
+    /// the working folder. What holds then, and when a command changes a link meanwhile: on Linux git's repository, work tree and settings are pinned
+    /// for every run (<see cref="Commands.CommandPolicy"/>), so the folder decides neither, and the sandbox shows only the folders it was given. A Mac must be
+    /// checked for both (ADR 0030, amendment 2, point 5).
     /// </summary>
     internal static bool StaysInside(IReadOnlyList<string> targets, string workingFolder, string startFolder)
     {

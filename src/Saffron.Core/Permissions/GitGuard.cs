@@ -112,7 +112,7 @@ public static partial class GitGuard
 
         // Never freed by the second reading, but for the one group of AC-7.
         bool unsure = parsed.Malformed && mentions > 0;
-        unsure |= mentions > 0 && (SetsGitVariable(command) || ChangesShellState(parsed) || DefinesFunction().IsMatch(command));
+        unsure |= mentions > 0 && (SetsGitVariable(command) || ChangesShellState(parsed) || HasUnreadableAfterReservedWords(parsed) || DefinesFunction().IsMatch(command));
         unsure |= HasUnreadableCommandWord(parsed, depth: 0) && (mentions > 0 || !PlainCommand.HasTestOrGroupAndIsRead(command));
 
         bool publish = false;
@@ -159,7 +159,7 @@ public static partial class GitGuard
         }
 
         bool alone = parsed.Commands.Count == 1 && parsed.Substitutions.Count == 0;
-        bool plain = !unsure && mentions == accounted && !ChangesFolder(parsed) && !NamesGitSteeringPath(command);
+        bool plain = !unsure && mentions == accounted && !ChangesFolder(parsed) && !NamesGitSteeringPath(command) && !NamesGitVariable(parsed) && !AssignsInAnExpansion(command);
         if ((plain && (alone || surroundings.PinsSettings)) || (!unsure && IsList(command, surroundings)) || IsGroup(command))
         {
             return new GitFinding(GitGuardVerdict.Plain);
@@ -293,7 +293,10 @@ public static partial class GitGuard
     private static readonly HashSet<string> StateBuiltins = new(StringComparer.Ordinal)
     {
         "export", "declare", "typeset", "readonly", "local", "unset", "source", ".", "hash", "alias", "enable", "builtin",
-        "command", "shopt", "eval", "exec", "function", "pushd", "popd",
+        "command", "shopt", "eval", "exec", "function", "pushd", "popd", "read", "mapfile", "readarray", "getopts", "let", "trap", "compgen", "complete", "compopt", "bind", "fc", "history",
+
+        // Not builtins: what each of them runs or assigns isn't in its first word.
+        "for", "select", "case", "coproc",
     };
 
     /// <summary>
@@ -305,13 +308,8 @@ public static partial class GitGuard
     {
         foreach (IReadOnlyList<Word> simple in parsed.Commands)
         {
-            if (simple.Count == 0)
-            {
-                continue;
-            }
-
-            Word? commandWord = simple.FirstOrDefault(word => !word.IsAssignment);
-            if (commandWord is null || simple[0].IsAssignment || StateBuiltins.Contains(commandWord.Value))
+            IReadOnlyList<Word> words = AfterReservedWords(simple);
+            if (words.Count > 0 && (Shell.IsAssignment(words[0].Value) || StateBuiltins.Contains(words[0].Value) || ChangesShellStateByItsArguments(words)))
             {
                 return true;
             }
@@ -320,8 +318,98 @@ public static partial class GitGuard
         return false;
     }
 
+    /// <summary>
+    /// A simple command without the reserved words before its command word (<c>!</c>, <c>if</c>, <c>then</c>, <c>time -p</c>; infosec over feature 0054, M-1). The one
+    /// other the shell has there, <c>{</c>, is left: it reads as a command word that can't be read.
+    /// </summary>
+    private static IReadOnlyList<Word> AfterReservedWords(IReadOnlyList<Word> simple)
+    {
+        int first = 0;
+        bool timed = false;
+        while (first < simple.Count && simple[first].IsLiteral && (FolderCheck.KeepCommandPosition.Contains(simple[first].Value) || (timed && simple[first].Value.StartsWith('-'))))
+        {
+            timed = simple[first].Value == "time" || simple[first].Value.StartsWith('-');
+            first++;
+        }
+
+        return [.. simple.Skip(first)];
+    }
+
+    /// <summary>A builtin that changes the shell only in some of its forms.</summary>
+    private static bool ChangesShellStateByItsArguments(IReadOnlyList<Word> words)
+    {
+        IReadOnlyList<Word> arguments = [.. words.Skip(1)];
+        return words[0].Value switch
+        {
+            // Only what stops a script sooner or shows it: -e, -u, -x and -o pipefail.
+            "set" => !arguments.All(word => word.IsLiteral) || !HarmlessSet().IsMatch(string.Join(' ', arguments.Select(word => word.Value))),
+            "printf" => arguments is [{ IsLiteral: false }, ..] || arguments is [{ Value: ['-', 'v', ..] }, ..],
+            "wait" or "jobs" => arguments.Any(word => word.Globs || word.Value.StartsWith('-')),
+
+            // A subscript is arithmetic, and so is each side of [[ -eq ]]: both can assign.
+            "test" or "[" or "[[" => arguments.Any(word => word.Value is "-v" or "-R" || (word.Value.Contains('=', StringComparison.Ordinal) && word.Value is not ("=" or "==" or "!=" or "=~"))),
+            _ => false,
+        };
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("^(-[eux]+|-[eux]*o pipefail)( (-[eux]+|-[eux]*o pipefail))*$")]
+    private static partial System.Text.RegularExpressions.Regex HarmlessSet();
+
+    /// <summary>A program's name after a reserved word that isn't written out: braces and substitutions can make a builtin of it.</summary>
+    private static bool HasUnreadableAfterReservedWords(Parsed parsed) => parsed.Commands.Any(simple =>
+        AfterReservedWords(simple) is [{ IsLiteral: false, Value: not ("[" or "[[") }, ..] words && words.Count < simple.Count);
+
     /// <summary>A <c>cd</c>, which only a list may hold beside git (<see cref="IsList"/>).</summary>
-    private static bool ChangesFolder(Parsed parsed) => parsed.Commands.Any(simple => simple.FirstOrDefault(word => !word.IsAssignment)?.Value == ChangeFolder);
+    private static bool ChangesFolder(Parsed parsed) => parsed.Commands.Any(simple => AfterReservedWords(simple) is [{ Value: ChangeFolder }, ..]);
+
+    /// <summary>A command but git's own with a word that is or holds the name of a variable git or <c>gh</c> reads. Only a list may hold one beside git, as text.</summary>
+    private static bool NamesGitVariable(Parsed parsed) => parsed.Commands.Any(simple => simple[0] is not { IsLiteral: true, Value: "git" } && simple.Any(word => GitVariableName().IsMatch(word.Value)));
+
+    [System.Text.RegularExpressions.GeneratedRegex("(^|[^A-Za-z0-9_])(GIT|GH)_[A-Za-z0-9]")]
+    private static partial System.Text.RegularExpressions.Regex GitVariableName();
+
+    /// <summary>
+    /// An expansion or a redirect that can assign a variable or run commands in this shell: a <c>=</c> in <c>${…}</c>, <c>((…))</c> or <c>$[…]</c>, bash 5.3's
+    /// <c>${ …; }</c>, and <c>{name}&gt;</c>. Only a list may hold one beside git, as text.
+    /// </summary>
+    private static bool AssignsInAnExpansion(string command)
+    {
+        string text = Unquoted(command);
+        for (int index = 0; index + 1 < text.Length; index++)
+        {
+            (char open, char close) = (text[index], text[index + 1]) switch
+            {
+                ('(', '(') => ('(', ')'),
+                ('$', '[') => ('[', ']'),
+                ('$', '{') => ('{', '}'),
+                _ => default,
+            };
+            if (open == '{' && index + 2 < text.Length && text[index + 2] is ' ' or '\t' or '\n' or '|' or '(')
+            {
+                return true;
+            }
+
+            int depth = 0;
+            for (int at = index; open != default && at < text.Length; at++)
+            {
+                if (text[at] == '=')
+                {
+                    return true;
+                }
+
+                depth += text[at] == open ? 1 : text[at] == close ? -1 : 0;
+                if (depth == 0 && at > index)
+                {
+                    break;
+                }
+            }
+        }
+
+        return NamedDescriptor().IsMatch(text);
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\{[A-Za-z_][^{}\s]*\}[<>]")]
+    private static partial System.Text.RegularExpressions.Regex NamedDescriptor();
 
     /// <summary>A shell function definition, <c>name()</c> with or without the <c>function</c> keyword (review round 2).</summary>
     [System.Text.RegularExpressions.GeneratedRegex(@"(^|[\s;&|(){}])[A-Za-z_.][A-Za-z0-9_.:-]*[ \t]*\([ \t]*\)")]
@@ -627,7 +715,7 @@ public static partial class GitGuard
             }
         }
 
-        private static bool IsAssignment(string value)
+        public static bool IsAssignment(string value)
         {
             int equals = value.IndexOf('=', StringComparison.Ordinal);
             if (equals <= 0 || !(char.IsAsciiLetter(value[0]) || value[0] == '_'))
