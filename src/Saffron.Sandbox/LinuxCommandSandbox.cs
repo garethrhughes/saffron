@@ -590,7 +590,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// </summary>
     private static ToolchainMounts Mounts(
         SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, IReadOnlyList<string> sockets, IReadOnlyList<string> shared) =>
-        new(toolchains.Binds, maskedFolders, [.. maskedFiles.Select(path => new MaskedFile(path, 0))], toolchains.RuntimeDirectory)
+        new(toolchains.Binds, maskedFolders, [.. maskedFiles.Select(path => new MaskedFile(path, 0))], toolchains.PrivateFolders)
         {
             Pinned = ToolchainFolders.PinnedAbove(resolved.WorkingDirectory, maskedFolders.Concat(maskedFiles).Concat(sockets)),
             SharedHidden = shared,

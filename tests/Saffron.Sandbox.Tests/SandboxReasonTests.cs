@@ -63,7 +63,7 @@ public sealed class SandboxReasonTests
     [Fact]
     public void A_folder_pinned_above_a_covered_socket_may_go_with_it_and_one_above_only_a_mask_may_not()
     {
-        ToolchainMounts mounts = new([], [], [new MaskedFile("/work/keys/token", 9)], null)
+        ToolchainMounts mounts = new([], [], [new MaskedFile("/work/keys/token", 9)], [])
         {
             CoveredSockets = [new MaskedFile("/work/run/a/s.sock", 10), new MaskedFile("/shown/b.sock", 11)],
             Pinned = ["/work/keys", "/work/run", "/work/run/a"],

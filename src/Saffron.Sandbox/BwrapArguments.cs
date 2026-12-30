@@ -8,9 +8,9 @@ public sealed record MaskedFile(string Path, int Fd);
 
 /// <summary>
 /// What the toolchain folders add to one command's mounts (ADR 0059): the read-only binds, the key stores laid over with
-/// an empty folder and the credential files with an empty file, and the 0700 folder <c>XDG_RUNTIME_DIR</c> names.
+/// an empty folder and the credential files with an empty file, and the 0700 folders <c>DOTNET_CLI_HOME</c> and <c>XDG_RUNTIME_DIR</c> name.
 /// </summary>
-public sealed record ToolchainMounts(IReadOnlyList<ToolchainBind> Binds, IReadOnlyList<string> MaskedFolders, IReadOnlyList<MaskedFile> MaskedFiles, string? RuntimeDirectory)
+public sealed record ToolchainMounts(IReadOnlyList<ToolchainBind> Binds, IReadOnlyList<string> MaskedFolders, IReadOnlyList<MaskedFile> MaskedFiles, IReadOnlyList<string> PrivateFolders)
 {
     /// <summary>
     /// Each folder between the working folder and a mask inside it, parents first: bound onto itself, writable, so it is a
@@ -59,7 +59,7 @@ public sealed record ToolchainMounts(IReadOnlyList<ToolchainBind> Binds, IReadOn
 /// the network namespace for a run the user allowed with the network (<c>--share-net</c>, feature 0024); the
 /// sandbox ends with Saffron, and its program gets a session of its own; <c>/</c> read-only; a minimal <c>/dev</c>, the
 /// pid namespace's <c>/proc</c>; a private, empty <c>/tmp</c> and <c>/run</c>; each hidden folder replaced by an empty one;
-/// each toolchain folder the user listed bound read-only and the 0700 runtime folder made (ADR 0059); the rest of the work
+/// each toolchain folder the user listed bound read-only and the 0700 tool home and runtime folder made in that <c>/run</c> (ADR 0059; feature 0054, AC-11); the rest of the work
 /// tree read-only; the working folder bound read-write; each read-only folder, and each git folder found in it (ADR 0081), bound over it; the hidden folders inside a
 /// shown one hidden again; then the masks, after every bind: each key store, denied folder and credential file a shown
 /// folder holds laid over with an empty one; the environment cleared and set from the policy, sorted by name; the filter
@@ -78,9 +78,9 @@ public static class BwrapArguments
     /// <param name="toolchains">ADR 0059: each toolchain folder the deny list allowed, bound read-only at its own path after the hidden folders that hold it.</param>
     public static IReadOnlyList<string> For(
         SandboxPolicy policy, int seccompFd, IReadOnlyList<int> fileFds, IReadOnlyList<ToolchainBind> toolchains, string program, IReadOnlyList<string> arguments) =>
-        For(policy, seccompFd, fileFds, new ToolchainMounts(toolchains, [], [], null), program, arguments);
+        For(policy, seccompFd, fileFds, new ToolchainMounts(toolchains, [], [], []), program, arguments);
 
-    /// <param name="mounts">ADR 0059: the toolchain binds, the masks laid over what they must not show, and the private runtime folder.</param>
+    /// <param name="mounts">ADR 0059: the toolchain binds, the masks laid over what they must not show, and the private tool home and runtime folder.</param>
     public static IReadOnlyList<string> For(
         SandboxPolicy policy, int seccompFd, IReadOnlyList<int> fileFds, ToolchainMounts mounts, string program, IReadOnlyList<string> arguments)
     {
@@ -129,10 +129,10 @@ public static class BwrapArguments
             list.AddRange(["--ro-bind", bind.Source, bind.Target]);
         }
 
-        // XDG_RUNTIME_DIR's folder, for the command's user alone (--perms on --dir is in bwrap 0.5.0, Saffron's oldest).
-        if (mounts.RuntimeDirectory is string runtime)
+        // The tool home and XDG_RUNTIME_DIR's folder, for the command's user alone (--perms on --dir is in bwrap 0.5.0, Saffron's oldest).
+        foreach (string folder in mounts.PrivateFolders)
         {
-            list.AddRange(["--perms", "0700", "--dir", runtime]);
+            list.AddRange(["--perms", "0700", "--dir", folder]);
         }
 
         foreach (string folder in around)

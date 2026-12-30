@@ -104,6 +104,45 @@ public sealed class ToolchainProbeTests : IDisposable
         result.Kept.ShouldContain("scratch-ok");
     }
 
+    /// <summary>Feature 0054, AC-11: both are the user's alone, on a file system of the command's own, and neither is the folder the registry socket is in.</summary>
+    [Fact]
+    public async Task The_tool_home_and_the_runtime_folder_are_private_and_empty_at_each_command_and_programs_run_from_them()
+    {
+        const string look = "stat -c %a \"$DOTNET_CLI_HOME\" \"$XDG_RUNTIME_DIR\"; ls -A \"$DOTNET_CLI_HOME\" \"$XDG_RUNTIME_DIR\" | grep -v -e : -e '^$'; echo looked; "
+            + "for d in \"$DOTNET_CLI_HOME\" \"$XDG_RUNTIME_DIR\"; do printf '#!/bin/sh\\necho ran\\n' > \"$d/p\"; chmod +x \"$d/p\"; \"$d/p\"; done; "
+            + "echo \"$DOTNET_CLI_HOME $XDG_RUNTIME_DIR\"; [ \"$(stat -c %d /run)\" != \"$(stat -c %d .)\" ] && echo own";
+
+        foreach (string _ in (string[])["first", "second"])
+        {
+            CommandResult result = await ShAsync(look, In(".tool"));
+
+            result.Kept.ShouldBe("700\n700\nlooked\nran\nran\n/run/saffron/home /run/saffron/runtime\nown\n");
+        }
+    }
+
+    /// <summary>What a throwaway database does: a socket in the runtime folder, reached by its own programs.</summary>
+    [Fact]
+    public async Task A_socket_in_the_runtime_folder_works_and_the_next_command_does_not_see_it()
+    {
+        Assert.SkipUnless(File.Exists("/usr/bin/python3"), "python3 is not installed.");
+        CommandResult made = await ShAsync(
+            "python3 -c 'import os, socket\np = os.environ[\"XDG_RUNTIME_DIR\"] + \"/.s.PGSQL.5432\"\ns = socket.socket(socket.AF_UNIX); s.bind(p); s.listen(1)\n"
+            + "c = socket.socket(socket.AF_UNIX); c.connect(p); d, _ = s.accept(); c.sendall(b\"y\"); print(d.recv(1))'", In(".tool"));
+        CommandResult next = await ShAsync("ls -A \"$XDG_RUNTIME_DIR\"; echo end", In(".tool"));
+
+        made.Kept.ShouldBe("b'y'\n");
+        next.Kept.ShouldBe("end\n");
+    }
+
+    /// <summary>A build may leave gigabytes there, as it could in /tmp: as much room, at least.</summary>
+    [Fact]
+    public async Task The_tool_home_has_as_much_room_as_a_tmp_of_the_commands_own()
+    {
+        CommandResult result = await ShAsync("[ \"$(stat -f -c %b \"$DOTNET_CLI_HOME\")\" -ge \"$(stat -f -c %b /tmp)\" ] && echo enough", In(".tool"));
+
+        result.Kept.ShouldBe("enough\n");
+    }
+
     [Fact]
     public async Task The_dotnet_certificate_stores_keys_under_a_listed_dotnet_folder_cannot_be_read()
     {
