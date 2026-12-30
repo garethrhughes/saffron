@@ -230,6 +230,8 @@ public static partial class FolderCheck
         Stack<char> quotes = new();
         List<Piece> pieces = [];
         List<Heredoc> heredocs = [];
+        int backquoteEnd = -1;
+        int backquoteDepth = 0;
 
         void EndWord()
         {
@@ -342,12 +344,47 @@ public static partial class FolderCheck
                 continue;
             }
 
+            if (character == '`' && index == backquoteEnd)
+            {
+                if (quotes.Count != backquoteDepth)
+                {
+                    // A bracket in it closed one that isn't its own.
+                    return null;
+                }
+
+                EndWord();
+                backquoteEnd = -1;
+                quote = quotes.Pop();
+                pieces.Add(new Close());
+                continue;
+            }
+
             if (character == '`')
             {
-                unknown = true;
-                inWord = true;
+                // To bash it ends at the next one with no backslash, in quotes or not; its own text must be whole by then.
+                backquoteEnd = index + 1;
+                while (backquoteEnd < command.Length && command[backquoteEnd] != '`')
+                {
+                    backquoteEnd += command[backquoteEnd] == '\\' ? 2 : 1;
+                }
+
+                if (backquoteEnd >= command.Length || Pieces(command[(index + 1)..backquoteEnd]) is null)
+                {
+                    return null;
+                }
+
                 EndWordKeepingUnknown();
-                pieces.Add(new Boundary());
+                quotes.Push(quote);
+                backquoteDepth = quotes.Count;
+                quote = '\0';
+                pieces.Add(new Open());
+                continue;
+            }
+
+            if (character == '$' && quote == '\0' && index + 1 < command.Length && command[index + 1] is '\'' or '"')
+            {
+                // $'…' and $"…": the dollar is no part of the word, whose text may be another.
+                unknown = true;
                 continue;
             }
 
@@ -383,7 +420,7 @@ public static partial class FolderCheck
                     EndWord();
                     break;
                 case '#' when !inWord:
-                    while (index + 1 < command.Length && command[index + 1] != '\n')
+                    while (index + 1 < command.Length && command[index + 1] != '\n' && index + 1 != backquoteEnd)
                     {
                         index++;
                     }

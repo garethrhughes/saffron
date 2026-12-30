@@ -206,7 +206,10 @@ Feature [0054](../features/0054-fewer-wasted-commands.md), AC-6a to AC-10; [0091
    `false`, `pwd` and `wait $!`). Other programs may be given anything.
    (b) `PlainCommand` reads it whole and lists every command in it, or the command is git in a plain form, a `for`, a `read -r` (with `-d ''`, after `IFS=`) or a `set`; the names set are lower-case
    ones that nothing reads as a setting. So a loop or an `if` may stand beside git when all it runs is known. In both, `set` may only turn `e`, `u`, `x` and `pipefail` on or off.
-   Text whose end bash and the reader might see at different places (a backslash in `$'…'`, a comment or a nested quote in `$(…)`) is unreadable.
+   Text whose end bash and the reader might see at different places is unreadable: a backslash in `$'…'`; a comment, a nested quote, `${` or `$[` in `$(…)`; `$$` right before what a dollar
+   opens; `>&-` with a word right after it; a here-document whose word isn't letters, digits, `_`, `.` and `-`, or whose line goes on in a quote; a comment that ends in a backslash. The folder check
+   refuses the same, but reads the plain forms of `${ }`, of `$'…'` and of a joined line in a here-document. `ReadersBesideBashTests` compares both with real bash, in the sandbox.
+   `branch`, `reflog` and `remote` take no `--`: what follows it there is a branch to make or a command, not a path.
    A positive rule replaced a list of what changes the shell, which leaked at each review.
    The second: a command it refuses only for a `cd`, a mention of git or the name of a file that steers it is read whole
    by `ShellWords`. It is plain when every part is a `cd` to one written-out folder that stays in the working folder with links followed, a listed git
@@ -219,7 +222,7 @@ Feature [0054](../features/0054-fewer-wasted-commands.md), AC-6a to AC-10; [0091
 5. **On a Mac** the reason a `cd` is safe must be checked again: on Linux every run has git's repository pinned
    ([0090](0090-commands-on-a-mac-run-in-a-seatbelt-sandbox.md)).
    The same goes for a folder or link that a command changes after the guard looked. A `cd` that may be skipped or fail is checked from where the shell may still be
-   (`StaysInside`). On Linux git's repository, work tree and settings are pinned whatever the folder, and the sandbox shows only the folders it was given.
+   (`StaysInside`); one that is there but can't be entered counts as entered. On Linux git's repository, work tree and settings are pinned whatever the folder, and the sandbox shows only the folders it was given.
 6. **A command that only mentions git runs no git by its own words,** so a thread allowance, a rule or the approving agent may answer for it.
 
 Plain still never means allowed, and the guard is still not the lock.

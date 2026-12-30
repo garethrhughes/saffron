@@ -61,6 +61,18 @@ public sealed class FolderCheckTests
     [InlineData("cat <<E; echo \"\nE\ncd /\n\"\nE\nls")]
     [InlineData("cat <<E; echo $(ls\n)\ncd /\nE\n")]
     [InlineData("echo $(cat <<E)\ncd /\nE\nls")]
+    [InlineData("$''cd /")]
+    [InlineData("$\"\"cd /")]
+    [InlineData("$'cd' /")]
+    [InlineData("`#`cd /")]
+    [InlineData("ls `ls # a`; cd /")]
+    [InlineData("ls `echo '`; cd / # '`")]
+    [InlineData("ls \"`echo \"`; cd / # \"`\"")]
+    [InlineData("echo \"`cd /; ls`\"")]
+    [InlineData("echo `cd src`; cd ..")]
+    [InlineData("echo `ls")]
+    [InlineData("echo `)`")]
+    [InlineData("(echo `)`; cd /)")]
     public void A_text_that_bash_may_end_elsewhere_is_refused(string command) =>
         FolderCheck.Leaves(command, Working, Working).ShouldBeTrue();
 
@@ -76,6 +88,8 @@ public sealed class FolderCheckTests
     [InlineData("cat <<'E'\nE\\\n\nE\nls")]
     [InlineData("echo \"$(cat <<'E'\nit's (a) text\nE\n)\"; ls")]
     [InlineData("(cat <<E\ntext\nE\n); ls")]
+    [InlineData("a=`dirname \"$0\"`; echo \"`date '+%d (%a)'`\" `echo \\`ls\\``; ls")]
+    [InlineData("echo \"a$\" $\"b\"; ls `cd src && ls`")]
     [InlineData("echo \"${branch//\\//-}\" ${x:-a}")]
     public void What_ends_where_it_looks_is_not_refused(string command) =>
         FolderCheck.Leaves(command, Working, Working).ShouldBeFalse();
