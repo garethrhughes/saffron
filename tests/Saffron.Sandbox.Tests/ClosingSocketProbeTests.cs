@@ -237,6 +237,48 @@ public sealed class ClosingSocketProbeTests : IDisposable
         (result.SandboxFailure, result.Kept, looks).ShouldBe((null, "ran\n", 2), result.ForUserOnly ?? result.ForModel);
     }
 
+    /// <summary>One that is another kind of thing by then: a folder with a secret where the credential file was, a file where the key store was. Neither is shown.</summary>
+    [Theory]
+    [InlineData(".cargo/credentials.toml", false)]
+    [InlineData(".aws", true)]
+    public async Task A_mask_replaced_by_the_other_kind_as_a_command_starts_is_never_shown(string masked, bool wasFolder)
+    {
+        string place = Path.Combine(_rig.Work, masked);
+        string held = wasFolder ? Path.Combine(place, "token") : place;
+        Directory.CreateDirectory(Path.GetDirectoryName(held)!);
+        await File.WriteAllTextAsync(held, "canary", Token);
+        int looks = 0;
+        LinuxCommandSandbox sandbox = new(NullLogger<LinuxCommandSandbox>.Instance, OwnSockets())
+        {
+            GitFoldersHeld = () =>
+            {
+                if (looks++ > 0)
+                {
+                    return;
+                }
+
+                if (wasFolder)
+                {
+                    Directory.Delete(place, recursive: true);
+                    File.WriteAllText(place, "canary");
+                }
+                else
+                {
+                    File.Delete(place);
+                    Directory.CreateDirectory(place);
+                    File.WriteAllText(Path.Combine(place, "token"), "canary");
+                }
+            },
+        };
+        SandboxPolicy policy = CommandPolicy.For(_rig.Work, [], _rig.Work, _rig.Data, null, null);
+
+        CommandResult result = await new CommandRunner(sandbox, NullLogger.Instance).RunAsync(
+            policy, $"cat {masked} {masked}/token 2>/dev/null; echo ran", _rig.Work, TimeSpan.FromSeconds(60), live: null, Token);
+
+        (result.SandboxFailure, result.Kept, looks).ShouldBe((null, "ran\n", 2), "it is looked at again, and laid over as what it is now");
+        File.ReadAllText(wasFolder ? place : Path.Combine(place, "token")).ShouldBe("canary");
+    }
+
     [Fact]
     public async Task The_kernel_lists_an_accepted_connection_with_its_listeners_name_and_file_and_an_inode_of_its_own()
     {

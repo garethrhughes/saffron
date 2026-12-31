@@ -462,11 +462,11 @@ public static class SandboxMessages
 
     /// <summary>PLACEHOLDER wording (feature 0056, AC-20a). The row and the agent read the same sentence.</summary>
     private const string SecretFilesUnlistedText =
-        "Saffron didn't run this command: it couldn't list this folder's files that may hold secrets, which a command the approving agent allows isn't shown. The same command without sites can run.";
+        "Saffron didn't run this command: it couldn't list this folder's files that may hold secrets, which a command the approving agent allows isn't shown. The same command can run without the network.";
 
     /// <summary>PLACEHOLDER wording (feature 0056, AC-20a). The row and the agent read the same sentence.</summary>
     private const string TooManySecretFilesText =
-        "Saffron didn't run this command: this folder has more files that may hold secrets than Saffron can keep from a command the approving agent allows. The same command without sites can run.";
+        "Saffron didn't run this command: this folder has more files that may hold secrets than Saffron can keep from a command the approving agent allows. The same command can run without the network.";
 
     /// <summary>PLACEHOLDER wording (ADR 0081, point 11). The row's alone goes on with <see cref="ReferencesElsewhereAtText"/> and the place, when it is another repository than the thread's.</summary>
     private const string ReferencesElsewhereText =

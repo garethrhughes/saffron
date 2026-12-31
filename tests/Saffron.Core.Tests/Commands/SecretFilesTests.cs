@@ -223,7 +223,7 @@ public sealed class SecretFilesTests : IDisposable
 
         (result.SandboxFailure, result.IsError, _sandbox.Started.Count).ShouldBe((SandboxReasons.SecretFilesUnlisted, true, 0));
         result.ForModel.ShouldBe(
-            "Saffron didn't run this command: it couldn't list this folder's files that may hold secrets, which a command the approving agent allows isn't shown. The same command without sites can run.");
+            "Saffron didn't run this command: it couldn't list this folder's files that may hold secrets, which a command the approving agent allows isn't shown. The same command can run without the network.");
     }
 
     [Fact]

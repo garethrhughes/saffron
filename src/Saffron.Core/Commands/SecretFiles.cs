@@ -62,18 +62,23 @@ public sealed class SecretFiles
     {
         ArgumentNullException.ThrowIfNull(git);
         MainWorkTree = MainOf(repository);
+        CommonDirectory = repository?.CommonDirectory;
         RepositoryFacts[] shown = repository is null ? [] : MainWorkTree is string main ? [repository, repository with { TopLevel = main, GitDirectory = repository.CommonDirectory }] : [repository];
         _committed = cancellationToken => ListedAsync(git, shown, cancellationToken);
     }
 
     /// <summary>With the committed files' paths listed another way: a test's.</summary>
-    internal SecretFiles(Func<CancellationToken, Task<IReadOnlySet<string>?>> committed, string? mainWorkTree = null) => (_committed, MainWorkTree) = (committed, mainWorkTree);
+    internal SecretFiles(Func<CancellationToken, Task<IReadOnlySet<string>?>> committed, string? mainWorkTree = null, string? commonDirectory = null) =>
+        (_committed, MainWorkTree, CommonDirectory) = (committed, mainWorkTree, commonDirectory);
 
     /// <summary>
     /// The repository's main work tree, when the thread's folder is another one of it: searched too where the command is shown it, as the files kept out of the commit are there,
     /// and a worktree has none of them. Null when there is none, or its git folder isn't in it.
     /// </summary>
     public string? MainWorkTree { get; }
+
+    /// <summary>The repository's git folder, which has git's record of its worktrees; null without a repository.</summary>
+    public string? CommonDirectory { get; }
 
     /// <summary>The path on the host of every file the last commit holds; null when they couldn't all be listed, and no command may then start.</summary>
     internal Task<IReadOnlySet<string>?> CommittedAsync(CancellationToken cancellationToken) => _committed(cancellationToken);

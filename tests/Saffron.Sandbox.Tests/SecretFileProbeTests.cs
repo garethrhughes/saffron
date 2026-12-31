@@ -33,9 +33,9 @@ public sealed class SecretFileProbeTests : IDisposable
     }
 
     /// <summary>As a run that the approving agent allowed, but with no site: nothing here reaches out.</summary>
-    private SandboxPolicy Hiding(SandboxPolicy policy, string? mainWorkTree = null) => policy with
+    private SandboxPolicy Hiding(SandboxPolicy policy, string? mainWorkTree = null, string? commonDirectory = null) => policy with
     {
-        SecretFiles = new SecretFiles(_ => Task.FromResult<IReadOnlySet<string>?>(_committed.ToHashSet(StringComparer.Ordinal)), mainWorkTree),
+        SecretFiles = new SecretFiles(_ => Task.FromResult<IReadOnlySet<string>?>(_committed.ToHashSet(StringComparer.Ordinal)), mainWorkTree, commonDirectory),
         MostSentToNamedSite = 1,
         AllowedBy = NamedHostsAllowedBy.ApprovingAgent,
     };
@@ -250,12 +250,101 @@ public sealed class SecretFileProbeTests : IDisposable
         {
             Directory.CreateDirectory(main);
             await File.WriteAllTextAsync(Path.Combine(main, ".env"), "canary\n", TestContext.Current.CancellationToken);
+            SandboxRig.Git(main, "init", "-q");
+            SandboxRig.Git(main, "-c", "user.name=p", "-c", "user.email=p@invalid", "commit", "-qm", "one", "--allow-empty");
+            SandboxRig.Git(main, "worktree", "add", "-q", "--detach", Path.Combine(main, "nested"));
         }
 
         CommandResult result = await rig.Runner.RunAsync(
-            Hiding(rig.Policy, main), $"ls '{main}' 2>/dev/null; echo end", rig.Work, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
+            Hiding(rig.Policy, main, Path.Combine(main, ".git")), $"ls '{main}' 2>/dev/null; echo end", rig.Work, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
 
         (result.Kept, result.SecretFilesHidden).ShouldBe(("end\n", 0));
+    }
+
+    /// <summary>A worktree of the rig's repository at <paramref name="relative"/> in the working folder, as git makes one, with a committed and an uncommitted file on the list.</summary>
+    private string Worktree(string relative)
+    {
+        string path = Path.Combine(_rig.Work, relative);
+        SandboxRig.Git(_rig.Work, "worktree", "add", "-q", "--detach", path);
+        Made(relative + "/.env");
+        return path;
+    }
+
+    private SandboxPolicy HidingWorktrees() => Hiding(_rig.Policy, commonDirectory: Path.Combine(_rig.Work, ".git"));
+
+    /// <summary>Another worktree of the repository is nothing of this thread's: it is shown as an empty folder, so its files need no mount each.</summary>
+    [Fact]
+    public async Task Other_worktrees_in_the_folder_are_shown_empty_and_their_files_arent_counted()
+    {
+        string[] worktrees = [Worktree(".claude/worktrees/one"), Worktree(".claude/worktrees/two"), Worktree("three")];
+        for (int number = 0; number <= SecretFileSearch.Most; number++)
+        {
+            Made($"three/many/{number}.key");
+        }
+
+        Made(".env");
+
+        CommandResult result = await RunAsync(HidingWorktrees(), "ls -A .claude/worktrees/one .claude/worktrees/two three; cat .env hello.txt; echo x > three/new; mv .claude moved 2>/dev/null; git status --short -uno; echo end");
+
+        (result.SandboxFailure, result.Kept, result.SecretFilesHidden).ShouldBe((null, ".claude/worktrees/one:\n\n.claude/worktrees/two:\n\nthree:\nhello\nend\n", 1));
+        worktrees.ShouldAllBe(path => File.ReadAllText(Path.Combine(path, ".env")) == "canary\n" && File.Exists(Path.Combine(path, ".git")) && !File.Exists(Path.Combine(path, "new")));
+    }
+
+    /// <summary>Only what git's record and the folder say of each other: a folder that only one of them calls a worktree is searched as any other.</summary>
+    [Fact]
+    public async Task A_folder_that_gits_record_doesnt_confirm_is_searched()
+    {
+        // Its .git file names another record; and a repository of its own.
+        string moved = Worktree("moved");
+        Worktree("real");
+        File.Copy(Path.Combine(_rig.Work, "real", ".git"), Path.Combine(moved, ".git"), overwrite: true);
+        Made("own/.env");
+        SandboxRig.Git(Path.Combine(_rig.Work, "own"), "init", "-q");
+
+        CommandResult result = await RunAsync(HidingWorktrees(), "cat moved/hello.txt moved/.env own/.env; ls -A real; echo end");
+
+        (result.Kept, result.SecretFilesHidden).ShouldBe(("hello\nend\n", 2));
+    }
+
+    /// <summary>The thread's own worktree inside the main checkout, which is searched too: its own is shown, its neighbour isn't.</summary>
+    [Fact]
+    public async Task The_threads_own_worktree_and_one_around_it_are_shown()
+    {
+        using SandboxRig rig = new(hideSharedFolders: false);
+        string around = Path.Combine(rig.Work, "around");
+        string own = Path.Combine(around, "own");
+        string other = Path.Combine(rig.Work, "other");
+        string common = Path.Combine(rig.Work, ".git");
+        foreach (string path in (string[])[around, own, other])
+        {
+            SandboxRig.Git(rig.Work, "worktree", "add", "-q", "--detach", path);
+        }
+
+        string git = Path.Combine(common, "worktrees", "own");
+        SandboxPolicy policy = CommandPolicy.For(own, [git, common, Path.Combine(own, ".git")], Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), rig.Data, git, own);
+
+        CommandResult result = await rig.Runner.RunAsync(
+            Hiding(policy, rig.Work, common), "cat hello.txt ../hello.txt; ls -A ../../other; git status --short; echo end", own, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
+
+        (result.SandboxFailure, result.Kept).ShouldBe((null, "hello\nhello\nend\n"));
+    }
+
+    [Fact]
+    public async Task A_worktree_that_goes_just_before_the_start_leaves_nothing_behind()
+    {
+        string gone = Worktree("trees/one");
+        int looks = 0;
+        CommandRunner runner = Runner(() =>
+        {
+            if (looks++ == 0)
+            {
+                Directory.Delete(Path.GetDirectoryName(gone)!, recursive: true);
+            }
+        });
+
+        CommandResult result = await runner.RunAsync(HidingWorktrees(), "echo ran", _rig.Work, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
+
+        (result.Kept, looks, Directory.Exists(Path.GetDirectoryName(gone))).ShouldBe(("ran\n", 2, false));
     }
 
     /// <summary>Git's mounts and these are together what bwrap is given: past the limit nothing starts, for the reason that put it past.</summary>

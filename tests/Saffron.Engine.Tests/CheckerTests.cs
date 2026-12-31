@@ -928,6 +928,7 @@ public sealed class CheckerTests : IAsyncDisposable
         SandboxPolicy run = Fixture.CommandSandbox.Started[^1];
         string main = Path.Combine(Fixture.Root, "projects", "plain");
         run.SecretFiles.ShouldNotBeNull().MainWorkTree.ShouldBe(kind == WorkspaceKind.Worktree ? main : null);
+        run.SecretFiles.CommonDirectory.ShouldBe(Path.Combine(main, ".git"));
         run.CommittedFiles!.Order(StringComparer.Ordinal).ShouldBe(
             new[] { main, run.WorkingDirectory }.Distinct(StringComparer.Ordinal).Select(folder => Path.Combine(folder, ".env.example")).Order(StringComparer.Ordinal));
         await _world.EndAsync();

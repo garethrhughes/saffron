@@ -15,7 +15,8 @@ namespace Saffron.Sandbox;
 /// </summary>
 /// <param name="committed">The path on the host of each committed file, which is shown.</param>
 /// <param name="roots">The folders it looks in, resolved; it leaves any other the walk goes through alone.</param>
-internal sealed class SecretFileSearch(IReadOnlySet<string> committed, IReadOnlyList<string> roots)
+/// <param name="unseen">Folders in them that the command is shown empty (<see cref="NestedWorktrees"/>).</param>
+internal sealed class SecretFileSearch(IReadOnlySet<string> committed, IReadOnlyList<string> roots, IReadOnlyList<string>? unseen = null)
 {
     /// <summary>The most files hidden from one command: each is a mount, and bwrap takes longer over each than the last.</summary>
     public const int Most = 500;
@@ -43,6 +44,7 @@ internal sealed class SecretFileSearch(IReadOnlySet<string> committed, IReadOnly
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     private readonly byte[][] _roots = [.. roots.Select(root => Encoding.UTF8.GetBytes(root.TrimEnd('/')))];
+    private readonly byte[][] _unseen = [.. (unseen ?? []).Select(Encoding.UTF8.GetBytes)];
     private readonly IReadOnlyList<string> _folders = roots;
     private readonly HashSet<string> _found = new(StringComparer.Ordinal);
     private int _pemsRead;
@@ -116,9 +118,14 @@ internal sealed class SecretFileSearch(IReadOnlySet<string> committed, IReadOnly
     /// <summary>The folder at <paramref name="path"/> is one it looks in, and not in a git or a package folder there.</summary>
     private bool IsSearched(byte[] path)
     {
+        if (_unseen.Any(folder => IsAtOrBelow(path, folder)))
+        {
+            return false;
+        }
+
         foreach (byte[] root in _roots)
         {
-            if (path.AsSpan().StartsWith(root) && (path.Length == root.Length || path[root.Length] == (byte)'/'))
+            if (IsAtOrBelow(path, root))
             {
                 byte[] below = [.. path.AsSpan(root.Length), (byte)'/'];
                 return !LeftAlone.Any(step => below.AsSpan().IndexOf(step) >= 0);
@@ -127,6 +134,8 @@ internal sealed class SecretFileSearch(IReadOnlySet<string> committed, IReadOnly
 
         return false;
     }
+
+    private static bool IsAtOrBelow(byte[] path, byte[] folder) => path.AsSpan().StartsWith(folder) && (path.Length == folder.Length || path[folder.Length] == (byte)'/');
 
     private static string Named(byte[] path)
     {

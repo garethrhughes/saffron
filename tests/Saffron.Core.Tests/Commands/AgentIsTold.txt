@@ -12,13 +12,13 @@ Cause ReferencesElsewhere: Saffron didn't run this command: a git repository her
 Cause ScopeUnavailable: Saffron couldn't keep a network run from this computer's desktop sockets.
 Cause ScopeWrapperWritable: Saffron's own files are in a folder commands can write.
 Cause SeccompMissing: libseccomp isn't installed, or is too old.
-Cause SecretFilesUnlisted: Saffron didn't run this command: it couldn't list this folder's files that may hold secrets, which a command the approving agent allows isn't shown. The same command without sites can run.
+Cause SecretFilesUnlisted: Saffron didn't run this command: it couldn't list this folder's files that may hold secrets, which a command the approving agent allows isn't shown. The same command can run without the network.
 Cause SelfTestFailed: Saffron's sandbox failed its check.
 Cause SelfTestNeverEnds: Saffron didn't run this command: the check of its sandbox keeps running out of time. It runs again with the first command 5 minutes after the last check. Don't try commands again before then; the file tools still work.
 Cause SelfTestTimedOut: Saffron didn't run this command: the check of its sandbox took too long, which can happen when this computer is very busy. Try it again.
 Cause StartFailed: Saffron's sandbox couldn't start.
 Cause TooManyGitFolders: Saffron didn't run this command: this thread's folder holds more git repositories than Saffron can protect (about 500). The file tools still work.
-Cause TooManySecretFiles: Saffron didn't run this command: this folder has more files that may hold secrets than Saffron can keep from a command the approving agent allows. The same command without sites can run.
+Cause TooManySecretFiles: Saffron didn't run this command: this folder has more files that may hold secrets than Saffron can keep from a command the approving agent allows. The same command can run without the network.
 Cause UnsupportedPlatform: Saffron doesn't run agent commands on this system yet.
 Cause another: Saffron's sandbox couldn't start.
 For BwrapMissing: Commands can't run on this machine: bubblewrap (bwrap) isn't installed. Saffron did not run it. Don't try commands again in this turn; the file tools still work.
@@ -35,13 +35,13 @@ For ReferencesElsewhere: Saffron didn't run this command: a git repository here 
 For ScopeUnavailable: Saffron didn't run this command with the network: it couldn't keep the run from this computer's desktop sockets. Run it without the network; other commands and the file tools still work.
 For ScopeWrapperWritable: Saffron didn't run this command with the network: Saffron's own files are in a folder commands can write, so it can't start a network run safely. Run it without the network; other commands and the file tools still work.
 For SeccompMissing: Commands can't run on this machine: libseccomp isn't installed, or is too old. Saffron did not run it. Don't try commands again in this turn; the file tools still work.
-For SecretFilesUnlisted: Saffron didn't run this command: it couldn't list this folder's files that may hold secrets, which a command the approving agent allows isn't shown. The same command without sites can run.
+For SecretFilesUnlisted: Saffron didn't run this command: it couldn't list this folder's files that may hold secrets, which a command the approving agent allows isn't shown. The same command can run without the network.
 For SelfTestFailed: Commands can't run on this machine: Saffron's sandbox failed its check. Saffron did not run it. Don't try commands again in this turn; the file tools still work.
 For SelfTestNeverEnds: Saffron didn't run this command: the check of its sandbox keeps running out of time. It runs again with the first command 5 minutes after the last check. Don't try commands again before then; the file tools still work.
 For SelfTestTimedOut: Saffron didn't run this command: the check of its sandbox took too long, which can happen when this computer is very busy. Try it again.
 For StartFailed: Commands can't run on this machine: Saffron's sandbox couldn't start. Saffron did not run it. Don't try commands again in this turn; the file tools still work.
 For TooManyGitFolders: Saffron didn't run this command: this thread's folder holds more git repositories than Saffron can protect (about 500). The file tools still work.
-For TooManySecretFiles: Saffron didn't run this command: this folder has more files that may hold secrets than Saffron can keep from a command the approving agent allows. The same command without sites can run.
+For TooManySecretFiles: Saffron didn't run this command: this folder has more files that may hold secrets than Saffron can keep from a command the approving agent allows. The same command can run without the network.
 For UnsupportedPlatform: Commands can't run on this machine: Saffron doesn't run agent commands on this system yet. Saffron did not run it. Don't try commands again in this turn; the file tools still work.
 For another: Commands can't run on this machine: Saffron's sandbox couldn't start. Saffron did not run it. Don't try commands again in this turn; the file tools still work.
 Permission Background: Background commands are not available in this thread. Run it in the foreground.

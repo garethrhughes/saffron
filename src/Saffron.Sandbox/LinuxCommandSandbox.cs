@@ -440,6 +440,27 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         IReadOnlyList<string> shared = SharedFolders(_sources);
         string work = resolved.WorkingDirectory;
 
+        List<string> looked = [work, .. resolved.ReadOnlyAround];
+        string? main = policy.SecretFiles?.MainWorkTree is string other && FolderPaths.Resolved(other) is string there && Directory.Exists(there) && !looked.Any(folder => BwrapArguments.IsInside(there, folder)) ? there : null;
+        if (main is not null)
+        {
+            looked.Add(main);
+        }
+
+        // Before anything reads the masked folders: nothing in one of these is looked for, protected or counted.
+        IReadOnlyList<string> worktrees = policy.SecretFiles?.CommonDirectory is string common ? NestedWorktrees.In(common, looked, [work, .. resolved.ReadOnlyInside]) : [];
+        if (worktrees.Count > 0)
+        {
+            // One the command doesn't see (a main checkout in the home folder) needs no mount, which would make its path there.
+            IReadOnlyList<string> seen = BwrapArguments.For(
+                resolved, 0, [.. resolved.Files.Select(_ => 0)], Mounts(resolved, toolchains, maskedFolders, maskedFiles, [], shared), "/bin/true", []);
+            worktrees = [.. worktrees.Where(folder => HostSockets.SeenAt(seen, folder).Contains(folder, StringComparer.Ordinal))];
+        }
+
+        maskedFolders = [.. maskedFolders.Concat(worktrees).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        plan = plan with { MaskedFolders = maskedFolders };
+        SecretFileSearch? secrets = policy is { SecretFiles: not null, CommittedFiles: { } committed } ? new(committed, looked, worktrees) : null;
+
         // ADR 0081: the walk for sockets also finds every git folder and every repository's settings; the thread's own need neither.
         IReadOnlyList<string> readOnly = resolved.ReadOnlyInside;
         IReadOnlyList<string> covered = [.. resolved.Files.Select(file => file.Path)];
@@ -447,9 +468,6 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         OwnRepositories? own = policy.Repositories as OwnRepositories;
         own?.Looking();
         GitFolderSearch git = new(work, readOnly, unseen, covered, GitLimits, own is null ? null : own.IsOwn);
-        List<string> looked = [work, .. resolved.ReadOnlyAround];
-        string? main = policy.SecretFiles?.MainWorkTree is string other && FolderPaths.Resolved(other) is string there && Directory.Exists(there) && !looked.Any(folder => BwrapArguments.IsInside(there, folder)) ? there : null;
-        SecretFileSearch? secrets = policy is { SecretFiles: not null, CommittedFiles: { } committed } ? new(committed, main is null ? looked : [.. looked, main]) : null;
         SocketCounts counts = new();
         List<string> sockets;
         IReadOnlyList<SandboxFile> secretPlaces;
@@ -470,7 +488,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             throw;
         }
 
-        using HeldGitFolders held = HeldGitFolders.Open(work, git.Folders());
+        using HeldGitFolders held = HeldGitFolders.Open(work, [.. git.Folders().Where(folder => !worktrees.Any(worktree => BwrapArguments.IsInside(folder, worktree)))]);
         IReadOnlyList<SandboxFile> reflogs = git.Reflogs;
         IReadOnlyList<string> emptied = git.EmptiedFolders;
         int gitMounts = held.Folders.Count + held.Above.Count + git.Settings.Count + reflogs.Count + emptied.Count;
@@ -479,8 +497,8 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             throw new SandboxStartException(SandboxReasons.TooManyGitFolders);
         }
 
-        // Two for each: the file bound onto its place first, then the empty one.
-        if (gitMounts + (2 * secretPlaces.Count) > GitLimits.MostMounts)
+        // Two for each: the file or folder bound onto its place first, then the empty one.
+        if (gitMounts + (2 * (secretPlaces.Count + worktrees.Count)) > GitLimits.MostMounts)
         {
             throw new SandboxStartException(SandboxReasons.TooManySecretFiles);
         }
