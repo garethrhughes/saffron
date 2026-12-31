@@ -19,8 +19,9 @@ internal sealed partial class ThreadEngine
 
     private static readonly IReadOnlyList<string> CommitMadeKind = [EventKinds.CommitMade];
 
-    /// <summary>The ids of the commits not made by Saffron, newest first, out of how many.</summary>
-    private sealed record OutsideIds(IReadOnlyList<string> Commits, int Of);
+    /// <summary>The ids of the commits since the start not made by Saffron, newest first, out of how many a push sends; null when it wouldn't send all of them.</summary>
+    /// <param name="IsAtLeast">There are more commits since the start than are counted.</param>
+    private sealed record OutsideIds(IReadOnlyList<string> Commits, int? Of, bool IsAtLeast);
 
     /// <summary>What the panel says of them, or null when there are none or no destination. Behind the snapshot gate, for the private index.</summary>
     private async Task<OutsideCommits?> OutsideCommitsAsync(
@@ -44,12 +45,12 @@ internal sealed partial class ThreadEngine
         string[] listed = [.. outside.Commits.Take(OutsideCommits.MostListed)];
         IReadOnlyList<CommitDetails>? details = await git.DescribeCommitsAsync(commitPlace, destination.Commit, listed, cancellationToken).ConfigureAwait(false);
         IReadOnlyList<ReadOnlyMemory<byte>>? notLookedAt = await git.ListNotLookedAtAsync(commitPlace, looked.Place!, cancellationToken).ConfigureAwait(false);
-        bool atLeast = outside.Of >= CommitsToSend.Most;
         return new OutsideCommits(
-            Math.Min(outside.Commits.Count, OutsideCommits.MostCounted), Math.Min(outside.Of, OutsideCommits.MostCounted),
+            Math.Min(outside.Commits.Count, OutsideCommits.MostCounted), outside.Of is int of ? Math.Min(of, OutsideCommits.MostCounted) : null,
             details is null ? [.. listed.Select(commit => new OutsideCommit(Short(commit), string.Empty, [], 0) { IsUnread = true })] : [.. details.Select(DrawnOf)])
         {
-            IsAtLeast = atLeast,
+            IsAtLeast = outside.IsAtLeast,
+            OfIsAtLeast = outside.Of > OutsideCommits.MostCounted,
             NotLookedAt = [.. (notLookedAt ?? []).Take(OutsideCommits.MostNotLookedAt).Select(path => DiffText.Path(path.Span, changes.MostLineCharacters))],
             MoreNotLookedAt = Math.Max(0, (notLookedAt?.Count ?? 0) - OutsideCommits.MostNotLookedAt),
             NotLookedAtUnread = notLookedAt is null,
@@ -91,8 +92,9 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
-    /// Counted from the thread's start, which Saffron itself recorded, and from what the repository says the remote has, which a command outside the sandbox can change: the count with the
-    /// more of them is the one shown. Null when it can't be told.
+    /// Counted from the thread's start alone, which Saffron itself recorded: what was there before can't be this thread's agents', and in My checkout it is mostly the user's own work. What a
+    /// pull or a merge brought in since is counted too: Saffron never fetches, so it has no record of its own of what the remote had, and a command could have moved the ref that says so.
+    /// Null when it can't be told.
     /// </summary>
     private async Task<OutsideIds?> OutsideIdsAsync(
         ThreadEntry entry, WorkspaceRecord workspace, CommitPlace place, string? firstHead, CommitHistory history, PushDestination destination, CancellationToken cancellationToken)
@@ -110,14 +112,14 @@ internal sealed partial class ThreadEngine
         }
 
         IReadOnlySet<string> made = history.Made;
-        if (sent.FromStart.Concat(sent.FromRemote ?? []).Any(commit => !made.Contains(commit)))
+        if (sent.FromStart.Any(commit => !made.Contains(commit)))
         {
             made = await MadeForTheProjectAsync(entry, made, cancellationToken).ConfigureAwait(false);
         }
 
-        OutsideIds fromStart = new([.. sent.FromStart.Where(commit => !made.Contains(commit))], sent.FromStart.Count);
-        OutsideIds? fromRemote = sent.FromRemote is null ? null : new([.. sent.FromRemote.Where(commit => !made.Contains(commit))], sent.FromRemote.Count);
-        return fromRemote is null || fromStart.Commits.Count > fromRemote.Commits.Count ? fromStart : fromRemote;
+        // "N of the M to push" only when all N are among the M: what the remote has is only as the repository says, and a pulled commit is there already.
+        string[] outside = [.. sent.FromStart.Where(commit => !made.Contains(commit))];
+        return new OutsideIds(outside, outside.All(sent.FromRemote.ToHashSet(StringComparer.Ordinal).Contains) ? sent.FromRemote.Count : null, sent.FromStart.Count >= CommitsToSend.Most);
     }
 
     /// <summary><paramref name="own"/> and the ids of the commits Saffron made for the project's other threads: they may share a folder, or a branch that was merged.</summary>

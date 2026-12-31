@@ -412,7 +412,7 @@ public sealed partial class GitTool : IGitTool
             return null;
         }
 
-        GitRun counted = await _runner.RunAsync(git, "commits_on_no_branch", GitCommands.CommitsOnNoBranch(admin, worktree.BaseCommit), readOnly: true, drivers, _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
+        GitRun counted = await _runner.RunAsync(git, "commits_on_no_branch", GitCommands.CommitsOnNoBranch(admin, worktree.BaseCommit), readOnly: true, drivers, _options.CommandTimeout, cancellationToken, new GitCall(WholeHistory: true)).ConfigureAwait(false);
         return CountOf(counted);
     }
 
@@ -427,7 +427,7 @@ public sealed partial class GitTool : IGitTool
             return true;
         }
 
-        GitRun beyond = await _runner.RunAsync(git, "head_beyond_branch", GitCommands.CommitsAhead(admin, branch, HeadName), readOnly: true, drivers, _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
+        GitRun beyond = await _runner.RunAsync(git, "head_beyond_branch", GitCommands.CommitsAhead(admin, branch, HeadName), readOnly: true, drivers, _options.CommandTimeout, cancellationToken, new GitCall(WholeHistory: true)).ConfigureAwait(false);
         return CountOf(beyond) == 0;
     }
 

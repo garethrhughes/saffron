@@ -1,9 +1,9 @@
 namespace Saffron.Core.Git;
 
-/// <summary>The commits a push would send, by id and newest first, counted two ways (feature 0057, AC-2): an agent without the sandbox can change what the repository says of its remote.</summary>
-/// <param name="FromStart">Since the thread started, without those Saffron itself pushed.</param>
-/// <param name="FromRemote">Those the remote doesn't have, as last fetched. Null: nothing is known of the remote.</param>
-public sealed record CommitsToSend(IReadOnlyList<string> FromStart, IReadOnlyList<string>? FromRemote)
+/// <summary>The commits of a branch by id, newest first, from two places (feature 0057, AC-2).</summary>
+/// <param name="FromStart">Since the thread started, without those Saffron itself pushed: read so that no file of the repository's can hide one.</param>
+/// <param name="FromRemote">What a push sends: those the remote doesn't have, as the repository says, which a command can change; all of them when it says nothing of the remote.</param>
+public sealed record CommitsToSend(IReadOnlyList<string> FromStart, IReadOnlyList<string> FromRemote)
 {
     /// <summary>The most ids of each: one over it, and there are more.</summary>
     public const int Most = Contracts.Commits.OutsideCommits.MostCounted + 1;

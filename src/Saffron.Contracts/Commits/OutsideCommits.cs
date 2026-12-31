@@ -3,13 +3,15 @@ using Saffron.Contracts.Changes;
 namespace Saffron.Contracts.Commits;
 
 /// <summary>
-/// The commits a push would send that Saffron has no record of making (feature 0057, AC-2): the user's own, an agent's, or other people's that a merge brought in. Saffron can't tell which,
+/// The commits made since the thread started, in the branch a push would send, that Saffron has no record of making (feature 0057, AC-2): the user's own, an agent's, or other people's that a merge brought in. Saffron can't tell which,
 /// so nothing here says who made one. They were made without Saffron's review rule, so none counts as reviewed.
 /// </summary>
 /// <param name="Count">How many; at least 1, or 0 when <paramref name="IsUnread"/>.</param>
-/// <param name="OfCommits">Out of how many that would be sent.</param>
+/// <param name="OfCommits">
+/// Out of how many that a push sends. Null when not all of them are among those, as the repository says: a commit that was pulled in and the remote has, or a changed record of the remote.
+/// </param>
 /// <param name="Listed">The newest first, at most <see cref="MostListed"/>.</param>
-public sealed record OutsideCommits(int Count, int OfCommits, IReadOnlyList<OutsideCommit> Listed)
+public sealed record OutsideCommits(int Count, int? OfCommits, IReadOnlyList<OutsideCommit> Listed)
 {
     /// <summary>The most commits that are listed with their files; the rest are counted in <see cref="MoreCommits"/>.</summary>
     public const int MostListed = 50;
@@ -23,8 +25,11 @@ public sealed record OutsideCommits(int Count, int OfCommits, IReadOnlyList<Outs
     /// <summary>The most commits that are counted.</summary>
     public const int MostCounted = 10_000;
 
-    /// <summary>There are more than <see cref="MostCounted"/>: the counts are the least there are.</summary>
+    /// <summary>There are more since the start than <see cref="MostCounted"/>: <see cref="Count"/> is the least there are.</summary>
     public bool IsAtLeast { get; init; }
+
+    /// <summary>A push sends more than <see cref="MostCounted"/>, as a first one of a long history does: <see cref="OfCommits"/> is the least.</summary>
+    public bool OfIsAtLeast { get; init; }
 
     /// <summary>Saffron couldn't tell which commits would be sent, so there may be some that it didn't make.</summary>
     public bool IsUnread { get; init; }

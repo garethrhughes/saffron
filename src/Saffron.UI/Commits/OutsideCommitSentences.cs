@@ -60,20 +60,26 @@ internal static class OutsideCommitSentences
         return new DialogRequest(Title, [new DialogRun(Body)], warnings, [new DialogButton(FileViewSentences.Close, DialogButtonKind.Raised)], FocusedButton: 0, CancelButton: 0, DialogWidth.Wide, Text: DialogText.Of(Listed(outside)))
         {
             IsAskedFor = true,
-            Caption = outside.IsAtLeast ? $"At least {Number(outside.Count)} of the commits to push"
-                : outside.OfCommits == 1 ? "The commit to push" : $"{Number(outside.Count)} of the {Number(outside.OfCommits)} commits to push",
+            Caption = Which(outside),
         };
     }
 
     private static string Made(OutsideCommits outside)
     {
         bool one = outside.Count == 1;
-        string which = outside.IsAtLeast ? $"At least {Number(outside.Count)} of the commits to push"
-            : outside.OfCommits == 1 ? "The commit to push"
-            : outside.Count == outside.OfCommits ? $"The {Number(outside.Count)} commits to push"
-            : $"{Number(outside.Count)} of the {Number(outside.OfCommits)} commits to push";
-        return $"{which} {(one ? "wasn't" : "weren't")} made by Saffron, and no review looked at {(one ? "it" : "them")}.";
+        return $"{Which(outside)} {(one ? "wasn't" : "weren't")} made by Saffron, and no review looked at {(one ? "it" : "them")}.";
     }
+
+    /// <summary>Out of the commits to push only when that is known to be true of all of them.</summary>
+    private static string Which(OutsideCommits outside) => (outside.OfCommits, outside.IsAtLeast) switch
+    {
+        (null, bool atLeast) => $"{(atLeast ? "At least " : string.Empty)}{Number(outside.Count)} {(outside.Count == 1 ? "commit" : "commits")} since the thread started",
+        (_, true) => $"At least {Number(outside.Count)} of the commits to push",
+        (int of, _) when outside.OfIsAtLeast => $"{Number(outside.Count)} of the {Number(of)} or more commits to push",
+        (1, _) => "The commit to push",
+        (int of, _) when of == outside.Count => $"The {Number(outside.Count)} commits to push",
+        (int of, _) => $"{Number(outside.Count)} of the {Number(of)} commits to push",
+    };
 
     /// <summary>Of the commits that are listed: of the others Saffron didn't look.</summary>
     private static string InTheEndOnly(OutsideCommits outside, string before)

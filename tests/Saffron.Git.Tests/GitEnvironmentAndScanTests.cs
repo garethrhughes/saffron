@@ -37,6 +37,7 @@ public sealed class GitEnvironmentAndScanTests
         write["LC_ALL"].ShouldBe("C");
         write["GIT_TERMINAL_PROMPT"].ShouldBe("0");
         write["GIT_NO_REPLACE_OBJECTS"].ShouldBe("1");
+        write["GIT_GRAFT_FILE"].ShouldBe("/dev/null/none", "a file that can't be: git reads no grafts, and doesn't warn of any");
         write["GIT_EDITOR"].ShouldBe("true");
         write.Keys.ShouldNotContain("GIT_OPTIONAL_LOCKS");
         read["GIT_OPTIONAL_LOCKS"].ShouldBe("0");

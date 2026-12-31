@@ -243,7 +243,7 @@ public sealed class OutsideCommitTests : IAsyncDisposable
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
         OutsideCommits commits = state.Push.Outside.ShouldNotBeNull();
-        (commits.Count, commits.OfCommits, commits.IsAtLeast, commits.IsUnread, commits.MoreCommits).ShouldBe((1, 2, false, false, 0));
+        (commits.Count, commits.OfCommits, commits.IsAtLeast, commits.IsUnread, commits.MoreCommits).ShouldBe((1, 3, false, false, 0), "the remote is empty, so a push sends the repository's first commit too");
         OutsideCommit commit = commits.Listed.ShouldHaveSingleItem();
         (commit.ShortId, commit.Subject, commit.MoreFiles, commit.NotInTheEnd, commit.IsUnread).ShouldBe((outside[..7], "by hand", 0, 0, false));
         commit.Files.ShouldBe([new OutsideCommitFile(ChangeKind.Added, "new.txt")]);
@@ -262,7 +262,7 @@ public sealed class OutsideCommitTests : IAsyncDisposable
 
         OutsideCommits commits = (await Commits.ReadStateAsync(thread, Token)).Push.Outside.ShouldNotBeNull();
 
-        (commits.Count, commits.OfCommits).ShouldBe((2, 2));
+        (commits.Count, commits.OfCommits).ShouldBe((2, 3));
     }
 
     [Fact]
@@ -304,7 +304,7 @@ public sealed class OutsideCommitTests : IAsyncDisposable
 
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        (state.Push.SomethingToPush, state.Push.Outside?.Count, state.HasChanges).ShouldBe((false, 1, true));
+        (state.Push.SomethingToPush, state.Push.Outside?.Count, state.Push.Outside?.OfCommits, state.HasChanges).ShouldBe((false, 1, null, true));
     }
 
     [Fact]
@@ -321,7 +321,7 @@ public sealed class OutsideCommitTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task In_my_checkout_commits_the_user_had_not_pushed_before_the_thread_are_counted_as_not_saffrons()
+    public async Task In_my_checkout_commits_the_user_had_not_pushed_before_the_thread_have_no_line_and_no_press_of_their_own()
     {
         _world.MakeRepository();
         AddRemote();
@@ -329,9 +329,70 @@ public sealed class OutsideCommitTests : IAsyncDisposable
         _world.Commit("before the thread");
         ThreadId thread = await ChangedAsync(Change, SnapshotWorld.Checkout, made: true, remote: false);
 
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        state.Push.Outside.ShouldBeNull();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+
+        committed.Push.ShouldBeOfType<BranchPushed>();
+    }
+
+    [Fact]
+    public async Task A_branch_made_from_a_local_main_that_is_ahead_has_no_line_for_what_main_had()
+    {
+        _world.MakeRepository();
+        AddRemote();
+        _world.PlainGit(_world.Repository, "push", "-q", "-u", "origin", "main");
+        _world.Commit("before the thread");
+        ThreadId thread = await ChangedAsync(Change, made: true, remote: false);
+        (await Commits.ReadStateAsync(thread, Token)).Push.Outside.ShouldBeNull();
+        CommitPaths(_world.WorkingDirectory(thread), "by hand", "new.txt");
+
         OutsideCommits commits = (await Commits.ReadStateAsync(thread, Token)).Push.Outside.ShouldNotBeNull();
 
-        (commits.Count, commits.OfCommits, commits.Listed.Single().Subject).ShouldBe((1, 1, "before the thread"));
+        // A push sends both: one of them came since the start.
+        (commits.Count, commits.OfCommits, commits.Listed.Single().Subject).ShouldBe((1, 2, "by hand"));
+    }
+
+    [Fact]
+    public async Task Commits_pulled_in_since_the_start_are_counted_whatever_the_repository_says_of_its_remote()
+    {
+        // Saffron never fetches and keeps no record of where the remote was, and a command could have moved the ref that says so: it counts too many rather than too few.
+        _world.MakeRepository();
+        AddRemote();
+        _world.PlainGit(_world.Repository, "push", "-q", "-u", "origin", "main");
+        ThreadId thread = await ChangedAsync(Change, SnapshotWorld.Checkout, made: true, remote: false);
+        CommitPaths(_world.Repository, "pulled", "new.txt");
+        _world.PlainGit(_world.Repository, "push", "-q");
+        CommitPaths(_world.Repository, "by hand", "src/a.txt");
+
+        OutsideCommits commits = (await Commits.ReadStateAsync(thread, Token)).Push.Outside.ShouldNotBeNull();
+
+        (commits.Count, commits.OfCommits).ShouldBe((2, null), "a push sends only one of them, so it isn't said to be out of those");
+    }
+
+    [Fact]
+    public async Task A_branch_renamed_since_the_start_keeps_the_count()
+    {
+        ThreadId thread = await ChangedAsync(Change, SnapshotWorld.Checkout);
+        CommitPaths(_world.Repository, "by hand", "new.txt");
+        _world.PlainGit(_world.Repository, "branch", "-m", "main", "renamed");
+
+        PushFacts push = (await Commits.ReadStateAsync(thread, Token)).Push;
+
+        (push.Unavailable, push.DestinationBranch, push.Outside?.Count).ShouldBe((PushUnavailable.None, "renamed", 1));
+    }
+
+    [Fact]
+    public async Task A_worktrees_branch_renamed_since_the_start_cannot_be_pushed_and_has_no_line()
+    {
+        ThreadId thread = await ChangedAsync(Change);
+        string worktree = _world.WorkingDirectory(thread);
+        CommitPaths(worktree, "by hand", "new.txt");
+        _world.PlainGit(worktree, "branch", "-m", "renamed");
+
+        PushFacts push = (await Commits.ReadStateAsync(thread, Token)).Push;
+
+        (push.Unavailable, push.Outside).ShouldBe((PushUnavailable.NotOnBranch, null));
     }
 
     [Fact]
@@ -357,7 +418,7 @@ public sealed class OutsideCommitTests : IAsyncDisposable
 
         OutsideCommits commits = (await Commits.ReadStateAsync(thread, Token)).Push.Outside.ShouldNotBeNull();
 
-        (commits.Count, commits.OfCommits).ShouldBe((2, 3));
+        (commits.Count, commits.OfCommits).ShouldBe((2, 4));
         commits.Listed.Select(commit => commit.Files.Single().Path).ShouldBe(["theirs.txt", "theirs.txt"]);
     }
 

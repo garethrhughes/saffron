@@ -316,7 +316,7 @@ public interface IGitTool
     Task<IReadOnlyList<ReadOnlyMemory<byte>>> ListSameAsHeadAsync(CommitPlace place, IReadOnlyList<ReadOnlyMemory<byte>> paths, CancellationToken cancellationToken);
 
     /// <summary>
-    /// The commits a push to <paramref name="destination"/> would send, counted from two places (feature 0057, AC-2). Null when they can't be read. Reads only, no network.
+    /// The commits of the branch since the thread started, and those a push to <paramref name="destination"/> would send (feature 0057, AC-2). Null when they can't be read. Reads only, no network.
     /// </summary>
     /// <param name="start">The commit the thread started from; null when there was none.</param>
     /// <param name="pushed">Commits that Saffron itself pushed before: they, and all that they have, are left out of the count from the start. One git no longer has is passed over.</param>

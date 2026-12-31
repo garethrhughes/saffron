@@ -59,7 +59,7 @@ public sealed class OutsideCommitsTests : IDisposable
         CommitsToSend sent = (await tool.ListCommitsToSendAsync(Checkout(repository), Destination(second), start, [Missing, first], Token)).ShouldNotBeNull();
 
         sent.FromStart.ShouldBe([second]);
-        sent.FromRemote.ShouldBeNull();
+        sent.FromRemote.ShouldBe([second, first, start], "nothing is known of the remote, so a push sends all of the history");
     }
 
     [Fact]
@@ -101,6 +101,40 @@ public sealed class OutsideCommitsTests : IDisposable
         (await tool.DescribeCommitsAsync(Checkout(repository), head, [Missing], Token)).ShouldBeNull();
         Directory.Delete(Path.Combine(repository, ".git", "objects"), recursive: true);
         (await tool.ListCommitsToSendAsync(Checkout(repository), Destination(head), start: null, [], Token)).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(HistoryForgery.Grafts)]
+    [InlineData(HistoryForgery.Shallow)]
+    [InlineData(HistoryForgery.CommitGraph)]
+    public async Task A_commit_that_a_file_of_the_repository_hides_from_git_is_counted(string by)
+    {
+        string repository = _sandbox.Repository();
+        string start = Head(repository);
+        string hidden = Commit(repository, "a.txt", "1\n", "hidden");
+        string tip = Commit(repository, "a.txt", "2\n", "tip");
+        HistoryForgery.Forge(_sandbox, repository, by, tip, start);
+        _sandbox.Git(repository, "rev-list", tip, "^" + start).ShouldNotContain(hidden, Case.Sensitive, "git itself is taken in");
+        GitTool tool = await _sandbox.ToolAsync();
+
+        (await tool.ListCommitsToSendAsync(Checkout(repository), Destination(tip), start, [], Token)).ShouldNotBeNull().FromStart.ShouldBe([tip, hidden]);
+    }
+
+    [Fact]
+    public async Task A_shallow_clone_is_counted_from_where_the_thread_started()
+    {
+        string origin = _sandbox.Repository();
+        Commit(origin, "a.txt", "1\n", "second");
+        string clone = Path.Combine(_sandbox.Root, "shallow-clone");
+        _sandbox.Git(_sandbox.Root, "-c", "protocol.file.allow=always", "clone", "-q", "--depth", "1", "file://" + origin, clone);
+        string start = Head(clone);
+        string made = Commit(clone, "a.txt", "2\n", "made");
+        GitTool tool = await _sandbox.ToolAsync();
+
+        CommitsToSend sent = (await tool.ListCommitsToSendAsync(Checkout(clone), Destination(made, known: start), start, [], Token)).ShouldNotBeNull();
+
+        sent.FromStart.ShouldBe([made]);
+        sent.FromRemote.ShouldBe([made]);
     }
 
     [Fact]

@@ -6,7 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
-- **Commits you make yourself are seen.** The Commit panel offers what is still uncommitted, and Push once nothing is. A line says how many commits to push Saffron didn't make, and lists them. After a merge, a worktree with commits its branch lacks is kept.
+- **Commits you make yourself are seen.** The Commit panel offers what is still uncommitted, and Push once nothing is. A line says how many commits since the thread started Saffron didn't make, and lists them. After a merge, a worktree with commits its branch lacks is kept.
 - **Who answered, and why, is kept.** With each command answered for you, the thread now keeps the model that answered and the sites the command asked for, and the model's reason when it leaves a command to you. Until now some of it was lost when Saffron closed. A list of the answers comes later.
 - **Agents are told how to waste fewer commands.** Use paths from the top folder, run git by itself, and change files with their file tools, not a command you must read. When a command ends in another folder, its result says where the next one starts. A refused `cd` to /tmp says what works instead.
 - **Agents find their files in /tmp again.** What an agent's command writes to /tmp is there for the thread's next command and next step, until the thread is deleted or Saffron starts again. It is never your computer's own /tmp. Checks and commands with the network start with an empty one.

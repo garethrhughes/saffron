@@ -444,13 +444,9 @@ public static class GitCommands
     public static IReadOnlyList<string> CommitsNotOf(string gitDirectory, int most) =>
         [NoPager, GitDir + gitDirectory, "rev-list", "--topo-order", MostCommits(most), "--ignore-missing", "--stdin"];
 
-    /// <summary>The same for a first push: the commits that no branch of the remote has, as last fetched. A remote's name holds no pattern: git refuses one.</summary>
+    /// <summary>The same for a first push: the commits that no branch of the remote has, as last fetched, and all of them when none is known. A remote's name holds no pattern: git refuses one.</summary>
     public static IReadOnlyList<string> CommitsNotOfRemote(string gitDirectory, string commit, string remote, int most) =>
         [NoPager, GitDir + gitDirectory, "rev-list", "--topo-order", MostCommits(most), commit, "--not", "--remotes=" + remote];
-
-    /// <summary>One commit of any branch of the remote, as last fetched; nothing when no branch of it is known.</summary>
-    public static IReadOnlyList<string> AnyCommitOfRemote(string gitDirectory, string remote) =>
-        [NoPager, GitDir + gitDirectory, "rev-list", MostCommits(1), "--remotes=" + remote];
 
     private static string MostCommits(int most) => "--max-count=" + most.ToString(CultureInfo.InvariantCulture);
 

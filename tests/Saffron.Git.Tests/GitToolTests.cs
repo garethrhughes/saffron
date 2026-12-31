@@ -313,6 +313,23 @@ public sealed class GitToolTests : IDisposable
         (named.CommitsAhead, named.CommitsOnNoBranch).ShouldBe((1, 0));
     }
 
+    [Theory]
+    [InlineData(HistoryForgery.Grafts)]
+    [InlineData(HistoryForgery.Shallow)]
+    [InlineData(HistoryForgery.CommitGraph)]
+    public async Task A_commit_that_a_file_of_the_repository_hides_from_git_is_counted_before_a_deletion(string by)
+    {
+        (GitTool tool, RepositoryFacts facts) = await ProbedAsync();
+        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000000", "refs/heads/main", Token);
+        _sandbox.Git(made.Path, "checkout", "-q", "--detach");
+        _sandbox.Commit(made.Path, "one");
+        _sandbox.Commit(made.Path, "two");
+        HistoryForgery.Forge(_sandbox, facts.TopLevel!, by, _sandbox.Git(made.Path, "rev-parse", "HEAD").Trim(), made.BaseCommit!);
+        _sandbox.Git(made.Path, "rev-list", "--count", "HEAD", "^main").Trim().ShouldBe("1", "git itself is taken in");
+
+        (await tool.InspectAsync(made, Token)).CommitsOnNoBranch.ShouldBe(2);
+    }
+
     [Fact]
     public async Task Removing_a_dirty_worktree_with_force_and_deleting_its_branch()
     {

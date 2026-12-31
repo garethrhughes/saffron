@@ -63,6 +63,9 @@ public sealed class OutsideCommitsPanelTests : IDisposable
         { new OutsideCommits(1, 5, [ByHand]), "1 of the 5 commits to push wasn't made by Saffron, and no review looked at it." },
         { new OutsideCommits(3, 5, [ByHand]), "3 of the 5 commits to push weren't made by Saffron, and no review looked at them." },
         { new OutsideCommits(2, 2, [ByHand]), "The 2 commits to push weren't made by Saffron, and no review looked at them." },
+        { new OutsideCommits(1, null, [ByHand]), "1 commit since the thread started wasn't made by Saffron, and no review looked at it." },
+        { new OutsideCommits(2, null, [ByHand]), "2 commits since the thread started weren't made by Saffron, and no review looked at them." },
+        { new OutsideCommits(3, 10_000, [ByHand]) { OfIsAtLeast = true }, "3 of the 10,000 or more commits to push weren't made by Saffron, and no review looked at them." },
         { new OutsideCommits(10_000, 10_000, [ByHand]) { IsAtLeast = true }, "At least 10,000 of the commits to push weren't made by Saffron, and no review looked at them." },
         {
             new OutsideCommits(2, 5, [ByHand with { NotInTheEnd = 1 }, ByHand]),

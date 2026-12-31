@@ -193,7 +193,7 @@ public static class GitEnvironment
     internal static Dictionary<string, string> Build(
         IReadOnlyDictionary<string, string> passThrough, bool readOnly, IReadOnlyList<string> localFilterDrivers, StoreCall? store = null, string? isolatedHome = null,
         bool userHooks = false, bool network = false, bool credential = false, bool quiet = false, bool staging = false, AgentTrees? trees = null,
-        bool userConfiguration = true)
+        bool userConfiguration = true, bool wholeHistory = false)
     {
         ArgumentNullException.ThrowIfNull(passThrough);
         ArgumentNullException.ThrowIfNull(localFilterDrivers);
@@ -238,6 +238,15 @@ public static class GitEnvironment
         environment["LC_ALL"] = "C";
         environment["GIT_TERMINAL_PROMPT"] = "0";
         environment["GIT_NO_REPLACE_OBJECTS"] = "1";
+
+        // Feature 0057, AC-2: a line in .git/info/grafts gives a commit other parents, and so hides one from every count. Git warns of a file it can open, and says nothing of one that can't be.
+        environment["GIT_GRAFT_FILE"] = "/dev/null/none";
+        if (wholeHistory)
+        {
+            // Empty: git takes the repository for a whole one, whatever .git/shallow says.
+            environment["GIT_SHALLOW_FILE"] = string.Empty;
+        }
+
         environment["GIT_EDITOR"] = "true";
         if (!userHooks || staging)
         {
@@ -274,6 +283,11 @@ public static class GitEnvironment
             .. FixedPairs.Where(pair => (!userHooks || pair.Key != HooksPathKey) && (!network || !NetworkWallKeys.Contains(pair.Key))
                 && (!credential || pair.Key != CredentialHelperKey) && (isolatedHome is null || pair.Key != CloneProtocolKey)),
         ];
+        if (wholeHistory)
+        {
+            pairs.Add(new("core.commitGraph", "false"));
+        }
+
         if (trees is not null && UserSettings.Outside(environment, trees) is string settings)
         {
             environment[GlobalConfigVariable] = settings;

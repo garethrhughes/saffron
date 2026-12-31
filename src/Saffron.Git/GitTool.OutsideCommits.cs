@@ -64,28 +64,15 @@ public sealed partial class GitTool
             return null;
         }
 
-        IReadOnlyList<string>? fromStart = await CommitsAsync(git, GitCommands.CommitsNotOf(place.GitDirectory, CommitsToSend.Most), [destination.Commit, .. Without([start, .. pushed])], cancellationToken).ConfigureAwait(false);
-        if (fromStart is null)
-        {
-            return null;
-        }
-
-        if (destination.KnownCommit is string known)
-        {
-            IReadOnlyList<string>? ahead = await CommitsAsync(git, GitCommands.CommitsNotOf(place.GitDirectory, CommitsToSend.Most), [destination.Commit, .. Without([known])], cancellationToken).ConfigureAwait(false);
-            return ahead is null ? null : new CommitsToSend(fromStart, ahead);
-        }
-
-        // A first push: what no branch of the remote has. With no such branch known, all of the history would be named; the count from the start is what there is to say.
-        IReadOnlyList<string>? any = await CommitsAsync(git, GitCommands.AnyCommitOfRemote(place.GitDirectory, destination.Remote), [], cancellationToken).ConfigureAwait(false);
-        if (any is null or [])
-        {
-            return any is null ? null : new CommitsToSend(fromStart, null);
-        }
-
-        IReadOnlyList<string>? unsent = await CommitsAsync(
-            git, GitCommands.CommitsNotOfRemote(place.GitDirectory, destination.Commit, destination.Remote, CommitsToSend.Most), [], cancellationToken).ConfigureAwait(false);
-        return unsent is null ? null : new CommitsToSend(fromStart, unsent);
+        // From the start, with nothing of the repository's own that could hide a commit. What the remote has is only as the repository says: with no branch of it known, a push sends all of
+        // the history.
+        IReadOnlyList<string>? fromStart = await CommitsAsync(
+            git, GitCommands.CommitsNotOf(place.GitDirectory, CommitsToSend.Most), [destination.Commit, .. Without([start, .. pushed])], wholeHistory: true, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<string>? fromRemote = fromStart is null ? null
+            : destination.KnownCommit is string known
+                ? await CommitsAsync(git, GitCommands.CommitsNotOf(place.GitDirectory, CommitsToSend.Most), [destination.Commit, .. Without([known])], wholeHistory: false, cancellationToken).ConfigureAwait(false)
+                : await CommitsAsync(git, GitCommands.CommitsNotOfRemote(place.GitDirectory, destination.Commit, destination.Remote, CommitsToSend.Most), [], wholeHistory: false, cancellationToken).ConfigureAwait(false);
+        return fromRemote is null ? null : new CommitsToSend(fromStart!, fromRemote);
     }
 
     public async Task<IReadOnlyList<CommitDetails>?> DescribeCommitsAsync(CommitPlace place, string tip, IReadOnlyList<string> commits, CancellationToken cancellationToken)
@@ -105,7 +92,7 @@ public sealed partial class GitTool
         }
 
         Task<GitRun> RunAsync(string verb, IReadOnlyList<string> arguments, IEnumerable<string> lines) => _runner.RunAsync(
-            git, verb, arguments, readOnly: true, [], _options.SnapshotListTimeout, cancellationToken, new GitCall(Input: Lines(lines), MostOutputBytes: _options.MostListOutputBytes));
+            git, verb, arguments, readOnly: true, [], _options.SnapshotListTimeout, cancellationToken, new GitCall(Input: Lines(lines), MostOutputBytes: _options.MostListOutputBytes, WholeHistory: true));
 
         GitRun subjects = await RunAsync("commit_subjects", GitCommands.Subjects(place.GitDirectory), commits).ConfigureAwait(false);
         Dictionary<string, (string? Parent, string Subject)> read = subjects.Succeeded ? SubjectsIn(subjects.Output) : [];
@@ -174,10 +161,10 @@ public sealed partial class GitTool
     private static byte[] Lines(IEnumerable<string> lines) => Encoding.ASCII.GetBytes(string.Concat(lines.Select(line => line + "\n")));
 
     /// <summary>The ids <c>rev-list</c> printed; null when it failed or printed anything else.</summary>
-    private async Task<IReadOnlyList<string>?> CommitsAsync(string git, IReadOnlyList<string> arguments, IReadOnlyList<string> revisions, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<string>?> CommitsAsync(string git, IReadOnlyList<string> arguments, IReadOnlyList<string> revisions, bool wholeHistory, CancellationToken cancellationToken)
     {
         GitRun run = await _runner.RunAsync(
-            git, "commits_to_send", arguments, readOnly: true, [], _options.SnapshotListTimeout, cancellationToken, new GitCall(Input: Lines(revisions), MostOutputBytes: _options.MostListOutputBytes)).ConfigureAwait(false);
+            git, "commits_to_send", arguments, readOnly: true, [], _options.SnapshotListTimeout, cancellationToken, new GitCall(Input: Lines(revisions), MostOutputBytes: _options.MostListOutputBytes, WholeHistory: wholeHistory)).ConfigureAwait(false);
         string[] commits = run.Succeeded ? Encoding.UTF8.GetString(run.Output).Split('\n', StringSplitOptions.RemoveEmptyEntries) : [];
         if (run.Succeeded && commits.All(IsObjectId))
         {

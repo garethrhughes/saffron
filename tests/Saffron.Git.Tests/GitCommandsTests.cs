@@ -87,7 +87,6 @@ public sealed class GitCommandsTests
             "commits not of a remote", [.. GitCommands.CommitsNotOfRemote(Common, Sha, "origin", 10)],
             ["--no-pager", "--git-dir=" + Common, "rev-list", "--topo-order", "--max-count=10", Sha, "--not", "--remotes=origin"]
         },
-        { "any commit of a remote", [.. GitCommands.AnyCommitOfRemote(Common, "origin")], ["--no-pager", "--git-dir=" + Common, "rev-list", "--max-count=1", "--remotes=origin"] },
         {
             "subjects", [.. GitCommands.Subjects(Common)],
             ["--no-pager", "--git-dir=" + Common, "log", "--no-walk=unsorted", "--stdin", "-z", "-s", "--no-show-signature", "--no-notes", "--no-mailmap", "--no-color", "--encoding=UTF-8", "--format=%H%x1f%P%x1f%s"]

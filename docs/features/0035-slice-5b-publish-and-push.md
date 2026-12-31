@@ -48,7 +48,7 @@ first and remembered per project.
   - Commit, or Commit and push, completes the step after the commit (and the push, if chosen) succeeds. A refused commit or
     push leaves the stop in place, with its sentence.
   - With nothing to commit, Push completes the step after the push.
-  - With a commit to push that Saffron didn't make, Commit doesn't complete the step and doesn't push: Push is a press of its
+  - With a commit since the thread started that Saffron didn't make, Commit doesn't complete the step and doesn't push: Push is a press of its
     own (feature 0057, AC-2).
   - *Finish without publishing* completes the step with `pushed: false` and with what was committed at this stop (so
     `committed: false` unless a commit was made there and its push refused). It is refused while a push is in flight.
@@ -97,8 +97,8 @@ first and remembered per project.
   - With Run: the user's hooks, with the same in-tree hooks fingerprint check as the commit.
 - **AC-9. The switch is remembered.** The push switch is off in a project the first time. After that it starts as last set in
   that project, kept in `commit.push.<projectId>` in Saffron's settings. It is shown only when a destination exists;
-  otherwise the reason is shown in its place. The primary button reads "Commit and push" when on (WsDone). While a commit to push
-  wasn't made by Saffron there is no switch: Commit and Push are two presses (feature 0057, AC-2).
+  otherwise the reason is shown in its place. The primary button reads "Commit and push" when on (WsDone). While a commit since
+  the thread started wasn't made by Saffron there is no switch: Commit and Push are two presses (feature 0057, AC-2).
 - **AC-10. Push without a commit.** When nothing is staged to commit but the branch is ahead of its destination (or the
   destination branch does not exist yet), the panel offers Push, outside a publish stop too.
 - **AC-11. The event.** `branch_pushed` holds `{remote, branch, destination, commit, hooks_ran, set_upstream}`. It is never a

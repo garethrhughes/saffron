@@ -162,6 +162,24 @@ public sealed class RemoveCleanTests : IDisposable
         KeptAndLocked(made, repository);
     }
 
+    [Theory]
+    [InlineData(HistoryForgery.Grafts)]
+    [InlineData(HistoryForgery.CommitGraph)]
+    public async Task A_commit_a_file_of_the_repository_puts_in_the_branch_keeps_the_worktree(string by)
+    {
+        (GitTool tool, WorktreeRecord made, string repository) = await MadeAsync();
+        _sandbox.Commit(made.Path, "on the branch");
+        string tip = _sandbox.Git(made.Path, "rev-parse", "HEAD").Trim();
+        _sandbox.Git(made.Path, "checkout", "-q", "--detach", "HEAD~1");
+        _sandbox.Commit(made.Path, "by hand");
+        HistoryForgery.Forge(_sandbox, repository, by, tip, _sandbox.Git(made.Path, "rev-parse", "HEAD").Trim());
+        _sandbox.Git(made.Path, "rev-list", "--count", "HEAD", "^" + tip).Trim().ShouldBe("0", "git itself is taken in");
+
+        (await tool.RemoveCleanAsync(made, Token)).ShouldBe(new GitOutcome(WorktreeRemoved: false, BranchDeleted: false, WorktreeCodes.HeadElsewhere));
+
+        KeptAndLocked(made, repository);
+    }
+
     [Fact]
     public async Task A_detached_head_that_holds_nothing_the_branch_lacks_is_removed()
     {
