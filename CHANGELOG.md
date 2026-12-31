@@ -7,6 +7,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 ### Added
 
 - **Fewer commands wait while a model answers for you.** Reading, known builds and tests, and the project's accepted commands run at once, asking neither the model nor you. The row says so. What you denied stays yours. Where it is already on, choose Answer for me again to get this.
+- **A download allowed for you sees fewer secrets.** When the model that answers for you allows a download, files that may hold secrets (`.env`) look empty to it unless committed, as do other worktrees in the project. It can send a site not on your list at most 1 MiB. Runs you allow are unchanged.
 - **Who answered, and why, is kept.** With each command answered for you, the thread now keeps the model that answered and the sites the command asked for, and the model's reason when it leaves a command to you. Until now some of it was lost when Saffron closed. A list of the answers comes later.
 - **Agents are told how to waste fewer commands.** Use paths from the top folder, run git by itself, and change files with their file tools, not a command you must read. When a command ends in another folder, its result says where the next one starts. A refused `cd` to /tmp says what works instead.
 - **Agents find their files in /tmp again.** What an agent's command writes to /tmp is there for the thread's next command and next step, until the thread is deleted or Saffron starts again. It is never your computer's own /tmp. Checks and commands with the network start with an empty one.
@@ -123,6 +124,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **No empty files left in your project.** If a socket, or a credential file in a project that is your home folder, went away just as an agent's command started, an empty file or folder could be left in its place. For the first 100 such places, the command now looks again and starts without it.
 - **A workflow's own changes are no longer called someone else's.** Changes, Whole thread said "Includes changes made outside this thread." when only the workflow's own steps had changed files. It now says it only when the folder changed while none of them ran.
 - **Long lists scroll to their end.** The changed files, the side panel, the agents, a skill's files, the terminal's tabs and the workflow steps stopped at what first fitted. The wheel and the keys now reach all of them, and the grey bars over the ends of lines are fades.
 - **A review that says no has a cross.** A step whose answer went against its workflow, such as Changes requested, had a tick. It now has a cross, and the same words in the thread, in Stages and in the workflow strip. What a workflow does hasn't changed.

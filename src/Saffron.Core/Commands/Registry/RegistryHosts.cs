@@ -43,6 +43,18 @@ public static class RegistryHosts
     /// <summary>Names that are this computer's own or never resolve publicly: never an entry, so the self-test's host is never listed.</summary>
     private static readonly string[] OwnNames = ["localhost", "invalid"];
 
+    /// <summary>
+    /// Names that mean the local network (feature 0046, AC-6.3). The list may hold one (a company's own registry); a site a command names may not. The one place they are.
+    /// </summary>
+    private static readonly string[] LocalSuffixes = [".local", ".localdomain", ".internal", ".intranet", ".corp", ".lan", ".home", ".home.arpa", ".test"];
+
+    /// <summary>Whether <paramref name="canonical"/> (<see cref="Canonical"/>) is a name of the local network, such as <c>nas.local</c>.</summary>
+    public static bool IsLocalName(string canonical)
+    {
+        ArgumentNullException.ThrowIfNull(canonical);
+        return LocalSuffixes.Any(suffix => canonical.EndsWith(suffix, StringComparison.Ordinal) || canonical.AsSpan().SequenceEqual(suffix.AsSpan(1)));
+    }
+
     private static readonly IdnMapping Idn = new() { AllowUnassigned = false, UseStd3AsciiRules = true };
 
     /// <summary>The entry as it is kept, or why it is refused (AC-1).</summary>
@@ -127,19 +139,26 @@ public static class RegistryHosts
         "co", "com", "net", "org", "ac", "gov", "edu", "ne", "or", "go", "ltd", "plc", "me", "gob", "mil", "nom", "sch",
     };
 
+    /// <summary>One whose label is common under no other country: <c>id.me</c> is a site of its own.</summary>
+    private const string AustralianPersons = "id.au";
+
     private const int CountryCodeLength = 2;
 
-    private static bool IsSharedSuffix(string name)
-    {
-        // Infosec round 2, R2-3: a listed parent, or any name under one (each user's or region's name there is shared too).
-        if (SharedHosting.Contains(name) || SharedHosting.Any(parent => name.EndsWith("." + parent, StringComparison.Ordinal)))
-        {
-            return true;
-        }
+    /// <summary>Whether unrelated people have names under <paramref name="name"/>, canonical, or it is itself under such a name.</summary>
+    internal static bool IsSharedSuffix(string name) => IsSharedHosting(name) || IsCountrySecondLevel(name);
 
+    /// <summary>Whether <paramref name="name"/> itself is one that unrelated people have names under, and not one further down.</summary>
+    internal static bool IsSuffixItself(string name) => SharedHosting.Contains(name) || IsCountrySecondLevel(name);
+
+    private static bool IsCountrySecondLevel(string name)
+    {
         string[] labels = name.Split('.');
-        return labels.Length == 2 && labels[1].Length == CountryCodeLength && CountrySecondLevels.Contains(labels[0]);
+        return name == AustralianPersons || (labels.Length == 2 && labels[1].Length == CountryCodeLength && CountrySecondLevels.Contains(labels[0]));
     }
+
+    /// <summary>Infosec round 2, R2-3: whether <paramref name="name"/> is a shared host's, or any name under one (each user's or region's name there is shared too).</summary>
+    internal static bool IsSharedHosting(string name) =>
+        SharedHosting.Contains(name) || SharedHosting.Any(parent => name.EndsWith("." + parent, StringComparison.Ordinal));
 
     /// <summary>
     /// A host name as it is compared (AC-3): one trailing dot dropped, converted by IDNA with STD3 rules, lower-cased; null for

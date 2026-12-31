@@ -70,10 +70,10 @@ public sealed record AnsweredRequest(long CallSeq, DateTimeOffset At, ToolKind K
 
     public bool AskedForNetwork { get; init; }
 
-    /// <summary>The sites it asked for, whatever became of it; empty when it named none Saffron could read, or <see cref="SitesNotRead"/>.</summary>
+    /// <summary>The sites it asked for, whatever became of it; empty when Saffron read none. Empty never proves that the command names none, whatever <see cref="SitesNotRead"/> says.</summary>
     public IReadOnlyList<string> Sites { get; init; } = [];
 
-    /// <summary>Saffron couldn't read the command for its sites, so it may name some.</summary>
+    /// <summary>Saffron couldn't take the command apart. False doesn't mean that it names no site: it can name one in a form Saffron doesn't accept.</summary>
     public bool SitesNotRead { get; init; }
 
     public NetworkOpened Opened { get; init; }

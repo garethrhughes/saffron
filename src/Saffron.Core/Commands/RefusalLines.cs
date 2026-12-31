@@ -44,6 +44,10 @@ internal static class RefusalLines
         SandboxReasons.NetworkSelfTestNeverEnds => new(
             "The check of its sandbox for network runs keeps running out of time.", "Run it without the network, or try again 5 minutes after the last check."),
         SandboxReasons.TooManyGitFolders => new("This thread's folder holds too many git repositories to protect.", "Saffron can protect about 450." + FileToolsWork),
+
+        // PLACEHOLDER wording (feature 0056, AC-20a).
+        SandboxReasons.SecretFilesUnlisted => new("Saffron couldn't list the files here that may hold secrets.", "It hides them from a run you didn't allow yourself."),
+        SandboxReasons.TooManySecretFiles => new("Too many files here may hold secrets.", "Saffron hides them from a run you didn't allow yourself."),
         SandboxReasons.ReferencesElsewhere => new("A git repository here keeps its branches outside its git folder.", "Saffron can't protect them there." + FileToolsWork),
         SandboxReasons.ProtectedPathUnsafe => new(LinkMissingOrMoved, SeeWhatChanged),
         SandboxReasons.FolderTooLarge => new("Saffron couldn't check this thread's folder for sockets: it is too large.", "It holds over 1,000,000 files, or folders nested deeper than 256."),

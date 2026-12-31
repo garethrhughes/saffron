@@ -63,7 +63,8 @@ internal sealed class CheckerWorld : IAsyncDisposable
     /// <param name="untested">Sets the model that wasn't tested first.</param>
     /// <param name="explained">Turned on under the words of now, so that some commands run without being looked at (feature 0056).</param>
     /// <param name="on">Whether the checker is turned on before a command is asked for.</param>
-    public async Task<CheckerWorld> StartAsync(bool on = true, string task = "Please tidy up", Action<FakeTurn>? before = null, Func<Task<string>>? project = null, bool waits = true, CheckerChoice? checker = null, bool untested = false, bool explained = false, string? agent = null)
+    /// <param name="kind">Where a project's thread works.</param>
+    public async Task<CheckerWorld> StartAsync(bool on = true, string task = "Please tidy up", Action<FakeTurn>? before = null, Func<Task<string>>? project = null, bool waits = true, CheckerChoice? checker = null, bool untested = false, bool explained = false, string? agent = null, WorkspaceKind kind = WorkspaceKind.Checkout)
     {
         await Fixture.StartAsync();
         if (untested)
@@ -72,7 +73,7 @@ internal sealed class CheckerWorld : IAsyncDisposable
         }
 
         ThreadSource source = project is null ? new ScratchpadSource() : new ProjectSource(await project());
-        Placement placement = project is null ? new Placement(WorkspaceKind.Scratchpad, null) : new Placement(WorkspaceKind.Checkout, null);
+        Placement placement = project is null ? new Placement(WorkspaceKind.Scratchpad, null) : new Placement(kind, kind == WorkspaceKind.Worktree ? "main" : null);
         FakeTurn turn = new FakeTurn().Session();
         before?.Invoke(turn);
         Enqueue(turn);
