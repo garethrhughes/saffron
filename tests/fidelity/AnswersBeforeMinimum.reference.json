@@ -1,0 +1,43 @@
+{
+  "frame": "The permission chip's list in a thread turned on before some commands ran without anyone looking (no frame)",
+  "title": "The permission chip's list in a thread turned on under earlier words at 960 by 640, written from the build of feature 0056, piece 2.",
+  "viewport": {
+    "w": 960,
+    "h": 640
+  },
+  "units": "CSS px at 1x, origin top left",
+  "elements": [
+    {
+      "tag": "button",
+      "label": "Answered for you",
+      "x": 531,
+      "y": 583.8,
+      "w": 135,
+      "h": 27
+    },
+    {
+      "tag": "div",
+      "label": "popover-rows",
+      "x": 535,
+      "y": 222.3,
+      "w": 330,
+      "h": 350
+    },
+    {
+      "tag": "div",
+      "label": "option-Ask me each time",
+      "x": 535,
+      "y": 222.3,
+      "w": 330,
+      "h": 32
+    },
+    {
+      "tag": "div",
+      "label": "option-Answer for me",
+      "x": 535,
+      "y": 256.15,
+      "w": 330,
+      "h": 67
+    }
+  ]
+}

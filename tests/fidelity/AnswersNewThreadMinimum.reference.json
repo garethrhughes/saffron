@@ -1,6 +1,6 @@
 {
   "frame": "The same list in a new thread's form, off (no frame)",
-  "title": "The same list in a new thread's form, off at 960 by 640, written from the build of feature 0046, step 3.",
+  "title": "The same list in a new thread's form, off at 960 by 640, written from the build of feature 0046, step 3; the list is 52 higher for the sentence of feature 0056, AC-14.",
   "viewport": {
     "w": 960,
     "h": 640
@@ -19,15 +19,15 @@
       "tag": "div",
       "label": "popover-rows",
       "x": 465,
-      "y": 247.2,
+      "y": 195.2,
       "w": 330,
-      "h": 289
+      "h": 341
     },
     {
       "tag": "div",
       "label": "option-Ask me each time",
       "x": 465,
-      "y": 247.2,
+      "y": 195.2,
       "w": 330,
       "h": 32
     },
@@ -35,7 +35,7 @@
       "tag": "div",
       "label": "option-Answer for me",
       "x": 465,
-      "y": 281.05,
+      "y": 229.05,
       "w": 330,
       "h": 67
     }

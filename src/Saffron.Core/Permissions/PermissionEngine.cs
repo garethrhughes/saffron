@@ -21,9 +21,27 @@ public static class PermissionBy
 
     /// <summary>Feature 0046, AC-12: the model that answers approvals for the user.</summary>
     public const string Checker = "checker";
+
+    /// <summary>
+    /// Feature 0056, AC-11: nobody was asked, neither the user nor the model, as the approving agent was on and the command is one of those that run so. The rule says which kind.
+    /// </summary>
+    public const string Unasked = "unasked";
     public const string Stopped = "stopped";
     public const string Expired = "expired";
     public const string AppClosed = "app_closed";
+}
+
+/// <summary>What may run without anyone being asked while the approving agent is on (feature 0056, AC-6 to AC-8; ADR 0092).</summary>
+internal enum UnaskedKind
+{
+    /// <summary><see cref="ThreadAllowance.Reading"/>, as the thread allowances have it.</summary>
+    Reading,
+
+    /// <summary><see cref="ThreadAllowance.BuildsAndTests"/>.</summary>
+    BuildsAndTests,
+
+    /// <summary>A line the project lists, byte for byte and in its own folder, that counts as accepted.</summary>
+    ProjectCommand,
 }
 
 /// <summary>The rule codes of feature 0003, sections 4.2 and 4.4. A thread rule is named by its id instead.</summary>
@@ -88,6 +106,15 @@ public static class PermissionRules
 
     /// <summary>Feature 0031, AC-7: the rule a command run under a thread allowance is decided by, named for the allowance only.</summary>
     public static string Allowance(Contracts.Threads.ThreadAllowance allowance) => "allowance:" + AllowanceName(allowance);
+
+    /// <summary>Feature 0056, AC-11: the rule of a command that ran without anyone being asked.</summary>
+    internal static string Unasked(UnaskedKind kind) => "unasked:" + kind switch
+    {
+        UnaskedKind.Reading => "reading",
+        UnaskedKind.BuildsAndTests => "builds_and_tests",
+        UnaskedKind.ProjectCommand => "project_command",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+    };
 
     /// <summary>An allowance's name in the thread's log and store (feature 0031, AC-7): <c>reading</c> or <c>builds_and_tests</c>.</summary>
     public static string AllowanceName(Contracts.Threads.ThreadAllowance allowance) => allowance switch

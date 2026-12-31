@@ -37,7 +37,8 @@ public sealed class CheckerSwitchTests : IAsyncDisposable
 
     private static CheckerSwitch Switch(CheckerModelCard now) => new("Fake Provider", now) { Registries = true };
 
-    private Task SeesAsync(CheckerSwitch expected) => _world.View.WaitForAsync(view => view.Composer?.Checker == expected);
+    /// <summary>Every yes here is one of before Saffron let some commands run unasked (feature 0056, AC-14; <see cref="UnaskedTests"/> has the others), and the switch says so.</summary>
+    private Task SeesAsync(CheckerSwitch expected) => _world.View.WaitForAsync(view => view.Composer?.Checker == expected with { LooksAtEverything = expected.IsOn });
 
     private async Task<ProviderCard> CardAsync() => (await TurnTests.FirstAsync(Settings.ObserveAsync(Token))).Single();
 
@@ -98,7 +99,7 @@ public sealed class CheckerSwitchTests : IAsyncDisposable
 
         (card.Checker!.Why, card.Checker.Model, Fixture.Provider.CheckRequests.Count).ShouldBe((CheckerCardReason.ConfirmModel, "fake-2", 1));
         _world.Codes().ShouldBe(["another_model", "confirm_model"]);
-        _world.View.Composer!.Checker.ShouldBe(needsYes);
+        _world.View.Composer!.Checker.ShouldBe(needsYes with { LooksAtEverything = true });
     }
 
     [Fact]

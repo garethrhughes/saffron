@@ -496,7 +496,7 @@ public sealed class QuestionCardTests : IDisposable
         GateCardRow card = new(Commands, (_, _) => Task.CompletedTask, new TestKeyboard());
 
         (card.Body, card.Hint).ShouldBe((
-            "Accepted commands are listed to this project's agents and can be allowed for a thread.",
+            "Accepted commands are listed to this project's agents and can be allowed for a thread. While a model answers for you, they run without asking.",
             "Not now leaves them unlisted. A workflow can still run them, asking you each time, and the next thread asks you again."));
     }
 

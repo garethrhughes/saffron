@@ -23,6 +23,7 @@ internal static class AnsweredRequests
             PermissionBy.User => (true, AnswerGiver.You),
             PermissionBy.ThreadRule => (true, AnswerGiver.ThreadRule),
             PermissionBy.ThreadAllowance => (true, AnswerGiver.ThreadAllowance),
+            PermissionBy.Unasked => (true, AnswerGiver.Unasked),
             PermissionBy.ConnectionSwitch => (true, AnswerGiver.ConnectionSwitch),
             PermissionBy.Fixed or PermissionBy.Stopped or PermissionBy.Expired or PermissionBy.AppClosed => (true, null),
             _ => (false, (AnswerGiver?)null),

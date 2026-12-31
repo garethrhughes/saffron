@@ -15,6 +15,9 @@ public enum AnswerGiver
     /// <summary>What the user allowed for the thread: reading, builds and tests, or a connection's tool.</summary>
     ThreadAllowance,
 
+    /// <summary>Nobody looked at it: with the approving agent on, reading, known builds and tests, and the project's accepted commands run without asking (feature 0056, AC-6 to AC-8).</summary>
+    Unasked,
+
     /// <summary>The connection's tool is set to Allow in the user's file.</summary>
     ConnectionSwitch,
 }

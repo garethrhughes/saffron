@@ -41,7 +41,10 @@ public sealed class TestAppPaths(string dataDirectory) : IAppPaths
 
     public string RunRoot => Path.Combine(DataDirectory, "runs");
 
-    public string RunDirectory(string threadId) => Path.Combine(RunRoot, threadId);
+    /// <summary>One run folder's name for whatever thread asks, so that a file written before the thread is made can name it. Null: each has its own.</summary>
+    public string? OnlyRunFolder { get; set; }
+
+    public string RunDirectory(string threadId) => Path.Combine(RunRoot, OnlyRunFolder ?? threadId);
 
     public string ReportRoot => Path.Combine(DataDirectory, "reports");
 

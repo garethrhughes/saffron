@@ -82,6 +82,7 @@ public sealed class PermissionEventProjectionTests
     {
         Fields(new CheckerSwitchedPayload(On: true, "large", Untested: true)).ShouldBe(["on=true", "model=large", "untested=true"]);
         Fields(new CheckerSwitchedPayload(On: false)).ShouldBe(["on=false"]);
+        Fields(new CheckerSwitchedPayload(On: true, "large", Untested: false) { Explanation = 1 }).ShouldBe(["on=true", "model=large", "untested=false", "explanation=1"]);
 
         static IEnumerable<string> Fields(CheckerSwitchedPayload switched) =>
             EventProjection.ToRow(new StoredEvent("t1", 8, null, EventKinds.CheckerSwitched, At, JsonSerializer.Serialize(switched, EventJson.Default.CheckerSwitchedPayload)))

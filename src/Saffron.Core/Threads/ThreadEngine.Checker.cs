@@ -42,13 +42,14 @@ internal sealed partial class ThreadEngine
             offs = entry.CheckerOffs;
         }
 
+        CheckerSwitchResult result;
         try
         {
             await entry.CheckerSwitching.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
                 await (CheckerModels?.RefreshAsync(cancellationToken) ?? Task.CompletedTask).ConfigureAwait(false);
-                return await TurnCheckerOnAsync(entry, choice, offs, cancellationToken).ConfigureAwait(false);
+                result = await TurnCheckerOnAsync(entry, choice, offs, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
@@ -59,10 +60,34 @@ internal sealed partial class ThreadEngine
         {
             return CheckerSwitchResult.TurnedOff;
         }
+
+        if (result == CheckerSwitchResult.Done)
+        {
+            await SettleUnaskedAsync(entry).ConfigureAwait(false);
+        }
+
+        return result;
     }
 
     /// <summary>What the thread's checker was turned on with; null when it is off.</summary>
     internal ThreadCheckerRecord? CheckerIn(ThreadId thread) => catalog.Find(thread)?.Checker;
+
+    /// <summary>For tests: what is known now of the answers that keep a command from running unasked.</summary>
+    internal Task<UnaskedHistory> UnaskedHistoryAsync(ThreadId thread, CancellationToken cancellationToken) => UnaskedHistoryOfAsync(catalog.Find(thread)!, cancellationToken);
+
+    /// <summary>With the words it was turned on under, which its event keeps (feature 0056, AC-14); one that doesn't say, or can't be read, is of the first.</summary>
+    private async Task<ThreadCheckerRecord?> CheckerAtLoadAsync(string threadId, CancellationToken cancellationToken)
+    {
+        if (await store.ReadCheckerAsync(threadId, cancellationToken).ConfigureAwait(false) is not ThreadCheckerRecord checker)
+        {
+            return null;
+        }
+
+        IReadOnlyList<StoredEvent> newest = await store.ReadEventsAsync(threadId, long.MaxValue, 1, [EventKinds.CheckerSwitched], cancellationToken).ConfigureAwait(false);
+        return newest is [var switched] && ReadPayload(switched.PayloadJson, EventJson.Default.CheckerSwitchedPayload) is { On: true, Explanation: int explanation }
+            ? checker with { Explanation = explanation }
+            : checker;
+    }
 
     /// <summary>The model a yes given now is for: the one a reply named, when it isn't the one that was expected. Under the thread's lock, for one there is.</summary>
     private CheckerModelCard? CheckerNow(ThreadEntry? entry)
@@ -101,6 +126,7 @@ internal sealed partial class ThreadEngine
             IsOn = on is not null,
             IsUntested = on is { Untested: true },
             NeedsYes = on is not null && (CheckerModels.Current is not CheckerModel model || !IsAgreed(entry!, on, model)),
+            LooksAtEverything = on is { Explanation: < CheckerExplanations.RunsUnasked },
             Registries = Registries is { Current.Count: > 0 },
             OffNotSaved = entry is { Checker: null, CheckerOffNotSaved: true },
         };
@@ -125,12 +151,15 @@ internal sealed partial class ThreadEngine
         }
 
         bool untested = now.Standing != CheckerStanding.Passed || CheckerModels!.Current?.Standing != CheckerStanding.Passed;
-        return untested && !choice.Warned ? (CheckerSwitchResult.NeedsWarning, null) : (CheckerSwitchResult.Done, new ThreadCheckerRecord(now.Alias, now.Model, untested));
+        return untested && !choice.Warned ? (CheckerSwitchResult.NeedsWarning, null) : (CheckerSwitchResult.Done, new ThreadCheckerRecord(now.Alias, now.Model, untested)
+        {
+            Explanation = Math.Clamp(choice.Explanation, CheckerExplanations.AnswersForYou, CheckerExplanations.Current),
+        });
     }
 
     private WriteOp[] TurnOnOps(ThreadEntry entry, ThreadCheckerRecord checker) =>
     [
-        new AppendEvent(Switched(entry, new CheckerSwitchedPayload(On: true, checker.Model ?? checker.Alias, checker.Untested))),
+        new AppendEvent(Switched(entry, new CheckerSwitchedPayload(On: true, checker.Model ?? checker.Alias, checker.Untested) { Explanation = checker.Explanation > CheckerExplanations.AnswersForYou ? checker.Explanation : null })),
         new TurnCheckerOn(entry.Id, checker, time.GetUtcNow()),
     ];
 
@@ -467,6 +496,7 @@ internal sealed partial class ThreadEngine
         // Every decision up to here is in the database: the counts are read from it, so a restart changes nothing.
         await store.FlushAsync(cancellationToken).ConfigureAwait(false);
         CheckerHistory history = CheckerHistory.Of(await store.ReadEventsAsync(entry.Id, long.MaxValue, int.MaxValue, CheckerHistory.Kinds, cancellationToken).ConfigureAwait(false));
+        UnaskedHistory answers = await UnaskedHistoryOfAsync(entry, cancellationToken).ConfigureAwait(false);
         bool network = AsksForNetwork(request, asked);
         checking.Refused = history.Refused;
         checking.Key = KeyOf(request, folders);
@@ -490,8 +520,11 @@ internal sealed partial class ThreadEngine
         CheckerModel? model = checking.Model = CheckerModels?.Current;
         bool isOn;
         bool isAgreed;
+        bool isDenied;
         using (entry.Enter())
         {
+            // Feature 0056, AC-10: what the user said no to is looked up in one place for this and for what runs unasked, with a no from before it kept a key, and one the store lost.
+            isDenied = answers.IsDenied(request.Command!, checking.Key, entry.Denials);
             isOn = ReferenceEquals(entry.Checker, checking.Checker);
             isAgreed = model is not null && IsAgreed(entry, checking.Checker, model);
             if (isOn && !isAgreed)
@@ -506,6 +539,7 @@ internal sealed partial class ThreadEngine
             : model is null || entry.ProviderId != provider.Id.Value ? CheckerOutcomes.NoModel
             : model.Standing == CheckerStanding.Failed ? CheckerOutcomes.FailedModel
             : !isAgreed ? CheckerOutcomes.ConfirmModel
+            : isDenied ? CheckerOutcomes.DeniedByUser
             : history.UsersTurn(checking.Key, network)
                 ?? (network && !await CanReachAsync(turn, route.Hosts, cancellationToken).ConfigureAwait(false) ? CheckerOutcomes.NoProxy : null);
         if (users is not null)
@@ -559,7 +593,7 @@ internal sealed partial class ThreadEngine
         bool namesSkill;
         lock (entry.Gate)
         {
-            namesSkill = AskFolders(entry) is { } skills && skills.Any(folder => PermissionEngine.Names(command, folder));
+            namesSkill = NamesAskingSkill(entry, command);
         }
 
         return ApprovalRouting.Of(
@@ -570,12 +604,18 @@ internal sealed partial class ThreadEngine
                 RunOf = runStep?.Owner,
                 AllowedThisTextBefore = history.UserAllowed(KeyOf(request, folders)),
                 NamesAskingSkill = namesSkill,
-                StartFolderIsAltered = folders.Below is string below && !CommandRules.ShowsWhole(below),
+                StartFolderIsAltered = IsShownAltered(folders),
                 StartsInWorkingFolder = string.Equals(folders.Start, folders.Working, StringComparison.Ordinal),
                 MessageCut = messageCut,
             },
             ProgramLookup.Resolves);
     }
+
+    /// <summary>The folder it starts in is shown to the user with codes. One outside the working folder has another reason to be theirs.</summary>
+    private static bool IsShownAltered(CommandFolders folders) => folders.Below is string below && !CommandRules.ShowsWhole(below);
+
+    /// <summary>Under the thread's lock.</summary>
+    private bool NamesAskingSkill(ThreadEntry entry, string command) => AskFolders(entry) is { } skills && skills.Any(folder => PermissionEngine.Names(command, folder));
 
     /// <summary>
     /// What is known of a line that is a project command's, whoever asks to run it: it counts as accepted when one of that text in the folder it

@@ -760,6 +760,10 @@ public static class EventProjection
                     {
                         fields.Add(new EventLogField("model", by));
                         fields.Add(Flag("untested", switched.Untested == true));
+                        if (switched.Explanation is int explanation)
+                        {
+                            fields.Add(Number("explanation", explanation));
+                        }
                     }
 
                     break;

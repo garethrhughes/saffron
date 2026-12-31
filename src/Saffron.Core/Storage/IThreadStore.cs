@@ -85,7 +85,14 @@ public sealed record WithdrawThreadAllowance(string ThreadId, Contracts.Threads.
 /// <param name="Alias">As the provider lists it.</param>
 /// <param name="Model">The exact model their yes was for, where it is known.</param>
 /// <param name="Untested">They turned it on after the warning that it hasn't passed Saffron's test.</param>
-public sealed record ThreadCheckerRecord(string Alias, string? Model, bool Untested);
+public sealed record ThreadCheckerRecord(string Alias, string? Model, bool Untested)
+{
+    /// <summary>
+    /// Feature 0056, AC-14: which words they turned it on under (<see cref="CheckerExplanations"/>). It has no column: the thread's newest <c>checker_switched</c> event keeps it, and the
+    /// engine reads it from there.
+    /// </summary>
+    public int Explanation { get; init; }
+}
 
 /// <summary>The user turned the thread's checker on, or confirmed another model for it. Only their own press writes it.</summary>
 public sealed record TurnCheckerOn(string ThreadId, ThreadCheckerRecord Checker, DateTimeOffset At) : WriteOp;
