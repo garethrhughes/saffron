@@ -75,7 +75,7 @@ public sealed class SaidTextTests
     [InlineData("gate of commands", """
         Accept this project's commands?
 
-        Accepted commands are listed to this project's agents and can be allowed for a thread.
+        Accepted commands are listed to this project's agents and can be allowed for a thread. While a model answers for you, they run without asking.
 
         From this project's .saffron/commands.yml
         build  dotnet build

@@ -55,6 +55,7 @@ public sealed class AnsweredRequestsTests
     [InlineData(PermissionBy.User, AnswerGiver.You)]
     [InlineData(PermissionBy.ThreadRule, AnswerGiver.ThreadRule)]
     [InlineData(PermissionBy.ThreadAllowance, AnswerGiver.ThreadAllowance)]
+    [InlineData(PermissionBy.Unasked, AnswerGiver.Unasked)]
     [InlineData(PermissionBy.ConnectionSwitch, AnswerGiver.ConnectionSwitch)]
     public void An_answer_says_who_gave_it(string by, AnswerGiver giver)
     {
@@ -362,6 +363,7 @@ public sealed class AnsweredRequestsTests
         string[] texts =
         [
             Only().ToString(), answer.ToString(),
+            new ToolCallPayload("c", "run", "runs", Canary, "allowed", 9, Canary, false) { Name = Canary, Connection = Canary }.ToString(),
             new RequestPayload("c", "run", "approval", Asked, "exact", [Canary]) { CheckerReason = Canary, CheckerModel = Canary, Sites = [Canary] }.ToString(),
             new DecisionPayload("c", null, "deny", PermissionBy.User, null, null, 1, Canary) { Checker = answer }.ToString(),
             new ToolResultPayload("c", "failed", 9, Canary, false, 0, Canary, Reached: [Canary], Refused: [Canary]) { Checker = answer, Folder = Canary, Note = Canary, Told = Canary, Apart = Canary }.ToString(),

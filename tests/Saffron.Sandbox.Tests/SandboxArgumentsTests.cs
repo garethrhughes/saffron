@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Saffron.Core.Commands;
 using Shouldly;
 using Xunit;
@@ -62,6 +63,54 @@ public sealed class SandboxArgumentsTests
         Binds(mounts).ShouldBe("--bind /w /w --bind-fd 7 /w/a --ro-bind /w/.git /w/.git --ro-bind-fd 9 /w/b.git --ro-bind-fd 8 /w/a/.git");
         Binds(mounts with { Held = new Dictionary<string, int>() }).ShouldBe(
             "--bind /w /w --bind /w/a /w/a --ro-bind /w/.git /w/.git --ro-bind /w/b.git /w/b.git --ro-bind /w/a/.git /w/a/.git");
+    }
+
+    private static string Laid(IReadOnlyList<string> arguments) =>
+        string.Join(' ', arguments.SkipWhile(each => each != "--bind").Skip(3).TakeWhile(each => each != "--chdir"));
+
+    /// <summary>What is written to another worktree would be lost with the run, so nothing can be; a key store keeps an empty folder of its own to write in.</summary>
+    [Fact]
+    public void A_folder_shown_empty_is_read_only_when_it_is_said_to_be()
+    {
+        SandboxPolicy policy = new("/w", [], [], new Dictionary<string, string>());
+        ToolchainMounts mounts = new([], ["/w/.aws", "/w/two"], [], []) { ReadOnlyMasks = ["/w/two"] };
+
+        IReadOnlyList<string> arguments = BwrapArguments.For(policy, 42, [], mounts, "/bin/true", []);
+
+        Laid(arguments).ShouldBe("--ro-bind /w/.aws /w/.aws --tmpfs /w/.aws --ro-bind /w/two /w/two --tmpfs /w/two --remount-ro /w/two");
+        HostSockets.SeenAt(arguments, "/w/two/a").ShouldBeEmpty();
+    }
+
+    /// <summary>Each such mount makes the next slower, so the first places only: the folders and files masked, then the files that may hold secrets, then the sockets.</summary>
+    [Fact]
+    public void Only_the_first_places_are_bound_onto_themselves_first()
+    {
+        SandboxPolicy policy = new("/w", [], [], new Dictionary<string, string>()) { Files = [new SandboxFile("/w/.env", string.Empty) { Over = "/w/.env" }, new SandboxFile("/w/.git/config", "x")] };
+        ToolchainMounts mounts = new([], ["/w/.aws"], [], []) { CoveredSockets = [new MaskedFile("/w/a", 8), new MaskedFile("/w/b", 9)], FoundFirst = 3 };
+
+        Laid(BwrapArguments.For(policy, 42, [6, 7], mounts, "/bin/true", [])).ShouldBe(
+            "--ro-bind /w/.aws /w/.aws --tmpfs /w/.aws --ro-bind /w/.env /w/.env --ro-bind-data 6 /w/.env --ro-bind-data 7 /w/.git/config --ro-bind /w/a /w/a --ro-bind-data 8 /w/a --ro-bind-data 9 /w/b");
+    }
+
+    /// <summary>As many of git's mounts and as many sockets as there may be stay within what bwrap takes, whatever it needs besides.</summary>
+    [Theory]
+    [InlineData(1024, 484, 0)]
+    [InlineData(1024, 100, 100)]
+    [InlineData(1024, 409, 25)]
+    [InlineData(50, 484, 50)]
+    public void Fewer_are_when_bwrap_would_be_given_too_many_arguments(int sockets, int ofTheCommand, int first)
+    {
+        SandboxPolicy policy = new("/w", [], [], new Dictionary<string, string>());
+        HostFindings found = new(
+            [.. Enumerable.Range(0, sockets).Select(number => $"/w/s{number}")], [], [.. Enumerable.Range(0, new GitFolderLimits().MostMounts).Select(number => $"/w/g{number}")], [],
+            new Dictionary<string, int>());
+        LinuxCommandSandbox sandbox = new(NullLogger<LinuxCommandSandbox>.Instance, TestRunner.Sources(HostSocketSources.System));
+
+        IReadOnlyList<string> arguments = sandbox.Composed(
+            new PlannedRun(policy, ToolchainPlan.None, [], [], 0), [], found, new RunDescriptors(42, [], [.. Enumerable.Repeat(9, sockets)]), "/bin/true", [.. Enumerable.Repeat("x", ofTheCommand)]).Arguments;
+
+        arguments.Count.ShouldBeLessThanOrEqualTo(BwrapArguments.MostArguments - BwrapArguments.KeptForStart);
+        Enumerable.Range(0, arguments.Count - 1).Count(at => arguments[at] == "--ro-bind" && arguments[at + 1].StartsWith("/w/s", StringComparison.Ordinal)).ShouldBe(first);
     }
 
     [Fact]
@@ -217,7 +266,7 @@ public sealed class SandboxArgumentsTests
         IReadOnlyList<string> arguments = BwrapArguments.For(policy, 42, [], mounts, "/bin/bash", []);
 
         string.Join(' ', arguments).ShouldContain(
-            "--bind /home/u/.local /home/u/.local --bind /home/u/.local/share /home/u/.local/share --tmpfs /home/u/.local/share/keyrings --chdir ");
+            "--bind /home/u/.local /home/u/.local --bind /home/u/.local/share /home/u/.local/share --ro-bind /home/u/.local/share/keyrings /home/u/.local/share/keyrings --tmpfs /home/u/.local/share/keyrings --chdir ");
     }
 
     [Fact]

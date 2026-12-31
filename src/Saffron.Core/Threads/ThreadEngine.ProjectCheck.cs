@@ -459,7 +459,8 @@ internal sealed partial class ThreadEngine
 
     /// <summary>What today's rules say of each folder and its line, and of all of them together.</summary>
     /// <param name="Lines">Each, in the parts' order, and whether the thread's rules let it run already: what the request's event keeps.</param>
-    private sealed record LinesEvaluation(PermissionEvaluation Whole, IReadOnlyList<CheckLinePayload> Lines);
+    /// <param name="Each">What the rules say of each on its own.</param>
+    private sealed record LinesEvaluation(PermissionEvaluation Whole, IReadOnlyList<CheckLinePayload> Lines, IReadOnlyList<PermissionEvaluation> Each);
 
     /// <summary>
     /// Each folder and line is decided by the rules a command of its own would be, with that folder as its start. One that is refused refuses them all. Only when every one is allowed is
@@ -479,7 +480,7 @@ internal sealed partial class ThreadEngine
             ?? each.Find(one => one is { Outcome: PermissionOutcome.Ask, Offer.Kind: not ApprovalOfferKind.ForThread })
             ?? each.Find(one => one.Outcome == PermissionOutcome.Ask)
             ?? PermissionEvaluation.Allow(PermissionBy.ThreadRule, string.Join(' ', each.Select(one => one.Rule).Distinct(StringComparer.Ordinal)));
-        return new LinesEvaluation(whole, lines);
+        return new LinesEvaluation(whole, lines, each);
     }
 
     /// <summary>The folder a part's line starts in, resolved as an agent's is.</summary>
@@ -495,6 +496,22 @@ internal sealed partial class ThreadEngine
 
         string start = Path.Combine(folders.Working, folder);
         return folders with { Start = Diagnostics.FolderPaths.Resolved(start) ?? start };
+    }
+
+    /// <summary>Each line of a stored call's input (<see cref="LinesInput"/>); null when it isn't one, or can't be read.</summary>
+    private static IReadOnlyList<string>? LinesIn(string input)
+    {
+        try
+        {
+            using JsonDocument parsed = JsonDocument.Parse(input);
+            return parsed.RootElement.ValueKind == JsonValueKind.Object && parsed.RootElement.TryGetProperty(LinesField, out JsonElement lines) && lines.ValueKind == JsonValueKind.Array
+                ? [.. lines.EnumerateArray().Select(line => line.GetProperty(CommandRuns.CommandField).GetString()!)]
+                : null;
+        }
+        catch (Exception unreadable) when (unreadable is JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+            return null;
+        }
     }
 
     /// <summary>What names each folder and line that is asked about, for the approving agent's history.</summary>

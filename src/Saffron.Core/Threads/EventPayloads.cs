@@ -130,8 +130,12 @@ public static class ToolDecisions
     /// <summary>Feature 0031, AC-4: a command a thread allowance covered, or the user gave one for.</summary>
     public const string AllowedByThreadAllowance = "allowed_by_thread_allowance";
 
+    /// <summary>Feature 0056, AC-11: a command nobody was asked about, as the approving agent was on.</summary>
+    public const string RanUnasked = "ran_unasked";
+
     public static string? Of(ToolCallDecision decision) => decision switch
     {
+        ToolCallDecision.RanUnasked => RanUnasked,
         ToolCallDecision.AllowedOnce => AllowedOnce,
         ToolCallDecision.AlwaysAllowed => AlwaysAllowed,
         ToolCallDecision.AllowedForThread => AllowedForThread,
@@ -143,6 +147,7 @@ public static class ToolDecisions
     /// <summary>A name this build does not know, or none, is <see cref="ToolCallDecision.None"/>.</summary>
     public static ToolCallDecision Parse(string? name) => name switch
     {
+        RanUnasked => ToolCallDecision.RanUnasked,
         AllowedOnce => ToolCallDecision.AllowedOnce,
         AlwaysAllowed => ToolCallDecision.AlwaysAllowed,
         AllowedForThread => ToolCallDecision.AllowedForThread,
@@ -220,6 +225,9 @@ public sealed record ToolCallPayload(string CallId, string Tool, string Effect, 
 
     /// <summary>Feature 0047, DQ-238: with <paramref name="Source"/>, the project command's name; left out for any other call, and on every call written before it.</summary>
     public string? Name { get; init; }
+
+    /// <summary>Its name alone: a log or an exception must never hold a command, a file's contents or a path.</summary>
+    public override string ToString() => nameof(ToolCallPayload);
 }
 
 /// <summary>Feature 0034, AC-7: one line the acceptance card showed, in its request (review round 2, Major 1).</summary>
@@ -473,7 +481,11 @@ public static class NoSitesCodes
 /// <summary>A <c>checker_switched</c> (feature 0046, AC-1): the user turned the checker on or off for the thread, or confirmed another model.</summary>
 /// <param name="Model">The model as its provider lists it; null when off.</param>
 /// <param name="Untested">True when the user turned it on after the warning that the model hasn't passed Saffron's test.</param>
-public sealed record CheckerSwitchedPayload(bool On, string? Model = null, bool? Untested = null);
+public sealed record CheckerSwitchedPayload(bool On, string? Model = null, bool? Untested = null)
+{
+    /// <summary>Feature 0056, AC-14: which words the user turned it on under, one of <see cref="CheckerExplanations"/>; left out for the first, when it is off, and on every event written before it.</summary>
+    public int? Explanation { get; init; }
+}
 
 /// <summary>An <c>allowance_given</c> or <c>allowance_withdrawn</c> (feature 0031, AC-7): the allowance's name and nothing else.</summary>
 public sealed record AllowancePayload(string Allowance)
@@ -518,6 +530,9 @@ public sealed record DecisionPayload(string? CallId, long? RequestSeq, string Ou
 
     /// <summary>As <see cref="CommandKey"/>, for the user's answer to a check of several projects: one for each folder and line they were asked about (feature 0051, AC-13).</summary>
     public IReadOnlyList<string>? CommandKeys { get; init; }
+
+    /// <summary>Feature 0056, AC-8: true for the user's answer to the card of a workflow's own <c>run</c> step; left out for an agent's command, and in what was stored before.</summary>
+    public bool? Step { get; init; }
 
     /// <summary>Who and which way alone: a log or an exception must never hold the user's note, a reason or a site.</summary>
     public override string ToString() => $"{nameof(DecisionPayload)} {By} {Outcome}";

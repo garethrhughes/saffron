@@ -33,6 +33,9 @@ public sealed class ProjectCheckTests : IAsyncDisposable
     private readonly List<ProjectCommandLine> _lines = [];
     private ThreadId _thread;
 
+    /// <summary>The approving agent is on under the words of now, so that listed lines run without asking (feature 0056).</summary>
+    private bool _explained;
+
     public ProjectCheckTests()
     {
         Fixture.HomeDirectory = Path.Combine(Fixture.Root, "home");
@@ -375,6 +378,274 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         string working = FolderPaths.Resolved(Project)!;
         history.UsersTurn(CheckerHistory.KeyOf("exit 0", Path.Combine(working, "web")), asksForNetwork: false).ShouldBe(CheckerOutcomes.DeniedByUser);
         history.UsersTurn(CheckerHistory.KeyOf("exit 0", working), asksForNetwork: false).ShouldBeNull();
+    }
+
+    // --- Feature 0056, AC-8: what runs without anyone being asked
+
+    private List<string> Decisions() => _world.Decisions();
+
+    private const string Unasked = "unasked unasked:project_command";
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_step_that_is_a_listed_command_runs_unasked_in_the_users_own_workflow(bool byItsText)
+    {
+        _explained = true;
+        Part("", PartKinds.Dotnet, "exit 0");
+        Flow($"steps:\n  - id: tests\n    run: {(byItsText ? "exit 0" : "project.commands.check")}\n  - agent: developer\n");
+
+        await using ThreadView view = await StartAsync(checker: true);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        (Decisions().ShouldHaveSingleItem(), Fixture.Provider.CheckRequests.Count).ShouldBe((Unasked, 0));
+        _world.Codes().ShouldBeEmpty();
+        view.ToolCalls.ShouldHaveSingleItem().Decision.ShouldBe(ToolCallDecision.RanUnasked);
+    }
+
+    /// <summary>AC-6 is for an agent's commands only.</summary>
+    [Fact]
+    public async Task A_step_with_any_other_text_is_looked_at_a_reading_one_too()
+    {
+        _explained = true;
+        _world.Answers(CheckerWorld.Said("allow"));
+        Part("", PartKinds.Dotnet, "exit 0");
+        Flow("steps:\n  - id: tests\n    run: ls\n  - agent: developer\n");
+
+        await using ThreadView view = await StartAsync(checker: true);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        (Decisions().ShouldHaveSingleItem().Split(' ')[0], Fixture.Provider.CheckRequests.Count).ShouldBe(("checker", 1));
+    }
+
+    [Fact]
+    public async Task In_a_projects_workflow_it_does_once_the_user_allowed_it_on_that_workflows_card()
+    {
+        _explained = true;
+        Part("", PartKinds.Dotnet, "exit 0");
+        ProjectFlow("steps:\n  - id: tests\n    run: project.commands.check\n  - agent: developer\n  - id: again\n    run: project.commands.check\n");
+
+        await using ThreadView view = await StartAsync(checker: true);
+        ApprovalCard card = await CardAsync(view);
+        (Fixture.Provider.CheckRequests.Count, _world.Codes().ShouldHaveSingleItem()).ShouldBe((0, "user_projects_run_step"));
+        await AnswerAsync(card, ApprovalAnswer.AllowOnce);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        Decisions().ShouldBe(["user ", Unasked]);
+        Fixture.Provider.CheckRequests.ShouldBeEmpty();
+    }
+
+    /// <summary>An agent's own call of the line, which the user allowed on its card, isn't a yes to the project's workflow.</summary>
+    [Fact]
+    public async Task What_the_user_allowed_an_agent_isnt_allowed_to_the_projects_workflow()
+    {
+        Part("", PartKinds.Dotnet, "exit 0");
+        _world.Answers(CheckerWorld.Said("allow"));
+
+        // By its text, as by its name it would have been asked about at the start, for the baseline.
+        ProjectFlow("steps:\n  - agent: developer\n  - id: tests\n    run: exit 0\n");
+        await using ThreadView view = await StartAsync(agentRuns: ["exit 0"]);
+        await AnswerAsync(await CardAsync(view), ApprovalAnswer.AllowOnce);
+        await CardAsync(view);
+
+        (await Threads.SetCheckerAsync(_thread, CheckerWorld.Explained, Token)).ShouldBe(CheckerSwitchResult.Done);
+
+        Decisions().ShouldBe(["user "]);
+        view.Approval.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task A_check_of_several_projects_runs_unasked_when_every_line_would()
+    {
+        _explained = true;
+        Part("api", PartKinds.Node, "echo api >> ../order");
+        Part("web", PartKinds.Node, "echo web >> ../order");
+
+        await using ThreadView view = await StartAsync(checker: true);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        (Decisions().ShouldHaveSingleItem(), Fixture.Provider.CheckRequests.Count).ShouldBe((Unasked, 0));
+        Order().ShouldBe(["api", "web"]);
+    }
+
+    /// <summary>One line the user has to see brings the card with all of them, as ever.</summary>
+    [Fact]
+    public async Task One_line_that_wouldnt_brings_the_card_for_all()
+    {
+        _explained = true;
+        Part("api", PartKinds.Node, "exit 0");
+        Part("web", PartKinds.Node, "npm publish");
+
+        await using ThreadView view = await StartAsync(checker: true);
+        ApprovalCard card = await CardAsync(view);
+
+        (card.Lines.Count, card.LinesAllowedBefore.Count, _world.Codes().ShouldHaveSingleItem()).ShouldBe((2, 0, "several_projects"));
+        Order().ShouldBeEmpty();
+    }
+
+    /// <summary>Infosec L-1 of d05a2809: a folder whose name is shown with a code is the user's to see, for a step's line and for each line of a check.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_line_in_a_folder_that_isnt_shown_as_it_is_brings_the_card(bool several)
+    {
+        _explained = true;
+        Part("backend ", PartKinds.Node, "exit 0");
+        if (several)
+        {
+            Part("web", PartKinds.Node, "exit 0");
+        }
+
+        await using ThreadView view = await StartAsync(checker: true);
+        await CardAsync(view);
+
+        (Decisions().Count, Fixture.Provider.CheckRequests.Count).ShouldBe((0, 0));
+        _world.Codes().ShouldBe([several ? "several_projects" : "user_start_folder_is_altered"]);
+    }
+
+    /// <summary>Code review of d05a2809, M3. The step has the agent's skills whose step it is before or after.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_line_that_names_a_skill_that_asks_brings_the_card(bool several)
+    {
+        _explained = true;
+        Part("api", PartKinds.Node, "ls " + _world.AskingSkill("developer", "returns:\n  summary: { type: text }\n"));
+        if (several)
+        {
+            Part("web", PartKinds.Node, "exit 0");
+        }
+
+        await using ThreadView view = await StartAsync(checker: true);
+        ApprovalCard card = await CardAsync(view);
+
+        card.RuleSentence.ShouldBe(PermissionRules.SkillScriptsSentence);
+        (Decisions().Count, Fixture.Provider.CheckRequests.Count).ShouldBe((0, 0));
+    }
+
+    /// <summary>
+    /// Code review of d05a2809, M3: what the thread knows of a line now is looked at, for a step's own and for each line of a check. Only the top folder's line can be one that needs
+    /// a yes (the store refuses any other), and the repository's file's is the project's one check, so that one is alone.
+    /// </summary>
+    [Theory]
+    [InlineData("source = 'agent', accepted = 0", 2)]
+    [InlineData("source = 'repository', accepted = 1", 0)]
+    public async Task A_line_that_isnt_accepted_or_isnt_in_the_last_commit_brings_the_card(string set, int lines)
+    {
+        _explained = true;
+        Part("", PartKinds.Dotnet, "exit 0");
+        Part("web", PartKinds.Node, "true");
+        await using (ThreadView before = await StartAsync())
+        {
+            await CardAsync(before);
+        }
+
+        await Fixture.Store.FlushAsync(Token);
+        Fixture.Execute($"UPDATE thread_project_command SET {set} WHERE folder = ''");
+        await Fixture.RestartAsync();
+        await using ThreadView view = Fixture.Observe(_thread);
+        await view.WaitForStateAsync(ThreadState.Failed);
+        (await Threads.SetCheckerAsync(_thread, CheckerWorld.Explained, Token)).ShouldBe(CheckerSwitchResult.Done);
+        (await Threads.RetryAsync(_thread, null, Token)).ShouldBe(SendBlock.None);
+
+        ApprovalCard card = await CardAsync(view);
+
+        (card.Lines.Count, Decisions().Count(decision => decision.StartsWith(PermissionBy.Unasked, StringComparison.Ordinal))).ShouldBe((lines, 0));
+    }
+
+    /// <summary>The second folder leads somewhere no line was listed for, so its line isn't that folder's.</summary>
+    [Fact]
+    public async Task A_later_line_that_would_start_in_a_folder_it_wasnt_listed_for_brings_the_card_for_all()
+    {
+        _explained = true;
+        Part("api", PartKinds.Node, "exit 0");
+        Part("web", PartKinds.Node, "true");
+        Directory.Delete(Path.Combine(Project, "web"));
+        Directory.CreateDirectory(Path.Combine(Project, "other"));
+        Directory.CreateSymbolicLink(Path.Combine(Project, "web"), "other");
+
+        await using ThreadView view = await StartAsync(checker: true);
+        ApprovalCard card = await CardAsync(view);
+
+        (card.Lines.Count, Decisions().Count).ShouldBe((2, 0));
+    }
+
+    /// <summary>What the model refused of a step is the user's, also as they turn the switch on once more.</summary>
+    [Fact]
+    public async Task A_step_the_model_refused_stays_theirs_as_the_switch_is_turned_on()
+    {
+        _world.Answers(CheckerWorld.Said("deny", "No."));
+        Part("", PartKinds.Dotnet, "exit 0");
+        await using ThreadView view = await StartAsync(checker: true);
+        ApprovalCard card = await CardAsync(view);
+        _world.Codes().ShouldBe(["refused_step"]);
+
+        (await Threads.SetCheckerAsync(_thread, CheckerWorld.Explained, Token)).ShouldBe(CheckerSwitchResult.Done);
+
+        // What it settles is stored before it says that it is on.
+        Decisions().ShouldBeEmpty();
+        await AnswerAsync(card, ApprovalAnswer.AllowOnce);
+        await view.WaitForStateAsync(ThreadState.Done);
+        Decisions().ShouldBe(["user "]);
+    }
+
+    /// <summary>Infosec L-5 of d05a2809: a no the store couldn't keep still holds after a Retry.</summary>
+    [Fact]
+    public async Task A_no_to_a_check_that_couldnt_be_saved_still_holds_after_a_retry()
+    {
+        InterceptingStore? store = null;
+        Fixture.WrapStore = inner => store = new InterceptingStore(inner);
+        Part("api", PartKinds.Node, "exit 0");
+        Part("web", PartKinds.Node, "exit 0");
+        await using ThreadView view = await StartAsync();
+        ApprovalCard card = await CardAsync(view);
+        (await Threads.SetCheckerAsync(_thread, choice: null, Token)).ShouldBe(CheckerSwitchResult.Done);
+        store!.FailWrite = write => write.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Decision);
+        await Should.ThrowAsync<StoreWriteException>(() => AnswerAsync(card, ApprovalAnswer.Deny));
+        await view.WaitForStateAsync(ThreadState.Failed);
+        (await Threads.SetCheckerAsync(_thread, CheckerWorld.Explained, Token)).ShouldBe(CheckerSwitchResult.Done);
+
+        (await Threads.RetryAsync(_thread, null, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(seen => (seen.Approval is ApprovalCard again && again.RequestSeq > card.RequestSeq) || seen.Header?.State == ThreadState.Done);
+
+        view.Approval.ShouldNotBeNull();
+        Decisions().ShouldBeEmpty();
+    }
+
+    /// <summary>A no to all of them is one to each.</summary>
+    [Fact]
+    public async Task A_check_the_user_denied_before_stays_theirs_as_the_switch_is_turned_on()
+    {
+        Part("api", PartKinds.Node, "exit 0");
+        Part("web", PartKinds.Node, "exit 0");
+        await using ThreadView view = await StartAsync();
+        await AnswerAsync(await CardAsync(view), ApprovalAnswer.Deny);
+        await view.WaitForStateAsync(ThreadState.Failed);
+        long denied = _lastCard;
+        (await Threads.RetryAsync(_thread, null, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(seen => seen.Approval is ApprovalCard again && again.RequestSeq > denied);
+        ApprovalCard card = await CardAsync(view);
+
+        (await Threads.SetCheckerAsync(_thread, CheckerWorld.Explained, Token)).ShouldBe(CheckerSwitchResult.Done);
+
+        Decisions().ShouldBe(["user "]);
+        await AnswerAsync(card, ApprovalAnswer.AllowOnce);
+        await view.WaitForStateAsync(ThreadState.Done);
+    }
+
+    [Fact]
+    public async Task A_check_of_several_that_waits_is_settled_as_the_switch_is_turned_on()
+    {
+        Part("api", PartKinds.Node, "echo api >> ../order");
+        Part("web", PartKinds.Node, "echo web >> ../order");
+        await using ThreadView view = await StartAsync();
+        await CardAsync(view);
+
+        (await Threads.SetCheckerAsync(_thread, CheckerWorld.Explained, Token)).ShouldBe(CheckerSwitchResult.Done);
+
+        await view.WaitForStateAsync(ThreadState.Done);
+        Order().ShouldBe(["api", "web"]);
+        Decisions().ShouldBe([Unasked]);
     }
 
     // --- AC-16 and AC-33, tests 2 and 3: lost
@@ -991,6 +1262,15 @@ public sealed class ProjectCheckTests : IAsyncDisposable
 
     private void Flow(string steps) => WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), "name: Checked\n" + steps);
 
+    /// <summary>The workflow and its agent are the project's own.</summary>
+    private void ProjectFlow(string steps)
+    {
+        string root = Path.Combine(Project, AppIdentity.ProjectFolderName);
+        File.Delete(Path.Combine(HomeRoot, "workflows", "flow.yml"));
+        WorkflowFiles.Agent(root, "developer", "  summary: { type: text }\n", tools: "[Read, Bash]");
+        WorkflowFiles.Write(Path.Combine(root, "workflows", "flow.yml"), "name: Checked\n" + steps);
+    }
+
     private string[] Order() => File.Exists(Path.Combine(Project, "order")) ? File.ReadAllLines(Path.Combine(Project, "order")) : [];
 
     private string Output(string field) =>
@@ -1021,7 +1301,7 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         ProjectSource source = new(projectId);
         Placement placement = new(WorkspaceKind.Checkout, null);
         _thread = (checker
-            ? await Threads.StartAsync(source, "Make it", placement, "workflow:flow", origin: null, new CheckerChoice(CheckerWorld.Passed, Warned: false), Token)
+            ? await Threads.StartAsync(source, "Make it", placement, "workflow:flow", origin: null, _explained ? CheckerWorld.Explained : new CheckerChoice(CheckerWorld.Passed, Warned: false), Token)
             : await Threads.StartAsync(source, "Make it", placement, "workflow:flow", Token)).ShouldBeOfType<ThreadStarted>().Id;
         ThreadView view = Fixture.Observe(_thread);
         if (startsWithAgent && baseline is ApprovalAnswer answer)

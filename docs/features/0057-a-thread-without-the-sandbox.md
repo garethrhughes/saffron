@@ -1,7 +1,7 @@
 # 0057 — A thread without the sandbox
 
 **Date:** 2026-12-31
-**Status:** Planned. Infosec's design review, 2026-12-31: REQUIRES CHANGES, 2 High, 9 Medium, 6 Low, taken in below. In two places not as it asked, since the owner wants commands allowed here: a git command Saffron doesn't know, and a command that names Saffron's own data, are asked about with a fact for the approving agent, not refused (M-6, M-8). R-111 and PIA 0011 are with the owner; pieces 4 and 5 wait for them. Built after feature 0056 and before part 6. The owner (Gareth Hughes) decided the direction, 2026-12-31 (ADR 0093).
+**Status:** Planned. Infosec's design review, 2026-12-31: REQUIRES CHANGES, 2 High, 9 Medium, 6 Low, taken in below. In two places not as it asked, since the owner wants commands allowed here: a git command Saffron doesn't know, and a command that names Saffron's own data, are asked about with a fact for the approving agent, not refused (M-6, M-8). The owner accepted R-111 and PIA 0011, 2026-12-31 ("yes"). Piece 1 is built and in review. Built after feature 0056 and before part 6. The owner (Gareth Hughes) decided the direction, 2026-12-31 (ADR 0093).
 **Decision:** [ADR 0093](../decisions/0093-a-thread-can-run-without-the-sandbox.md)
 
 ## Summary
@@ -12,9 +12,9 @@ A rule for all of it: with the sandbox off, no command but a push, a pull reques
 
 ## 1. Saffron tells the truth about an agent's commits (piece 1; useful by itself)
 
-- **AC-1** The Commit panel lists what differs from HEAD as well as from the first snapshot: a file already committed as it stands isn't offered. When all is committed, the panel offers Push, and a workflow's `publish` step goes on to it.
-- **AC-2** Beside Push, one line says how many of the commits to be sent weren't made by Saffron, and that no review looked at them. A line, not a question; it opens the list of those commits with their files, and says when one holds something that the final state doesn't. "Made by Saffron" goes by the commit ids in Saffron's own events, never by author or message. Commits are counted from the thread's recorded base and from the remote-tracking ref, and the larger number is shown. Files marked `assume-unchanged` or `skip-worktree` are named as not checked. An agent's commit never counts as reviewed, and while there is one, Commit and Push are two presses.
-- **AC-3** A worktree is removed after a merge only when its HEAD is on the recorded branch or holds nothing that branch lacks; otherwise it is kept and the thread says why. The question before a thread is deleted counts commits that would be lost that way.
+- **AC-1** The Commit panel lists what differs from HEAD as well as from the first snapshot: a file already committed as it stands isn't offered. When all is committed, the panel offers Push, and a workflow's `publish` step goes on to it. A commit is refused, and the list read again, when HEAD or the list changed since the panel was read.
+- **AC-2** Beside Push, one line says how many of the commits to be sent weren't made by Saffron, and that no review looked at them. A line, not a question; it opens the list of those commits with their files, and says when one holds something that the final state doesn't. "Made by Saffron" goes by the commit ids in Saffron's own events, never by author or message. In My checkout, when the first snapshot came late, Saffron says it can't tell. Only commits since the thread's recorded start count: what came before can't be this thread's agents', and is mostly the user's own. Another thread's agent may have made it, though, so when a push also sends earlier commits that Saffron didn't make, the line says how many more, as a fact, with no press of its own. The remote-tracking ref isn't trusted for it, as a command could move it; so what a pull or merge brought in since the start counts too. How many a push sends in all is shown only when it sends every one of those. When there is one, files marked `assume-unchanged` or `skip-worktree` are named as not checked. Only the newest 50 commits are looked into, and it says so when there are more. An agent's commit never counts as reviewed, and while there is one, Commit and Push are two presses.
+- **AC-3** A worktree is removed after a merge only when its HEAD is on the recorded branch or holds nothing that branch lacks; otherwise it is kept and the thread says why. The question before a thread is deleted counts commits that would be lost that way, and says so when they can't be counted. For AC-2 and AC-3, the repository's grafts, shallow file and commit-graph can't hide a commit.
 
 ## 2. The switch (pieces 2 and 6)
 
@@ -62,7 +62,7 @@ A rule for all of it: with the sandbox off, no command but a push, a pull reques
 | # | Piece | Needs |
 |---|---|---|
 | 1 | An agent's commits (AC-1 to 3) | nothing |
-| 2 | The switch's state and storage (AC-4 to 6); migration 0024 | 0056's pieces 1 and 2 |
+| 2 | The switch's state and storage (AC-4, 4a, 5, 6); migration 0024 | 0056's pieces 1 and 2 |
 | 3 | The host (AC-9 to 13) | nothing |
 | 4 | What is asked (AC-14 to 20) | 2, 3; 0056's piece 5 |
 | 5 | Steps, checks and texts (AC-21 to 23) | 4 |

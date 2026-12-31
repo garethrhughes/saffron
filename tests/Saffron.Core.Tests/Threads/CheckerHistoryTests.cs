@@ -76,6 +76,7 @@ public sealed class CheckerHistoryTests
     [Theory]
     [InlineData(PermissionBy.ThreadRule)]
     [InlineData(PermissionBy.ThreadAllowance)]
+    [InlineData(PermissionBy.Unasked)]
     [InlineData(PermissionBy.Fixed)]
     [InlineData(PermissionBy.Expired)]
     [InlineData(PermissionBy.Stopped)]

@@ -304,7 +304,7 @@ internal sealed partial class ThreadEngine
         PermissionRequested(logger, loggedTool, rule, ApprovalOfferKind.None);
 
         // An allowance given while this request was being saved passed it over.
-        await SettleCoveredAsync(entry).ConfigureAwait(false);
+        await SettleAsync(entry, waiting => CoveredBy(entry, waiting)).ConfigureAwait(false);
         await NotifyAsync(entry, owed).ConfigureAwait(false);
         if (await WaitForAnswerAsync(entry, turn, pending, stepExecutionId, cancellationToken).ConfigureAwait(false) is PermissionDenied denied)
         {

@@ -64,13 +64,16 @@ public sealed class ClosingSocketProbeTests : IDisposable
     private HostSocketSources OwnSockets() => TestRunner.Only(_rig.Root, TestRunner.Sources(HostSocketSources.System with { SharedFolderCandidates = [] }));
 
     /// <summary>A runner whose sandbox tells <paramref name="looked"/> of each path it looks at, once it has the answer.</summary>
-    private CommandRunner Runner(Action<string> looked)
+    private CommandRunner Runner(Action<string> looked, bool foundFirst = true)
     {
         HostSocketSources host = OwnSockets();
         HostSocketSources sources = host with { Files = table => new LookedAtFiles(host.Files(table), looked) };
-        LinuxCommandSandbox sandbox = new(NullLogger<LinuxCommandSandbox>.Instance, sources, Landlock.Abi, SandboxRig.BuiltAppWrapper.Value, SandboxRig.BuiltAppForwarder.Value);
+        LinuxCommandSandbox sandbox = new(NullLogger<LinuxCommandSandbox>.Instance, sources, Landlock.Abi, SandboxRig.BuiltAppWrapper.Value, SandboxRig.BuiltAppForwarder.Value) { FoundFirst = First(foundFirst) };
         return new CommandRunner(sandbox, NullLogger.Instance) { Registries = new RegistryRoutes(Path.Combine(_rig.Root, "run"), new SystemRegistryNetwork(), TimeProvider.System) };
     }
+
+    /// <summary>With false, the form past the first places (<see cref="ToolchainMounts.FoundFirst"/>): bwrap may leave an empty file or folder where something went, and still shows nothing.</summary>
+    private static int First(bool foundFirst) => foundFirst ? ToolchainMounts.MostFoundFirst : 0;
 
     private Task<CommandResult> RunAsync(CommandRunner runner, string command) =>
         runner.RunAsync(_rig.Policy, command, _rig.Work, TimeSpan.FromSeconds(60), live: null, Token);
@@ -149,21 +152,26 @@ public sealed class ClosingSocketProbeTests : IDisposable
         made.ShouldBe(CommandRunner.MostStarts);
     }
 
-    [Fact]
-    public async Task A_socket_that_closes_in_the_working_folder_as_a_command_starts_does_not_stop_it()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_socket_that_closes_in_the_working_folder_as_a_command_starts_does_not_stop_it(bool foundFirst)
     {
         string path = Path.Combine(_rig.Work, "server.sock");
         using Socket server = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         server.Bind(new UnixDomainSocketEndPoint(path));
         server.Listen();
 
-        CommandResult result = await RunAsync(Runner(looked => (looked == path ? server : null)?.Dispose()), "echo ran");
+        CommandResult result = await RunAsync(Runner(looked => (looked == path ? server : null)?.Dispose(), foundFirst), "echo ran");
 
+        LeftAt(path, foundFirst);
         (result.SandboxFailure, result.Kept).ShouldBe((null, "ran\n"), result.ForUserOnly ?? result.ForModel);
     }
 
-    [Fact]
-    public async Task A_command_runs_when_a_socket_in_its_folder_goes_with_its_own_folder_as_it_starts()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_command_runs_when_a_socket_in_its_folder_goes_with_its_own_folder_as_it_starts(bool foundFirst)
     {
         // As a self-test's host socket does, which is made in a folder of its own beside another self-test's.
         string folder = Directory.CreateDirectory(Path.Combine(_rig.Work, "gone")).FullName;
@@ -180,9 +188,27 @@ public sealed class ClosingSocketProbeTests : IDisposable
                     server.Dispose();
                     Directory.Delete(folder, recursive: true);
                 }
-            }), "echo ran");
+            }, foundFirst), "echo ran");
 
+        LeftAt(folder, foundFirst);
         (result.SandboxFailure, result.Kept).ShouldBe((null, "ran\n"), result.ForUserOnly ?? result.ForModel);
+    }
+
+    /// <summary>Nothing is at <paramref name="place"/>, which went as the command started; without the bind that finds it first, at most empty files and folders.</summary>
+    private static void LeftAt(string place, bool foundFirst)
+    {
+        if (foundFirst)
+        {
+            Path.Exists(place).ShouldBeFalse("bwrap must leave nothing in its place");
+        }
+        else if (Directory.Exists(place))
+        {
+            Directory.EnumerateFiles(place, "*", SearchOption.AllDirectories).ShouldAllBe(file => new FileInfo(file).Length == 0);
+        }
+        else if (File.Exists(place))
+        {
+            new FileInfo(place).Length.ShouldBe(0);
+        }
     }
 
     // --- a listener and its connections (infosec M-1): one name and one file between them
@@ -192,6 +218,99 @@ public sealed class ClosingSocketProbeTests : IDisposable
         Socket client = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         await client.ConnectAsync(new UnixDomainSocketEndPoint(path), Token);
         return (client, await listener.AcceptAsync(Token));
+    }
+
+    /// <summary>The same for a credential file and a key store that a project which is a home folder holds, each alone or with the folder it is in.</summary>
+    [Theory]
+    [InlineData(".cargo/credentials.toml", ".cargo/credentials.toml", true)]
+    [InlineData(".cargo/credentials.toml", ".cargo", true)]
+    [InlineData(".aws/token", ".aws", true)]
+    [InlineData(".nuget/NuGet/NuGet.Config", ".nuget/NuGet", true)]
+    [InlineData(".nuget/NuGet/NuGet.Config", ".nuget", true)]
+    [InlineData(".cargo/credentials.toml", ".cargo/credentials.toml", false)]
+    [InlineData(".cargo/credentials.toml", ".cargo", false)]
+    [InlineData(".aws/token", ".aws", false)]
+    [InlineData(".nuget/NuGet/NuGet.Config", ".nuget/NuGet", false)]
+    [InlineData(".nuget/NuGet/NuGet.Config", ".nuget", false)]
+    public async Task A_mask_in_the_working_folder_that_goes_as_a_command_starts_leaves_nothing_behind(string made, string goes, bool foundFirst)
+    {
+        string path = Path.Combine(_rig.Work, made);
+        string gone = Path.Combine(_rig.Work, goes);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, "canary", Token);
+        int looks = 0;
+        LinuxCommandSandbox sandbox = new(NullLogger<LinuxCommandSandbox>.Instance, OwnSockets())
+        {
+            FoundFirst = First(foundFirst),
+            GitFoldersHeld = () =>
+            {
+                if (looks++ > 0)
+                {
+                    return;
+                }
+
+                if (Directory.Exists(gone))
+                {
+                    Directory.Delete(gone, recursive: true);
+                }
+                else
+                {
+                    File.Delete(gone);
+                }
+            },
+        };
+        SandboxPolicy policy = CommandPolicy.For(_rig.Work, [], _rig.Work, _rig.Data, null, null);
+
+        CommandResult result = await new CommandRunner(sandbox, NullLogger.Instance).RunAsync(policy, "echo ran", _rig.Work, TimeSpan.FromSeconds(60), live: null, Token);
+
+        LeftAt(gone, foundFirst);
+        (result.SandboxFailure, result.Kept).ShouldBe((null, "ran\n"), result.ForUserOnly ?? result.ForModel);
+        looks.ShouldBeInRange(foundFirst ? 2 : 1, 2);
+    }
+
+    /// <summary>One that is another kind of thing by then: a folder with a secret where the credential file was, a file where the key store was. Neither is shown.</summary>
+    [Theory]
+    [InlineData(".cargo/credentials.toml", false, true)]
+    [InlineData(".aws", true, true)]
+    [InlineData(".cargo/credentials.toml", false, false)]
+    [InlineData(".aws", true, false)]
+    public async Task A_mask_replaced_by_the_other_kind_as_a_command_starts_is_never_shown(string masked, bool wasFolder, bool foundFirst)
+    {
+        string place = Path.Combine(_rig.Work, masked);
+        string held = wasFolder ? Path.Combine(place, "token") : place;
+        Directory.CreateDirectory(Path.GetDirectoryName(held)!);
+        await File.WriteAllTextAsync(held, "canary", Token);
+        int looks = 0;
+        LinuxCommandSandbox sandbox = new(NullLogger<LinuxCommandSandbox>.Instance, OwnSockets())
+        {
+            FoundFirst = First(foundFirst),
+            GitFoldersHeld = () =>
+            {
+                if (looks++ > 0)
+                {
+                    return;
+                }
+
+                if (wasFolder)
+                {
+                    Directory.Delete(place, recursive: true);
+                    File.WriteAllText(place, "canary");
+                }
+                else
+                {
+                    File.Delete(place);
+                    Directory.CreateDirectory(place);
+                    File.WriteAllText(Path.Combine(place, "token"), "canary");
+                }
+            },
+        };
+        SandboxPolicy policy = CommandPolicy.For(_rig.Work, [], _rig.Work, _rig.Data, null, null);
+
+        CommandResult result = await new CommandRunner(sandbox, NullLogger.Instance).RunAsync(
+            policy, $"cat {masked} {masked}/token 2>/dev/null; echo ran", _rig.Work, TimeSpan.FromSeconds(60), live: null, Token);
+
+        (result.SandboxFailure, result.Kept, looks).ShouldBe((null, "ran\n", 2), "it is looked at again, and laid over as what it is now");
+        File.ReadAllText(wasFolder ? place : Path.Combine(place, "token")).ShouldBe("canary");
     }
 
     [Fact]

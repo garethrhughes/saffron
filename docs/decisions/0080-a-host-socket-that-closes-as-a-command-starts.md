@@ -27,8 +27,12 @@ Two self-tests at once share a folder and could. A self-test that met the first 
 1. **The sandbox is started again, from a new listing**, when bwrap's own first line says it stopped at a covered socket (or a folder
    pinned above one). Every socket the new listing finds is covered or refuses the command, as at a first start: starting again loosens nothing. At most 10 starts, and
    none after a stop or the timeout. A socket named at two starts together is there and cannot be covered: `sandbox_start_failed`, as
-   before. The timeout runs from the end of the first start, so the first look at the host (its listings, and a walk limited in entries
+   before. A credential file or key store that Saffron lays an empty one over (0059, point 4) is started again for in the same way when it has
+   gone, or is another kind of thing, by then. The timeout runs from the end of the first start, so the first look at the host (its listings, and a walk limited in entries
    and depth, not in time, as before) is not the command's time; a stop ends that look between dumps and folders. Later looks count.
+   Such a place in the working folder is bound onto itself first, so that nothing is made in the project when it goes. That holds for the
+   first 100 places (2026-12-31), fewer near bwrap's own limit of 9,000 arguments: with hundreds, a start took seconds. Past that, one that
+   goes at that moment can leave an empty file or folder in the project; nothing more is shown to the command.
 2. **Never when the command may have run.** The outer shell's first act is a line on the control stream (`SAFFRON-START`), before
    anything of the command's, which cannot take it back. With it, or any output, nothing is started again, so a command that writes
    bwrap's words runs once on one approval. Such a command no longer reads as refused either (0079's consequence).

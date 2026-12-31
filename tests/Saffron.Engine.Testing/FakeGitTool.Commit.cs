@@ -39,7 +39,11 @@ public sealed partial class FakeGitTool
     /// <summary>What <see cref="ListCommittedPathsAsync"/> answers (feature 0051); by default there is no commit to list.</summary>
     public CommittedPaths CommittedPaths { get; set; } = CommittedPaths.None(CommittedPathsState.NoCommit);
 
-    public Task<CommittedPaths> ListCommittedPathsAsync(RepositoryFacts repository, int mostBytes, TimeSpan limit, CancellationToken cancellationToken) => Task.FromResult(Locked(() => CommittedPaths));
+    /// <summary>When set, what it answers for a repository; null for <see cref="CommittedPaths"/>.</summary>
+    public Func<RepositoryFacts, CommittedPaths?>? CommittedPathsOf { get; set; }
+
+    public Task<CommittedPaths> ListCommittedPathsAsync(RepositoryFacts repository, int mostBytes, TimeSpan limit, CancellationToken cancellationToken) =>
+        Task.FromResult(Locked(() => CommittedPathsOf?.Invoke(repository) ?? CommittedPaths));
 
     public async Task<GitCommitOutcome> CommitAsync(CommitPlace place, IReadOnlyList<ReadOnlyMemory<byte>> paths, string message, CommitOptions options, CancellationToken cancellationToken)
     {

@@ -192,7 +192,7 @@ public static partial class Fixtures
         SettingsProjectParts,
         ProjectRemoving,
         SettingsSandbox,
-        AnswersList, AnswersRows, AnswersCard, AnswersSetting, AnswersWarning, AnswersNewThread,
+        AnswersList, AnswersBefore, AnswersRows, AnswersCard, AnswersSetting, AnswersWarning, AnswersNewThread,
         ConnectionsServers, ConnectionsLeft, ConnectionsEmpty, ConnectionsValue, ConnectionsFailed, ConnectionsFolder, ConnectionsFileProblem, ConnectionsRemoving, ConnectionsAdding,
         Terminal, TerminalEmpty, TerminalWaiting, TerminalWaitingLong, TerminalWaitingTall, TerminalWaitingUnseen, TerminalLive,
         Shell, ShellLooks, ShellLive, ShellBenchPlain, ShellBenchColoured, ShellBenchMarks, ShellBenchPlainTall, ShellBenchColouredTall, ShellBenchMarksTall, ShellLeaks,
@@ -339,7 +339,7 @@ public static partial class Fixtures
             SettingsProjectParts => WithProjectParts(time),
             ProjectRemoving => WithProjectToRemove(time),
             SettingsSandbox => WithSandboxLists(time),
-            AnswersList or AnswersRows or AnswersCard or AnswersSetting or AnswersWarning or AnswersNewThread => WithAnswers(parts[0], time),
+            AnswersList or AnswersBefore or AnswersRows or AnswersCard or AnswersSetting or AnswersWarning or AnswersNewThread => WithAnswers(parts[0], time),
             FileViewLarge => WithFileView(time, new FileViewText(FileViewLargeText, IsMarkdown: false)),
             _ => WithConnections(parts[0], time),
         };

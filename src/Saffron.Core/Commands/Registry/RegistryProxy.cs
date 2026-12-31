@@ -68,8 +68,16 @@ public sealed class SystemRegistryNetwork : IRegistryNetwork
 /// </summary>
 public sealed record RegistryLimits(int MostConnections, TimeSpan ConnectTimeout, TimeSpan IdleTimeout)
 {
+    /// <summary>
+    /// Feature 0056, AC-20a: how much a run that the approving agent allowed may send to each named site. TLS and the requests' headers count, what comes back doesn't.
+    /// </summary>
+    public const long MostSentToNamedSite = 1024 * 1024;
+
     public static RegistryLimits Default { get; } = new(64, TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(5));
 }
+
+/// <summary>Feature 0056, AC-20a: how many bytes went from the sandbox to one named site, all its connections together. <paramref name="Capped"/>: more were to go, and didn't.</summary>
+public sealed record SiteSent(string Site, long Bytes, bool Capped);
 
 /// <summary>
 /// What one run's proxy did (AC-10, AC-11). <see cref="Reached"/> and <see cref="Refused"/> name each host once, in the order
@@ -80,6 +88,12 @@ public sealed record RegistryLimits(int MostConnections, TimeSpan ConnectTimeout
 /// <param name="Failed">Requests that could not be served: no answer for the name, no connection, a timeout.</param>
 public sealed record RegistryTally(IReadOnlyList<string> Reached, IReadOnlyList<string> Refused, int Opened, int RefusedCount, int Failed, long BytesOut, long BytesIn)
 {
+    /// <summary>
+    /// Feature 0056, AC-20a: what was sent from the sandbox to each site the command named, in the order they were named, one nothing was sent to included. A named site that is
+    /// also on the user's list isn't here. Apart from <see cref="Reached"/>, which holds none of them.
+    /// </summary>
+    public IReadOnlyList<SiteSent> Named { get; init; } = [];
+
     public static RegistryTally None { get; } = new([], [], 0, 0, 0, 0, 0);
 
     /// <summary>What several runs did together; null when none had a proxy.</summary>
@@ -88,7 +102,10 @@ public sealed record RegistryTally(IReadOnlyList<string> Reached, IReadOnlyList<
         ArgumentNullException.ThrowIfNull(each);
         return each.Count == 0 ? null : new(
             [.. each.SelectMany(one => one.Reached).Distinct(StringComparer.Ordinal)], [.. each.SelectMany(one => one.Refused).Distinct(StringComparer.Ordinal)],
-            each.Sum(one => one.Opened), each.Sum(one => one.RefusedCount), each.Sum(one => one.Failed), each.Sum(one => one.BytesOut), each.Sum(one => one.BytesIn));
+            each.Sum(one => one.Opened), each.Sum(one => one.RefusedCount), each.Sum(one => one.Failed), each.Sum(one => one.BytesOut), each.Sum(one => one.BytesIn))
+        {
+            Named = [.. each.SelectMany(one => one.Named).GroupBy(sent => sent.Site, StringComparer.Ordinal).Select(site => new SiteSent(site.Key, site.Sum(sent => sent.Bytes), site.Any(sent => sent.Capped)))],
+        };
     }
 }
 
@@ -119,9 +136,15 @@ public sealed partial class RegistryProxy : IAsyncDisposable
 
     /// <summary>
     /// Feature 0046, AC-6a: the hosts of a command the checker let through, reached beside the user's list by this one run. Its addresses are then held to more:
-    /// none may be this computer's or on a network it is directly on. The names are kept nowhere, the tally included.
+    /// none may be this computer's or on a network it is directly on. The names are only in <see cref="RegistryTally.Named"/>, never among those reached or refused.
     /// </summary>
     private readonly RegistryList _named;
+
+    /// <summary>Feature 0056, AC-20a: how much each named site may be sent; null for no limit.</summary>
+    private readonly long? _mostSentToNamed;
+
+    /// <summary>Under the lock: what each named site that isn't on the user's list has been sent; those alone are held to the limit.</summary>
+    private readonly Dictionary<string, SiteSent> _sent;
     private readonly CancellationTokenSource _stopping = new();
     private readonly Lock _gate = new();
     private readonly HashSet<Task> _connections = [];
@@ -137,7 +160,7 @@ public sealed partial class RegistryProxy : IAsyncDisposable
     private long _bytesOut;
     private long _bytesIn;
 
-    private RegistryProxy(Socket listener, string socketPath, RegistryList list, IRegistryNetwork network, TimeProvider time, ILogger logger, RegistryLimits limits, RegistryList named)
+    private RegistryProxy(Socket listener, string socketPath, RegistryList list, IRegistryNetwork network, TimeProvider time, ILogger logger, RegistryLimits limits, RegistryList named, long? mostSentToNamed)
     {
         _listener = listener;
         SocketPath = socketPath;
@@ -147,6 +170,8 @@ public sealed partial class RegistryProxy : IAsyncDisposable
         _logger = logger;
         _limits = limits;
         _named = named;
+        _mostSentToNamed = mostSentToNamed;
+        _sent = named.Entries.Where(host => !list.Allows(host)).ToDictionary(host => host, host => new SiteSent(host, 0, Capped: false), StringComparer.Ordinal);
     }
 
     /// <summary>The run's socket on the host. Not secret; never logged.</summary>
@@ -156,7 +181,7 @@ public sealed partial class RegistryProxy : IAsyncDisposable
     /// Binds <paramref name="socketPath"/> (in a 0700 folder of Saffron's), narrows it to 0600 and starts accepting. Throws
     /// <see cref="SocketException"/> when it cannot be bound.
     /// </summary>
-    public static RegistryProxy Listen(string socketPath, RegistryList list, IRegistryNetwork network, TimeProvider time, ILogger logger, RegistryLimits? limits = null, IReadOnlyList<string>? namedHosts = null)
+    public static RegistryProxy Listen(string socketPath, RegistryList list, IRegistryNetwork network, TimeProvider time, ILogger logger, RegistryLimits? limits = null, IReadOnlyList<string>? namedHosts = null, long? mostSentToNamed = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(socketPath);
         ArgumentNullException.ThrowIfNull(list);
@@ -181,7 +206,7 @@ public sealed partial class RegistryProxy : IAsyncDisposable
             throw;
         }
 
-        RegistryProxy proxy = new(listener, socketPath, list, network, time, logger, chosen, new RegistryList((namedHosts ?? []).Where(host => !host.StartsWith('*'))));
+        RegistryProxy proxy = new(listener, socketPath, list, network, time, logger, chosen, new RegistryList((namedHosts ?? []).Where(host => !host.StartsWith('*'))), mostSentToNamed);
         proxy._accepting = proxy.AcceptAsync();
         return proxy;
     }
@@ -191,7 +216,10 @@ public sealed partial class RegistryProxy : IAsyncDisposable
     {
         lock (_gate)
         {
-            return new RegistryTally([.. _reached], [.. _refused], _opened, _refusedCount, _failed, Interlocked.Read(ref _bytesOut), Interlocked.Read(ref _bytesIn));
+            return new RegistryTally([.. _reached], [.. _refused], _opened, _refusedCount, _failed, Interlocked.Read(ref _bytesOut), Interlocked.Read(ref _bytesIn))
+            {
+                Named = [.. _named.Entries.Where(_sent.ContainsKey).Select(host => _sent[host])],
+            };
         }
     }
 
@@ -364,6 +392,12 @@ public sealed partial class RegistryProxy : IAsyncDisposable
                 return await RefusedAsync(client, request.Status, request.Status == 403 ? request.Shown : null).ConfigureAwait(false);
             }
 
+            if (IsCapped(host))
+            {
+                // Not named as refused: it is told as a site past its limit.
+                return await RefusedAsync(client, 403, shown: null).ConfigureAwait(false);
+            }
+
             IReadOnlyList<IPAddress> addresses;
             try
             {
@@ -468,14 +502,19 @@ public sealed partial class RegistryProxy : IAsyncDisposable
         await client.SendAsync(Established, tunnel.Token).ConfigureAwait(false);
         if (!early.IsEmpty)
         {
+            if (!MaySend(host, early.Length))
+            {
+                return;
+            }
+
             await upstream.SendAsync(early, tunnel.Token).ConfigureAwait(false);
             Interlocked.Add(ref _bytesOut, early.Length);
         }
 
         // Review round 1, item 3: one side's end is passed on as a half-close and the other way keeps flowing; the tunnel ends
         // when both ways have ended, when a copy fails (which closes both), when it idles, or when the run ends.
-        Task up = CopyAsync(client, upstream, idle, outward: true, tunnel.Token);
-        Task down = CopyAsync(upstream, client, idle, outward: false, tunnel.Token);
+        Task up = CopyAsync(client, upstream, idle, outwardTo: host, tunnel.Token);
+        Task down = CopyAsync(upstream, client, idle, outwardTo: null, tunnel.Token);
         Task first = await Task.WhenAny(up, down).ConfigureAwait(false);
         if (!first.IsCompletedSuccessfully)
         {
@@ -493,7 +532,9 @@ public sealed partial class RegistryProxy : IAsyncDisposable
     }
 
     /// <summary>Copies until <paramref name="from"/> ends, then shuts <paramref name="to"/>'s sending side; every chunk restarts the idle timer.</summary>
-    private async Task CopyAsync(Socket from, Socket to, ITimer idle, bool outward, CancellationToken cancellationToken)
+    /// <param name="outwardTo">The site the bytes are for; null for those that come back.</param>
+    /// <exception cref="IOException">The site has had its limit: nothing of the chunk is sent, and the tunnel closes.</exception>
+    private async Task CopyAsync(Socket from, Socket to, ITimer idle, string? outwardTo, CancellationToken cancellationToken)
     {
         byte[] buffer = new byte[CopyBuffer];
         while (true)
@@ -513,9 +554,41 @@ public sealed partial class RegistryProxy : IAsyncDisposable
                 return;
             }
 
+            if (outwardTo is not null && !MaySend(outwardTo, read))
+            {
+                throw new IOException("A named site has had its limit.");
+            }
+
             idle.Change(_limits.IdleTimeout, Timeout.InfiniteTimeSpan);
             await to.SendAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-            Interlocked.Add(ref outward ? ref _bytesOut : ref _bytesIn, read);
+            Interlocked.Add(ref outwardTo is not null ? ref _bytesOut : ref _bytesIn, read);
+        }
+    }
+
+    /// <summary>
+    /// Feature 0056, AC-20a: counts <paramref name="bytes"/> as sent to <paramref name="host"/>, before they are, so that connections side by side can't go past the limit
+    /// together; false when they would, and from then on. Always true for a host that is on the user's list.
+    /// </summary>
+    private bool MaySend(string host, int bytes)
+    {
+        lock (_gate)
+        {
+            if (!_sent.TryGetValue(host, out SiteSent? site))
+            {
+                return true;
+            }
+
+            bool fits = !site.Capped && !(site.Bytes + bytes > _mostSentToNamed);
+            _sent[host] = fits ? site with { Bytes = site.Bytes + bytes } : site with { Capped = true };
+            return fits;
+        }
+    }
+
+    private bool IsCapped(string host)
+    {
+        lock (_gate)
+        {
+            return _sent.TryGetValue(host, out SiteSent? site) && site.Capped;
         }
     }
 

@@ -61,7 +61,7 @@ public sealed class SandboxReasonTests
     }
 
     [Fact]
-    public void A_folder_pinned_above_a_covered_socket_may_go_with_it_and_one_above_only_a_mask_may_not()
+    public void A_covered_socket_a_mask_and_each_folder_pinned_above_one_may_go()
     {
         ToolchainMounts mounts = new([], [], [new MaskedFile("/work/keys/token", 9)], [])
         {
@@ -71,8 +71,28 @@ public sealed class SandboxReasonTests
 
         IReadOnlyList<string> places = LinuxCommandSandbox.PlacesThatMayGo(mounts, [new SandboxFile("/shown/.git/config", ""), new SandboxFile("/run/saffron-git-excludes", "")], ["/shown/.git/logs"]);
 
-        places.ShouldBe(["/work/run/a/s.sock", "/shown/b.sock", "/work/run", "/work/run/a", "/shown/.git/config", "/shown/.git/logs"]);
+        places.ShouldBe(["/work/run/a/s.sock", "/shown/b.sock", "/work/keys", "/work/run", "/work/run/a", "/work/keys/token", "/shown/.git/config", "/shown/.git/logs"]);
         LinuxCommandSandbox.CoverIn("bwrap: Can't find source path /work/run/a: No such file or directory\n", places).ShouldBe("/work/run/a");
+    }
+
+    /// <summary>Feature 0056, AC-20a: bwrap names the user's file, not the place it is laid over.</summary>
+    [Fact]
+    public void A_hidden_file_may_go_by_its_place_and_by_its_path_on_the_host()
+    {
+        ToolchainMounts mounts = new([], [], [], []);
+
+        LinuxCommandSandbox.PlacesThatMayGo(mounts, [new SandboxFile("/home/u/.sdk/.env", "") { Over = "/opt/sdk/.env" }], []).ShouldBe(["/home/u/.sdk/.env", "/opt/sdk/.env"]);
+    }
+
+    [Fact]
+    public void A_hidden_file_seen_at_two_places_is_laid_over_at_both_and_counted_once()
+    {
+        IReadOnlyList<string> mounts = ["--ro-bind", "/", "/", "--tmpfs", "/home/u", "--ro-bind", "/opt/sdk", "/home/u/.sdk", "--chdir", "/w"];
+
+        (IReadOnlyList<SandboxFile> places, int files) = LinuxCommandSandbox.Hidden(["/opt/sdk/.env", "/w/.env", "/home/u/.env"], mounts);
+
+        places.Select(place => (place.Path, place.Over)).ShouldBe([("/opt/sdk/.env", "/opt/sdk/.env"), ("/home/u/.sdk/.env", "/opt/sdk/.env"), ("/w/.env", "/w/.env")]);
+        files.ShouldBe(2);
     }
 
     [Fact]

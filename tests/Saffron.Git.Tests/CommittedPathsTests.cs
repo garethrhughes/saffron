@@ -200,7 +200,7 @@ public sealed class CommittedPathsTests : IDisposable
     /// <summary>Plain <c>git mktree</c> fed from a file.</summary>
     private string MakeTree(string repository, string list)
     {
-        System.Diagnostics.ProcessStartInfo start = new("/bin/sh") { RedirectStandardOutput = true, UseShellExecute = false };
+        System.Diagnostics.ProcessStartInfo start = new("/bin/sh") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         foreach (string argument in (string[])["-c", "exec git -C \"$0\" mktree < \"$1\"", repository, list])
         {
             start.ArgumentList.Add(argument);
@@ -209,8 +209,13 @@ public sealed class CommittedPathsTests : IDisposable
         start.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
         start.Environment["HOME"] = _sandbox.Home;
         using System.Diagnostics.Process process = System.Diagnostics.Process.Start(start)!;
+        Task<string> errors = process.StandardError.ReadToEndAsync();
         string tree = process.StandardOutput.ReadToEnd().Trim();
         process.WaitForExit();
+
+        // It once gave nothing in a full run and passed alone (2026-12-31): say what git said, rather than fail later without it.
+        process.ExitCode.ShouldBe(0, errors.GetAwaiter().GetResult());
+        tree.ShouldNotBeEmpty(errors.GetAwaiter().GetResult());
         return tree;
     }
 }

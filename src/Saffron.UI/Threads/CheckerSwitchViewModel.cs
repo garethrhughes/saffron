@@ -90,7 +90,13 @@ public sealed class CheckerSwitchViewModel(Func<CheckerChoice?, CancellationToke
             yield return PopoverItem.Note(problem);
         }
 
-        yield return PopoverItem.Note(AnswerSentences.Explanation(state.Provider, state.Registries));
+        bool isOfBefore = answers && state.LooksAtEverything;
+        if (isOfBefore)
+        {
+            yield return PopoverItem.Note(AnswerSentences.LooksAtEverything);
+        }
+
+        yield return PopoverItem.Note(AnswerSentences.Explanation(state.Provider, state.Registries, onceChosenAgain: isOfBefore));
     }
 
     /// <summary>Never held back: it goes to the engine at once, and a yes on its way is taken back. Also where the list says that it is off: a yes can have counted since that was drawn.</summary>
@@ -108,7 +114,7 @@ public sealed class CheckerSwitchViewModel(Func<CheckerChoice?, CancellationToke
     private async Task TurnOnAsync(CheckerSwitch shown, Action close)
     {
         close();
-        if (_takeBack is not null || shown is { IsOn: true, NeedsYes: false } || shown.Now is not { Standing: not CheckerStanding.Failed } model)
+        if (_takeBack is not null || shown is { IsOn: true, NeedsYes: false, LooksAtEverything: false } || shown.Now is not { Standing: not CheckerStanding.Failed } model)
         {
             return;
         }
@@ -129,7 +135,7 @@ public sealed class CheckerSwitchViewModel(Func<CheckerChoice?, CancellationToke
                 warned = true;
             }
 
-            result = await SaveAsync(new CheckerChoice(model.Name, warned), mine.Token).ConfigureAwait(true);
+            result = await SaveAsync(new CheckerChoice(model.Name, warned) { Explanation = CheckerExplanations.Current }, mine.Token).ConfigureAwait(true);
             if (mine.IsCancellationRequested)
             {
                 return;

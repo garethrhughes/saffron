@@ -1,0 +1,18 @@
+{
+  "frame": "The permission chip's list in a thread turned on before some commands ran without anyone looking (no frame)",
+  "note": "Feature 0056, AC-14, on the answers-before fixture: a REGRESSION GUARD written from the build, since no frame draws it (DQ-587, DQ-591).",
+  "elements": [
+    {
+      "id": "button:Answered for you"
+    },
+    {
+      "id": "div:popover-rows"
+    },
+    {
+      "id": "div:option-Ask me each time"
+    },
+    {
+      "id": "div:option-Answer for me"
+    }
+  ]
+}

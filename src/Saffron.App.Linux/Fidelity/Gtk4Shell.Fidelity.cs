@@ -151,7 +151,7 @@ public sealed partial class Gtk4Shell
             }
 
             // Feature 0046: the permission chip's list, the warning a press in it shows, and the setting's list, drawn open.
-            if (world is not null && options.FidelityFixture is Fixtures.AnswersList or Fixtures.AnswersWarning && shell.Workspace is { } answersWorkspace)
+            if (world is not null && options.FidelityFixture is Fixtures.AnswersList or Fixtures.AnswersBefore or Fixtures.AnswersWarning && shell.Workspace is { } answersWorkspace)
             {
                 WhenOpenThread(answersWorkspace, thread => WhenChipOpens(thread.Composer, () =>
                 {

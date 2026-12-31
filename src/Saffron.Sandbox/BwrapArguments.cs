@@ -36,6 +36,21 @@ public sealed record ToolchainMounts(IReadOnlyList<ToolchainBind> Binds, IReadOn
     /// </summary>
     public IReadOnlyList<MaskedFile> CoveredSockets { get; init; } = [];
 
+    /// <summary>Those of <see cref="MaskedFolders"/> that a command can't write to either.</summary>
+    public IReadOnlyList<string> ReadOnlyMasks { get; init; } = [];
+
+    /// <summary>
+    /// The most places in the working folder that are bound onto themselves before something is laid over them. bwrap reads its whole list of mounts for each one it makes, so each is
+    /// slower than the last: with 1,000 sockets, a second mount for every one took a command's start from 1.4 s to 6 s, and for this many adds a few tenths of a second at most.
+    /// </summary>
+    public const int MostFoundFirst = 100;
+
+    /// <summary>
+    /// How many are, in the order they are laid: folders, files, files that may hold secrets, sockets. Given up past it: for one that goes between Saffron's look and bwrap's mount, bwrap may make
+    /// an empty file or folder in its place, with the folders above it, in the user's project. Nothing is shown that wouldn't be, and what is there is covered as before.
+    /// </summary>
+    public int FoundFirst { get; init; } = MostFoundFirst;
+
     /// <summary>
     /// ADR 0067, point 2, as built: folders anyone may write (<c>/var/tmp</c> and the like), each replaced by an empty one as
     /// <c>/tmp</c> is, so no shown folder is left for a host process and a command to share.
@@ -171,13 +186,40 @@ public static class BwrapArguments
         // After every bind, so none can show them again: what no shown folder may show, a key store or denied folder
         // emptied, a credential file laid over with an empty one (the toolchain folders, the rest of the work tree and the
         // working folder alike).
+        // Each in the working folder is bound onto itself first. Where the place of a mount is missing, bwrap makes it, with the folders above it, and in this folder that would be
+        // in the user's project; what a bind shows it never makes, and looks for first. So one that has gone since Saffron looked stops the start, which is made again. Only the first
+        // places are (FoundFirst).
+        int left = mounts.FoundFirst;
+        void There(string host, string place)
+        {
+            if (left > 0)
+            {
+                left--;
+                list.AddRange(["--ro-bind", host, place]);
+            }
+        }
+
+        void Inside(string place)
+        {
+            if (IsInside(place, work))
+            {
+                There(place, place);
+            }
+        }
+
         foreach (string folder in mounts.MaskedFolders)
         {
+            Inside(folder);
             list.AddRange(["--tmpfs", folder]);
+            if (mounts.ReadOnlyMasks.Contains(folder, StringComparer.Ordinal))
+            {
+                list.AddRange(["--remount-ro", folder]);
+            }
         }
 
         foreach (MaskedFile file in mounts.MaskedFiles)
         {
+            Inside(file.Path);
             list.AddRange(["--ro-bind-data", file.Fd.ToString(CultureInfo.InvariantCulture), file.Path]);
         }
 
@@ -189,12 +231,19 @@ public static class BwrapArguments
 
         for (int index = 0; index < policy.Files.Count; index++)
         {
+            // As Inside, by its path on the host.
+            if (policy.Files[index].Over is string host)
+            {
+                There(host, policy.Files[index].Path);
+            }
+
             list.AddRange(["--ro-bind-data", fileFds[index].ToString(CultureInfo.InvariantCulture), policy.Files[index].Path]);
         }
 
         // ADR 0067, point 2: last of all, each host socket a command could still see, laid over so it cannot be connected to.
         foreach (MaskedFile socket in mounts.CoveredSockets)
         {
+            Inside(socket.Path);
             list.AddRange(["--ro-bind-data", socket.Fd.ToString(CultureInfo.InvariantCulture), socket.Path]);
         }
 
@@ -233,6 +282,24 @@ public static class BwrapArguments
         held.TryGetValue(folder, out int descriptor)
             ? [option + "-fd", descriptor.ToString(CultureInfo.InvariantCulture), folder]
             : [option, folder, folder];
+
+    /// <summary>Room in <see cref="MostArguments"/> for what a start adds to these (<see cref="SandboxInit.Arguments"/>, a kept <c>/tmp</c>).</summary>
+    internal const int KeptForStart = 20;
+
+    /// <summary>
+    /// <paramref name="mounts"/> with fewer places bound first (<see cref="ToolchainMounts.FoundFirst"/>) where bwrap would otherwise be given too many arguments: a command that can start without
+    /// those is never refused for them.
+    /// </summary>
+    internal static ToolchainMounts WithinLimit(SandboxPolicy policy, int seccompFd, IReadOnlyList<int> fileFds, ToolchainMounts mounts, string program, IReadOnlyList<string> arguments)
+    {
+        const int Most = MostArguments - KeptForStart;
+        return For(policy, seccompFd, fileFds, mounts, program, arguments).Count <= Most
+            ? mounts
+            : mounts with { FoundFirst = Math.Clamp((Most - For(policy, seccompFd, fileFds, mounts with { FoundFirst = 0 }, program, arguments).Count) / 3, 0, mounts.FoundFirst) };
+    }
+
+    /// <summary>bwrap refuses more arguments than this.</summary>
+    internal const int MostArguments = 9000;
 
     /// <summary>Where a command's own temporary folder is.</summary>
     public const string Temporary = "/tmp";

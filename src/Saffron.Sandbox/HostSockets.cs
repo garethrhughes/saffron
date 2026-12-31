@@ -49,6 +49,9 @@ internal static class HostSockets
         ["--new-session"] = 0,
         ["--perms"] = 1,
 
+        // What is mounted there stays; it can only no longer be written to.
+        ["--remount-ro"] = 1,
+
         // Makes an empty folder where none is: a folder already there is left as it was, showing what it showed.
         ["--dir"] = 1,
     };

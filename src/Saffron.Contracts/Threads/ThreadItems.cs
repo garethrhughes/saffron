@@ -340,7 +340,8 @@ public enum ToolCallStatus { Running, Succeeded, Failed, Denied, Interrupted, Wa
 /// <summary>Who decided a call that was asked about, for the row's status word (delta 2026-12-01, DQ-41). None: no one was asked, or it is not known.</summary>
 /// <remarks><see cref="AllowedForThread"/>: a project's named command the user allowed for the thread (feature 0023, AC-11).</remarks>
 /// <remarks><see cref="AllowedByThreadAllowance"/>: a command a thread allowance covered, or the user gave one for (feature 0031, AC-4).</remarks>
-public enum ToolCallDecision { None, AllowedOnce, AlwaysAllowed, DeniedByYou, AllowedForThread, AllowedByThreadAllowance }
+/// <remarks><see cref="RanUnasked"/>: nobody looked at it, as the approving agent was on and it is one of those that run without asking (feature 0056, AC-11).</remarks>
+public enum ToolCallDecision { None, AllowedOnce, AlwaysAllowed, DeniedByYou, AllowedForThread, AllowedByThreadAllowance, RanUnasked }
 
 /// <summary>Decides the name's colour: the frames draw reads and writes in ok, commands in warn. The UI never matches a tool name (D-15).</summary>
 /// <remarks><see cref="Connection"/>: a tool of one of the user's connections (feature 0039).</remarks>
