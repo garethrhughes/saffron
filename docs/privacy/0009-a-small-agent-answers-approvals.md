@@ -97,7 +97,7 @@ legal review needed
 - **Harms, first row:** "only a command Saffron can read whole reaches the model" no longer holds. Likelihood for a model that passed: Medium; severity: High.
 - **Sent on by a command:** a command with named sites, an install script included, can send what it can read to those sites. Saffron can't see it. Before, only a command Saffron could read whole went there without the user (R-110).
 - **Not judged by anyone:** while the switch is on, plain reading runs unasked, so what it prints, a `.env` file included, goes to the thread's provider as with the thread's own allowance (R-083, R-109).
-- **Transparency:** the switch's explanation gains, before it is turned on: "Reading, known builds and tests, and this project's commands (those you accepted, those Saffron found and your own) run without anyone looking, even if a message says not to. For the network, any program can be allowed the sites the agent names. An install script can then send your files there, and Saffron can't see it. Commands you or the model refused, and more of your messages, can be sent along." The Answers view lists what was answered.
+- **Transparency:** the switch's explanation gains, before it is turned on: "Reading, known builds and tests, and this project's commands (those you accepted, now or earlier, those Saffron found and your own) run without anyone looking, even if a message says not to. For the network, any program can be allowed the sites the agent names. An install script can then send your files there, and Saffron can't see it. Commands you or the model refused, and more of your messages, can be sent along." The Answers view lists what was answered.
 - **Residual risk:** R-109 and R-110, besides those above.
 
 ## Review
