@@ -92,12 +92,13 @@ internal sealed partial class ThreadEngine
     private static PermissionEvaluation UnaskedAs(UnaskedKind kind) => PermissionEvaluation.Allow(PermissionBy.Unasked, PermissionRules.Unasked(kind));
 
     /// <summary>
-    /// What one command runs unasked as; null when it doesn't. Only what the rules would ask about for being a command at all: never one that asks for the network, or for a skill's
-    /// scripts. Under the thread's lock.
+    /// What one command runs unasked as; null when it doesn't: never in a folder that can't be shown to the user as it is (AC-9). Only what the rules
+    /// would ask about for being a command at all: never one that asks for the network, or for a skill's scripts. Under the thread's lock.
     /// </summary>
     private UnaskedKind? KindOf(ThreadEntry entry, PermissionEvaluation evaluation, string? command, RunStepAsk? runStep, CommandFolders? folders, UnaskedLook? look)
     {
-        if (look is null || folders?.Below is null || command is null || !IsAskedForBeingACommand(evaluation) || ApprovalRouting.IsTheUsersByItsText(command) || !MayRunUnasked(entry, look))
+        if (look is null || folders?.Below is not string below || !CommandRules.ShowsWhole(below) || command is null
+            || !IsAskedForBeingACommand(evaluation) || ApprovalRouting.IsTheUsersByItsText(command) || !MayRunUnasked(entry, look))
         {
             return null;
         }
@@ -111,7 +112,7 @@ internal sealed partial class ThreadEngine
                 ThreadAllowance.BuildsAndTests => UnaskedKind.BuildsAndTests,
                 _ => null,
             };
-        return kind is UnaskedKind one && MayAStep(runStep, look.History, key) && look.History.LetsRun(command, key, one) ? one : null;
+        return kind is UnaskedKind one && !entry.Denials.ContainsKey(key) && MayAStep(runStep, look.History, key) && look.History.LetsRun(command, key, one) ? one : null;
     }
 
     /// <summary>AC-8: a check of several projects does only when every line would by itself, in its own folder. One the thread's own rules let run does. Under the thread's lock.</summary>

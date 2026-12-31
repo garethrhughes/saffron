@@ -88,7 +88,7 @@ public sealed class AnswersForMeTests : IDisposable
         (answer.IsCurrent, answer.IsEnabled, answer.DetailIsWarning, answer.Detail).ShouldBe((false, true, false, "model-large-1. Passed Saffron's test on 28 Dec 2026."));
         string note = composer.AllowanceList.Shown.Single(item => item.IsNote).Label;
         foreach (string said in (string[])[
-            "Commands that would ask you, and your messages in this thread, are sent to Acme once more, to the model set for approvals.",
+            "Other commands that would ask you, and your messages in this thread, are sent to Acme once more, to the model set for approvals.",
             "Reading, known builds and tests, and this project's commands (those you accepted, now or earlier, those Saffron found and your own) run without anyone looking, even if a message says not to.",
             "It can be wrong. What a command sends out can't be taken back, and files git ignores can't be restored.",
             "leaves it to you. Some requests always come to you.",
@@ -96,6 +96,9 @@ public sealed class AnswersForMeTests : IDisposable
         {
             note.ShouldContain(said);
         }
+
+        // What it does without anyone looking comes first, before what is sent.
+        note.ShouldStartWith("Reading, known builds and tests, and this project's commands");
     }
 
     /// <summary>Only while commands have the registries: the switch for them is in Settings, Sandbox.</summary>

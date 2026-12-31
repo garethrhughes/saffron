@@ -88,6 +88,9 @@ internal sealed partial class ThreadEngine
         KeptConnectionDefinition? accepted;
         long[] told = [];
         string scope;
+        IReadOnlyList<string> keys = pending.CommandKey is string only ? [only] : pending.LineKeys ?? [];
+        bool isNo;
+        long answered;
         using (entry.Enter())
         {
             if (entry.Deleted || !IsAsked(pending) || !entry.Pending.Remove(pending))
@@ -163,10 +166,16 @@ internal sealed partial class ThreadEngine
                 ops.AddRange(told.Select(seq => new ForgetConnectionCall(entry.Id, seq)));
             }
 
-            if ((!allowed && !changed) || (asksNetwork && !network))
+            isNo = (!allowed && !changed) || (asksNetwork && !network);
+            answered = decided.Seq;
+            if (isNo)
             {
                 // The checker's answer to another request, on its way now, was given without this no.
                 entry.UserDenials++;
+                foreach (string key in keys)
+                {
+                    entry.Denials[key] = answered;
+                }
             }
 
             decision = allowed ? new PermissionAllowed { Network = network } : new PermissionDenied(changed ? PermissionMessages.NotRecorded : PermissionMessages.UserDenied(kept));
@@ -209,6 +218,17 @@ internal sealed partial class ThreadEngine
             Withdraw(entry, notification);
             pending.Answer.TrySetResult(new PermissionDenied(PermissionMessages.NotRecorded));
             throw;
+        }
+
+        if (!isNo && !changed)
+        {
+            using (entry.Enter())
+            {
+                foreach (string key in keys.Where(key => entry.Denials.TryGetValue(key, out long no) && no < answered))
+                {
+                    entry.Denials.Remove(key);
+                }
+            }
         }
 
         if (added.Count > 0)

@@ -21,10 +21,10 @@ internal static partial class CommandPrograms
 
         // What runs the program named after it.
         "env", "xargs", "parallel", "nice", "ionice", "nohup", "sudo", "doas", "su", "runuser", "time", "stdbuf", "unbuffer", "setsid", "script", "flock", "watch", "entr", "chroot", "unshare", "nsenter",
-        "bwrap", "strace", "ltrace", "valgrind", "gdb", "taskset", "chrt", "setarch", "systemd-run", "tini", "dumb-init", "ssh", "docker", "podman",
+        "bwrap", "cross-env", "dotenv", "rtk", "strace", "ltrace", "valgrind", "gdb", "taskset", "chrt", "setarch", "systemd-run", "tini", "dumb-init", "ssh", "docker", "podman",
 
         // What fetches a package and runs a program of it, or runs one of a project's.
-        "npx", "bunx", "pnpx", "uvx", "uv", "pipx", "poetry", "pipenv", "rye", "hatch", "mise", "asdf", "direnv", "nix", "nix-shell",
+        "npx", "corepack", "bunx", "pnpx", "uvx", "uv", "pipx", "poetry", "pipenv", "rye", "hatch", "mise", "asdf", "direnv", "nix", "nix-shell",
 
         // The shell's own words.
         "if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done", "case", "esac", "select", "function", "coproc", "in",

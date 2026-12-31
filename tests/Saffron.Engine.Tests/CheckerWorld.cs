@@ -63,7 +63,7 @@ internal sealed class CheckerWorld : IAsyncDisposable
     /// <param name="untested">Sets the model that wasn't tested first.</param>
     /// <param name="explained">Turned on under the words of now, so that some commands run without being looked at (feature 0056).</param>
     /// <param name="on">Whether the checker is turned on before a command is asked for.</param>
-    public async Task<CheckerWorld> StartAsync(bool on = true, string task = "Please tidy up", Action<FakeTurn>? before = null, Func<Task<string>>? project = null, bool waits = true, CheckerChoice? checker = null, bool untested = false, bool explained = false)
+    public async Task<CheckerWorld> StartAsync(bool on = true, string task = "Please tidy up", Action<FakeTurn>? before = null, Func<Task<string>>? project = null, bool waits = true, CheckerChoice? checker = null, bool untested = false, bool explained = false, string? agent = null)
     {
         await Fixture.StartAsync();
         if (untested)
@@ -77,8 +77,8 @@ internal sealed class CheckerWorld : IAsyncDisposable
         before?.Invoke(turn);
         Enqueue(turn);
         Thread = (checker is null
-            ? await Fixture.Engine.Threads.StartAsync(source, task, placement, Token)
-            : await Fixture.Engine.Threads.StartAsync(source, task, placement, agent: null, origin: null, checker, Token)).ShouldBeOfType<ThreadStarted>().Id;
+            ? await Fixture.Engine.Threads.StartAsync(source, task, placement, agent, Token)
+            : await Fixture.Engine.Threads.StartAsync(source, task, placement, agent, origin: null, checker, Token)).ShouldBeOfType<ThreadStarted>().Id;
         View = Fixture.Observe(Thread);
         if (waits)
         {

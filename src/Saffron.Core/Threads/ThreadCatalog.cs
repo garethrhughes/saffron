@@ -324,6 +324,12 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// <summary>The seq of the newest event that can change <see cref="Unasked"/> (<see cref="UnaskedHistory.Counts"/>), whether it is written yet or not. Under <see cref="Gate"/>.</summary>
     public long LastAnswerSeq { get; set; }
 
+    /// <summary>
+    /// Feature 0056, AC-10: by its key, each command the user said no to while Saffron runs, with the seq of that no: theirs until they allow it, also when the store couldn't keep the
+    /// no, so that <see cref="Unasked"/> doesn't know of it. Under <see cref="Gate"/>.
+    /// </summary>
+    public Dictionary<string, long> Denials { get; } = new(StringComparer.Ordinal);
+
     /// <summary>What each open call's row says of the checker, by call id: its answer, or null while it decides.</summary>
     public Dictionary<string, CheckedPayload?> CheckerNotes { get; } = new(StringComparer.Ordinal);
 

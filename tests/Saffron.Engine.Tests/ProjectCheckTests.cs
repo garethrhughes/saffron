@@ -483,6 +483,49 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         Order().ShouldBeEmpty();
     }
 
+    /// <summary>Infosec L-1 of d05a2809: a folder whose name is shown with a code is the user's to see, for a step's line and for each line of a check.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_line_in_a_folder_that_isnt_shown_as_it_is_brings_the_card(bool several)
+    {
+        _explained = true;
+        Part("backend ", PartKinds.Node, "exit 0");
+        if (several)
+        {
+            Part("web", PartKinds.Node, "exit 0");
+        }
+
+        await using ThreadView view = await StartAsync(checker: true);
+        await CardAsync(view);
+
+        (Decisions().Count, Fixture.Provider.CheckRequests.Count).ShouldBe((0, 0));
+        _world.Codes().ShouldBe([several ? "several_projects" : "user_start_folder_is_altered"]);
+    }
+
+    /// <summary>Infosec L-5 of d05a2809: a no the store couldn't keep still holds after a Retry.</summary>
+    [Fact]
+    public async Task A_no_to_a_check_that_couldnt_be_saved_still_holds_after_a_retry()
+    {
+        InterceptingStore? store = null;
+        Fixture.WrapStore = inner => store = new InterceptingStore(inner);
+        Part("api", PartKinds.Node, "exit 0");
+        Part("web", PartKinds.Node, "exit 0");
+        await using ThreadView view = await StartAsync();
+        ApprovalCard card = await CardAsync(view);
+        (await Threads.SetCheckerAsync(_thread, choice: null, Token)).ShouldBe(CheckerSwitchResult.Done);
+        store!.FailWrite = write => write.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Decision);
+        await Should.ThrowAsync<StoreWriteException>(() => AnswerAsync(card, ApprovalAnswer.Deny));
+        await view.WaitForStateAsync(ThreadState.Failed);
+        (await Threads.SetCheckerAsync(_thread, CheckerWorld.Explained, Token)).ShouldBe(CheckerSwitchResult.Done);
+
+        (await Threads.RetryAsync(_thread, null, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(seen => (seen.Approval is ApprovalCard again && again.RequestSeq > card.RequestSeq) || seen.Header?.State == ThreadState.Done);
+
+        view.Approval.ShouldNotBeNull();
+        Decisions().ShouldBeEmpty();
+    }
+
     /// <summary>A no to all of them is one to each.</summary>
     [Fact]
     public async Task A_check_the_user_denied_before_stays_theirs_as_the_switch_is_turned_on()

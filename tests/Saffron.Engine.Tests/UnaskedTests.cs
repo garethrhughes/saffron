@@ -1,3 +1,4 @@
+using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Commands;
 using Saffron.Core.Permissions;
@@ -224,6 +225,59 @@ public sealed class UnaskedTests : IAsyncDisposable
         (Checks, _world.Codes().Single()).ShouldBe((0, code));
     }
 
+    /// <summary>The reader takes these for reading; what they hold is shown to the user as codes.</summary>
+    [Theory]
+    [InlineData("echo \u202E")]
+    [InlineData("cat a\u200Bb")]
+    public async Task Hidden_characters_are_the_users_to_see(string command)
+    {
+        await _world.StartAsync(explained: true);
+
+        _ = _world.RunAsync(command);
+        await _world.View.WaitWhileAtWorkAsync(view => view.Approval is not null);
+
+        (Checks, _world.Codes().Single()).ShouldBe((0, "user_hidden_characters"));
+    }
+
+    [Fact]
+    public async Task What_names_a_skill_that_asks_is_the_users()
+    {
+        Fixture.HomeDirectory = Path.Combine(Fixture.Root, "home");
+        string root = Path.Combine(Fixture.HomeDirectory, AppIdentity.GlobalFolderName);
+        WorkflowFiles.Write(Path.Combine(root, "agents", "runner.md"), "---\nname: runner\ndescription: Runs it.\ntools: [Read, Bash]\nskills: [kit]\n---\n\nRun it.\n");
+        WorkflowFiles.Write(Path.Combine(root, "skills", "kit", "SKILL.md"), "---\nname: kit\ndescription: Talk less.\n---\n\nFew words.\n");
+        WorkflowFiles.Write(Path.Combine(root, "skills", "kit", "scripts", "tidy.sh"), "#!/bin/sh\n");
+        await _world.StartAsync(explained: true, agent: "runner");
+
+        await _world.CardAsync("ls " + Path.Combine(Fixture.Provider.Requests[^1].SkillsDirectory!, "kit"));
+
+        _world.View.Approval!.RuleSentence.ShouldBe(PermissionRules.SkillScriptsSentence);
+        (Checks, _world.Codes().Single()).ShouldBe((0, "user_not_the_checkers"));
+    }
+
+    /// <summary>Infosec L-1 of d05a2809: the folder's name is shown with a code, while the command that went there showed it as it is.</summary>
+    [Theory]
+    [InlineData("backend ", false)]
+    [InlineData("back\u200Bend", true)]
+    public async Task In_a_folder_that_isnt_shown_as_it_is_it_is_the_users(string folder, bool goingIsShown)
+    {
+        _world.Answers(CheckerWorld.Said("allow"));
+        await _world.StartAsync(explained: true, project: () => _world.ProjectAsync());
+        Directory.CreateDirectory(Path.Combine(Fixture.Root, "projects", "plain", folder));
+        Task<CommandReply> going = _world.RunAsync($"cd '{folder}'");
+        if (goingIsShown)
+        {
+            await _world.View.WaitWhileAtWorkAsync(view => view.Approval is not null);
+            await _world.AnswerAsync(_world.View.Approval!, ApprovalAnswer.AllowOnce);
+        }
+
+        (await going.WaitAsync(Patience.Limit, Token)).Allowed.ShouldBeTrue();
+
+        await _world.CardAsync(Test);
+
+        (Checks, _world.Codes()[^1]).ShouldBe((0, "user_start_folder_is_altered"));
+    }
+
     [Fact]
     public async Task One_that_asks_for_the_network_doesnt_run_unasked()
     {
@@ -314,6 +368,29 @@ public sealed class UnaskedTests : IAsyncDisposable
 
         await IsLookedAtAsync("ls");
         await IsLookedAtAsync("npm test");
+    }
+
+    /// <summary>Infosec L-5 of d05a2809: the user said it, whether the store could keep it or not.</summary>
+    [Fact]
+    public async Task A_no_that_couldnt_be_saved_is_still_theirs_until_they_allow_that_command()
+    {
+        _world.Answers(CheckerWorld.Said("allow"));
+        await _world.StartAsync(on: false);
+        (Task<CommandReply> reply, ApprovalCard card) = await _world.CardAsync(Test);
+        _store.Store.FailWrite = write => write.Ops.OfType<Core.Storage.AppendEvent>().Any(op => op.Event.Kind == EventKinds.Decision);
+        await Should.ThrowAsync<Core.Storage.StoreWriteException>(() => _world.AnswerAsync(card, ApprovalAnswer.Deny));
+        (await reply.WaitAsync(Patience.Limit, Token)).Allowed.ShouldBeFalse();
+        await _world.TurnOnAsync(explained: true);
+
+        await IsLookedAtAsync(Test);
+        await RunsUnaskedAsync("ls", Reading);
+
+        await _world.Threads.SetCheckerAsync(_world.Thread, choice: null, Token);
+        (reply, card) = await _world.CardAsync(Test);
+        await _world.AnswerAsync(card, ApprovalAnswer.AllowOnce);
+        await reply;
+        await _world.TurnOnAsync(explained: true);
+        await RunsUnaskedAsync(Test, Building);
     }
 
     /// <summary>An allowance the user gave on a card is unchanged: it is theirs, and comes first.</summary>
