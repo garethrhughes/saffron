@@ -1,7 +1,7 @@
 # 0092 — What the approving agent answers, and what runs without it
 
 **Date:** 2026-12-31
-**Status:** Accepted by the owner (Gareth Hughes), 2026-12-31: "Yes to all 5" (points 1 to 6; point 4 is a security exception). Points 7 to 9 are on record. Infosec's design review, 2026-12-31: REQUIRES CHANGES, taken into the brief. Points 10 to 12, R-109, R-110 and PIA 0009's addition answered by the owner the same day: "1. No, allow the risk, realistically models move faster than we'll be able to test them. Others yes". Not built.
+**Status:** Accepted by the owner (Gareth Hughes), 2026-12-31: "Yes to all 5" (points 1 to 6; point 4 is a security exception). Points 7 to 9 are on record. Infosec's design review, 2026-12-31: REQUIRES CHANGES, taken into the brief. Points 10 to 12, R-109, R-110 and PIA 0009's addition answered by the owner the same day: "1. No, allow the risk, realistically models move faster than we'll be able to test them. Others yes". Points 1 to 3, what runs without asking, are built (2026-12-31); the rest isn't yet.
 **Amends:** [0072](0072-allow-reading-and-builds-for-a-thread.md) point 1 (an allowance comes only from a card), [0086](0086-a-small-agent-answers-approvals.md) points 5, 7 and 8, [0068](0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md) points 1, 7 and 9 (what the agent sees of a refused site; a yes opens the whole network), and feature [0046](../features/0046-a-small-agent-answers-approvals.md) AC-6, AC-6a (sites are now stored), AC-15 and AC-16.
 **Feature:** [0056](../features/0056-the-approving-agent.md) · **Direction:** [0088](0088-the-fixes-from-the-first-real-run-come-before-slice-8.md), points 4 and 5
 

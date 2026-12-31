@@ -84,7 +84,7 @@ legal review needed
 
 ## Addition of 2026-12-31 (feature 0056)
 
-**Status:** accepted by the owner (Gareth Hughes), 2026-12-31 ("Others yes"), with R-109 and R-110; not built. An untested model may answer for any program too, after a warning ("allow the risk"): for one, the likelihood of the first harm is unknown. Where it differs from the text above, this holds once its piece is built.
+**Status:** accepted by the owner (Gareth Hughes), 2026-12-31 ("Others yes"), with R-109 and R-110. What runs without asking and the hidden files with their limit are built (2026-12-31); any program with named sites isn't yet. An untested model may answer for any program too, after a warning ("allow the risk"): for one, the likelihood of the first harm is unknown. Where it differs from the text above, this holds once its piece is built.
 
 | Field / record | Class | Source | Purpose | Who can read it | Where stored (service, region) | Retention and how it is deleted | Protection |
 |---|---|---|---|---|---|---|---|
