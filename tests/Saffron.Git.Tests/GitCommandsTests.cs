@@ -78,7 +78,7 @@ public sealed class GitCommandsTests
             "status", [.. GitCommands.Status(Admin, Worktree)],
             ["--no-pager", "--no-optional-locks", "--git-dir=" + Admin, "--work-tree=" + Worktree, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=all"]
         },
-        { "commits on no branch", [.. GitCommands.CommitsOnNoBranch(Common, Sha)], ["--no-pager", "--git-dir=" + Common, "rev-list", "--count", "HEAD", "--not", Sha, "--branches", "--tags", "--remotes"] },
+        { "commits on no branch", [.. GitCommands.CommitsOnNoBranch(Common, Sha)], ["--no-pager", "--git-dir=" + Common, "rev-list", "--count", "HEAD", "--not", Sha, "--glob=refs/heads/*", "--glob=refs/tags/*", "--remotes"] },
         {
             "commits not of", [.. GitCommands.CommitsNotOf(Common, 10)],
             ["--no-pager", "--git-dir=" + Common, "rev-list", "--topo-order", "--max-count=10", "--ignore-missing", "--stdin"]
