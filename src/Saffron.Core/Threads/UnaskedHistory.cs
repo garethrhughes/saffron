@@ -6,6 +6,11 @@ using Saffron.Core.Storage;
 
 namespace Saffron.Core.Threads;
 
+/// <summary>The user's no to a command since Saffron started, kept beside the stored ones as the store may not have written it.</summary>
+/// <param name="Seq">Its place among the thread's events.</param>
+/// <param name="Programs">What the denied command starts; null when that can't be told.</param>
+internal sealed record DenialInMemory(long Seq, IReadOnlySet<string>? Programs);
+
 /// <summary>
 /// What a thread's stored events say against running a command without anyone being asked (feature 0056, AC-10 to AC-10b), and which steps' lines the user allowed (AC-8). It is
 /// looked at for each plain read, so a thread keeps the last one with how far it goes, and goes on from there only once something that counts was stored
@@ -33,6 +38,9 @@ internal sealed class UnaskedHistory
     /// <summary>As <see cref="_refusedKeys"/>, by the text alone, for a workflow's step: its request keeps no key.</summary>
     private readonly HashSet<string> _refusedTexts;
 
+    /// <summary>The calls of refused steps whose text isn't to hand: nothing runs unasked until the user allows that step or sends a message.</summary>
+    private readonly HashSet<long> _refusedUnread;
+
     /// <summary>As <see cref="_denied"/>, by the text alone, for a no stored before 2026-12-28, which kept no key.</summary>
     private readonly HashSet<string> _deniedTexts;
 
@@ -46,12 +54,17 @@ internal sealed class UnaskedHistory
         _steps = new(from?._steps ?? [], StringComparer.Ordinal);
         _refusedKeys = new(from?._refusedKeys ?? [], StringComparer.Ordinal);
         _refusedTexts = new(from?._refusedTexts ?? [], StringComparer.Ordinal);
+        _refusedUnread = [.. from?._refusedUnread ?? []];
         _deniedTexts = new(from?._deniedTexts ?? [], StringComparer.Ordinal);
         _refused = from?._refused == true;
+        MessageSeq = from?.MessageSeq ?? 0;
     }
 
     /// <summary>Every event up to this one is in it.</summary>
     public long UpTo { get; private init; }
+
+    /// <summary>The user's last message among them; 0 when there is none.</summary>
+    private long MessageSeq { get; set; }
 
     /// <summary>Whether an event can change it. What a command that ran unasked stores can't, so the next such command reads nothing.</summary>
     public static bool Counts(StoredEvent stored)
@@ -84,17 +97,26 @@ internal sealed class UnaskedHistory
                 next._refused = false;
                 next._refusedKeys.Clear();
                 next._refusedTexts.Clear();
+                next._refusedUnread.Clear();
+                next.MessageSeq = stored.Seq;
             }
             else if (stored.Kind == EventKinds.Request && IsARefusedStep(stored))
             {
                 next._refused = true;
-                next._refusedTexts.UnionWith(await Commands().ConfigureAwait(false) ?? []);
+                if (await Commands().ConfigureAwait(false) is { } texts)
+                {
+                    next._refusedTexts.UnionWith(texts);
+                }
+                else
+                {
+                    next._refusedUnread.Add(stored.RefSeq ?? stored.Seq);
+                }
             }
             else if (stored.Kind == EventKinds.Decision && Read(stored, EventJson.Default.DecisionPayload) is { Kind: null } decision)
             {
                 if (IsTheUsers(decision))
                 {
-                    await next.AddUsersAsync(stored.Seq, decision, Commands).ConfigureAwait(false);
+                    await next.AddUsersAsync(stored, decision, Commands).ConfigureAwait(false);
                 }
                 else if (IsTheCheckers(decision))
                 {
@@ -116,15 +138,25 @@ internal sealed class UnaskedHistory
 
     /// <summary>Whether none of it speaks against the command.</summary>
     /// <param name="key">What <paramref name="command"/> is known by in the folder it starts in.</param>
-    public bool LetsRun(string command, string key, UnaskedKind kind) =>
-        !_denied.Contains(key) && !_deniedTexts.Contains(command) && !_refusedKeys.Contains(key) && !_refusedTexts.Contains(command)
-        && (kind == UnaskedKind.Reading || !_refused) && StartsNothingDenied(command);
+    /// <param name="inMemory">By their keys, the user's denials since Saffron started, which the store may not have.</param>
+    public bool LetsRun(string command, string key, UnaskedKind kind, IReadOnlyDictionary<string, DenialInMemory>? inMemory = null) =>
+        !IsDenied(command, key, inMemory) && !_refusedKeys.Contains(key) && !_refusedTexts.Contains(command) && _refusedUnread.Count == 0
+        && (kind == UnaskedKind.Reading || !_refused) && StartsNothingDenied(command, inMemory);
 
-    private bool StartsNothingDenied(string command) =>
-        _programs.Count == 0
-        || (_programs.Values.All(programs => programs is not null) && CommandPrograms.Of(command) is { } own && !_programs.Values.Any(programs => programs!.Overlaps(own)));
+    /// <summary>AC-10: the user said no to this very command and hasn't allowed it since, so it is theirs: it neither runs unasked nor is the approving agent asked.</summary>
+    /// <inheritdoc cref="LetsRun" path="/param"/>
+    public bool IsDenied(string command, string key, IReadOnlyDictionary<string, DenialInMemory>? inMemory = null) =>
+        _denied.Contains(key) || _deniedTexts.Contains(command) || inMemory?.ContainsKey(key) == true;
 
-    private async Task AddUsersAsync(long seq, DecisionPayload decision, Func<Task<IReadOnlyList<string>?>> commands)
+    /// <summary>AC-10a. A message ends it for a denial in memory as for a stored one.</summary>
+    private bool StartsNothingDenied(string command, IReadOnlyDictionary<string, DenialInMemory>? inMemory)
+    {
+        List<IReadOnlySet<string>?> denied = [.. _programs.Values, .. (inMemory?.Values ?? []).Where(denial => denial.Seq > MessageSeq && denial.Programs is not { Count: 0 }).Select(denial => denial.Programs)];
+        return denied.Count == 0
+            || (denied.TrueForAll(programs => programs is not null) && CommandPrograms.Of(command) is { } own && !denied.Exists(programs => programs!.Overlaps(own)));
+    }
+
+    private async Task AddUsersAsync(StoredEvent stored, DecisionPayload decision, Func<Task<IReadOnlyList<string>?>> commands)
     {
         // A call that isn't a command's is only read where the decision doesn't say what it was to.
         IReadOnlyList<string>? texts = null;
@@ -142,6 +174,11 @@ internal sealed class UnaskedHistory
         IReadOnlyList<string> keys = decision.CommandKey is string one ? [one] : decision.CommandKeys ?? [];
         if (allowed)
         {
+            if (stored.RefSeq is long call)
+            {
+                _refusedUnread.Remove(call);
+            }
+
             if (_deniedTexts.Count + _refusedTexts.Count > 0 && (texts ?? await commands().ConfigureAwait(false)) is { } allowedTexts)
             {
                 _deniedTexts.ExceptWith(allowedTexts);
@@ -182,7 +219,7 @@ internal sealed class UnaskedHistory
         }
 
         // Where nothing says which command it was, only a message ends what it keeps back.
-        foreach (string key in keys.Count > 0 ? keys : ["event " + seq])
+        foreach (string key in keys.Count > 0 ? keys : ["event " + stored.Seq])
         {
             _programs[key] = programs;
         }
@@ -191,7 +228,8 @@ internal sealed class UnaskedHistory
     /// <summary>Stands in <see cref="_programs"/> for a command that has no key, which is hexadecimal.</summary>
     private static string TextKey(string command) => "text " + command;
 
-    private static HashSet<string>? ProgramsOf(IReadOnlyList<string>? commands)
+    /// <summary>What the commands the user said no to in one answer start; null when that can't be told of one of them, or nothing says which they were.</summary>
+    public static IReadOnlySet<string>? ProgramsOf(IReadOnlyList<string>? commands)
     {
         if (commands is not { Count: > 0 })
         {

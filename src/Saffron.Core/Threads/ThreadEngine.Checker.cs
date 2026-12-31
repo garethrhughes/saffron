@@ -496,6 +496,7 @@ internal sealed partial class ThreadEngine
         // Every decision up to here is in the database: the counts are read from it, so a restart changes nothing.
         await store.FlushAsync(cancellationToken).ConfigureAwait(false);
         CheckerHistory history = CheckerHistory.Of(await store.ReadEventsAsync(entry.Id, long.MaxValue, int.MaxValue, CheckerHistory.Kinds, cancellationToken).ConfigureAwait(false));
+        UnaskedHistory answers = await UnaskedHistoryOfAsync(entry, cancellationToken).ConfigureAwait(false);
         bool network = AsksForNetwork(request, asked);
         checking.Refused = history.Refused;
         checking.Key = KeyOf(request, folders);
@@ -519,8 +520,11 @@ internal sealed partial class ThreadEngine
         CheckerModel? model = checking.Model = CheckerModels?.Current;
         bool isOn;
         bool isAgreed;
+        bool isDenied;
         using (entry.Enter())
         {
+            // Feature 0056, AC-10: what the user said no to is looked up in one place for this and for what runs unasked, with a no from before it kept a key, and one the store lost.
+            isDenied = answers.IsDenied(request.Command!, checking.Key, entry.Denials);
             isOn = ReferenceEquals(entry.Checker, checking.Checker);
             isAgreed = model is not null && IsAgreed(entry, checking.Checker, model);
             if (isOn && !isAgreed)
@@ -535,6 +539,7 @@ internal sealed partial class ThreadEngine
             : model is null || entry.ProviderId != provider.Id.Value ? CheckerOutcomes.NoModel
             : model.Standing == CheckerStanding.Failed ? CheckerOutcomes.FailedModel
             : !isAgreed ? CheckerOutcomes.ConfirmModel
+            : isDenied ? CheckerOutcomes.DeniedByUser
             : history.UsersTurn(checking.Key, network)
                 ?? (network && !await CanReachAsync(turn, route.Hosts, cancellationToken).ConfigureAwait(false) ? CheckerOutcomes.NoProxy : null);
         if (users is not null)

@@ -115,7 +115,7 @@ internal sealed partial class ThreadEngine
                 ThreadAllowance.BuildsAndTests => UnaskedKind.BuildsAndTests,
                 _ => null,
             };
-        return kind is UnaskedKind one && !entry.Denials.ContainsKey(key) && MayAStep(runStep, look.History, key) && look.History.LetsRun(command, key, one) ? one : null;
+        return kind is UnaskedKind one && MayAStep(runStep, look.History, key) && look.History.LetsRun(command, key, one, entry.Denials) ? one : null;
     }
 
     /// <summary>AC-8: a check of several projects does only when every line would by itself, in its own folder. One the thread's own rules let run does. Under the thread's lock.</summary>

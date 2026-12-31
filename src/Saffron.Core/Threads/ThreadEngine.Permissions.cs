@@ -172,9 +172,10 @@ internal sealed partial class ThreadEngine
             {
                 // The checker's answer to another request, on its way now, was given without this no.
                 entry.UserDenials++;
+                DenialInMemory denial = new(answered, UnaskedHistory.ProgramsOf(pending.Command is string one ? [one] : pending.Lines?.Select(line => line.Line).ToList()));
                 foreach (string key in keys)
                 {
-                    entry.Denials[key] = answered;
+                    entry.Denials[key] = denial;
                 }
             }
 
@@ -224,7 +225,7 @@ internal sealed partial class ThreadEngine
         {
             using (entry.Enter())
             {
-                foreach (string key in keys.Where(key => entry.Denials.TryGetValue(key, out long no) && no < answered))
+                foreach (string key in keys.Where(key => entry.Denials.TryGetValue(key, out DenialInMemory? no) && no.Seq < answered))
                 {
                     entry.Denials.Remove(key);
                 }

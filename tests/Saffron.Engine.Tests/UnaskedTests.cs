@@ -440,15 +440,73 @@ public sealed class UnaskedTests : IAsyncDisposable
         (await reply.WaitAsync(Patience.Limit, Token)).Allowed.ShouldBeFalse();
         await _world.TurnOnAsync(explained: true);
 
-        await IsLookedAtAsync(Test);
+        // What starts its program goes to the model, and the rest runs.
+        await IsLookedAtAsync("dotnet build");
+        await RunsUnaskedAsync("npm test", Building);
         await RunsUnaskedAsync("ls", Reading);
 
-        await _world.Threads.SetCheckerAsync(_world.Thread, choice: null, Token);
+        // A message ends the first and not the second, as for a no that was saved.
+        await _world.NextTurnAsync("Go on");
+        await RunsUnaskedAsync("dotnet build", Building);
+        int asked = Checks;
         (reply, card) = await _world.CardAsync(Test);
+        (card.Checker!.Why, Checks).ShouldBe((CheckerCardReason.YouRefused, asked));
+
         await _world.AnswerAsync(card, ApprovalAnswer.AllowOnce);
-        await reply;
-        await _world.TurnOnAsync(explained: true);
+        (await reply.WaitAsync(Patience.Limit, Token)).Allowed.ShouldBeTrue();
         await RunsUnaskedAsync(Test, Building);
+    }
+
+    /// <summary>Code review of e47f96a0: an allow takes back only a no from before it.</summary>
+    [Fact]
+    public async Task A_no_given_while_an_earlier_allow_is_being_saved_stands()
+    {
+        _world.Answers(CheckerWorld.Said("allow"));
+        await _world.StartAsync(on: false);
+        (Task<CommandReply> first, ApprovalCard card) = await _world.CardAsync(Test);
+        TaskCompletionSource saving = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource save = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool IsAnswer(Core.Storage.WriteCommand write) => write.Ops.OfType<Core.Storage.AppendEvent>().Any(op => op.Event.Kind == EventKinds.Decision);
+        _store.Store.HoldWrite = write =>
+        {
+            if (!IsAnswer(write))
+            {
+                return null;
+            }
+
+            saving.SetResult();
+            return save.Task;
+        };
+        Task<AnswerResult> allowing = _world.AnswerAsync(card, ApprovalAnswer.AllowOnce);
+        await saving.Task.WaitAsync(Patience.Limit, Token);
+        _store.Store.HoldWrite = null;
+        (Task<CommandReply> second, card) = await _world.CardAsync(Test);
+        _store.Store.FailWrite = IsAnswer;
+        await Should.ThrowAsync<Core.Storage.StoreWriteException>(() => _world.AnswerAsync(card, ApprovalAnswer.Deny));
+        (await second.WaitAsync(Patience.Limit, Token)).Allowed.ShouldBeFalse();
+        save.SetResult();
+        await allowing.WaitAsync(Patience.Limit, Token);
+        (await first.WaitAsync(Patience.Limit, Token)).Allowed.ShouldBeTrue();
+        await _world.TurnOnAsync(explained: true);
+
+        (_, card) = await _world.CardAsync(Test);
+
+        (card.Checker!.Why, Checks).ShouldBe((CheckerCardReason.YouRefused, 0));
+    }
+
+    /// <summary>Infosec on e47f96a0: the very command is the user's, also where their no kept nothing but its call.</summary>
+    [Fact]
+    public async Task A_no_stored_before_answers_said_what_they_were_to_keeps_the_command_theirs_and_not_the_models()
+    {
+        _world.Answers(CheckerWorld.Said("allow"));
+        await _world.StartAsync(on: false);
+        await DenyAsync(Test);
+        await _world.TurnOnAsync(explained: true);
+        await _world.NextTurnAfterARestartAsync("Go on", () => Fixture.Execute("UPDATE event SET payload_json = json_remove(payload_json, '$.command', '$.command_key') WHERE kind = 'decision'"));
+
+        (_, ApprovalCard card) = await _world.CardAsync(Test);
+
+        (card.Checker!.Why, Checks).ShouldBe((CheckerCardReason.YouRefused, 0));
     }
 
     /// <summary>An allowance the user gave on a card is unchanged: it is theirs, and comes first.</summary>

@@ -219,6 +219,68 @@ public sealed class UnaskedHistoryTests
         (await RunsAsync(refused, kind)).ShouldBeTrue();
     }
 
+    /// <summary>Infosec on e47f96a0: nobody can tell which command it was, so nothing runs unasked, whatever the model allows.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_refused_step_whose_text_isnt_to_hand_keeps_everything_back_until_a_message_or_their_yes_to_it(bool byMessage)
+    {
+        Asked(CheckerOutcomes.RefusedStep);
+        long step = _events[^1].RefSeq!.Value;
+        _commands[step] = null;
+        Checker(allowed: true, "dotnet build");
+        User(allowed: true, "npm test");
+        (await RunsAsync("ls", UnaskedKind.Reading)).ShouldBeFalse();
+        UnaskedHistory before = await FoldAsync();
+
+        if (byMessage)
+        {
+            Message();
+        }
+        else
+        {
+            DecisionPayload yes = new("run-1", 1, "allow", PermissionBy.User, null, "once", 0, null) { Command = true, CommandKey = Key("make check"), Step = true };
+            Add(EventKinds.Decision, JsonSerializer.Serialize(yes, EventJson.Default.DecisionPayload), step);
+        }
+
+        (await FoldAsync(before)).LetsRun("ls", Key("ls"), UnaskedKind.Reading).ShouldBeTrue();
+        before.LetsRun("ls", Key("ls"), UnaskedKind.Reading).ShouldBeFalse();
+    }
+
+    /// <summary>AC-10a: a program that no list holds may start the build its words name.</summary>
+    [Fact]
+    public async Task A_no_to_what_may_start_a_build_keeps_that_build_back()
+    {
+        User(allowed: false, "runner dotnet test");
+
+        (await RunsAsync("dotnet build")).ShouldBeFalse();
+        (await RunsAsync("npm test")).ShouldBeTrue();
+    }
+
+    /// <summary>Infosec on e47f96a0: a no the store may have lost counts as a stored one does, by its programs until a message and by itself until they allow it.</summary>
+    [Fact]
+    public async Task A_no_kept_in_memory_holds_back_its_programs_until_a_message_and_itself_after_it()
+    {
+        UnaskedHistory history = await FoldAsync();
+        Dictionary<string, DenialInMemory> Denied(params string[] commands) => new() { [Key(Test)] = new(1, UnaskedHistory.ProgramsOf(commands)) };
+        bool Runs(string command, Dictionary<string, DenialInMemory> denied) => history.LetsRun(command, Key(command), UnaskedKind.ProjectCommand, denied);
+
+        Runs("dotnet build", Denied(Test)).ShouldBeFalse();
+        Runs("npm test", Denied(Test)).ShouldBeTrue();
+        Runs("npm test", Denied()).ShouldBeFalse();
+        Runs("$(cat x) y", Denied("cd web")).ShouldBeTrue();
+
+        Message();
+        Message();
+        history = await FoldAsync();
+
+        Runs("dotnet build", Denied(Test)).ShouldBeTrue();
+        Runs("npm test", Denied()).ShouldBeTrue();
+        Runs(Test, Denied(Test)).ShouldBeFalse();
+        history.IsDenied(Test, Key(Test), Denied(Test)).ShouldBeTrue();
+        history.IsDenied(Test, Key(Test)).ShouldBeFalse();
+    }
+
     /// <summary>Code review of d05a2809, m4: it kept no folder either, so it is known by its text wherever it starts.</summary>
     [Fact]
     public async Task A_no_from_before_answers_said_whose_they_are_counts_when_it_was_to_a_command()
@@ -293,6 +355,7 @@ public sealed class UnaskedHistoryTests
         User(allowed: true, "make check", step: true);
         Checker(allowed: false, "cat evil");
         Old(allowed: false, "npm test");
+        Asked(CheckerOutcomes.RefusedStep, "cat step");
         User(allowed: false);
         UnaskedHistory before = await FoldAsync();
         Checker(allowed: true, "make lint", PermissionRules.ProjectCommand);
@@ -309,6 +372,7 @@ public sealed class UnaskedHistoryTests
         (before.AllowedAsAStep(Key("make check")), after.AllowedAsAStep(Key("make check"))).ShouldBe((true, true));
         after.LetsRun("npm test", Key("npm test"), UnaskedKind.BuildsAndTests).ShouldBeFalse();
         (between.LetsRun("cat evil", Key("cat evil"), UnaskedKind.Reading), after.LetsRun("cat evil", Key("cat evil"), UnaskedKind.Reading)).ShouldBe((false, true));
+        (between.LetsRun("cat step", Key("cat step"), UnaskedKind.Reading), after.LetsRun("cat step", Key("cat step"), UnaskedKind.Reading)).ShouldBe((false, true));
     }
 
     /// <summary>What the engine goes by to know that the fold is out of date: every event that can change it, and not what an unasked command writes itself.</summary>

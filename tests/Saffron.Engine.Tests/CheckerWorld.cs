@@ -110,12 +110,25 @@ internal sealed class CheckerWorld : IAsyncDisposable
     /// <param name="before">Changes what is stored, once the turn is over.</param>
     public async Task NextTurnAfterARestartAsync(string message, Action? before = null)
     {
+        await NextTurnAsync(message, async () =>
+        {
+            before?.Invoke();
+            await View.DisposeAsync();
+            await Fixture.RestartAsync();
+            View = Fixture.Observe(Thread);
+        });
+    }
+
+    /// <summary>Ends the turn and sends a message, whose turn is at work when this returns.</summary>
+    public async Task NextTurnAsync(string message, Func<Task>? between = null)
+    {
         await EndAsync();
         await Fixture.Store.FlushAsync(Token);
-        before?.Invoke();
-        await View.DisposeAsync();
-        await Fixture.RestartAsync();
-        View = Fixture.Observe(Thread);
+        if (between is not null)
+        {
+            await between();
+        }
+
         (_end, _working) = (new TurnGate(), new(TaskCreationOptions.RunContinuationsAsynchronously));
         Enqueue(new FakeTurn().Session());
         (await Fixture.Engine.Threads.SendAsync(Thread, message, Token)).ShouldBe(SendBlock.None);
