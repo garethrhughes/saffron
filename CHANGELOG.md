@@ -6,7 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
-- **Commits you make yourself are seen.** The Commit panel offers what is still uncommitted, and names changed files it has no copy of. A line counts the commits to push that Saffron didn't make, and lists those since the thread started. After a merge, a worktree with other commits is kept.
+- **Commits you make yourself are seen.** The Commit panel offers what is still uncommitted, and never a changed file it has no copy of. A line counts the commits to push that Saffron didn't make, and lists those since the thread started. After a merge, a worktree with other commits is kept.
 - **Fewer commands wait while a model answers for you.** Reading, known builds and tests, and the project's accepted commands run at once, asking neither the model nor you. The row says so. What you denied stays yours. Where it is already on, choose Answer for me again to get this.
 - **A download allowed for you sees fewer secrets.** When the model that answers for you allows a download, files that may hold secrets (`.env`) look empty to it unless committed, as do other worktrees in the project. It can send a site not on your list at most 1 MiB. Runs you allow are unchanged.
 - **Who answered, and why, is kept.** With each command answered for you, the thread now keeps the model that answered and the sites the command asked for, and the model's reason when it leaves a command to you. Until now some of it was lost when Saffron closed. A list of the answers comes later.

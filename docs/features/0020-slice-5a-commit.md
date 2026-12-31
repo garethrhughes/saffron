@@ -64,7 +64,8 @@ their controls are drawn off, each with its reason.
   also be switched to by hand. The panel shows:
   - the file list, from the store's whole-thread list, with A/M/D marks (since feature 0057, only what still differs from
     `HEAD`, whoever committed the rest). A changed file that no snapshot holds as it is (ignored though tracked, or too
-    large) is never in the list or the commit: the panel names it;
+    large) is never in the list or the commit: the panel names it when Saffron
+    sees that it changed (0057, AC-1);
   - "View the whole diff";
   - the message box;
   - "Drafted from the diff. Edit it before you commit.";
