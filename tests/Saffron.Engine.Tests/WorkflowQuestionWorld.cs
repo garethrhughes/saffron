@@ -163,25 +163,24 @@ public abstract class WorkflowQuestionWorld : IAsyncDisposable
     protected async Task AnswerRoundsAsync(ThreadId thread, RoundsAnswer answer, string? note = null)
     {
         await using ThreadView view = Fixture.Observe(thread);
-        await view.WaitForAsync(seen => seen.Header is not null);
-        view.Rounds.ShouldNotBeNull();
-        (await Threads.AnswerRoundsAsync(thread, view.Rounds.RequestSeq, answer, note, Token)).ShouldBe(SendBlock.None);
+        // The thread says that it needs the user before its card is shown: the card waits until the question is stored.
+        await view.WaitWhileAtWorkAsync(seen => seen.Rounds is not null);
+        (await Threads.AnswerRoundsAsync(thread, view.Rounds!.RequestSeq, answer, note, Token)).ShouldBe(SendBlock.None);
     }
 
     protected async Task AnswerGateAsync(ThreadId thread, string answer)
     {
         await using ThreadView view = Fixture.Observe(thread);
-        await view.WaitForAsync(seen => seen.Header is not null);
-        view.Gate.ShouldNotBeNull();
-        (await Threads.AnswerGateAsync(thread, view.Gate.RequestSeq, new GateAnswer(answer), Token)).ShouldBe(SendBlock.None);
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
+        (await Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(answer), Token)).ShouldBe(SendBlock.None);
     }
 
     /// <summary>The request the sign-off card names now.</summary>
     protected async Task<long> AskedAsync(ThreadId thread)
     {
         await using ThreadView view = Fixture.Observe(thread);
-        await view.WaitForAsync(seen => seen.Header is not null);
-        return view.Gate.ShouldNotBeNull().RequestSeq;
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
+        return view.Gate!.RequestSeq;
     }
 
     protected int StepsStarted() => Fixture.Column("SELECT seq FROM event WHERE kind = 'step_started'").Count;
