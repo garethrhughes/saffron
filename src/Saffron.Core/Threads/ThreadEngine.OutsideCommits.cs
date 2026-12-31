@@ -22,23 +22,23 @@ internal sealed partial class ThreadEngine
     /// <summary>The ids of the commits since the start not made by Saffron, newest first, out of how many a push sends; null when it wouldn't send all of them.</summary>
     /// <param name="Earlier">How many more of those a push sends aren't Saffron's and were there before the thread.</param>
     /// <param name="IsAtLeast">There are more commits since the start than are counted.</param>
-    private sealed record OutsideIds(IReadOnlyList<string> Commits, int? Of, bool IsAtLeast, int Earlier)
+    private sealed record OutsideIds(IReadOnlyList<string> Commits, int? Of, bool IsAtLeast, int Earlier, CommitsToSend Sent)
     {
         public bool EarlierIsAtLeast { get; init; }
     }
 
-    /// <summary>What the panel says of them, or null when there are none or no destination. Behind the snapshot gate, for the private index.</summary>
-    private async Task<OutsideCommits?> OutsideCommitsAsync(
+    /// <summary>What the panel says of them, or null when there are none or no destination, with what a push sends. Behind the snapshot gate, for the private index.</summary>
+    private async Task<(OutsideCommits? Outside, CommitsToSend? Sent)> OutsideCommitsAsync(
         ThreadEntry entry, Looked looked, CommitPlace commitPlace, SnapshotRecord first, CommitHistory history, PushDestinationRead read, CancellationToken cancellationToken)
     {
         if (read is not PushDestinationFound { Destination: PushDestination destination })
         {
-            return null;
+            return (null, null);
         }
 
         if (await OutsideIdsAsync(entry, looked.Workspace!, commitPlace, first, history, destination, cancellationToken).ConfigureAwait(false) is not OutsideIds outside)
         {
-            return OutsideCommits.Unread;
+            return (OutsideCommits.Unread, null);
         }
 
         int earlier = Math.Min(outside.Earlier, OutsideCommits.MostCounted);
@@ -46,13 +46,13 @@ internal sealed partial class ThreadEngine
         int? of = outside.Of is int counted ? Math.Min(counted, OutsideCommits.MostCounted) : null;
         if (outside.Commits.Count == 0)
         {
-            return earlier == 0 ? null : new OutsideCommits(0, of, []) { Earlier = earlier, EarlierIsAtLeast = outside.EarlierIsAtLeast, OfIsAtLeast = ofIsAtLeast };
+            return (earlier == 0 ? null : new OutsideCommits(0, of, []) { Earlier = earlier, EarlierIsAtLeast = outside.EarlierIsAtLeast, OfIsAtLeast = ofIsAtLeast }, outside.Sent);
         }
 
         string[] listed = [.. outside.Commits.Take(OutsideCommits.MostListed)];
         IReadOnlyList<CommitDetails>? details = await git.DescribeCommitsAsync(commitPlace, destination.Commit, listed, cancellationToken).ConfigureAwait(false);
         IReadOnlyList<ReadOnlyMemory<byte>>? notLookedAt = await git.ListNotLookedAtAsync(commitPlace, looked.Place!, cancellationToken).ConfigureAwait(false);
-        return new OutsideCommits(
+        OutsideCommits drawn = new(
             Math.Min(outside.Commits.Count, OutsideCommits.MostCounted), of,
             details is null ? [.. listed.Select(commit => new OutsideCommit(Short(commit), string.Empty, [], 0) { IsUnread = true })] : [.. details.Select(DrawnOf)])
         {
@@ -64,6 +64,7 @@ internal sealed partial class ThreadEngine
             MoreNotLookedAt = Math.Max(0, (notLookedAt?.Count ?? 0) - OutsideCommits.MostNotLookedAt),
             NotLookedAtUnread = notLookedAt is null,
         };
+        return (drawn, outside.Sent);
     }
 
     /// <summary>Whether there is one now, after a commit: true as well when it can't be told.</summary>
@@ -127,7 +128,7 @@ internal sealed partial class ThreadEngine
 
         // "N of the M to push" only when all N are among the M: what the remote has is only as the repository says, and a pulled commit is there already.
         string[] outside = [.. sent.FromStart.Where(commit => !made.Contains(commit))];
-        return new OutsideIds(outside, outside.All(sent.FromRemote.ToHashSet(StringComparer.Ordinal).Contains) ? sent.FromRemote.Count : null, sent.FromStart.Count >= CommitsToSend.Most, sent.Earlier.Count(commit => !made.Contains(commit)))
+        return new OutsideIds(outside, outside.All(sent.FromRemote.ToHashSet(StringComparer.Ordinal).Contains) ? sent.FromRemote.Count : null, sent.FromStart.Count >= CommitsToSend.Most, sent.Earlier.Count(commit => !made.Contains(commit)), sent)
         {
             EarlierIsAtLeast = sent.FromRemote.Count >= CommitsToSend.Most,
         };

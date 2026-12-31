@@ -298,6 +298,8 @@
                         <VerticalStackLayout IsVisible="{Binding ShowsWarnings}" BackgroundColor="{DynamicResource Color.SurfaceAlt}" d:DesignId.Id="div:commit status">
                             <BoxView HeightRequest="{x:Static d:Metrics+CommitPanel.Rule}" Color="{DynamicResource Color.BorderColor}" />
                             <VerticalStackLayout Padding="{x:Static d:Metrics+CommitPanel.StripPadding}" Spacing="{x:Static d:Metrics+CommitPanel.StripGap}">
+                                <!-- Feature 0057: what is a fact has no mark (the changed files the commit leaves out, and Actions files the remote has). -->
+                                <c:StatusLine d:DesignId.Id="span:commit no copy line" Runs="{Binding NoCopyRuns}" />
                                 <!-- Feature 0057, AC-2: a line and never a question, beside the button that pushes, with the list it opens. -->
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+CommitPanel.SectionButtonsGap}" IsVisible="{Binding ShowsOutsideLine}" d:DesignId.Id="div:outside commits">
                                     <c:StatusLine d:DesignId.Id="span:outside commits line" Mark="Caution" Text="{Binding OutsideLine}" />
@@ -311,6 +313,7 @@
                                 <c:StatusLine d:DesignId.Id="span:commit attributes line" Mark="Caution" Text="{Binding AttributesWarning}" />
                                 <c:StatusLine d:DesignId.Id="span:commit commands line" Mark="Caution" Text="{Binding CommandsWarning}" />
                                 <c:StatusLine d:DesignId.Id="span:commit actions line" Mark="Caution" Text="{Binding ActionsWarning}" />
+                                <c:StatusLine d:DesignId.Id="span:commit actions note" Text="{Binding ActionsNote}" />
                             </VerticalStackLayout>
                         </VerticalStackLayout>
                         <VerticalStackLayout IsVisible="{Binding ShowsRuleLine}" BackgroundColor="{DynamicResource Color.SurfaceAlt}" d:DesignId.Id="div:commit waiting">

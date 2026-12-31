@@ -165,6 +165,18 @@ public sealed record CommitState(
     public string? Listed { get; init; }
 
     /// <summary>
+    /// Changed files that aren't in this commit, as the thread's snapshots keep no copy of them as they are (feature 0057, AC-1): one that git ignores though it is tracked, or one that is
+    /// too large. Saffron never commits what it could not show. At most <see cref="MostNoCopy"/>; the rest are counted in <see cref="MoreNoCopy"/>.
+    /// </summary>
+    public IReadOnlyList<string> NoCopy { get; init; } = [];
+
+    /// <summary>Files beyond <see cref="NoCopy"/>.</summary>
+    public int MoreNoCopy { get; init; }
+
+    /// <summary>The most of them that are named.</summary>
+    public const int MostNoCopy = 3;
+
+    /// <summary>
     /// Committing with hooks would run one of the user's (a <c>pre-commit</c>, <c>prepare-commit-msg</c>, <c>commit-msg</c>,
     /// <c>post-commit</c>, <c>reference-transaction</c> or <c>post-index-change</c>), outside Saffron's sandbox (ADR 0063, point 9). The panel always says so.
     /// </summary>

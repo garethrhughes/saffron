@@ -207,6 +207,37 @@ public sealed class OutsideCommitsTests : IDisposable
         Changes(read.Changes!).ShouldBe("M a.txt");
     }
 
+    [Theory]
+    [InlineData("--skip-worktree")]
+    [InlineData("--assume-unchanged")]
+    public async Task A_file_that_is_there_and_that_git_was_told_not_to_look_at_is_never_taken_for_unchanged(string flag)
+    {
+        string repository = _sandbox.Repository();
+        Commit(repository, "a.txt", "1\n", "first");
+        _sandbox.Git(repository, "update-index", flag, "a.txt");
+        File.WriteAllText(Path.Combine(repository, "a.txt"), "2\n");
+        GitTool tool = await _sandbox.ToolAsync();
+        ChangedEntry change = new(RawChange.Modified, "100644", "100644", new string('1', 40), new string('2', 40), Encoding.UTF8.GetBytes("a.txt"));
+
+        (await tool.ListSameAsHeadAsync(Checkout(repository), [change], Token)).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("libs/one", false)]
+    [InlineData("libs/one/a.txt", true)]
+    public async Task A_submodule_said_to_go_whose_folder_is_there_is_not_held_unless_its_files_are_changes(string other, bool replaced)
+    {
+        string repository = _sandbox.Repository();
+        Directory.CreateDirectory(Path.Combine(repository, "libs", "one"));
+        GitTool tool = await _sandbox.ToolAsync();
+        ChangedEntry gone = new(RawChange.Deleted, "160000", "000000", new string('1', 40), new string('0', 40), Encoding.UTF8.GetBytes("libs/one"));
+        ChangedEntry change = new(RawChange.Added, "000000", "100644", new string('0', 40), new string('2', 40), Encoding.UTF8.GetBytes(other));
+
+        IReadOnlyList<ReadOnlyMemory<byte>> notHeld = await tool.ListNotHeldAsync(_sandbox.Place(repository), [gone, change], Token);
+
+        notHeld.Count.ShouldBe(replaced ? 0 : 1);
+    }
+
     [Fact]
     public async Task An_edit_that_put_the_files_size_and_time_back_is_not_taken_for_none_whatever_the_configuration_trusts()
     {

@@ -58,7 +58,7 @@ internal sealed partial class ThreadEngine : ICommitService
 
         Looked looked = await LookAsync(entry, cancellationToken).ConfigureAwait(false);
         CommitState state;
-        bool touchesActions = false;
+        ActionsTouch actions = ActionsTouch.None;
         PushDestinationRead? destination = null;
         if (looked.Unavailable != CommitUnavailable.None)
         {
@@ -72,7 +72,7 @@ internal sealed partial class ThreadEngine : ICommitService
                 Prepared prepared = await PrepareAsync(entry, looked, cancellationToken).ConfigureAwait(false);
                 state = prepared.State;
                 destination = prepared.Destination;
-                touchesActions = TouchesActions(prepared.Paths) || await PushTouchesActionsAsync(looked, prepared, cancellationToken).ConfigureAwait(false);
+                actions = TouchesActions(prepared.Paths) ? ActionsTouch.Changed : await PushTouchesActionsAsync(looked, prepared, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
@@ -82,7 +82,7 @@ internal sealed partial class ThreadEngine : ICommitService
 
         // Feature 0036: the pull request part, whatever the commit's state; a thread with a pull request shows it.
         // AC-9: at a step whose pull_request: asks for one, the push switch starts on too, for this stop; the project's value is not saved.
-        PullRequestFacts pullRequest = await PullRequestFactsAsync(entry, looked, destination, touchesActions, cancellationToken).ConfigureAwait(false);
+        PullRequestFacts pullRequest = await PullRequestFactsAsync(entry, looked, destination, actions, cancellationToken).ConfigureAwait(false);
         state = state with { PullRequest = pullRequest, PushOn = state.PushOn || pullRequest.StepAsks };
 
         // Feature 0035, AC-1: the publish stop's answers are offered whatever the commit's state.
@@ -262,6 +262,7 @@ internal sealed partial class ThreadEngine : ICommitService
             CommitOptions options = new(RunHooks: state.Hooks == HooksAnswer.Run, prepared.HooksBaseline)
             {
                 WithoutChangedHooks = request.WithoutHooks,
+                Deleted = [.. prepared.Changes.Where(change => change.Change == RawChange.Deleted).Select(change => change.Path)],
                 StillTheTree = async token =>
                 {
                     if (BeforeSecondLook.Value is { } window)
@@ -270,7 +271,10 @@ internal sealed partial class ThreadEngine : ICommitService
                     }
 
                     TreeCapture now = await git.CaptureTreeAsync(snapshots, token).ConfigureAwait(false);
-                    return string.Equals(now.Tree, tree, StringComparison.Ordinal) && string.Equals(now.Head, prepared.Head, StringComparison.Ordinal);
+                    return string.Equals(now.Tree, tree, StringComparison.Ordinal) && string.Equals(now.Head, prepared.Head, StringComparison.Ordinal)
+                        && string.Equals(await git.ReadHeadRefAsync(place, token).ConfigureAwait(false), prepared.HeadRef, StringComparison.Ordinal)
+                        // A file that a snapshot passes over leaves the tree as it was, whatever was staged of it.
+                        && (await git.ListNotHeldAsync(snapshots, prepared.Changes, token).ConfigureAwait(false)).Count == 0;
                 },
             };
             GitCommitOutcome outcome = await git.CommitAsync(place, prepared.Paths, message, options, cancellationToken).ConfigureAwait(false);
@@ -381,7 +385,17 @@ internal sealed partial class ThreadEngine : ICommitService
     /// <param name="First">The thread's first snapshot.</param>
     /// <param name="Destination">The push destination as read for the state (feature 0036: read once for the panel); null when not read.</param>
     private sealed record Prepared(
-        CommitState State, IReadOnlyList<ReadOnlyMemory<byte>> Paths, IReadOnlyList<ReviewerExecution> Covering, string? HooksBaseline = null, PushDestinationRead? Destination = null, string? Head = null, SnapshotRecord? First = null);
+        CommitState State, IReadOnlyList<ReadOnlyMemory<byte>> Paths, IReadOnlyList<ReviewerExecution> Covering, string? HooksBaseline = null, PushDestinationRead? Destination = null, string? Head = null, SnapshotRecord? First = null)
+    {
+        /// <summary>The ref <c>HEAD</c> named then.</summary>
+        public string? HeadRef { get; init; }
+
+        /// <summary>What is committed, a rename as its two files.</summary>
+        public IReadOnlyList<ChangedEntry> Changes { get; init; } = [];
+
+        /// <summary>What a push sends; null when it can't be told, or there is no destination.</summary>
+        public CommitsToSend? Sent { get; init; }
+    }
 
     /// <summary>The thread's events a commit reads: reviewer executions, failed snapshots, its commits, and its hooks as it started.</summary>
     /// <param name="LastTree">The snapshot tree the last commit was checked against: the next commit's files are counted from it.</param>
@@ -469,14 +483,16 @@ internal sealed partial class ThreadEngine : ICommitService
 
         string tree;
         string? head;
+        string? headRef;
         CommitPlace commitPlace = CommitPlaceOf(looked.Workspace!, place);
-        IReadOnlyList<ToCommit>? list;
+        CommitList? found;
         try
         {
             TreeCapture capture = await git.CaptureTreeAsync(place, cancellationToken).ConfigureAwait(false);
             tree = capture.Tree;
             head = capture.Head;
-            list = await ListToCommitAsync(place, commitPlace, rows[0], history, capture, cancellationToken).ConfigureAwait(false);
+            headRef = head is null ? null : await git.ReadHeadRefAsync(commitPlace, cancellationToken).ConfigureAwait(false);
+            found = await ListToCommitAsync(place, commitPlace, rows[0], history, capture, cancellationToken).ConfigureAwait(false);
         }
         catch (GitOperationException failure)
         {
@@ -489,7 +505,7 @@ internal sealed partial class ThreadEngine : ICommitService
             return new Prepared(Without(CommitUnavailable.Unreadable), [], []);
         }
 
-        if (list is null || list.Count > CommitState.MostFiles)
+        if (found is not { Files: { Count: <= CommitState.MostFiles } list })
         {
             return new Prepared(Without(CommitUnavailable.TooManyFiles), [], []);
         }
@@ -520,12 +536,15 @@ internal sealed partial class ThreadEngine : ICommitService
         HooksFacts hooks = await git.ReadHooksAsync(commitPlace, cancellationToken).ConfigureAwait(false);
         HooksAnswer answer = HooksAnswers is null ? HooksAnswer.NotAsked : await HooksAnswers.ReadAsync(looked.ProjectId!, cancellationToken).ConfigureAwait(false);
         (PushFacts push, PushDestinationRead destination) = await ReadPushFactsAsync(commitPlace, hooks, cancellationToken).ConfigureAwait(false);
-        push = push with { Outside = await OutsideCommitsAsync(entry, looked, commitPlace, rows[0], history, destination, cancellationToken).ConfigureAwait(false) };
+        (OutsideCommits? outside, CommitsToSend? sending) = await OutsideCommitsAsync(entry, looked, commitPlace, rows[0], history, destination, cancellationToken).ConfigureAwait(false);
+        push = push with { Outside = outside };
         bool pushOn = PushSwitches is not null && await PushSwitches.ReadAsync(looked.ProjectId!, cancellationToken).ConfigureAwait(false);
         CommitState state = new(new ThreadId(entry.Id), CommitUnavailable.None, tree, files, list.Count - files.Count, check, history.LastCommit)
         {
             ProjectId = looked.ProjectId,
-            Listed = FingerprintOf(head, list),
+            Listed = FingerprintOf(head, headRef, list),
+            NoCopy = [.. found.NoCopy.Take(CommitState.MostNoCopy).Select(path => DiffText.Path(path.Span, changes.MostLineCharacters))],
+            MoreNoCopy = Math.Max(0, found.NoCopy.Count - CommitState.MostNoCopy),
             Steps = StepsRan.Summarise(check, reviewHistory, tree, history.LastCommitSeq),
             HooksWillRun = hooks.WillRun,
             Hooks = answer,
@@ -537,7 +556,7 @@ internal sealed partial class ThreadEngine : ICommitService
             PushOn = pushOn,
             HasPushed = history.Pushes.Count > 0,
         };
-        return new Prepared(state, paths, covering, history.HooksBaseline, destination, head, rows[0]);
+        return new Prepared(state, paths, covering, history.HooksBaseline, destination, head, rows[0]) { HeadRef = headRef, Changes = [.. list.SelectMany(file => HalvesOf(file.Change))], Sent = sending };
     }
 
     /// <summary>Whether <paramref name="path"/> is a <c>.gitattributes</c> file, or is under the hooks folder inside the tree.</summary>

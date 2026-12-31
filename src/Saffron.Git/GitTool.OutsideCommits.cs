@@ -1,5 +1,6 @@
 using System.Text;
 using Microsoft.Extensions.Logging;
+using Saffron.Core.Diagnostics;
 using Saffron.Core.Git;
 
 namespace Saffron.Git;
@@ -23,6 +24,108 @@ public sealed partial class GitTool
 
     /// <summary>The mode of a submodule's entry.</summary>
     private const string LinkMode = "160000";
+
+    public async Task<string?> ReadHeadRefAsync(CommitPlace place, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(place);
+        (string? git, _) = _runtime.Current();
+        if (git is null || !IsUsable(place))
+        {
+            return null;
+        }
+
+        GitRun run = await _runner.RunAsync(git, "commit_branch", GitCommands.CurrentBranch(place.GitDirectory, place.WorkTree), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
+        return run.Succeeded ? run.Text.TrimEnd('\n') : null;
+    }
+
+    public async Task<IReadOnlyList<ReadOnlyMemory<byte>>> ListNotHeldAsync(SnapshotPlace place, IReadOnlyList<ChangedEntry> changes, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(place);
+        ArgumentNullException.ThrowIfNull(changes);
+        List<ReadOnlyMemory<byte>> notHeld = [];
+        List<ReadOnlyMemory<byte>> there = [];
+        foreach (ChangedEntry change in changes)
+        {
+            Standing standing = StandingAt(place.WorkTree, change.Path);
+            if (standing == Standing.File)
+            {
+                there.Add(change.Path);
+            }
+            else if (standing == Standing.Folder && change is { Change: RawChange.Deleted, OldMode: LinkMode } && !changes.Any(other => IsBelow(other.Path.Span, change.Path.Span)))
+            {
+                // A submodule whose folder is there didn't go; one that an ordinary folder replaced has that folder's files among the changes.
+                notHeld.Add(change.Path);
+            }
+        }
+
+        if (there.Count == 0)
+        {
+            return notHeld;
+        }
+
+        string git = SnapshotGit();
+        CheckPlace(place, "commit_list");
+        StoreSession store = await UseStoreAsync(git, place, forCapture: false, cancellationToken).ConfigureAwait(false);
+        Task<GitRun> RunAsync(string verb, IReadOnlyList<string> arguments) =>
+            IndexRunAsync(git, verb, arguments, store, _options.SnapshotListTimeout, cancellationToken, readOnly: true, mostOutputBytes: _options.MostListOutputBytes);
+
+        // The index follows a capture that read every file it takes. One it passed over isn't in it, or differs from what it has; and git calls unchanged what it was told not to look at.
+        GitRun changed = await RunAsync("snapshot_changed", GitCommands.ChangedTracked(place.StoreDirectory, place.WorkTree, place.Scope)).ConfigureAwait(false);
+        GitRun entries = await RunAsync("snapshot_entries", GitCommands.Entries(place.StoreDirectory, place.WorkTree, place.Scope)).ConfigureAwait(false);
+        if (!changed.Succeeded || !entries.Succeeded || RawDiffParser.Parse(changed.Output) is not IReadOnlyList<ChangedEntry> differing)
+        {
+            throw Fail("commit_list", changed.Succeeded && !entries.Succeeded ? ListCode(entries) : ListCode(changed));
+        }
+
+        HashSet<string> held = [.. EntriesIn(entries.Output).Where(entry => entry.Letter == LookedAt).Select(entry => KeyOf(entry.Path))];
+        held.ExceptWith(differing.Select(entry => KeyOf(entry.Path)));
+        notHeld.AddRange(there.Where(path => !held.Contains(KeyOf(path))));
+        return notHeld;
+
+        static bool IsBelow(ReadOnlySpan<byte> path, ReadOnlySpan<byte> folder) => path.Length > folder.Length && path.StartsWith(folder) && path[folder.Length] == (byte)'/';
+    }
+
+    /// <summary>What is at a path of a work tree.</summary>
+    private enum Standing
+    {
+        Nothing,
+
+        /// <summary>A folder that is no link.</summary>
+        Folder,
+
+        /// <summary>Anything else, a link included, and what can't be told.</summary>
+        File,
+    }
+
+    /// <summary>What is there, with no link followed: git takes a file below a link to a folder as gone.</summary>
+    private Standing StandingAt(string workTree, ReadOnlyMemory<byte> path)
+    {
+        string name = Encoding.UTF8.GetString(path.Span);
+        if (name.Contains('\ufffd', StringComparison.Ordinal))
+        {
+            return Standing.File;
+        }
+
+        string at = workTree;
+        string[] parts = name.Split('/');
+        for (int index = 0; index < parts.Length; index++)
+        {
+            at = Path.Combine(at, parts[index]);
+            FileLookup lookup = _files.Lookup(at);
+            bool folder = lookup.Identity is { IsDirectory: true, IsLink: false };
+            if (index == parts.Length - 1)
+            {
+                return lookup.IsAbsent ? Standing.Nothing : folder ? Standing.Folder : Standing.File;
+            }
+
+            if (!folder)
+            {
+                return lookup.IsAbsent || lookup.Identity is not null ? Standing.Nothing : Standing.File;
+            }
+        }
+
+        return Standing.Nothing;
+    }
 
     public async Task<IReadOnlyList<ReadOnlyMemory<byte>>> ListSameAsHeadAsync(CommitPlace place, IReadOnlyList<ChangedEntry> changes, CancellationToken cancellationToken)
     {
@@ -137,8 +240,27 @@ public sealed partial class GitTool
         IReadOnlyList<string>? fromStart = await SinceAsync([start, .. pushed]).ConfigureAwait(false);
         IReadOnlyList<string>? since = fromStart is null || pushed.Count == 0 ? fromStart : await SinceAsync([start]).ConfigureAwait(false);
         IReadOnlyList<string>? fromRemote = since is null ? null : await FromRemoteAsync(wholeHistory: true).ConfigureAwait(false) ?? await FromRemoteAsync(wholeHistory: false).ConfigureAwait(false);
-        return fromRemote is null ? null
-            : new CommitsToSend(fromStart!, fromRemote) { Earlier = since!.Count >= CommitsToSend.Most ? [] : [.. fromRemote.Except(since, StringComparer.Ordinal)] };
+        if (fromRemote is null)
+        {
+            return null;
+        }
+
+        string[] earlier = since!.Count >= CommitsToSend.Most ? [] : [.. fromRemote.Except(since, StringComparer.Ordinal)];
+        if (earlier.Length == 0)
+        {
+            return new CommitsToSend(fromStart!, fromRemote);
+        }
+
+        GitRun oldest = await _runner.RunAsync(
+            git, "commit_subjects", GitCommands.Subjects(place.GitDirectory), readOnly: true, [], _options.SnapshotListTimeout, cancellationToken,
+            new GitCall(Input: Lines([earlier[^1]]), MostOutputBytes: _options.MostListOutputBytes, WholeHistory: true)).ConfigureAwait(false);
+        if (!oldest.Succeeded || !SubjectsIn(oldest.Output).TryGetValue(earlier[^1], out (string? Parent, string Subject) read))
+        {
+            OutsideCommitsNotRead(_logger, oldest.Succeeded ? FailedCode : Code(oldest));
+            return null;
+        }
+
+        return new CommitsToSend(fromStart!, fromRemote) { Earlier = earlier, BeforeEarlier = read.Parent };
     }
 
     public async Task<IReadOnlyList<CommitDetails>?> DescribeCommitsAsync(CommitPlace place, string tip, IReadOnlyList<string> commits, CancellationToken cancellationToken)

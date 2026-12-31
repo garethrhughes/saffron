@@ -146,6 +146,31 @@ public sealed class OutsideCommitsPanelTests : IDisposable
             ("The 2 commits to push are from before this thread, and Saffron didn't make them.", false, true, CommitSentences.CommitAndPush));
     }
 
+    [Theory]
+    [InlineData(true, 1, 0, "1 changed file isn't in this commit, as Saffron keeps no copy of it: a.env.")]
+    [InlineData(true, 2, 0, "2 changed files aren't in this commit, as Saffron keeps no copy of them: a.env, b.env.")]
+    [InlineData(true, 3, 4, "7 changed files aren't in this commit, as Saffron keeps no copy of them: a.env, b.env, c.env and 4 more.")]
+    [InlineData(false, 1, 0, "1 changed file isn't committed, as Saffron keeps no copy of it: a.env.")]
+    [InlineData(false, 3, 1, "4 changed files aren't committed, as Saffron keeps no copy of them: a.env, b.env, c.env and 1 more.")]
+    public async Task A_changed_file_saffron_has_no_copy_of_is_named_before_the_press(bool changes, int named, int more, string line)
+    {
+        await ShowAsync(State(null, changes) with { NoCopy = [.. "abc".Take(named).Select(letter => letter + ".env")], MoreNoCopy = more });
+
+        _harness.Ui.Run(() => (string.Concat((_panel.NoCopyRuns ?? []).Select(run => run.Text)), _panel.ShowsWarnings, _panel.ShowsPushOffer)).ShouldBe((line, true, !changes));
+
+        await ShowAsync(State(null, changes));
+        _harness.Ui.Run(() => (_panel.NoCopyRuns?.Count ?? 0, _panel.ShowsWarnings)).ShouldBe((0, false));
+    }
+
+    [Fact]
+    public async Task Actions_files_the_remote_has_already_are_a_fact_with_no_warning()
+    {
+        await ShowAsync(State(null, changes: false) with { PullRequest = OnGitHub with { ActionsAlreadyThere = true } });
+
+        _harness.Ui.Run(() => (_panel.ActionsWarning, _panel.ActionsNote, _panel.ShowsWarnings)).ShouldBe(
+            (string.Empty, "GitHub Actions files changed since the thread started. By this repository's record, the remote has them already.", true));
+    }
+
     [Fact]
     public async Task What_was_read_goes_back_with_the_commit()
     {

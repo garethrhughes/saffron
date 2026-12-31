@@ -322,6 +322,18 @@ public interface IGitTool
     Task<IReadOnlyList<ReadOnlyMemory<byte>>> ListSameAsHeadAsync(CommitPlace place, IReadOnlyList<ChangedEntry> changes, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The paths of those of <paramref name="changes"/> whose file is there while the thread's private index doesn't hold it as it is (feature 0057, AC-1): the snapshots passed it over, as
+    /// one that is ignored, too large, unreadable, or that git was told not to look at. Nobody was shown what is in it, so it is not Saffron's to commit. A submodule that is said to go and
+    /// is there is one too. Behind the thread's snapshot gate, after a capture.
+    /// </summary>
+    /// <param name="changes">Each of one path, as for <see cref="ListSameAsHeadAsync"/>.</param>
+    /// <exception cref="GitOperationException">It can't be told.</exception>
+    Task<IReadOnlyList<ReadOnlyMemory<byte>>> ListNotHeldAsync(SnapshotPlace place, IReadOnlyList<ChangedEntry> changes, CancellationToken cancellationToken);
+
+    /// <summary>The whole name of the ref that <c>HEAD</c> names; null when it names none, or it can't be told. Reads only. Never logged.</summary>
+    Task<string?> ReadHeadRefAsync(CommitPlace place, CancellationToken cancellationToken);
+
+    /// <summary>
     /// The commits of the branch since the thread started, and those a push to <paramref name="destination"/> would send (feature 0057, AC-2). Null when they can't be read. Reads only, no network.
     /// </summary>
     /// <param name="start">The commit the thread started from; null when there was none.</param>

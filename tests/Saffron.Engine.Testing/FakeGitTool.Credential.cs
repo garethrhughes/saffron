@@ -56,6 +56,12 @@ public sealed partial class FakeGitTool
     public Task<IReadOnlyList<ReadOnlyMemory<byte>>?> ListNotLookedAtAsync(CommitPlace place, SnapshotPlace snapshots, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ReadOnlyMemory<byte>>?>([]);
 
+    /// <summary>The fake's snapshots hold every file.</summary>
+    public Task<IReadOnlyList<ReadOnlyMemory<byte>>> ListNotHeldAsync(SnapshotPlace place, IReadOnlyList<ChangedEntry> changes, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ReadOnlyMemory<byte>>>([]);
+
+    public Task<string?> ReadHeadRefAsync(CommitPlace place, CancellationToken cancellationToken) => Task.FromResult<string?>("refs/heads/" + (place.Branch ?? "main"));
+
     /// <summary>The fake has one form of a file: a snapshot tells all there is.</summary>
     public Task<IReadOnlyList<ReadOnlyMemory<byte>>> ListSameAsHeadAsync(CommitPlace place, IReadOnlyList<ChangedEntry> changes, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ReadOnlyMemory<byte>>>([]);

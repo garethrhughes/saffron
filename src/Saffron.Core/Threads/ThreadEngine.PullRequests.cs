@@ -191,7 +191,7 @@ internal sealed partial class ThreadEngine : IPullRequestService
     /// the draft switch and the host; the thread's pull request once it has one.
     /// </summary>
     /// <param name="destination">The push destination the state was read with; null: read here.</param>
-    private async Task<PullRequestFacts> PullRequestFactsAsync(ThreadEntry entry, Looked looked, PushDestinationRead? destination, bool touchesActions, CancellationToken cancellationToken)
+    private async Task<PullRequestFacts> PullRequestFactsAsync(ThreadEntry entry, Looked looked, PushDestinationRead? destination, ActionsTouch actions, CancellationToken cancellationToken)
     {
         PublishBlock? step;
         PullRequestView? opened;
@@ -231,39 +231,73 @@ internal sealed partial class ThreadEngine : IPullRequestService
             RemoveWhenMergedOffered = removeOffered,
             RemoveWhenMerged = removeOn,
             Opened = opened,
-            TouchesActions = touchesActions,
+            TouchesActions = actions == ActionsTouch.Changed,
+            ActionsAlreadyThere = actions == ActionsTouch.AlreadyThere,
         };
     }
 
+    /// <summary>What the panel says of GitHub Actions files (AC-17).</summary>
+    private enum ActionsTouch
+    {
+        None,
+
+        /// <summary>They changed since the thread started, and what the remote has, as the repository says, holds them already: a pull brought them.</summary>
+        AlreadyThere,
+
+        /// <summary>A commit or a push takes them, or it can't be told: the warning.</summary>
+        Changed,
+    }
+
     /// <summary>
-    /// Whether the commits waiting to be pushed touch GitHub Actions (AC-17): the names they change up to the branch's tip, from the remote's copy of the destination branch, and from what
-    /// Saffron itself last pushed there or else the thread's start, as a command could have moved that copy (feature 0057). Either is enough. Names that cannot be read, or a start that
-    /// isn't known, warn as a touch would.
+    /// Whether the commits waiting to be pushed touch GitHub Actions (AC-17): the names they change up to the branch's tip. From the remote's copy of the destination branch, where the
+    /// repository has a record of it, those are what a push changes there. A command could have moved that record, so the names are also read from what Saffron itself last pushed there, or
+    /// else the thread's start: what only that finds is said as a fact (feature 0057). With no record, commits from before the thread go too, and are looked at. Names that cannot be read, or
+    /// a start that isn't known, warn as a touch would.
     /// </summary>
-    private async Task<bool> PushTouchesActionsAsync(Looked looked, Prepared prepared, CancellationToken cancellationToken)
+    private async Task<ActionsTouch> PushTouchesActionsAsync(Looked looked, Prepared prepared, CancellationToken cancellationToken)
     {
         if (prepared is not { Destination: PushDestinationFound { Destination: { SomethingToPush: true } destination }, First: SnapshotRecord first } || looked is not { Workspace: not null, Place: not null })
         {
-            return false;
+            return ActionsTouch.None;
         }
 
-        string? own = looked.History is null ? null : PushesTo(looked.History, destination).LastOrDefault();
+        string? pushed = looked.History is null ? null : PushesTo(looked.History, destination).LastOrDefault();
+        string? own = pushed;
         if (own is null && !StartIsKnown(looked.Workspace, first, out own))
         {
-            return true;
+            return ActionsTouch.Changed;
         }
 
-        foreach (string? from in destination.KnownCommit is string known && known != own ? (string?[])[known, own] : [own])
+        // Null: the names can't be read. From no commit: all that the tip has.
+        async Task<bool?> TouchedSinceAsync(string? from) =>
+            await git.ReadNamesChangedAsync(CommitPlaceOf(looked.Workspace, looked.Place), from, destination.Commit, cancellationToken).ConfigureAwait(false) is { } names ? TouchesActions(names) : null;
+
+        if (destination.KnownCommit is string known)
         {
-            IReadOnlyList<ReadOnlyMemory<byte>>? names = await git.ReadNamesChangedAsync(CommitPlaceOf(looked.Workspace, looked.Place), from, destination.Commit, cancellationToken)
-                .ConfigureAwait(false);
-            if (names is null || TouchesActions(names))
-            {
-                return true;
-            }
+            return await TouchedSinceAsync(known).ConfigureAwait(false) is not false ? ActionsTouch.Changed
+                : known == own ? ActionsTouch.None
+                : await TouchedSinceAsync(own).ConfigureAwait(false) switch { null => ActionsTouch.Changed, true => ActionsTouch.AlreadyThere, false => ActionsTouch.None };
         }
 
-        return false;
+        if (await TouchedSinceAsync(own).ConfigureAwait(false) is not false)
+        {
+            return ActionsTouch.Changed;
+        }
+
+        if (pushed is not null)
+        {
+            // Saffron's own push sent what was there before.
+            return ActionsTouch.None;
+        }
+
+        if (prepared.Sent is not CommitsToSend sent)
+        {
+            return ActionsTouch.Changed;
+        }
+
+        // With more commits than are counted it can't be told which were there before: all of the tip's files are looked at.
+        bool uncounted = sent.FromStart.Count >= CommitsToSend.Most || sent.FromRemote.Count >= CommitsToSend.Most;
+        return (uncounted || sent.Earlier.Count > 0) && await TouchedSinceAsync(uncounted ? null : sent.BeforeEarlier).ConfigureAwait(false) is not false ? ActionsTouch.Changed : ActionsTouch.None;
     }
 
     /// <summary>Whether any path touches <c>.github/workflows/</c> or <c>.github/actions/</c> (AC-17).</summary>

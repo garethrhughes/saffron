@@ -1272,7 +1272,7 @@ public sealed class PullRequestTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_workflow_file_a_moved_record_of_the_remote_hides_shows_the_warning_and_one_already_pushed_does_not()
+    public async Task A_workflow_file_a_moved_record_of_the_remote_hides_is_still_said_and_one_already_pushed_is_not()
     {
         // Feature 0057: a command could have moved the ref that says what the remote has; the thread's start, and what Saffron pushed, are Saffron's own.
         ThreadId thread = await DoneAsync(WriteWorkflowFile);
@@ -1284,7 +1284,7 @@ public sealed class PullRequestTests : IAsyncDisposable
         CommitMade second = await CommitItAsync("Other");
 
         CommitState moved = await Commits.ReadStateAsync(thread, Token);
-        (moved.Push.SomethingToPush, moved.PullRequest.TouchesActions).ShouldBe((true, true));
+        (moved.Push.SomethingToPush, moved.PullRequest.TouchesActions, moved.PullRequest.ActionsAlreadyThere).ShouldBe((true, false, true));
 
         (await Commits.PushAsync(new PushRequest(thread, second.Commit), Token)).ShouldBeOfType<BranchPushed>();
         File.WriteAllText(Path.Combine(worktree, "src", "a.txt"), "one\nTWO\nthree\n");
@@ -1311,6 +1311,62 @@ public sealed class PullRequestTests : IAsyncDisposable
         CommitState after = await Commits.ReadStateAsync(thread, Token);
 
         (after.Push.SomethingToPush, after.PullRequest.TouchesActions).ShouldBe((true, touched));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_colleagues_workflow_file_that_a_pull_brought_is_a_fact_and_one_of_the_users_own_is_the_warning(bool pulled)
+    {
+        // Second code review of feature 0057: the remote had it first, by its record.
+        ThreadId thread = await DoneAsync(folder => File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nTWO\n"), placement: SnapshotWorld.Checkout);
+        _world.PlainGit(_world.Repository, "push", "-q", "-u", "origin", "main");
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
+        string by = _world.Repository;
+        if (pulled)
+        {
+            by = Path.Combine(_world.Root, "colleague");
+            _world.PlainGit(_world.Root, "-c", "protocol.file.allow=always", "clone", "-q", Remote, by);
+        }
+
+        WriteWorkflowFile(by);
+        _world.PlainGit(by, "add", "-A");
+        _world.PlainGit(by, "-c", RealGitWorld.Identity, "-c", RealGitWorld.Email, "commit", "-q", "-m", "CI");
+        if (pulled)
+        {
+            _world.PlainGit(by, "push", "-q", "origin", "main");
+            _world.PlainGit(_world.Repository, "-c", "protocol.file.allow=always", "-c", RealGitWorld.Identity, "-c", RealGitWorld.Email, "pull", "-q", "--no-rebase", "--no-edit");
+        }
+
+        CommitState after = await Commits.ReadStateAsync(thread, Token);
+
+        (after.Push.SomethingToPush, after.PullRequest.TouchesActions, after.PullRequest.ActionsAlreadyThere).ShouldBe((true, !pulled, pulled));
+    }
+
+    [Theory]
+    [InlineData("the first commit")]
+    [InlineData("a later one")]
+    public async Task A_workflow_file_from_before_the_thread_that_the_push_sends_shows_the_warning(string where)
+    {
+        ThreadId thread = await DoneAsync(
+            folder => File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nTWO\n"), placement: SnapshotWorld.Checkout,
+            before: () =>
+            {
+                WriteWorkflowFile(_world.Repository);
+                _world.PlainGit(_world.Repository, "add", "-A");
+                _world.PlainGit(_world.Repository, ["-c", RealGitWorld.Identity, "-c", RealGitWorld.Email, "commit", "-q", .. where == "the first commit" ? (string[])["--amend"] : [], "-m", "CI"]);
+            });
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
+
+        CommitState after = await Commits.ReadStateAsync(thread, Token);
+        (after.Push.Outside?.Earlier, after.PullRequest.TouchesActions).ShouldBe((where == "the first commit" ? 1 : 2, true));
+
+        // And not once the remote has them.
+        _world.PlainGit(_world.Repository, "push", "-q", "origin", "HEAD~1:refs/heads/main");
+        CommitState there = await Commits.ReadStateAsync(thread, Token);
+        (there.Push.SomethingToPush, there.PullRequest.TouchesActions, there.PullRequest.ActionsAlreadyThere).ShouldBe((true, false, false));
     }
 
     // AC-14: the link.
@@ -1538,9 +1594,10 @@ public sealed class PullRequestTests : IAsyncDisposable
     private static bool IsAbout(TimeSpan wait, TimeSpan interval) => wait <= interval && wait > interval - TimeSpan.FromSeconds(5);
 
     /// <summary>A one-agent New worktree thread that made its change with <paramref name="act"/>; the repository has its bare remote.</summary>
-    private async Task<ThreadId> DoneAsync(Action<string> act, string? workflow = null, Placement? placement = null)
+    private async Task<ThreadId> DoneAsync(Action<string> act, string? workflow = null, Placement? placement = null, Action? before = null)
     {
         _world.MakeRepository();
+        before?.Invoke();
         _world.PlainGit(_world.Root, "init", "-q", "--bare", "-b", "main", Remote);
         _world.PlainGit(_world.Repository, "remote", "add", "origin", Remote);
         await _world.StartAsync();

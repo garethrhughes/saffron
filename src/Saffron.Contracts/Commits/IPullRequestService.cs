@@ -166,6 +166,12 @@ public sealed record PullRequestFacts(PullRequestUnavailable Unavailable)
     /// <summary>The changes to commit or push touch <c>.github/workflows/</c> or <c>.github/actions/</c> (AC-17): the panel warns.</summary>
     public bool TouchesActions { get; init; }
 
+    /// <summary>
+    /// Such files changed since the thread started, and by the repository's record of the remote it has them already, as after a pull (feature 0057): a fact, never with
+    /// <see cref="TouchesActions"/>. A command can change that record.
+    /// </summary>
+    public bool ActionsAlreadyThere { get; init; }
+
     /// <summary>No PR switch: the thread has no commit to offer.</summary>
     public static PullRequestFacts None { get; } = new(PullRequestUnavailable.NoPushDestination);
 }

@@ -247,6 +247,7 @@ public static partial class Fixtures
         CommitState state = PushedState(time);
         world.Commits.Set(state with
         {
+            NoCopy = ["config/.env", "assets/recording.wav"],
             Push = state.Push with
             {
                 SomethingToPush = true,

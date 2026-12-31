@@ -63,7 +63,8 @@ their controls are drawn off, each with its reason.
 - **AC-3:** When a thread reaches Done with changes, the right panel switches from Diff to Commit (`WsDone`). It can
   also be switched to by hand. The panel shows:
   - the file list, from the store's whole-thread list, with A/M/D marks (since feature 0057, only what still differs from
-    `HEAD`, whoever committed the rest);
+    `HEAD`, whoever committed the rest). A changed file that no snapshot holds as it is (ignored though tracked, or too
+    large) is never in the list or the commit: the panel names it;
   - "View the whole diff";
   - the message box;
   - "Drafted from the diff. Edit it before you commit.";
@@ -84,7 +85,7 @@ their controls are drawn off, each with its reason.
   - with exactly the files in the list;
   - with no signing changed: the user's git config applies;
   - with the user's hooks run only when the project's answer says so (AC-12);
-  - only while the folder still makes the reviewed tree once the paths are staged, and the branch is at the commit it was at
+  - only while the folder still makes the reviewed tree once the paths are staged, and the same branch is at the commit it was at
     when the panel was read, with the same files to commit (feature 0057), else refused `TreeChanged` with nothing left staged; and never while another thread is working in the same folder (`AnotherThreadWorking`).
 
   A failure, such as a hook refusing, no identity, a conflict (unmerged entries included) or a locked index, shows

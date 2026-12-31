@@ -293,6 +293,177 @@ public sealed class OutsideCommitTests : IAsyncDisposable
         (state.Unavailable, state.Push.CanPush).ShouldBe((CommitUnavailable.None, true));
     }
 
+    /// <summary>Infosec and the second code review of ba877768: a file no snapshot holds as it is was never shown, so its contents never go into a commit.</summary>
+    [Theory]
+    [InlineData("ignored and tracked", ".env")]
+    [InlineData("larger than a snapshot takes", "large.txt")]
+    [InlineData("small in the snapshots, and larger since a commit made outside Saffron", "README.md")]
+    [InlineData("small in the snapshots, and larger with no commit made outside Saffron", "README.md")]
+    [InlineData("one only the snapshots were told not to look at", "README.md")]
+    public async Task A_changed_file_no_snapshot_holds_is_named_and_not_committed_and_keeps_push_offered(string what, string path)
+    {
+        _world.MakeRepository();
+        if (what.StartsWith("one only", StringComparison.Ordinal))
+        {
+            _world.PlainGit(_world.Repository, "update-index", "--assume-unchanged", path);
+        }
+
+        ThreadId thread = await ChangedAsync(
+            folder =>
+            {
+                Change(folder);
+                File.AppendAllText(Path.Combine(folder, "README.md"), "by the agent\n");
+            }, SnapshotWorld.Checkout, made: true);
+        string folder = _world.WorkingDirectory(thread);
+        string file = Path.Combine(folder, path);
+        switch (what)
+        {
+            case "ignored and tracked":
+                File.AppendAllText(Path.Combine(folder, ".gitignore"), ".env\n");
+                File.WriteAllText(file, "KEY=\n");
+                CommitPaths(folder, what, "-f", ".gitignore", "README.md", ".env");
+                break;
+            case "larger than a snapshot takes":
+                File.WriteAllText(file, new string('x', MostFileBytes + 1));
+                CommitPaths(folder, what, "README.md", path);
+                break;
+            case "small in the snapshots, and larger since a commit made outside Saffron":
+                File.WriteAllText(file, new string('x', MostFileBytes + 1));
+                CommitPaths(folder, what, path);
+                break;
+            case "one only the snapshots were told not to look at":
+                _world.PlainGit(folder, "update-index", "--no-assume-unchanged", path);
+                CommitPaths(folder, what, path);
+                break;
+        }
+
+        string before = _world.PlainGit(folder, "show", "HEAD:" + path);
+        File.WriteAllText(file, new string('s', MostFileBytes + 2));
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        Files(state).ShouldBe([(ChangeKind.Added, "new.txt"), (ChangeKind.Modified, "src/a.txt")]);
+        (string.Join(", ", state.NoCopy), state.MoreNoCopy).ShouldBe((path, 0));
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
+        _world.PlainGit(folder, "show", "HEAD:" + path).ShouldBe(before);
+        CommitState after = await Commits.ReadStateAsync(thread, Token);
+        (after.HasChanges, after.Push.CanPush).ShouldBe((false, true));
+    }
+
+    [Fact]
+    public async Task With_only_a_changed_file_saffron_has_no_copy_of_there_is_nothing_to_commit_and_push_is_offered()
+    {
+        ThreadId thread = await ChangedAsync(Change);
+        string worktree = _world.WorkingDirectory(thread);
+        File.AppendAllText(Path.Combine(worktree, ".gitignore"), ".env\n");
+        File.WriteAllText(Path.Combine(worktree, ".env"), "KEY=\n");
+        CommitPaths(worktree, "all of it", "-f", ".env", ".gitignore", "new.txt", "src/a.txt");
+        File.WriteAllText(Path.Combine(worktree, ".env"), "KEY=secret\n");
+
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        (state.HasChanges, string.Join(", ", state.NoCopy), state.Push.CanPush).ShouldBe((false, ".env", true));
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBe(new CommitRefused(CommitRefusal.NothingToCommit));
+    }
+
+    [Fact]
+    public async Task A_file_that_grows_past_what_a_snapshot_holds_as_it_is_staged_is_not_committed()
+    {
+        // The tree stays as it was: a snapshot passes the file over.
+        ThreadId thread = await ChangedAsync(Change);
+        string worktree = _world.WorkingDirectory(thread);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        string head = Head(worktree);
+        ThreadEngine.BeforeSecondLook.Value = () =>
+        {
+            File.WriteAllText(Path.Combine(worktree, "src", "a.txt"), new string('s', MostFileBytes + 1));
+            return Task.CompletedTask;
+        };
+        try
+        {
+            (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBe(new CommitRefused(CommitRefusal.TreeChanged));
+            Head(worktree).ShouldBe(head);
+        }
+        finally
+        {
+            ThreadEngine.BeforeSecondLook.Value = null;
+        }
+    }
+
+    [Theory]
+    [InlineData("a folder")]
+    [InlineData("a link to a folder that has it too")]
+    public async Task A_file_that_went_is_committed_as_gone_when_something_else_took_its_place(string what)
+    {
+        ThreadId thread = await ChangedAsync(folder =>
+        {
+            if (what == "a folder")
+            {
+                File.Delete(Path.Combine(folder, "gone.txt"));
+                Directory.CreateDirectory(Path.Combine(folder, "gone.txt"));
+                File.WriteAllText(Path.Combine(folder, "gone.txt", "inside.txt"), "new here\n");
+            }
+            else
+            {
+                Directory.Move(Path.Combine(folder, "src"), Path.Combine(folder, "lib"));
+                File.CreateSymbolicLink(Path.Combine(folder, "src"), "lib");
+            }
+        });
+        string worktree = _world.WorkingDirectory(thread);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        state.NoCopy.ShouldBeEmpty();
+        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
+        _world.PlainGit(worktree, "status", "--porcelain").ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task In_my_checkout_a_commit_is_refused_when_another_branch_was_checked_out_since_the_panel_was_read(bool whileStaging)
+    {
+        ThreadId thread = await ChangedAsync(Change, SnapshotWorld.Checkout);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        string head = Head(_world.Repository);
+        _world.PlainGit(_world.Repository, "branch", "other");
+        void Switch() => _world.PlainGit(_world.Repository, "symbolic-ref", "HEAD", "refs/heads/other");
+        if (whileStaging)
+        {
+            ThreadEngine.BeforeSecondLook.Value = () =>
+            {
+                Switch();
+                return Task.CompletedTask;
+            };
+        }
+        else
+        {
+            Switch();
+        }
+
+        try
+        {
+            (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBe(new CommitRefused(CommitRefusal.TreeChanged));
+            _world.PlainGit(_world.Repository, "rev-parse", "main", "other").Split('\n', StringSplitOptions.RemoveEmptyEntries).ShouldBe([head, head]);
+        }
+        finally
+        {
+            ThreadEngine.BeforeSecondLook.Value = null;
+        }
+    }
+
+    [Fact]
+    public async Task A_commit_is_refused_when_an_empty_commit_moved_the_branch_since_the_panel_was_read()
+    {
+        // The files to commit and their tree are as they were: only HEAD tells.
+        ThreadId thread = await ChangedAsync(Change);
+        string worktree = _world.WorkingDirectory(thread);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        _world.PlainGit(worktree, "-c", RealGitWorld.Identity, "-c", RealGitWorld.Email, "commit", "-q", "--allow-empty", "-m", "empty");
+        CommitState now = await Commits.ReadStateAsync(thread, Token);
+        (now.Tree, Files(now).Count).ShouldBe((state.Tree, Files(state).Count));
+
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBe(new CommitRefused(CommitRefusal.TreeChanged));
+    }
+
     [Fact]
     public async Task A_submodules_folder_that_is_gone_is_still_offered_after_a_commit_made_outside_saffron()
     {
@@ -525,6 +696,21 @@ public sealed class OutsideCommitTests : IAsyncDisposable
         PushFacts push = (await Commits.ReadStateAsync(thread, Token)).Push;
 
         (push.Remote, push.Outside?.Count, push.Outside?.Listed.Single().Subject).ShouldBe(("other", 1, "by hand"));
+    }
+
+    [Fact]
+    public async Task What_saffron_pushed_to_another_branch_of_the_remote_is_counted_for_this_one()
+    {
+        ThreadId thread = await ChangedAsync(Change, SnapshotWorld.Checkout, onRemote: true);
+        string worktree = _world.WorkingDirectory(thread);
+        CommitPaths(worktree, "by hand", "new.txt");
+        (await Commits.PushAsync(new PushRequest(thread, Head(worktree)), Token)).ShouldBeOfType<BranchPushed>();
+        (await Commits.ReadStateAsync(thread, Token)).Push.Outside.ShouldBeNull();
+        _world.PlainGit(worktree, "checkout", "-q", "-b", "elsewhere");
+
+        PushFacts push = (await Commits.ReadStateAsync(thread, Token)).Push;
+
+        (push.Remote, push.DestinationBranch, push.Outside?.Count).ShouldBe(("origin", "elsewhere", 1));
     }
 
     [Fact]

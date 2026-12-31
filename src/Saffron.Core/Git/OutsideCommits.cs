@@ -8,6 +8,9 @@ public sealed record CommitsToSend(IReadOnlyList<string> FromStart, IReadOnlyLis
     /// <summary>Those of <see cref="FromRemote"/> that the start has already: from before the thread. None when there is more since the start than is counted, as they can't be told apart then.</summary>
     public IReadOnlyList<string> Earlier { get; init; } = [];
 
+    /// <summary>The first parent of the oldest of <see cref="Earlier"/>; null when it has none, or there is no earlier one.</summary>
+    public string? BeforeEarlier { get; init; }
+
     /// <summary>The most ids of each: one over it, and there are more.</summary>
     public const int Most = Contracts.Commits.OutsideCommits.MostCounted + 1;
 }

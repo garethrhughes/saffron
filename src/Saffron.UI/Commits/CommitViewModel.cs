@@ -345,6 +345,16 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     public bool ShowsActionsWarning => ActionsWarning.Length > 0;
 
+    /// <summary>The changed Actions files are on the remote already, as the repository has it (feature 0057): a fact, with no mark.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsWarnings), nameof(ShowsStrips))]
+    public partial string ActionsNote { get; private set; } = string.Empty;
+
+    /// <summary>The changed files that aren't in the commit, as Saffron keeps no copy of them (feature 0057, AC-1): a fact, with no mark. Null when there is none.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsWarnings), nameof(ShowsStrips))]
+    public partial IReadOnlyList<DialogRun>? NoCopyRuns { get; private set; }
+
     /// <summary>A pasted token is saved for the host, and the pull request part shows: its line, Replace and Remove (DQ-253).</summary>
     [ObservableProperty]
     public partial bool ShowsTokenLine { get; private set; }
@@ -477,7 +487,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     public bool ShowsRuleUnderSwitches => HasChanges && HasRule && RuleMet;
 
     /// <summary>The strip of warnings over the footer has something to say.</summary>
-    public bool ShowsWarnings => ShowsOutsideLine || ShowsHooksLine || ShowsPrePushLine || ShowsAttributesWarning || ShowsCommandsWarning || ShowsActionsWarning;
+    public bool ShowsWarnings => NoCopyRuns is { Count: > 0 } || ActionsNote.Length > 0 || ShowsOutsideLine || ShowsHooksLine || ShowsPrePushLine || ShowsAttributesWarning || ShowsCommandsWarning || ShowsActionsWarning;
 
     /// <summary>The strip with why the last thing asked for was not done, or what can't be read.</summary>
     public bool ShowsRefusals => ShowsRefusal || ShowsRefusalDetail || ShowsReadFailed;
@@ -1316,6 +1326,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         StepsLine = CommitSentences.StepsRan(state.Steps);
         RuleLine = state.Review.RuleProblem ?? (state.Review.Met ? CommitSentences.RuleMet : CommitSentences.WaitingFor(state.Review.Reviewers));
         ShowHooksLine();
+        NoCopyRuns = CommitWarnings.NoCopy(state);
         AttributesWarning = state.TouchesHooksOrAttributes ? CommitWarnings.HooksOrAttributes : string.Empty;
         CommandsWarning = state.TouchesProjectCommands ? CommitWarnings.ProjectCommands : string.Empty;
         ApplyPush(state);
@@ -2026,6 +2037,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         }
 
         ActionsWarning = facts.TouchesActions ? CommitWarnings.Actions : string.Empty;
+        ActionsNote = facts is { ActionsAlreadyThere: true, TouchesActions: false } ? CommitWarnings.ActionsThere : string.Empty;
         ShowPullRequestPart();
     }
 

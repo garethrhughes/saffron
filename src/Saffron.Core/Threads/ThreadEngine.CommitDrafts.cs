@@ -277,8 +277,8 @@ internal sealed partial class ThreadEngine : ICommitMessageDrafts
 
             CommitHistory history = await ReadCommitHistoryAsync(entry, cancellationToken).ConfigureAwait(false);
             TreeCapture capture = await git.CaptureTreeAsync(place, cancellationToken).ConfigureAwait(false);
-            IReadOnlyList<ToCommit>? list = await ListToCommitAsync(place, CommitPlaceOf(looked.Workspace!, place), first, history, capture, cancellationToken).ConfigureAwait(false);
-            if (list is null || list.Count == 0)
+            CommitList? found = await ListToCommitAsync(place, CommitPlaceOf(looked.Workspace!, place), first, history, capture, cancellationToken).ConfigureAwait(false);
+            if (found is not { Files: { Count: > 0 } list })
             {
                 return null;
             }
