@@ -1,7 +1,7 @@
 # 0093 — A thread can run without the sandbox
 
 **Date:** 2026-12-31
-**Status:** Direction accepted by the owner (Gareth Hughes), 2026-12-31, as a security exception: "ability to bypass the sandbox for whole threads, add as a toggle in here", then "Yes to all, also allow git commits and other commands if sandbox is disabled". Infosec's design review and the residual risk come with its brief. Not built.
+**Status:** Direction accepted by the owner (Gareth Hughes), 2026-12-31, as a security exception: "ability to bypass the sandbox for whole threads, add as a toggle in here", then "Yes to all, also allow git commits and other commands if sandbox is disabled". Residual risk (R-111) and PIA 0011 accepted by the owner after infosec's design review, 2026-12-31 ("yes"). Not built, but for point 9, in review.
 **Amends:** [0038](0038-saffron-runs-commands-in-its-own-sandbox.md) (every agent command runs in the sandbox), [0012](0012-git-snapshots-and-publish.md) (agents never commit), [0030](0030-git-guard-refuses-commit-and-publish.md), [0066](0066-command-output-you-can-see-and-commands-stay-in-the-folder.md), [0081](0081-git-folders-in-the-working-folder-are-read-only.md), [0088](0088-the-fixes-from-the-first-real-run-come-before-slice-8.md) (the order), [0092](0092-what-the-approving-agent-answers-and-what-runs-without-it.md) point 1.
 
 ## Context

@@ -1,7 +1,7 @@
 # 0057 — A thread without the sandbox
 
 **Date:** 2026-12-31
-**Status:** Planned. Infosec's design review, 2026-12-31: REQUIRES CHANGES, 2 High, 9 Medium, 6 Low, taken in below. In two places not as it asked, since the owner wants commands allowed here: a git command Saffron doesn't know, and a command that names Saffron's own data, are asked about with a fact for the approving agent, not refused (M-6, M-8). R-111 and PIA 0011 are with the owner; pieces 4 and 5 wait for them. Built after feature 0056 and before part 6. The owner (Gareth Hughes) decided the direction, 2026-12-31 (ADR 0093).
+**Status:** Planned. Infosec's design review, 2026-12-31: REQUIRES CHANGES, 2 High, 9 Medium, 6 Low, taken in below. In two places not as it asked, since the owner wants commands allowed here: a git command Saffron doesn't know, and a command that names Saffron's own data, are asked about with a fact for the approving agent, not refused (M-6, M-8). The owner accepted R-111 and PIA 0011, 2026-12-31 ("yes"). Piece 1 is built and in review. Built after feature 0056 and before part 6. The owner (Gareth Hughes) decided the direction, 2026-12-31 (ADR 0093).
 **Decision:** [ADR 0093](../decisions/0093-a-thread-can-run-without-the-sandbox.md)
 
 ## Summary
