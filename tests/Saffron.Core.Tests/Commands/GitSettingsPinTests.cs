@@ -23,16 +23,14 @@ public sealed class GitSettingsPinTests : IDisposable
     {
         // One program for everything a user's settings can name, which only says that it ran.
         string standIn = Path.Combine(_folder.Root, "stand-in.sh");
-        File.WriteAllText(standIn, "#!/bin/sh\ntouch \"$HOME/ran\"\n");
-        File.SetUnixFileMode(standIn, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        _folder.Program(standIn, "#!/bin/sh\ntouch \"$HOME/ran\"\n");
         string settings = Path.Combine(_folder.Repository, "cfg");
         _ = Directory.CreateDirectory(Path.Combine(settings, ".config", "git"));
         string text = $"[core]\n\tpager = {standIn}\n[diff]\n\texternal = {standIn}\n[pager]\n\tstatus = true\n";
         File.WriteAllText(Path.Combine(settings, ".gitconfig"), text);
         File.WriteAllText(Path.Combine(settings, ".config", "git", "config"), text);
         string build = Path.Combine(_folder.Repository, "build.sh");
-        File.WriteAllText(build, "#!/bin/sh\ncp cfg/.gitconfig \"$HOME/\"\n");
-        File.SetUnixFileMode(build, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        _folder.Program(build, "#!/bin/sh\ncp cfg/.gitconfig \"$HOME/\"\n");
         File.WriteAllText(Path.Combine(_folder.Repository, "a.txt"), "changed\n");
     }
 

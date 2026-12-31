@@ -266,9 +266,7 @@ public sealed class GitListTests : IDisposable
 
         void Program(string name, string does)
         {
-            string path = Path.Combine(programs, name);
-            File.WriteAllText(path, "#!/bin/sh\n" + does + "\n");
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            _folder.Program(Path.Combine(programs, name), "#!/bin/sh\n" + does + "\n");
         }
     }
 

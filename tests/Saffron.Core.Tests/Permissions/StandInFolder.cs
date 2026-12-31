@@ -53,5 +53,20 @@ internal sealed class StandInFolder : IDisposable
         return (process.ExitCode, said);
     }
 
+    /// <summary>
+    /// Makes a program of <paramref name="text"/> at <paramref name="path"/>. Another process writes it: while this one held it open, a program started by a test beside
+    /// this one could be given the open file too, and Linux runs no file that is open for writing ("Text file busy").
+    /// </summary>
+    public void Program(string path, string text)
+    {
+        string source = Path.Combine(Root, "program.txt");
+        File.WriteAllText(source, text);
+        (int code, string said) = Run("install", ["-m", "755", source, path]);
+        if (code != 0)
+        {
+            throw new InvalidOperationException("install failed: " + said);
+        }
+    }
+
     public void Dispose() => Directory.Delete(Root, recursive: true);
 }

@@ -323,8 +323,7 @@ public sealed class GitShellStateTests : IDisposable
     {
         string program = Path.Combine(_folder.Root, where, name);
         _ = Directory.CreateDirectory(Path.GetDirectoryName(program)!);
-        File.WriteAllText(program, text);
-        File.SetUnixFileMode(program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        _folder.Program(program, text);
     }
 
     private string Seen(string command)
