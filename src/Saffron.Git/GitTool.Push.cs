@@ -287,7 +287,11 @@ public sealed partial class GitTool
             }), config, trees);
         }
 
-        GitRun ahead = await _runner.RunAsync(git, "push_ahead", GitCommands.CommitsAhead(place.GitDirectory, known, commit), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
+        // Counted with no file of the repository's able to hide one (feature 0057); where that can't be, as without the commits a shallow clone or the user's grafts leave out, as the repository has it.
+        Task<GitRun> AheadAsync(GitCall? call) =>
+            _runner.RunAsync(git, "push_ahead", GitCommands.CommitsAhead(place.GitDirectory, known, commit), readOnly: true, [], _options.CommandTimeout, cancellationToken, call);
+        GitRun ahead = await AheadAsync(new GitCall(WholeHistory: true)).ConfigureAwait(false);
+        ahead = ahead.Succeeded || ahead.TimedOut ? ahead : await AheadAsync(null).ConfigureAwait(false);
         if (!ahead.Succeeded || !int.TryParse(ahead.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int count))
         {
             return (Unavailable(ahead.TimedOut ? PushUnavailableCodes.TimedOut : PushUnavailableCodes.Failed), null, null);

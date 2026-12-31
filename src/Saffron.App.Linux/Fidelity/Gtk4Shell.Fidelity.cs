@@ -242,6 +242,12 @@ public sealed partial class Gtk4Shell
                 WhenOpenThread(fullWorkspace, thread => WhenCanCommit(thread.Commit, () => thread.Commit.CommitCommand.Execute(null)));
             }
 
+            // Feature 0057, AC-2: the list of the commits Saffron didn't make, opened from its line as a press would.
+            if (world is not null && options.FidelityFixture == Fixtures.WsDoneOutsideList && shell.Workspace is { } outsideWorkspace)
+            {
+                WhenOpenThread(outsideWorkspace, thread => WhenOutsideShows(thread.Commit, () => thread.Commit.ShowOutsideCommitsCommand.Execute(null)));
+            }
+
             // DQ-534: a refused command's row opened, as a press would.
             if (world is not null && options.FidelityFixture == Fixtures.RefusedOpened && shell.Workspace is { } openedRowWorkspace)
             {
@@ -583,6 +589,27 @@ public sealed partial class Gtk4Shell
         void OnChanged(object? sender, PropertyChangedEventArgs args)
         {
             if (panel.SuggestionLine.Count > 0)
+            {
+                panel.PropertyChanged -= OnChanged;
+                action();
+            }
+        }
+
+        panel.PropertyChanged += OnChanged;
+    }
+
+    // The line with its list, as a person would press it.
+    private static void WhenOutsideShows(CommitViewModel panel, Action action)
+    {
+        if (panel.ShowsOutsideList)
+        {
+            action();
+            return;
+        }
+
+        void OnChanged(object? sender, PropertyChangedEventArgs args)
+        {
+            if (panel.ShowsOutsideList)
             {
                 panel.PropertyChanged -= OnChanged;
                 action();

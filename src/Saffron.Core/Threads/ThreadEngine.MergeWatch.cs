@@ -227,7 +227,7 @@ internal sealed partial class ThreadEngine
 
     /// <summary>
     /// The removal (AC-12): with the push gate and the commit folder held and no turn running (else nothing, and the next check tries
-    /// again); the branch at the commit Saffron last pushed; the work tree clean; then git's own clean removal, never forced, branch and
+    /// again); the branch at the commit Saffron last pushed; the work tree clean; its <c>HEAD</c> with nothing the branch lacks (feature 0057, AC-3); then git's own clean removal, never forced, branch and
     /// all (infosec over feature 0036, M-1).
     /// </summary>
     private async Task RemoveAfterMergeAsync(ThreadEntry entry, CancellationToken stop)
@@ -340,6 +340,7 @@ internal sealed partial class ThreadEngine
                     WorktreeCodes.HooksReachTree => WorktreeKeptReasons.HooksReachTree,
                     WorktreeCodes.FiltersReachTree => WorktreeKeptReasons.FiltersReachTree,
                     WorktreeCodes.SettingsInProject => WorktreeKeptReasons.SettingsInProject,
+                    WorktreeCodes.HeadElsewhere => WorktreeKeptReasons.HeadElsewhere,
                     _ => WorktreeKeptReasons.RemovalFailed,
                 };
                 await KeepAsync(entry, reason, PullRequestStates.Kept).ConfigureAwait(false);

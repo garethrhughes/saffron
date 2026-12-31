@@ -307,14 +307,17 @@ public static class PlaceSentences
             // Review F3 (X2c-I10): git was not run in the worktree. PLACEHOLDER wording (DQ-50).
             rows.Add([new DialogRun("Saffron couldn't check this worktree for changes; removing it may lose some.")]);
         }
-        else if (prompt.UncommittedChanges > 0)
+        else if (LostWithTheWorktree(prompt.UncommittedChanges, prompt.CommitsOnNoBranch) is { Length: > 0 } lost)
         {
-            rows.Add([new DialogRun(prompt.UncommittedChanges == 1
-                ? "The worktree has 1 change that isn't committed."
-                : string.Create(CultureInfo.InvariantCulture, $"The worktree has {prompt.UncommittedChanges} changes that aren't committed."))]);
+            rows.Add([new DialogRun($"The worktree has {lost}.")]);
         }
 
-        if (!prompt.SettingsInProject && prompt.CommitsAhead > 0 && prompt.Branch is { } branch)
+        if (!prompt.SettingsInProject && prompt.CommitsAheadUnknown && prompt.Branch is { } uncounted)
+        {
+            // Provisional (DQ-608).
+            rows.Add([new DialogRun("Saffron couldn't count the commits on branch "), new DialogRun(uncounted, DialogRunStyle.Mono), new DialogRun("; deleting it may lose some.")]);
+        }
+        else if (!prompt.SettingsInProject && prompt.CommitsAhead > 0 && prompt.Branch is { } branch)
         {
             string commits = prompt.CommitsAhead == 1
                 ? " has 1 commit that isn't on any other branch."
@@ -324,6 +327,13 @@ public static class PlaceSentences
 
         return [.. rows.Take(MaxDeleteWarnings)];
     }
+
+    /// <summary>One row for both, as a second would take the branch's place. The commits' words are provisional (DQ-594).</summary>
+    private static string LostWithTheWorktree(int changes, int commits) => string.Join(", and ", new[]
+    {
+        changes == 1 ? "1 change that isn't committed" : changes > 1 ? string.Create(CultureInfo.InvariantCulture, $"{changes} changes that aren't committed") : string.Empty,
+        commits == 1 ? "1 commit that isn't on any branch" : commits > 1 ? string.Create(CultureInfo.InvariantCulture, $"{commits} commits that aren't on any branch") : string.Empty,
+    }.Where(part => part.Length > 0));
 
     private const int MaxDeleteWarnings = 2;
 }

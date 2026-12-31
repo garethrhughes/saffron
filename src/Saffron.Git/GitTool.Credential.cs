@@ -179,18 +179,18 @@ public sealed partial class GitTool
         return read.Text.TrimEnd('\n', '\r');
     }
 
-    public async Task<IReadOnlyList<ReadOnlyMemory<byte>>?> ReadNamesChangedAsync(CommitPlace place, string fromCommit, string toCommit, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ReadOnlyMemory<byte>>?> ReadNamesChangedAsync(CommitPlace place, string? fromCommit, string toCommit, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(place);
         (string? git, _) = _runtime.Current();
-        if (git is null || !IsUsable(place) || !IsObjectId(fromCommit) || !IsObjectId(toCommit))
+        if (git is null || !IsUsable(place) || (fromCommit is not null && !IsObjectId(fromCommit)) || !IsObjectId(toCommit))
         {
             NamesChangedLog(_logger, git is null ? PushUnavailableCodes.GitUnavailable : FailedCode);
             return null;
         }
 
         GitRun read = await _runner.RunAsync(
-            git, "names_changed", GitCommands.NamesChanged(place.GitDirectory, fromCommit, toCommit), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
+            git, "names_changed", GitCommands.NamesChanged(place.GitDirectory, fromCommit ?? GitCommands.EmptyTree(toCommit), toCommit), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
         if (!read.Succeeded)
         {
             NamesChangedLog(_logger, read.TimedOut ? TimedOutCode : FailedCode);

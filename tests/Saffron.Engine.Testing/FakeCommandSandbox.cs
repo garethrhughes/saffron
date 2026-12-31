@@ -56,6 +56,17 @@ public sealed class FakeCommandSandbox : ICommandSandbox
     /// </summary>
     public TaskCompletionSource<Task<int>>? NextProgram { get; set; }
 
+    private TaskCompletionSource _next = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Completes when the next program is started, a self-test's too: a step of a wait for a run of many programs (<see cref="ThreadView.WaitForAsync"/>).</summary>
+    public Task NextStart()
+    {
+        lock (_gate)
+        {
+            return _next.Task;
+        }
+    }
+
     /// <summary>Every policy a program was started with, the self-test's included.</summary>
     public IReadOnlyList<SandboxPolicy> Started
     {
@@ -262,6 +273,8 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         lock (_gate)
         {
             _started.Add(policy);
+            _next.SetResult();
+            _next = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             if (selfTest)
             {
                 SelfTests++;

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Saffron.Contracts.Hosting;
 using Saffron.Core.Git;
 
@@ -77,6 +78,10 @@ public static class GitCommands
 
     public static IReadOnlyList<string> CommitsAhead(string commonDirectory, string baseCommit, string branch) =>
         [NoPager, GitDir + commonDirectory, "rev-list", "--count", EndOfOptions, baseCommit + ".." + branch];
+
+    /// <summary>How many commits a detached <c>HEAD</c> has that no branch, tag or remote-tracking branch has, nor the thread's base (feature 0057, AC-3). Reads only.</summary>
+    public static IReadOnlyList<string> CommitsOnNoBranch(string gitDirectory, string baseCommit) =>
+        [NoPager, GitDir + gitDirectory, "rev-list", "--count", "HEAD", "--not", baseCommit, "--glob=refs/heads/*", "--glob=refs/tags/*", "--remotes"];
 
     public static IReadOnlyList<string> Unlock(string commonDirectory, string path) =>
         [NoPager, GitDir + commonDirectory, "worktree", "unlock", path];
@@ -421,6 +426,60 @@ public static class GitCommands
     /// </summary>
     public static IReadOnlyList<string> NamesChanged(string gitDirectory, string from, string to) =>
         [NoPager, GitDir + gitDirectory, "diff-tree", "-r", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", from, to];
+
+    /// <summary>The tree with nothing in it, which git knows in every repository, in the hash that <paramref name="like"/> is of.</summary>
+    public static string EmptyTree(string like) => like.Length == 40 ? "4b825dc642cb6eb9a060e54bf8d69288fbee4904" : "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321";
+
+    /// <summary>
+    /// The names of what the index or the work tree has otherwise than <c>HEAD</c> (feature 0057, AC-1), NUL-separated. A file whose size and times are the index's isn't opened. Never
+    /// into a submodule, no optional lock. Reads only.
+    /// </summary>
+    public static IReadOnlyList<string> ChangedFromHead(string gitDirectory, string workTree) =>
+        [NoPager, "--no-optional-locks", In, workTree, GitDir + gitDirectory, WorkTree + workTree, "diff-index", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "HEAD", "--"];
+
+    /// <summary>The same of the index alone, submodules with it: the work tree isn't looked at, so nor is what is in one. Reads only.</summary>
+    public static IReadOnlyList<string> StagedFromHead(string gitDirectory, string workTree) =>
+        [NoPager, "--no-optional-locks", In, workTree, GitDir + gitDirectory, WorkTree + workTree, "diff-index", "--cached", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "HEAD", "--"];
+
+    /// <summary>
+    /// Those of the NUL-separated paths on standard input that git ignores and doesn't track, NUL-separated and as they were given. Exit 1 when there is none. Reads only. It takes no
+    /// <see cref="LiteralPathspecs"/>, so each path must begin with <see cref="Here"/>: one that begins with a colon would be more than a name.
+    /// </summary>
+    public static IReadOnlyList<string> Ignored(string gitDirectory, string workTree) =>
+        [NoPager, "--no-optional-locks", In, workTree, GitDir + gitDirectory, WorkTree + workTree, "check-ignore", "-z", "--stdin"];
+
+    /// <summary>What every path given to <see cref="Ignored"/> begins with.</summary>
+    public static ReadOnlySpan<byte> Here => "./"u8;
+
+    /// <summary>Between the fields <see cref="Subjects"/> prints: a character no id has, and a subject comes last.</summary>
+    public const char FieldEnd = '\u001f';
+
+    /// <summary>
+    /// Feature 0057, AC-2: the commits of one that others don't have, newest first, at most <paramref name="most"/>. Standard input names them, one a line: an id, and <c>^</c> and an id for one
+    /// left out with all it has. One the repository no longer holds is passed over. Reads only.
+    /// </summary>
+    public static IReadOnlyList<string> CommitsNotOf(string gitDirectory, int most) =>
+        [NoPager, GitDir + gitDirectory, "rev-list", "--topo-order", MostCommits(most), "--ignore-missing", "--stdin"];
+
+    /// <summary>What a push sends: the commits that no branch of the remote has, as last fetched, and all of them when none is known: also when the branch itself was pushed before, as a push sends nothing another branch there has. A remote's name holds no pattern: git refuses one.</summary>
+    public static IReadOnlyList<string> CommitsNotOfRemote(string gitDirectory, string commit, string remote, int most) =>
+        [NoPager, GitDir + gitDirectory, "rev-list", "--topo-order", MostCommits(most), commit, "--not", "--remotes=" + remote];
+
+    private static string MostCommits(int most) => "--max-count=" + most.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>The id, the parents and the subject of each commit named on standard input. No signature is checked, which would run a program, and no note or mailmap is read.</summary>
+    public static IReadOnlyList<string> Subjects(string gitDirectory) =>
+    [
+        NoPager, GitDir + gitDirectory, "log", "--no-walk=unsorted", "--stdin", "-z", "-s", "--no-show-signature", "--no-notes", "--no-mailmap", "--no-color", "--encoding=UTF-8",
+        "--format=%H%x1f%P%x1f%s",
+    ];
+
+    /// <summary>
+    /// What each line of standard input changes: "a commit and another" is from the other to the commit, one alone is from nothing. Each is printed as its id and then its raw entries. Trees
+    /// alone are read: no external diff or text conversion runs.
+    /// </summary>
+    public static IReadOnlyList<string> ChangesOfPairs(string gitDirectory) =>
+        [NoPager, GitDir + gitDirectory, "diff-tree", "--stdin", "--root", "-r", "--raw", "-z", "--no-renames", "--no-abbrev", "--no-ext-diff", "--no-textconv"];
 
     /// <summary>The commit a clone checked out, read through the clone's own git folder.</summary>
     public static IReadOnlyList<string> CloneHead(string gitDirectory) => [NoPager, GitDir + gitDirectory, "rev-parse", "--verify", EndOfOptions, "HEAD^{commit}"];

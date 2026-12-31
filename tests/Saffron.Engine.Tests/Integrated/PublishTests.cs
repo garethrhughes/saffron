@@ -188,7 +188,7 @@ public sealed class PublishTests : IAsyncDisposable
         ThreadId thread = await HeldAsync();
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
 
         await WaitForStateAsync(thread, ThreadState.Done);
         committed.Push.ShouldBeNull();
@@ -205,7 +205,7 @@ public sealed class PublishTests : IAsyncDisposable
         Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed, Push = true }, Token)).ShouldBeOfType<Committed>();
 
         PushMade push = committed.Push.ShouldBeOfType<BranchPushed>().Push;
         (push.Remote, push.Branch, push.DestinationBranch, push.Commit, push.HooksRan, push.SetUpstream)
@@ -230,7 +230,7 @@ public sealed class PublishTests : IAsyncDisposable
         await using (ThreadView live = Fixture.Observe(thread))
         {
             await live.WaitForAsync(seen => seen.Header?.PublishStep is not null);
-            committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+            committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed, Push = true }, Token)).ShouldBeOfType<Committed>();
             await live.WaitForAsync(seen => seen.Items.OfType<PushItem>().Any());
             PushItem item = live.Items.OfType<PushItem>().Single();
             (item.Remote, item.Destination).ShouldBe(("origin", committed.Commit.Branch));
@@ -256,7 +256,7 @@ public sealed class PublishTests : IAsyncDisposable
         ThreadId thread = await HeldAsync();
         Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
         CommitState state = await Commits.ReadStateAsync(thread, Token);
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed, Push = true }, Token)).ShouldBeOfType<Committed>();
         committed.Push.ShouldBeOfType<BranchPushed>();
 
         EventLogBatch log = await TurnTests.FirstAsync(Fixture.Engine.Threads.ObserveEventLogAsync(thread, 200, Token));
@@ -279,7 +279,7 @@ public sealed class PublishTests : IAsyncDisposable
         StandInExecutable.Write(Path.Combine(Remote, "hooks", "pre-receive"), "#!/bin/sh\nexit 1\n");
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed, Push = true }, Token)).ShouldBeOfType<Committed>();
 
         committed.Push.ShouldBeOfType<PushRefused>().Reason.ShouldBe(PushRefusal.RejectedRemote);
         _world.PlainGit(_world.WorkingDirectory(thread), "rev-parse", "HEAD").Trim().ShouldBe(committed.Commit.Commit);
@@ -297,7 +297,7 @@ public sealed class PublishTests : IAsyncDisposable
         string hook = Path.Combine(Remote, "hooks", "pre-receive");
         StandInExecutable.Write(hook, "#!/bin/sh\nexit 1\n");
         CommitState state = await Commits.ReadStateAsync(thread, Token);
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed, Push = true }, Token)).ShouldBeOfType<Committed>();
         File.Delete(hook);
         Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
 
@@ -315,7 +315,7 @@ public sealed class PublishTests : IAsyncDisposable
     {
         ThreadId thread = await HeldAsync();
         CommitState state = await Commits.ReadStateAsync(thread, Token);
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
 
         PushResult pushed = await Commits.PushAsync(new PushRequest(thread, new string('0', 40)), Token);
 
@@ -343,7 +343,7 @@ public sealed class PublishTests : IAsyncDisposable
             _ => now with { LocalFolder = !now.LocalFolder },
         };
 
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true, PushShown = shown }, Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed, Push = true, PushShown = shown }, Token)).ShouldBeOfType<Committed>();
         PushResult alone = await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit) { Shown = shown }, Token);
 
         (committed.Push, alone).ShouldBe((new PushRefused(PushRefusal.DestinationChanged), new PushRefused(PushRefusal.DestinationChanged)));
@@ -424,7 +424,7 @@ public sealed class PublishTests : IAsyncDisposable
         string hook = Path.Combine(Remote, "hooks", "pre-receive");
         StandInExecutable.Write(hook, $"#!/bin/sh\necho {Canary} >&2\nexit 1\n");
         CommitState state = await Commits.ReadStateAsync(thread, Token);
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed, Push = true }, Token)).ShouldBeOfType<Committed>();
         File.Delete(hook);
         Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
         (await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit), Token)).ShouldBeOfType<BranchPushed>();
@@ -610,7 +610,7 @@ public sealed class PublishTests : IAsyncDisposable
         (await Commits.StopAtPublishAsync(thread, Token)).ShouldBe(SendBlock.None);
         await WaitForStateAsync(thread, ThreadState.Stopped);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
-        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
         (await _world.Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
         await using (ThreadView view = Fixture.Observe(thread))
         {
@@ -637,7 +637,7 @@ public sealed class PublishTests : IAsyncDisposable
         ThreadId thread = await HeldAsync(made: true);
         await Commits.SetHooksAnswerAsync(thread, runHooks: true, Token);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
 
         // The commit at the stop ended the step and the thread is done; the push is the user's next press.
         await WaitForStateAsync(thread, ThreadState.Done);
@@ -673,7 +673,8 @@ public sealed class PublishTests : IAsyncDisposable
 
         // A refused push leaves the commit made and the stop in place; the user's next push is the one that waits.
         StandInExecutable.Write(hook, "#!/bin/sh\nexit 1\n");
-        Task<CommitResult> committing = Commits.CommitAsync(new CommitRequest(thread, (await Commits.ReadStateAsync(thread, Token)).Tree!, Message) { Push = true }, Token);
+        CommitState looked = await Commits.ReadStateAsync(thread, Token);
+        Task<CommitResult> committing = Commits.CommitAsync(new CommitRequest(thread, looked.Tree!, Message) { Listed = looked.Listed, Push = true }, Token);
         await Task.Run(() => File.ReadAllText(started), Token).WaitAsync(Patience.Limit, Token);
         await Task.Run(() => File.WriteAllText(release, "go\n"), Token).WaitAsync(Patience.Limit, Token);
         Committed committed = (await committing.WaitAsync(Patience.Limit, Token)).ShouldBeOfType<Committed>();
@@ -722,7 +723,7 @@ public sealed class PublishTests : IAsyncDisposable
         CommitState state = await Commits.ReadStateAsync(thread, Token);
         await using ThreadView view = Fixture.Observe(thread);
 
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed, Push = true }, Token)).ShouldBeOfType<Committed>();
 
         committed.Push.ShouldBeOfType<BranchPushed>();
         await view.WaitForStateAsync(ThreadState.Done);
@@ -744,7 +745,7 @@ public sealed class PublishTests : IAsyncDisposable
         Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed, Push = true }, Token)).ShouldBeOfType<Committed>();
 
         committed.Push.ShouldBeOfType<BranchPushed>().Push.HooksRan.ShouldBeTrue();
         File.Exists(Path.Combine(_world.Markers, "tracked-pre-push")).ShouldBeTrue();
@@ -788,7 +789,7 @@ public sealed class PublishTests : IAsyncDisposable
         Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed, Push = true }, Token)).ShouldBeOfType<Committed>();
 
         if (agentChangesIt)
         {
@@ -811,7 +812,7 @@ public sealed class PublishTests : IAsyncDisposable
         ThreadId thread = await HeldAsync(made: true);
         await Commits.SetHooksAnswerAsync(thread, runHooks: true, Token);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
         _world.MarkerScript("planted-pre-push", Path.Combine(_world.WorkingDirectory(thread), ".githooks", "pre-push"));
 
         PushResult pushed = await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit), Token);
@@ -830,7 +831,7 @@ public sealed class PublishTests : IAsyncDisposable
         ThreadId thread = await HeldAsync();
         await Commits.SetHooksAnswerAsync(thread, runs, Token);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
 
         PushResult pushed = await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit) { WithoutHooks = true }, Token);
 
@@ -843,7 +844,7 @@ public sealed class PublishTests : IAsyncDisposable
     {
         ThreadId thread = await HeldWithChangedHooksAsync();
         CommitState state = await Commits.ReadStateAsync(thread, Token);
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { WithoutHooks = true }, Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed, WithoutHooks = true }, Token)).ShouldBeOfType<Committed>();
 
         BranchPushed pushed = (await Commits.PushAsync(
             new PushRequest(thread, committed.Commit.Commit) { WithoutHooks = true, PullRequest = new PullRequestEdit("Title", "Body", Draft: false) }, Token)).ShouldBeOfType<BranchPushed>();
@@ -880,7 +881,7 @@ public sealed class PublishTests : IAsyncDisposable
         ThreadId thread = await HeldWithChangedHooksAsync();
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true, WithoutHooks = true }, Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed, Push = true, WithoutHooks = true }, Token)).ShouldBeOfType<Committed>();
 
         committed.Push.ShouldBeNull();
         RemoteTip(committed.Commit.Branch).ShouldBeNull();
@@ -908,12 +909,12 @@ public sealed class PublishTests : IAsyncDisposable
     {
         ThreadId thread = await HeldWithChangedHooksAsync();
         CommitState first = await Commits.ReadStateAsync(thread, Token);
-        (await Commits.CommitAsync(new CommitRequest(thread, first.Tree!, Message) { Push = true, WithoutHooks = true }, Token)).ShouldBeOfType<Committed>();
+        (await Commits.CommitAsync(new CommitRequest(thread, first.Tree!, Message) { Listed = first.Listed, Push = true, WithoutHooks = true }, Token)).ShouldBeOfType<Committed>();
         // The user puts the project's hook back as it was: from here on it runs.
         _world.PlainGit(_world.WorkingDirectory(thread), "restore", "--source=HEAD~1", "--worktree", "--", ".githooks");
         CommitState second = await Commits.ReadStateAsync(thread, Token);
 
-        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, second.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, second.Tree!, Message) { Listed = second.Listed }, Token)).ShouldBeOfType<Committed>();
 
         committed.Commit.WithoutHooks.ShouldBeFalse();
         await WaitForStateAsync(thread, ThreadState.Done);
@@ -987,7 +988,7 @@ public sealed class PublishTests : IAsyncDisposable
 
         await Commits.SetHooksAnswerAsync(thread, runHooks: true, Token);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
-        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
 
         // Failed at the sign-off with nothing of the user's waiting, as an earlier build left it.
         await Fixture.Engine.StopAsync(Token);
@@ -1119,7 +1120,7 @@ public sealed class PublishTests : IAsyncDisposable
         // The commit is made before the hook is there; the user's pre-push hook then appears in the repository's hooks folder.
         ThreadId thread = await HeldAsync();
         CommitState state = await Commits.ReadStateAsync(thread, Token);
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
         _world.MarkerScript("pre-push", Path.Combine(_world.Repository, ".git", "hooks", "pre-push"));
         CommitState held = await Commits.ReadStateAsync(thread, Token);
 
@@ -1142,7 +1143,7 @@ public sealed class PublishTests : IAsyncDisposable
         CommitState state = await Commits.ReadStateAsync(thread, Token);
         _world.PlainGit(_world.Repository, "config", "--global", "include.path", Path.Combine(_world.WorkingDirectory(thread), "team.gitconfig"));
 
-        CommitResult committed = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token);
+        CommitResult committed = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token);
         CommitState after = await Commits.ReadStateAsync(thread, Token);
         PushResult pushed = await Commits.PushAsync(new PushRequest(thread, _world.PlainGit(_world.WorkingDirectory(thread), "rev-parse", "HEAD").Trim()), Token);
 
@@ -1161,7 +1162,7 @@ public sealed class PublishTests : IAsyncDisposable
         File.AppendAllText(Path.Combine(_world.Home, ".gitconfig"), $"[filter \"x\"]\n\tclean = {clean}\n");
 
         CommitState state = await Commits.ReadStateAsync(thread, Token);
-        CommitResult committed = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token);
+        CommitResult committed = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token);
         PushResult pushed = await Commits.PushAsync(new PushRequest(thread, state.Push.Commit ?? "x"), Token);
 
         committed.ShouldBe(new CommitRefused(CommitRefusal.ProgramInTree) { Setting = "filter.x.clean", Cause = cause });
@@ -1179,7 +1180,7 @@ public sealed class PublishTests : IAsyncDisposable
         Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed, Push = true }, Token)).ShouldBeOfType<Committed>();
 
         committed.Push.ShouldBeOfType<BranchPushed>().Push.HooksRan.ShouldBeTrue();
         File.Exists(Path.Combine(_world.Markers, "pre-push")).ShouldBeTrue();
@@ -1214,7 +1215,7 @@ public sealed class PublishTests : IAsyncDisposable
             .ShouldBeOfType<ThreadStarted>().Id;
         await WaitForStateAsync(thread, ThreadState.Done);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
-        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
 
         PushResult pushed = await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit), Token);
         PushResult again = await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit), Token);
@@ -1235,7 +1236,7 @@ public sealed class PublishTests : IAsyncDisposable
         ThreadId thread = await OneAgentThreadAsync(SnapshotWorld.Worktree);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed, Push = true }, Token)).ShouldBeOfType<Committed>();
 
         committed.Push.ShouldBeNull();
         RemoteTip(committed.Commit.Branch).ShouldBeNull();
@@ -1372,7 +1373,7 @@ public sealed class PublishTests : IAsyncDisposable
             TurnGate reviewer = new();
             Fixture.Provider.Enqueue(new FakeTurn().Session().Wait(reviewer).Emit(new OutputReturned(Passed)).Emit(new TurnCompleted()));
             CommitState state = await Commits.ReadStateAsync(thread, Token);
-            (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+            (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed, Push = true }, Token)).ShouldBeOfType<Committed>();
             await reviewer.Reached.WaitAsync(Patience.Limit, Token);
             await WaitForStateAsync(thread, ThreadState.Working);
             reviewer.Release();
@@ -1400,7 +1401,7 @@ public sealed class PublishTests : IAsyncDisposable
         ThreadId thread = await OneAgentThreadAsync(placement);
         await Commits.SetHooksAnswerAsync(thread, runHooks: true, Token);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
-        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
         return (thread, committed.Commit.Commit, started, release);
     }
 

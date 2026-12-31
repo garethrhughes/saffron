@@ -104,7 +104,11 @@ public sealed class ThreadView : IAsyncDisposable
     /// Says why the condition can no longer come true, or null while it still can. A wait that is refuted fails at once
     /// with that sentence, where it would otherwise run to its limit (review R3 of slice 2d).
     /// </param>
-    public async Task WaitForAsync(Func<ThreadView, bool> condition, TimeSpan? timeout = null, Func<ThreadView, string?>? refuted = null)
+    /// <param name="step">
+    /// Gives the end of the next step of a long wait, such as the start of the next program of a check of many projects: a definite signal each (ADR 0056). The limit is then how long the
+    /// thread may go without one, whatever the whole takes on a busy machine; a thread that is stuck still fails the wait after the usual limit.
+    /// </param>
+    public async Task WaitForAsync(Func<ThreadView, bool> condition, TimeSpan? timeout = null, Func<ThreadView, string?>? refuted = null, Func<Task>? step = null)
     {
         ArgumentNullException.ThrowIfNull(condition);
         TaskCompletionSource met = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -129,6 +133,13 @@ public sealed class ThreadView : IAsyncDisposable
             TimeSpan limit = timeout ?? Patience.Limit;
             try
             {
+                if (step is not null)
+                {
+                    while (await Task.WhenAny(met.Task, step()).WaitAsync(limit).ConfigureAwait(false) != met.Task)
+                    {
+                    }
+                }
+
                 await met.Task.WaitAsync(limit).ConfigureAwait(false);
             }
             catch (TimeoutException)
@@ -187,9 +198,10 @@ public sealed class ThreadView : IAsyncDisposable
     /// AC-1). Once this view has seen the thread at work and then seen it come to rest as Done, Failed or Stopped, the
     /// wait fails at once, saying so, where it would otherwise run to its limit.
     /// </summary>
-    public Task WaitWhileAtWorkAsync(Func<ThreadView, bool> condition) => WaitForAsync(condition, refuted: CameToRest());
+    public Task WaitWhileAtWorkAsync(Func<ThreadView, bool> condition, Func<Task>? step = null) => WaitForAsync(condition, refuted: CameToRest(), step: step);
 
-    public Task WaitForStateAsync(ThreadState state) => WaitForAsync(view => view.Header?.State == state, refuted: EndedOtherwise(state, userMessages: null));
+    public Task WaitForStateAsync(ThreadState state, Func<Task>? step = null) =>
+        WaitForAsync(view => view.Header?.State == state, refuted: EndedOtherwise(state, userMessages: null), step: step);
 
     /// <summary>Waits until the thread holds <paramref name="userMessages"/> messages from the user and is in <paramref name="state"/>: the end of that turn, not of an earlier one.</summary>
     public Task WaitForTurnAsync(int userMessages, ThreadState state) =>

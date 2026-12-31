@@ -31,6 +31,12 @@ public sealed record CommitPlace(string WorkTree, string GitDirectory, string Co
 public sealed record CommitOptions(bool RunHooks, string? HooksBaseline = null)
 {
     /// <summary>
+    /// Those of the paths that go (feature 0057, AC-1): the commit is refused with <see cref="CommitCodes.TreeChanged"/>, nothing staged, when a file is at one of them after all, as what is
+    /// in it was never shown.
+    /// </summary>
+    public IReadOnlyList<ReadOnlyMemory<byte>> Deleted { get; init; } = [];
+
+    /// <summary>
     /// Asked once the paths are staged, before git commits: false when the folder no longer makes the tree the user looked at
     /// (it changed while it was staged). The commit is then refused with <see cref="CommitCodes.TreeChanged"/> and unstaged.
     /// </summary>

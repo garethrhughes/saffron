@@ -58,7 +58,14 @@ internal sealed partial record GitRun(int ExitCode, byte[] Output, string ErrorT
 /// <param name="Quiet">A credential fill the user did not start: no display variables.</param>
 /// <param name="Staging">With <paramref name="UserHooks"/>, a call that stages: filters run in it, and no hook of the commit's (<see cref="GitEnvironment.PythonSafePathVariable"/>).</param>
 /// <param name="Trees">Set when the call may run a program of the user's: no folder of the PATH an agent can write is searched for it (<see cref="SearchPath"/>).</param>
-internal sealed record GitCall(StoreCall? Store = null, byte[]? Input = null, int? MostOutputBytes = null, string? IsolatedHome = null, bool UserHooks = false, bool Network = false, bool Credential = false, bool Quiet = false, bool Staging = false, AgentTrees? Trees = null)
+/// <param name="WholeHistory">
+/// Commits are read from the commits themselves (feature 0057, AC-2): not as <c>.git/shallow</c> or a commit-graph gives their parents, files a command outside the sandbox can write.
+/// </param>
+/// <param name="WholeStat">
+/// A file is taken for unchanged only when all that the system keeps of it is as the index has it (feature 0057, AC-1), its time of change among it, which no program can put back;
+/// whatever the user's or the repository's configuration trusts.
+/// </param>
+internal sealed record GitCall(StoreCall? Store = null, byte[]? Input = null, int? MostOutputBytes = null, string? IsolatedHome = null, bool UserHooks = false, bool Network = false, bool Credential = false, bool Quiet = false, bool Staging = false, AgentTrees? Trees = null, bool WholeHistory = false, bool WholeStat = false)
 {
     /// <summary>Git starts through <see cref="GitOptions.NewSessionProgram"/>, with no controlling terminal, and is killed by its process group.</summary>
     public bool OwnSession => Network || Credential;
@@ -115,7 +122,7 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger, bool
 
         // From nothing: the inherited environment is dropped before the fixed one is set.
         start.Environment.Clear();
-        foreach ((string name, string value) in GitEnvironment.Build(options.PassThroughEnvironment, readOnly, localFilterDrivers, call?.Store, call?.IsolatedHome, call?.UserHooks ?? false, network, call?.Credential ?? false, call?.Quiet ?? false, call?.Staging ?? false, call?.Trees, userConfiguration))
+        foreach ((string name, string value) in GitEnvironment.Build(options.PassThroughEnvironment, readOnly, localFilterDrivers, call?.Store, call?.IsolatedHome, call?.UserHooks ?? false, network, call?.Credential ?? false, call?.Quiet ?? false, call?.Staging ?? false, call?.Trees, userConfiguration, call?.WholeHistory ?? false, call?.WholeStat ?? false))
         {
             start.Environment[name] = value;
         }

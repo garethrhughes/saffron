@@ -144,28 +144,25 @@ public sealed partial class GitTool
         string git, CommitPlace place, AgentTrees trees, IReadOnlyList<ReadOnlyMemory<byte>> paths, string message, string branchName, string before, CommitOptions options,
         CancellationToken cancellationToken)
     {
+        // Feature 0057, AC-1: a file said to go that is there after all was never shown, so nothing of it is staged.
+        if (options.Deleted.Any(path => StandingAt(place.WorkTree, path) == Standing.File))
+        {
+            return Refused(CommitCodes.TreeChanged);
+        }
+
         // A path no longer in the work tree is staged as a removal: `add` refuses a path that matches nothing.
+        HashSet<string> gone = [.. options.Deleted.Select(KeyOf)];
         List<ReadOnlyMemory<byte>> present = [];
         List<ReadOnlyMemory<byte>> missing = [];
         foreach (ReadOnlyMemory<byte> path in paths)
         {
-            (Exists(place.WorkTree, path) ? present : missing).Add(path);
+            (!gone.Contains(KeyOf(path)) && Exists(place.WorkTree, path) ? present : missing).Add(path);
         }
 
         // Staging can run hooks too (post-index-change), so it follows the user's answer as the commit does.
         GitCall user = new(UserHooks: options.RunHooks, Trees: trees);
         GitCall staging = user with { Staging = true };
-        if (present.Count > 0)
-        {
-            GitRun added = await _runner.RunAsync(
-                git, "commit_add", GitCommands.StagePaths(place.GitDirectory, place.WorkTree), readOnly: false, [], _options.SnapshotUpdateTimeout, cancellationToken,
-                staging with { Input = NulJoined(present) }).ConfigureAwait(false);
-            if (!added.Succeeded || added.ProgramLeftOut)
-            {
-                return await UnstageAsync(git, place, paths, Classified(added)).ConfigureAwait(false);
-            }
-        }
-
+        // Removals first: a file that a folder replaced must be out of the index before the folder's own files are in it.
         if (missing.Count > 0)
         {
             GitRun removed = await _runner.RunAsync(
@@ -174,6 +171,17 @@ public sealed partial class GitTool
             if (!removed.Succeeded)
             {
                 return await UnstageAsync(git, place, paths, Classified(removed)).ConfigureAwait(false);
+            }
+        }
+
+        if (present.Count > 0)
+        {
+            GitRun added = await _runner.RunAsync(
+                git, "commit_add", GitCommands.StagePaths(place.GitDirectory, place.WorkTree), readOnly: false, [], _options.SnapshotUpdateTimeout, cancellationToken,
+                staging with { Input = NulJoined(present) }).ConfigureAwait(false);
+            if (!added.Succeeded || added.ProgramLeftOut)
+            {
+                return await UnstageAsync(git, place, paths, Classified(added)).ConfigureAwait(false);
             }
         }
 

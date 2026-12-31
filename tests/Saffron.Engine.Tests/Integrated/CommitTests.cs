@@ -69,7 +69,7 @@ public sealed class CommitTests : IAsyncDisposable
         ReviewerCheck reviewer = state.Review.Reviewers.Single();
         (reviewer.Agent, reviewer.Status, reviewer.Review!.Step).ShouldBe(("reviewer", ReviewerStatus.Passed, "reviewer"));
 
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
 
         string worktree = _world.WorkingDirectory(thread);
         committed.Commit.Commit.ShouldBe(_world.PlainGit(worktree, "rev-parse", "HEAD").Trim());
@@ -101,7 +101,7 @@ public sealed class CommitTests : IAsyncDisposable
         await using (ThreadView live = Fixture.Observe(thread))
         {
             await live.WaitForStateAsync(ThreadState.Done);
-            committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+            committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
             await live.WaitForAsync(view => view.Items.OfType<CommitItem>().Any());
             CommitItem row = live.Items.OfType<CommitItem>().Single();
             (row.ShortCommit, row.FirstLine, row.Branch, row.WithoutReview, row.ChangedByHooks)
@@ -123,7 +123,7 @@ public sealed class CommitTests : IAsyncDisposable
         CommitState state = await Commits.ReadStateAsync(thread, Token);
         state.Steps.ShouldBe([new StepRan("developer", StepRanStatus.Ran), new StepRan("reviewer", StepRanStatus.Ran)]);
 
-        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
 
         await using ThreadView reopened = Fixture.Observe(thread);
         await reopened.WaitForStateAsync(ThreadState.Done);
@@ -136,7 +136,7 @@ public sealed class CommitTests : IAsyncDisposable
         ThreadId thread = await ReviewedAsync(Passed);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, "Fix the\u202E parser"), Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, "Fix the\u202E parser") { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
 
         committed.Commit.FirstLine.ShouldBe("Fix the\uFFFD parser");
         await using ThreadView reopened = Fixture.Observe(thread);
@@ -158,7 +158,7 @@ public sealed class CommitTests : IAsyncDisposable
         ThreadId thread = await ReviewedAsync(Blocked);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
 
         await using ThreadView view = Fixture.Observe(thread);
         await view.WaitForStateAsync(ThreadState.Done);
@@ -171,7 +171,7 @@ public sealed class CommitTests : IAsyncDisposable
         ThreadId thread = await ReviewedAsync(Blocked);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        CommitResult result = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token);
+        CommitResult result = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token);
 
         state.Review.Reviewers.Single().Status.ShouldBe(ReviewerStatus.DidNotPass);
         result.ShouldBe(new CommitRefused(CommitRefusal.ReviewRequired));
@@ -184,7 +184,7 @@ public sealed class CommitTests : IAsyncDisposable
         ThreadId thread = await ReviewedAsync(Blocked);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
 
         committed.Commit.WithoutReview.ShouldBeTrue();
         StoredEvent waived = (await EventsAsync(thread, EventKinds.ReviewWaived)).Single();
@@ -226,7 +226,7 @@ public sealed class CommitTests : IAsyncDisposable
         after.Steps.ShouldBe(before.Steps);
         after.Review.Met.ShouldBeFalse();
         (after.Review.Reviewers.Single().Status, after.Review.Reviewers.Single().Review).ShouldBe((ReviewerStatus.NotReviewed, null));
-        (await Commits.CommitAsync(new CommitRequest(thread, after.Tree!, Message), Token)).ShouldBe(new CommitRefused(CommitRefusal.ReviewRequired));
+        (await Commits.CommitAsync(new CommitRequest(thread, after.Tree!, Message) { Listed = after.Listed }, Token)).ShouldBe(new CommitRefused(CommitRefusal.ReviewRequired));
     }
 
     [Fact]
@@ -239,7 +239,7 @@ public sealed class CommitTests : IAsyncDisposable
 
         state.Review.Met.ShouldBeFalse();
         state.Review.Reviewers.Single().Status.ShouldBe(ReviewerStatus.ChangedSinceReview);
-        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBe(new CommitRefused(CommitRefusal.ReviewRequired));
+        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBe(new CommitRefused(CommitRefusal.ReviewRequired));
     }
 
     [Fact]
@@ -249,7 +249,7 @@ public sealed class CommitTests : IAsyncDisposable
         CommitState state = await Commits.ReadStateAsync(thread, Token);
         File.WriteAllText(Path.Combine(_world.WorkingDirectory(thread), "later.txt"), "later\n");
 
-        CommitResult result = await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message), Token);
+        CommitResult result = await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token);
 
         result.ShouldBe(new CommitRefused(CommitRefusal.TreeChanged));
         (await EventsAsync(thread, EventKinds.ReviewWaived)).ShouldBeEmpty();
@@ -262,7 +262,7 @@ public sealed class CommitTests : IAsyncDisposable
         File.Delete(Path.Combine(_world.Home, ".gitconfig"));
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        CommitRefused refused = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<CommitRefused>();
+        CommitRefused refused = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<CommitRefused>();
 
         refused.Reason.ShouldBe(CommitRefusal.NoIdentity);
         refused.GitReason.ShouldNotBeNullOrWhiteSpace();
@@ -276,7 +276,7 @@ public sealed class CommitTests : IAsyncDisposable
         ThreadId thread = await ReviewedAsync(Passed);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, " \r\n "), Token)).ShouldBe(new CommitRefused(CommitRefusal.EmptyMessage));
+        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, " \r\n ") { Listed = state.Listed }, Token)).ShouldBe(new CommitRefused(CommitRefusal.EmptyMessage));
     }
 
     [Fact]
@@ -298,7 +298,7 @@ public sealed class CommitTests : IAsyncDisposable
         CommitState state = await Commits.ReadStateAsync(thread, Token);
         const string Secret = "commit-message-canary-41d7";
 
-        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, "Subject " + Secret), Token)).ShouldBeOfType<Committed>();
+        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, "Subject " + Secret) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
 
         // The canary reached git, so its absence from the logs means something.
         _world.PlainGit(_world.WorkingDirectory(thread), "log", "-1", "--format=%s").ShouldContain(Secret);
@@ -401,7 +401,7 @@ public sealed class CommitTests : IAsyncDisposable
         // Decided on record (feature 0020, DQ-223): the summary covers what ran since the thread's last commit.
         ThreadId thread = await ReviewedAsync(Passed);
         CommitState first = await Commits.ReadStateAsync(thread, Token);
-        (await Commits.CommitAsync(new CommitRequest(thread, first.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        (await Commits.CommitAsync(new CommitRequest(thread, first.Tree!, Message) { Listed = first.Listed }, Token)).ShouldBeOfType<Committed>();
         File.WriteAllText(Path.Combine(_world.WorkingDirectory(thread), "later.txt"), "the user's own\n");
 
         CommitState next = await Commits.ReadStateAsync(thread, Token);
@@ -418,10 +418,10 @@ public sealed class CommitTests : IAsyncDisposable
         ThreadId thread = await ReviewedAsync(Passed, made: true);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        CommitResult unanswered = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token);
+        CommitResult unanswered = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token);
         HooksAnswer answer = await Commits.SetHooksAnswerAsync(thread, runHooks: false, Token);
         CommitState answered = await Commits.ReadStateAsync(thread, Token);
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, answered.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, answered.Tree!, Message) { Listed = answered.Listed }, Token)).ShouldBeOfType<Committed>();
 
         (state.HooksWillRun, state.Hooks).ShouldBe((true, HooksAnswer.NotAsked));
         unanswered.ShouldBe(new CommitRefused(CommitRefusal.HooksNotAnswered));
@@ -441,7 +441,7 @@ public sealed class CommitTests : IAsyncDisposable
         await Fixture.RestartAsync();
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
 
         state.Hooks.ShouldBe(HooksAnswer.Run);
         committed.Commit.HooksRan.ShouldBeTrue();
@@ -455,7 +455,7 @@ public sealed class CommitTests : IAsyncDisposable
         ThreadId thread = await ReviewedAsync(Passed);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
 
         (state.HooksWillRun, committed.Commit.HooksRan).ShouldBe((false, false));
     }
@@ -470,7 +470,7 @@ public sealed class CommitTests : IAsyncDisposable
         await Commits.SetHooksAnswerAsync(thread, runHooks: true, Token);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
 
         committed.Commit.ChangedByHooks.ShouldBeTrue();
         Fixture.Column("SELECT json_extract(payload_json, '$.changed_by_hooks') FROM event WHERE kind = 'commit_made'").ShouldBe(["1"]);
@@ -486,7 +486,7 @@ public sealed class CommitTests : IAsyncDisposable
         ThreadId thread = await ReviewedAsync(Passed, made: true);
         await Commits.SetHooksAnswerAsync(thread, runHooks: true, Token);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
-        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
         string worktree = _world.WorkingDirectory(thread);
 
         CommitState after = await Commits.ReadStateAsync(thread, Token);
@@ -505,7 +505,7 @@ public sealed class CommitTests : IAsyncDisposable
         ThreadId thread = await ReviewedAsync(Passed, made: true);
         await Commits.SetHooksAnswerAsync(thread, runHooks: true, Token);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
-        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
         File.WriteAllText(Path.Combine(_world.WorkingDirectory(thread), "src", "a.txt"), "changed again\n");
 
         CommitState after = await Commits.ReadStateAsync(thread, Token);
@@ -525,7 +525,7 @@ public sealed class CommitTests : IAsyncDisposable
         await Commits.SetHooksAnswerAsync(thread, runHooks: true, Token);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
 
         File.Exists(Path.Combine(_world.Markers, "tracked-hook")).ShouldBeTrue();
     }
@@ -548,7 +548,7 @@ public sealed class CommitTests : IAsyncDisposable
         await Commits.SetHooksAnswerAsync(thread, runHooks: true, Token);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        CommitResult result = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token);
+        CommitResult result = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token);
 
         result.ShouldBe(new CommitRefused(CommitRefusal.HooksChanged) { OffersWithoutHooks = true });
         Directory.GetFiles(_world.Markers).ShouldBeEmpty();
@@ -562,7 +562,7 @@ public sealed class CommitTests : IAsyncDisposable
         ThreadId thread = await HooksChangedAsync(Passed);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { WithoutHooks = true }, Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed, WithoutHooks = true }, Token)).ShouldBeOfType<Committed>();
 
         (committed.Commit.WithoutHooks, committed.Commit.HooksRan, committed.Commit.WithoutReview).ShouldBe((true, false, false));
         Directory.GetFiles(_world.Markers).ShouldBeEmpty();
@@ -576,11 +576,11 @@ public sealed class CommitTests : IAsyncDisposable
 
         await File.WriteAllTextAsync(Path.Combine(_world.WorkingDirectory(thread), "later.txt"), "later\n", Token);
         state = await Commits.ReadStateAsync(thread, Token);
-        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message), Token))
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token))
             .ShouldBe(new CommitRefused(CommitRefusal.HooksChanged) { OffersWithoutHooks = true });
 
         // DQ-445: a second commit has one before it.
-        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { WithoutHooks = true }, Token)).ShouldBeOfType<Committed>();
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed, WithoutHooks = true }, Token)).ShouldBeOfType<Committed>();
         (await Commits.ReadStateAsync(thread, Token)).EarlierCommits.ShouldBe(1);
     }
 
@@ -590,9 +590,9 @@ public sealed class CommitTests : IAsyncDisposable
         ThreadId thread = await HooksChangedAsync(Blocked);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { WithoutHooks = true }, Token)).ShouldBe(new CommitRefused(CommitRefusal.ReviewRequired));
+        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed, WithoutHooks = true }, Token)).ShouldBe(new CommitRefused(CommitRefusal.ReviewRequired));
         await File.WriteAllTextAsync(Path.Combine(_world.WorkingDirectory(thread), "later.txt"), "later\n", Token);
-        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { WithoutHooks = true }, Token)).ShouldBe(new CommitRefused(CommitRefusal.TreeChanged));
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed, WithoutHooks = true }, Token)).ShouldBe(new CommitRefused(CommitRefusal.TreeChanged));
 
         (await EventsAsync(thread, EventKinds.CommitMade)).ShouldBeEmpty();
     }
@@ -610,7 +610,7 @@ public sealed class CommitTests : IAsyncDisposable
         await Commits.SetHooksAnswerAsync(thread, runs, Token);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        CommitResult result = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { WithoutHooks = true }, Token);
+        CommitResult result = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed, WithoutHooks = true }, Token);
 
         result.ShouldBe(new CommitRefused(cause));
         Directory.GetFiles(_world.Markers).ShouldBeEmpty();
@@ -777,7 +777,7 @@ public sealed class CommitTests : IAsyncDisposable
         other.ShouldBeOfType<ThreadStarted>();
         await hold.Reached;
 
-        CommitResult result = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token);
+        CommitResult result = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token);
 
         hold.Release();
         result.ShouldBe(new CommitRefused(CommitRefusal.AnotherThreadWorking));
@@ -800,7 +800,7 @@ public sealed class CommitTests : IAsyncDisposable
         CommitResult result;
         try
         {
-            result = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token);
+            result = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token);
         }
         finally
         {
@@ -837,7 +837,7 @@ public sealed class CommitTests : IAsyncDisposable
         CommitResult result;
         try
         {
-            result = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token);
+            result = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token);
         }
         finally
         {
@@ -868,7 +868,7 @@ public sealed class CommitTests : IAsyncDisposable
         CommitResult result;
         try
         {
-            result = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token);
+            result = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token);
         }
         finally
         {
@@ -893,7 +893,7 @@ public sealed class CommitTests : IAsyncDisposable
         Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
         ThreadId thread = await StartedAsync(new Placement(WorkspaceKind.Checkout, null));
         CommitState state = await Commits.ReadStateAsync(thread, Token);
-        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
 
         CommitState after = await Commits.ReadStateAsync(thread, Token);
 

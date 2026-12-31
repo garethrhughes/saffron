@@ -66,10 +66,10 @@ public sealed class RepositoryCheckTests : IAsyncDisposable
         card.Lines.Select(line => line.Kind).ShouldBe([".NET", .. Nodes.Select(_ => "Node")]);
         card.Lines.Skip(1).ShouldAllBe(line => line.Line == "npm install --no-package-lock && npm test");
         (await _world.Threads.AnswerAsync(thread, card.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.Accepted);
-        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null, Fixture.CommandSandbox.NextStart);
         view.Gate!.CheckFailsIn.ShouldBe("1 of 7 projects: mcp/.");
         (await _world.Threads.AnswerGateAsync(thread, view.Gate.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.None);
-        await view.WaitForStateAsync(ThreadState.Done);
+        await view.WaitForStateAsync(ThreadState.Done, Fixture.CommandSandbox.NextStart);
 
         // Before the change all; in each round the one that was changed and the one that failed, or both once both were; and the rest before the thread goes on.
         File.ReadAllLines(_starts).ShouldBe(["dotnet", .. Nodes, "frontend", "mcp", "frontend", "mcp", "dotnet", "backend", "infra", "scripts", "site"]);
@@ -114,9 +114,9 @@ public sealed class RepositoryCheckTests : IAsyncDisposable
         await using ThreadView view = Fixture.Observe(thread);
         await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
         (await _world.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.Accepted);
-        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null, Fixture.CommandSandbox.NextStart);
         (await _world.Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.None);
-        await view.WaitForStateAsync(ThreadState.Done);
+        await view.WaitForStateAsync(ThreadState.Done, Fixture.CommandSandbox.NextStart);
 
         view.ToolCalls[^1].Covered!.NotLines.ShouldBe(
         [
@@ -167,9 +167,9 @@ public sealed class RepositoryCheckTests : IAsyncDisposable
         await using ThreadView view = Fixture.Observe(thread);
         await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
         (await _world.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.Accepted);
-        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null, Fixture.CommandSandbox.NextStart);
         (await _world.Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.None);
-        await view.WaitWhileAtWorkAsync(seen => seen.Header?.PublishStep is not null);
+        await view.WaitWhileAtWorkAsync(seen => seen.Header?.PublishStep is not null, Fixture.CommandSandbox.NextStart);
 
         string[] round = writes ? ["backend", "mcp"] : ["mcp"];
         string[] all = ["dotnet", .. Nodes];
@@ -218,7 +218,7 @@ public sealed class RepositoryCheckTests : IAsyncDisposable
         await using ThreadView view = Fixture.Observe(thread);
         await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
         (await _world.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.Accepted);
-        await view.WaitForStateAsync(ThreadState.Done);
+        await view.WaitForStateAsync(ThreadState.Done, Fixture.CommandSandbox.NextStart);
 
         string[] all = ["dotnet", .. Nodes];
         File.ReadAllLines(_starts).ShouldBe(again ? [.. all, .. all, .. all] : [.. all, "mcp", .. all.Except(["mcp"])]);
@@ -237,7 +237,7 @@ public sealed class RepositoryCheckTests : IAsyncDisposable
         await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
         view.Approval!.Lines.Select(line => line.Folder).ShouldBe(["", .. Nodes.Where(folder => folder != "mcp")]);
         (await _world.Threads.AnswerAsync(thread, view.Approval.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.Accepted);
-        await view.WaitForStateAsync(ThreadState.Done);
+        await view.WaitForStateAsync(ThreadState.Done, Fixture.CommandSandbox.NextStart);
 
         File.ReadAllLines(_starts).ShouldNotContain("mcp");
         Fixture.Column("SELECT json_extract(payload_json, '$.output.exit_code') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'tests'").ShouldBe(["0"]);

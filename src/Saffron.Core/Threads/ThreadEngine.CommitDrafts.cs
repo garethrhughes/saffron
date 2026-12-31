@@ -238,8 +238,8 @@ internal sealed partial class ThreadEngine : ICommitMessageDrafts
     }
 
     /// <summary>
-    /// What the thread's commit would take, as unified text: from its first snapshot, or the tree its last commit was checked
-    /// against, to the folder as it is now. Null when there is nothing to commit or no commit to offer (the Scratchpad, a folder
+    /// What the thread's commit would take, as unified text: the same files the Commit panel lists, to the
+    /// folder as it is now (feature 0057, AC-1). Null when there is nothing to commit or no commit to offer (the Scratchpad, a folder
     /// that is not a repository, a thread at work) or it cannot be read.
     /// </summary>
     private async Task<string?> DraftDiffAsync(ThreadEntry entry, CancellationToken cancellationToken)
@@ -276,10 +276,9 @@ internal sealed partial class ThreadEngine : ICommitMessageDrafts
             }
 
             CommitHistory history = await ReadCommitHistoryAsync(entry, cancellationToken).ConfigureAwait(false);
-            string from = history.LastTree ?? first.CommitId;
-            string tree = (await git.CaptureTreeAsync(place, cancellationToken).ConfigureAwait(false)).Tree;
-            ChangeList list = await git.ListChangesAsync(place, from, tree, CommitState.MostFiles + 1, cancellationToken).ConfigureAwait(false);
-            if (list.TooLargeToList || list.Entries.Count == 0)
+            TreeCapture capture = await git.CaptureTreeAsync(place, cancellationToken).ConfigureAwait(false);
+            CommitList? found = await ListToCommitAsync(place, CommitPlaceOf(looked.Workspace!, place), first, history, capture, cancellationToken).ConfigureAwait(false);
+            if (found is not { Files: { Count: > 0 } list })
             {
                 return null;
             }
@@ -288,9 +287,9 @@ internal sealed partial class ThreadEngine : ICommitMessageDrafts
             DiffLimits limits = new(changes.MostBlobBytes, changes.MostLines, changes.MostPatchBytes);
             int shown = 0;
             bool cut = false;
-            foreach (ChangedEntry changed in list.Entries.Take(MostDraftFiles))
+            foreach ((ChangedEntry changed, string from) in list.Take(MostDraftFiles))
             {
-                FilePatch patch = await git.ReadPatchAsync(place, from, tree, changed, limits, cancellationToken).ConfigureAwait(false);
+                FilePatch patch = await git.ReadPatchAsync(place, from, capture.Tree, changed, limits, cancellationToken).ConfigureAwait(false);
                 StringBuilder one = new();
                 AppendPatch(one, changed, patch);
                 shown++;
@@ -309,7 +308,7 @@ internal sealed partial class ThreadEngine : ICommitMessageDrafts
                 diff.Append(DraftCutNote).Append('\n');
             }
 
-            int more = list.Total - shown;
+            int more = list.Count - shown;
             if (more > 0)
             {
                 diff.Append('(').Append(more).Append(more == 1 ? " more file changed.)\n" : " more files changed.)\n");

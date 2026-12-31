@@ -266,7 +266,7 @@ public sealed class ReportSaveTests : IAsyncDisposable
         Saffron.Contracts.Commits.CommitResult result;
         try
         {
-            result = await Fixture.Engine.Commits.CommitWithoutReviewAsync(new Saffron.Contracts.Commits.CommitRequest(committing, state.Tree!, "Add new"), Token);
+            result = await Fixture.Engine.Commits.CommitWithoutReviewAsync(new Saffron.Contracts.Commits.CommitRequest(committing, state.Tree!, "Add new") { Listed = state.Listed }, Token);
         }
         finally
         {

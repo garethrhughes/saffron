@@ -343,6 +343,7 @@ public sealed partial class GitTool : IGitTool
         // Nor when a filter it would run, or the user's settings, is where an agent can change it: a look at the thread's worktree is no press of the user's.
         bool changesChecked = !present || (drivers is not null && !settingsInProject && !filtersReach && LinkIntact(worktree));
         int count = 0;
+        int onNoBranch = 0;
         IReadOnlyList<string>? inside = null;
         if (present && changesChecked)
         {
@@ -374,19 +375,65 @@ public sealed partial class GitTool : IGitTool
             {
                 changesChecked = false;
             }
+
+            // Not told: what a removal loses is as unknown as for changes not checked.
+            int? counted = await CommitsOnNoBranchAsync(git!, worktree, [.. drivers!.Union(inside, StringComparer.Ordinal)], cancellationToken).ConfigureAwait(false);
+            onNoBranch = counted ?? 0;
+            changesChecked &= counted is not null;
         }
 
-        int commits = 0;
+        int? commits = 0;
         if (drivers is not null)
         {
             GitRun ahead = await _runner.RunAsync(
                 git!, "commits_ahead", GitCommands.CommitsAhead(worktree.CommonDirectory, worktree.BaseCommit, worktree.Branch), readOnly: true, drivers,
-                _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
-            commits = ahead.Succeeded && int.TryParse(ahead.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int counted) ? counted : 0;
+                _options.CommandTimeout, cancellationToken, new GitCall(WholeHistory: true)).ConfigureAwait(false);
+            commits = CountOf(ahead);
         }
 
-        return new WorktreeFacts(present, count, commits, RepositoryReachable: true, changesChecked, removalRefused) { FiltersReachTree = present && filtersReach, SettingsInProject = settingsInProject, RefusedSetting = refusedSetting };
+        return new WorktreeFacts(present, count, commits ?? 0, RepositoryReachable: true, changesChecked, removalRefused) { CommitsAheadUnknown = commits is null, CommitsOnNoBranch = onNoBranch, FiltersReachTree = present && filtersReach, SettingsInProject = settingsInProject, RefusedSetting = refusedSetting };
     }
+
+    /// <summary>
+    /// The commits a removal of the worktree would lose with its <c>HEAD</c> (feature 0057, AC-3): none while <c>HEAD</c> names a branch, which stays or is asked about on its own. Null
+    /// when it can't be told.
+    /// </summary>
+    private async Task<int?> CommitsOnNoBranchAsync(string git, WorktreeRecord worktree, IReadOnlyList<string> drivers, CancellationToken cancellationToken)
+    {
+        string admin = AdministrativeFolder(worktree);
+        GitRun head = await _runner.RunAsync(git, "worktree_head", GitCommands.CurrentBranch(admin, worktree.Path), readOnly: true, drivers, _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
+        if (head.Succeeded)
+        {
+            return head.Text.StartsWith(LocalPrefix, StringComparison.Ordinal) ? 0 : null;
+        }
+
+        if (head is not { ExitCode: 1, TimedOut: false } || !IsObjectId(worktree.BaseCommit))
+        {
+            return null;
+        }
+
+        GitRun counted = await _runner.RunAsync(git, "commits_on_no_branch", GitCommands.CommitsOnNoBranch(admin, worktree.BaseCommit), readOnly: true, drivers, _options.CommandTimeout, cancellationToken, new GitCall(WholeHistory: true)).ConfigureAwait(false);
+        return CountOf(counted);
+    }
+
+    /// <summary>Whether the worktree's <c>HEAD</c> is on its branch, or has no commit the branch lacks (feature 0057, AC-3). False when it can't be told.</summary>
+    private async Task<bool> HeadIsInBranchAsync(string git, WorktreeRecord worktree, IReadOnlyList<string> drivers, CancellationToken cancellationToken)
+    {
+        string admin = AdministrativeFolder(worktree);
+        string branch = LocalPrefix + worktree.Branch;
+        GitRun head = await _runner.RunAsync(git, "worktree_head", GitCommands.CurrentBranch(admin, worktree.Path), readOnly: true, drivers, _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
+        if (head.Succeeded && head.Text.Trim() == branch)
+        {
+            return true;
+        }
+
+        GitRun beyond = await _runner.RunAsync(git, "head_beyond_branch", GitCommands.CommitsAhead(admin, branch, HeadName), readOnly: true, drivers, _options.CommandTimeout, cancellationToken, new GitCall(WholeHistory: true)).ConfigureAwait(false);
+        return CountOf(beyond) == 0;
+    }
+
+    /// <summary>What <c>rev-list --count</c> said; null when it didn't.</summary>
+    private static int? CountOf(GitRun run) =>
+        run.Succeeded && int.TryParse(run.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int count) ? count : null;
 
     public async Task<GitOutcome> UnlockAsync(WorktreeRecord worktree, CancellationToken cancellationToken)
     {
@@ -579,6 +626,12 @@ public sealed partial class GitTool : IGitTool
         if (Directory.Exists(Path.Combine(admin, "modules")))
         {
             return Refused(SubmodulesCode);
+        }
+
+        // Feature 0057, AC-3: git calls a worktree clean wherever its HEAD is, and a commit on no branch goes with it.
+        if (!await HeadIsInBranchAsync(git, worktree, drivers, cancellationToken).ConfigureAwait(false))
+        {
+            return Refused(WorktreeCodes.HeadElsewhere);
         }
 
         GitOutcome unlocked = await UnlockAsync(worktree, cancellationToken).ConfigureAwait(false);

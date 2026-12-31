@@ -345,6 +345,16 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     public bool ShowsActionsWarning => ActionsWarning.Length > 0;
 
+    /// <summary>The changed Actions files are on the remote already, as the repository has it (feature 0057): a fact, with no mark.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsWarnings), nameof(ShowsStrips))]
+    public partial string ActionsNote { get; private set; } = string.Empty;
+
+    /// <summary>The changed files that aren't in the commit, as Saffron keeps no copy of them (feature 0057, AC-1): a fact, with no mark. Null when there is none.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsWarnings), nameof(ShowsStrips))]
+    public partial IReadOnlyList<DialogRun>? NoCopyRuns { get; private set; }
+
     /// <summary>A pasted token is saved for the host, and the pull request part shows: its line, Replace and Remove (DQ-253).</summary>
     [ObservableProperty]
     public partial bool ShowsTokenLine { get; private set; }
@@ -477,7 +487,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     public bool ShowsRuleUnderSwitches => HasChanges && HasRule && RuleMet;
 
     /// <summary>The strip of warnings over the footer has something to say.</summary>
-    public bool ShowsWarnings => ShowsHooksLine || ShowsPrePushLine || ShowsAttributesWarning || ShowsCommandsWarning || ShowsActionsWarning;
+    public bool ShowsWarnings => NoCopyRuns is { Count: > 0 } || ActionsNote.Length > 0 || ShowsOutsideLine || ShowsHooksLine || ShowsPrePushLine || ShowsAttributesWarning || ShowsCommandsWarning || ShowsActionsWarning;
 
     /// <summary>The strip with why the last thing asked for was not done, or what can't be read.</summary>
     public bool ShowsRefusals => ShowsRefusal || ShowsRefusalDetail || ShowsReadFailed;
@@ -565,7 +575,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// The commit or push refused for hooks that changed, which the user may press through without them (ADR 0075, amendment 8). It lives as long as its refusal does and is
     /// kept nowhere else: whatever is asked for next is judged afresh.
     /// </summary>
-    private sealed record Refused(string Tree, bool WithoutReview, string? PushHead);
+    private sealed record Refused(string Tree, string? Listed, bool WithoutReview, string? PushHead);
 
     private Refused? _refusedForHooks;
 
@@ -686,8 +696,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// </summary>
     public bool ShowsPushRow => HasChanges || CanOfferPush;
 
-    /// <summary>The working switch: only with something to commit, as it chooses Commit or Commit and push.</summary>
-    public bool ShowsPushToggle => HasChanges && ShowsPushSwitch;
+    /// <summary>The working switch: only with something to commit, as it chooses Commit or Commit and push; not while the push is a press of its own (feature 0057, AC-2).</summary>
+    public bool ShowsPushToggle => HasChanges && ShowsPushSwitch && !PushIsItsOwnPress;
 
     /// <summary>The push switch, as the user last left it in this project (AC-9); off the first time.</summary>
     [ObservableProperty]
@@ -710,7 +720,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// WsDone's primary button: "Commit and push" with the switch on and something to commit; "Commit" otherwise (AC-9). Feature 0036
     /// (AC-7): "Commit, push and open PR" with the PR switch on too.
     /// </summary>
-    public string CommitButtonText => !(HasChanges && PushOn && ShowsPushSwitch) ? CommitSentences.Commit
+    public string CommitButtonText => !PushesWithCommit ? CommitSentences.Commit
         : WantsPullRequest ? CommitSentences.CommitPushAndOpen : CommitSentences.CommitAndPush;
 
     /// <summary>Nothing to commit, but commits the remote has not got (AC-10): the panel offers Push, at a publish stop or not.</summary>
@@ -784,6 +794,33 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// <summary>"Pushing to origin…" while a push is under way.</summary>
     [ObservableProperty]
     public partial string PushProgressLine { get; private set; } = string.Empty;
+
+    /// <summary>Feature 0057, AC-2: how many of the commits a push would send Saffron didn't make; empty when there are none, or nothing to push or commit.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsOutsideLine), nameof(ShowsWarnings), nameof(ShowsStrips))]
+    public partial string OutsideLine { get; private set; } = string.Empty;
+
+    public bool ShowsOutsideLine => OutsideLine.Length > 0;
+
+    /// <summary>The line opens the list of those since the thread started: not when there is none, or Saffron couldn't tell which they are.</summary>
+    [ObservableProperty]
+    public partial bool ShowsOutsideList { get; private set; }
+
+    [RelayCommand]
+    private async Task ShowOutsideCommitsAsync()
+    {
+        AllowDrafts();
+        if (_state?.Push.Outside is { IsUnread: false } outside)
+        {
+            await _dialogs.ShowFromAnyThreadAsync(_ui, OutsideCommitSentences.List(outside)).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Feature 0057, AC-2: while a commit since the thread started isn't Saffron's, Commit and Push are two presses, whatever the switches say.</summary>
+    private bool PushIsItsOwnPress => _state?.Push.Outside is { NeedsItsOwnPress: true };
+
+    /// <summary>The primary button pushes what it commits.</summary>
+    private bool PushesWithCommit => HasChanges && PushOn && ShowsPushSwitch && !PushIsItsOwnPress;
 
     /// <summary>When the user's pre-push hook will run on a push, and whether it runs (AC-8, DQ-247).</summary>
     [ObservableProperty]
@@ -1289,6 +1326,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         StepsLine = CommitSentences.StepsRan(state.Steps);
         RuleLine = state.Review.RuleProblem ?? (state.Review.Met ? CommitSentences.RuleMet : CommitSentences.WaitingFor(state.Review.Reviewers));
         ShowHooksLine();
+        NoCopyRuns = CommitWarnings.NoCopy(state);
         AttributesWarning = state.TouchesHooksOrAttributes ? CommitWarnings.HooksOrAttributes : string.Empty;
         CommandsWarning = state.TouchesProjectCommands ? CommitWarnings.ProjectCommands : string.Empty;
         ApplyPush(state);
@@ -1333,6 +1371,11 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         CanOfferPush = reachable && !state.HasChanges && state.Push.CanPush && state.Push.Commit is not null;
         PushOfferName = ShowsPushSwitch ? CommitSentences.PushOfferName(state.Push) : CommitSentences.PushOffer;
         IsPublishStop = state.PublishStep is not null;
+        bool pushes = CanOfferPush || (state.HasChanges && ShowsPushSwitch);
+        OutsideLine = pushes && state.Push.Outside is { } outside ? OutsideCommitSentences.Line(outside, commitsFirst: state.HasChanges) : string.Empty;
+        ShowsOutsideList = OutsideLine.Length > 0 && state.Push.Outside is { IsUnread: false, Count: > 0 };
+        OnPropertyChanged(nameof(ShowsPushToggle));
+        OnPropertyChanged(nameof(CommitButtonText));
         ShowPrePushLine();
     }
 
@@ -1349,7 +1392,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// </summary>
     private void ShowPrePushLine()
     {
-        if (_holdsHookLines || _state is not { } state || !ShowsPushSwitch || !state.Push.PrePushHookWillRun || !((PushOn && state.HasChanges) || CanOfferPush))
+        if (_holdsHookLines || _state is not { } state || !ShowsPushSwitch || !state.Push.PrePushHookWillRun || !((PushOn && state.HasChanges && !PushIsItsOwnPress) || CanOfferPush))
         {
             PrePushLine = string.Empty;
             return;
@@ -1485,9 +1528,10 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
         // Only the tree that was refused goes without hooks: the engine refuses it when the folder holds another by now.
         tree = withoutHooks?.Tree ?? tree;
+        string? listed = withoutHooks is null ? state.Listed : withoutHooks.Listed;
         string message = Message;
         // Decided on record (review of stream C, Major 2): Commit without review never pushes; the Push offer follows the commit.
-        bool push = !withoutReview && PushOn && ShowsPushSwitch;
+        bool push = !withoutReview && PushOn && ShowsPushSwitch && !PushIsItsOwnPress;
         bool pushesNow = push && withoutHooks is null;
 
         // Feature 0036, AC-7: so it never opens a pull request either. What is opened is exactly the editor's text (AC-5).
@@ -1512,14 +1556,14 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             // Commit and push (AC-9): the push's progress and Cancel show from the start, as the call is one; Cancel kills git.
             cancel = pushesNow ? StartPushing(state.Push.Remote, opens: pullRequest is not null) : null;
             CancellationToken token = cancel?.Token ?? CancellationToken.None;
-            CommitRequest request = new(_thread, tree, message) { Push = push, PushShown = shown, PullRequest = pullRequest, WithoutHooks = withoutHooks is not null };
+            CommitRequest request = new(_thread, tree, message) { Listed = listed, Push = push, PushShown = shown, PullRequest = pullRequest, WithoutHooks = withoutHooks is not null };
             CommitResult result = await Task.Run(() => withoutReview
                 ? _commits.CommitWithoutReviewAsync(request, token)
                 : _commits.CommitAsync(request, token)).ConfigureAwait(false);
 
             // Counted here and not in the post, which may run after the read that follows has begun.
             int begun = Volatile.Read(ref _reads);
-            _ui.Post(() => ApplyResult(result, begun, tree, withoutReview));
+            _ui.Post(() => ApplyResult(result, begun, tree, listed, withoutReview));
             refused = (result as Committed)?.PullRequest as PullRequestRefused;
         }
         finally
@@ -1907,7 +1951,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 FollowRefusedHooks();
                 if (refused is { Reason: PushRefusal.HooksChanged, OffersWithoutHooks: true })
                 {
-                    OfferWithoutHooks(new Refused(string.Empty, WithoutReview: false, head));
+                    OfferWithoutHooks(new Refused(string.Empty, Listed: null, WithoutReview: false, head));
                 }
 
                 RefusalDetail = refused.GitReason ?? string.Empty;
@@ -1919,7 +1963,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>What a commit came to (on the UI thread); <paramref name="begun"/>: the reads begun before it was known, which may not know of it.</summary>
-    private void ApplyResult(CommitResult result, int begun, string tree, bool withoutReview)
+    private void ApplyResult(CommitResult result, int begun, string tree, string? listed, bool withoutReview)
     {
         switch (result)
         {
@@ -1963,7 +2007,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 FollowRefusedHooks();
                 if (refused is { Reason: CommitRefusal.HooksChanged, OffersWithoutHooks: true })
                 {
-                    OfferWithoutHooks(new Refused(tree, withoutReview, PushHead: null));
+                    OfferWithoutHooks(new Refused(tree, listed, withoutReview, PushHead: null));
                 }
 
                 Announced?.Invoke(RefusalLine);
@@ -1993,6 +2037,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         }
 
         ActionsWarning = facts.TouchesActions ? CommitWarnings.Actions : string.Empty;
+        ActionsNote = facts is { ActionsAlreadyThere: true, TouchesActions: false } ? CommitWarnings.ActionsThere : string.Empty;
         ShowPullRequestPart();
     }
 
@@ -2012,17 +2057,18 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
         HasPullRequest = opened is not null;
         CanOfferOpen = available && opened is null && state is { HasChanges: false, Push: { Unavailable: PushUnavailable.None, CanPush: false, Commit: not null } } pushed
-            && (pushed.LastCommit is not null || facts.StepAsks);
+            && (pushed.LastCommit is not null || pushed.HasPushed || facts.StepAsks);
         ShowsPullRequestRow = reachable && (HasChanges || CanOfferPush) && opened is null;
-        ShowsPullRequestToggle = ShowsPullRequestRow && available;
+        ShowsPullRequestToggle = ShowsPullRequestRow && available && !(HasChanges && PushIsItsOwnPress);
         PullRequestCaption = !reachable ? string.Empty : available ? CommitSentences.PullRequestCaption(facts.Host ?? string.Empty, facts.Repository) : reason;
         WantsPullRequest = available && opened is null
-            && ((PullRequestOn && ((HasChanges && PushOn && ShowsPushSwitch) || CanOfferPush)) || CanOfferOpen);
+            && ((PullRequestOn && (PushesWithCommit || CanOfferPush)) || CanOfferOpen);
         PullRequestProblem = WantsPullRequest ? ProblemOfEditor() : string.Empty;
 
         bool ended = opened?.Watch.Status is MergeWatchStatus.Removed or MergeWatchStatus.KeptBranchMoved or MergeWatchStatus.KeptWorkTreeChanged
             or MergeWatchStatus.KeptClosedUnmerged or MergeWatchStatus.KeptWatchExpired or MergeWatchStatus.KeptRemovalFailed
-            or MergeWatchStatus.KeptHooksReachTree or MergeWatchStatus.KeptFiltersReachTree or MergeWatchStatus.KeptSettingsInProject;
+            or MergeWatchStatus.KeptHooksReachTree or MergeWatchStatus.KeptFiltersReachTree or MergeWatchStatus.KeptSettingsInProject
+            or MergeWatchStatus.KeptHeadElsewhere;
         // With nowhere to push, the push's own row says why, once (DQ-249; CommitPanel, "No push here").
         bool nowhere = PullRequests is not null && opened is null && facts.Unavailable == PullRequestUnavailable.NoPushDestination;
         ShowsRemoveRow = reachable && (ShowsPullRequestRow || CanOfferOpen || opened is not null) && !ended && !nowhere;

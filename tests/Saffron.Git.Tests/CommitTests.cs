@@ -58,6 +58,23 @@ public sealed class CommitTests : IDisposable
     }
 
     [Fact]
+    public async Task A_file_that_is_there_after_all_is_never_staged_as_one_that_goes()
+    {
+        // Feature 0057: what is in it was never shown.
+        string repository = _sandbox.Repository();
+        File.WriteAllText(Path.Combine(repository, ".env"), "KEY=\n");
+        _sandbox.Commit(repository, "env");
+        File.WriteAllText(Path.Combine(repository, ".env"), "KEY=secret\n");
+        GitTool tool = await _sandbox.ToolAsync();
+
+        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths(".env"), Message, new CommitOptions(RunHooks: false) { Deleted = Paths(".env") }, Token);
+
+        outcome.ShouldBeOfType<GitCommitRefused>().Code.ShouldBe(CommitCodes.TreeChanged);
+        _sandbox.Git(repository, "diff", "--cached", "--name-only").ShouldBeEmpty();
+        _sandbox.Git(repository, "show", "HEAD:.env").ShouldBe("KEY=\n");
+    }
+
+    [Fact]
     public async Task Exactly_the_listed_files_are_committed_with_the_users_identity_and_the_message_as_written()
     {
         UserConfig();

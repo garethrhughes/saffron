@@ -221,6 +221,7 @@ request and, once it merges, removes the worktree and local branch if neither ch
     for the thread. Otherwise the result is `branch_moved`.
   - It reads the status of the work tree, with untracked files counted and ignored ones not. Anything listed is
     `work_tree_changed`.
+  - `HEAD` must be on that branch or hold nothing the branch lacks. Otherwise the result is `head_elsewhere` (feature 0057, AC-3).
   - Then it calls `IGitTool.RemoveAsync(worktree, deleteBranch: true, ...)` with `BranchTip` set to that commit, so the deletion
     code's own moved-branch check applies too. A failure is `removal_failed`, and the watch ends.
   - It never runs a push, a `push --delete` or any call on the remote. A test asserts the remote's branch is still there.
@@ -252,7 +253,9 @@ request and, once it merges, removes the worktree and local branch if neither ch
   - `LogEventIdTests` requires `Saffron.Hosts.GitHub`, and its reader test finds 8000.
 - **AC-17. The GitHub Actions warning** (ADR 0076 point 16). When the commit or the commits to push touch `.github/workflows/` or
   `.github/actions/`, the panel shows one warning line beside the hooks line (DQ-258). It stays in view, as every warning does
-  (decision (b)).
+  (decision (b)). The commits to push are compared from the remote's copy of the branch, and from what Saffron itself last
+  pushed there or else the thread's start, as a command can move that copy (feature 0057). What only the second finds is there already by the repository's record, as after a
+  pull: it is said as a fact, not as the warning. With no record of the branch, commits from before the thread are looked at too.
 - **AC-18. Agents never.** `GitGuard` is unchanged. A test proves an agent's `gh pr create`, `git credential fill` and
   `curl api.github.com` are refused under every allowance. The token never reaches a step's message, the preamble, a command's
   environment or the provider; a test with a canary token searches all four.

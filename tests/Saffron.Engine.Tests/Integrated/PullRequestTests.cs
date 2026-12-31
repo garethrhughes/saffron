@@ -129,7 +129,7 @@ public sealed class PullRequestTests : IAsyncDisposable
         (ThreadId thread, _) = await DoneThenGithubFetchAsync(reviewed: true);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true, PullRequest = Edit() }, Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed, Push = true, PullRequest = Edit() }, Token)).ShouldBeOfType<Committed>();
 
         // The push went to the bare remote, a folder: the opening after it is attempted and refused for that, and the commit and push stand.
         (committed.Push.ShouldBeOfType<BranchPushed>().PullRequest, committed.PullRequest.ShouldBeOfType<PullRequestRefused>().Unavailable)
@@ -143,7 +143,7 @@ public sealed class PullRequestTests : IAsyncDisposable
         (ThreadId thread, _) = await DoneThenGithubFetchAsync();
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
-        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true, PullRequest = Edit() }, Token))
+        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed, Push = true, PullRequest = Edit() }, Token))
             .ShouldBeOfType<Committed>();
 
         (committed.Push, committed.PullRequest, Host.Calls.Count, RemoteTip(committed.Commit.Branch)).ShouldBe(((PushResult?)null, (PullRequestResult?)null, 0, (string?)null));
@@ -323,7 +323,7 @@ public sealed class PullRequestTests : IAsyncDisposable
     {
         ThreadId thread = await HeldAsync();
         CommitState tree = await Commits.ReadStateAsync(thread, Token);
-        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, tree.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, tree.Tree!, Message) { Listed = tree.Listed }, Token)).ShouldBeOfType<Committed>();
         await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit), Token);
         SetFetchAddress($"https://github.com/{Owner}/{Name}.git");
         Fixture.Secrets.Put(HostTokens.KeyFor("github.com"), SavedToken);
@@ -357,7 +357,7 @@ public sealed class PullRequestTests : IAsyncDisposable
     {
         ThreadId thread = await HeldAsync();
         CommitState tree = await Commits.ReadStateAsync(thread, Token);
-        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, tree.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, tree.Tree!, Message) { Listed = tree.Listed }, Token)).ShouldBeOfType<Committed>();
         await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit), Token);
         SetFetchAddress($"https://github.com/{Owner}/{Name}.git");
         Fixture.Secrets.Put(HostTokens.KeyFor("github.com"), SavedToken);
@@ -762,6 +762,22 @@ public sealed class PullRequestTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Commits_on_a_detached_head_keep_everything_after_the_merge_and_are_counted_before_a_deletion()
+    {
+        // Feature 0057, AC-3: the branch is where Saffron pushed it, and the work tree is clean.
+        Host.DefaultState = PullRequestState.Merged;
+        (ThreadId thread, PushMade pushed) = await OpenedAsync(removeWhenMerged: true);
+        string folder = _world.WorkingDirectory(thread);
+        _world.PlainGit(folder, "checkout", "-q", "--detach");
+        _world.PlainGit(folder, "-c", RealGitWorld.Identity, "-c", RealGitWorld.Email, "commit", "-q", "--allow-empty", "-m", "later");
+
+        await KeptAsync(thread, MergeWatchStatus.KeptHeadElsewhere);
+
+        (Directory.Exists(folder), LocalTip(pushed.Branch)).ShouldBe((true, pushed.Commit));
+        (await Fixture.Engine.Threads.DescribeDeletionAsync(thread, Token)).CommitsOnNoBranch.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task An_untracked_file_in_the_work_tree_keeps_everything()
     {
         Host.DefaultState = PullRequestState.Merged;
@@ -965,7 +981,7 @@ public sealed class PullRequestTests : IAsyncDisposable
         _world.PlainGit(_world.Repository, "remote", "set-url", "--push", "origin", Remote);
         File.WriteAllText(Path.Combine(folder, "src", "b.txt"), "more\n");
         CommitState state = await Commits.ReadStateAsync(thread, Token);
-        string second = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, "More"), Token)).ShouldBeOfType<Committed>().Commit.Commit;
+        string second = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, "More") { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>().Commit.Commit;
         Task<PushResult> pushing = Commits.PushAsync(new PushRequest(thread, second), Token);
         await Task.Run(() => File.ReadAllText(started), Token).WaitAsync(Patience.Limit, Token);
         using SemaphoreSlim rounds = new(0);
@@ -1218,7 +1234,7 @@ public sealed class PullRequestTests : IAsyncDisposable
     {
         ThreadId thread = await DoneAsync(folder => WriteWorkflowFile(folder));
         CommitState state = await Commits.ReadStateAsync(thread, Token);
-        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
 
         CommitState after = await Commits.ReadStateAsync(thread, Token);
 
@@ -1231,7 +1247,7 @@ public sealed class PullRequestTests : IAsyncDisposable
         // Re-review of stream B: names git cannot read warn, as a touch would. A base commit the repository lacks cannot be compared from.
         ThreadId thread = await DoneAsync(folder => File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nTWO\n"));
         CommitState state = await Commits.ReadStateAsync(thread, Token);
-        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
         Fixture.Execute($"UPDATE thread_workspace SET base_commit = '{new string('b', 40)}'");
         await Fixture.RestartAsync();
 
@@ -1246,13 +1262,111 @@ public sealed class PullRequestTests : IAsyncDisposable
         (ThreadId thread, _) = await PushedAsync(address: null);
         WriteWorkflowFile(_world.WorkingDirectory(thread));
         CommitState state = await Commits.ReadStateAsync(thread, Token);
-        string commit = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, "CI"), Token)).ShouldBeOfType<Committed>().Commit.Commit;
+        string commit = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, "CI") { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>().Commit.Commit;
 
         CommitState waiting = await Commits.ReadStateAsync(thread, Token);
         (await Commits.PushAsync(new PushRequest(thread, commit), Token)).ShouldBeOfType<BranchPushed>();
         CommitState pushed = await Commits.ReadStateAsync(thread, Token);
 
         (waiting.Files.Count, waiting.Push.SomethingToPush, waiting.PullRequest.TouchesActions, pushed.PullRequest.TouchesActions).ShouldBe((0, true, true, false));
+    }
+
+    [Fact]
+    public async Task A_workflow_file_a_moved_record_of_the_remote_hides_is_still_said_and_one_already_pushed_is_not()
+    {
+        // Feature 0057: a command could have moved the ref that says what the remote has; the thread's start, and what Saffron pushed, are Saffron's own.
+        ThreadId thread = await DoneAsync(WriteWorkflowFile);
+        string worktree = _world.WorkingDirectory(thread);
+        await CommitItAsync("CI");
+        string branch = _world.PlainGit(worktree, "symbolic-ref", "--short", "HEAD").Trim();
+        _world.PlainGit(worktree, "update-ref", "refs/remotes/origin/" + branch, "HEAD");
+        File.WriteAllText(Path.Combine(worktree, "src", "a.txt"), "one\nTWO\n");
+        CommitMade second = await CommitItAsync("Other");
+
+        CommitState moved = await Commits.ReadStateAsync(thread, Token);
+        (moved.Push.SomethingToPush, moved.PullRequest.TouchesActions, moved.PullRequest.ActionsAlreadyThere).ShouldBe((true, false, true));
+
+        (await Commits.PushAsync(new PushRequest(thread, second.Commit), Token)).ShouldBeOfType<BranchPushed>();
+        File.WriteAllText(Path.Combine(worktree, "src", "a.txt"), "one\nTWO\nthree\n");
+        await CommitItAsync("Another");
+        CommitState after = await Commits.ReadStateAsync(thread, Token);
+        (after.Push.SomethingToPush, after.PullRequest.TouchesActions).ShouldBe((true, false));
+
+        async Task<CommitMade> CommitItAsync(string message)
+        {
+            CommitState state = await Commits.ReadStateAsync(thread, Token);
+            return (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>().Commit;
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task In_my_checkout_a_workflow_file_committed_with_no_known_remote_branch_shows_the_warning(bool touched)
+    {
+        ThreadId thread = await DoneAsync(folder => { if (touched) { WriteWorkflowFile(folder); } else { File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nTWO\n"); } }, placement: SnapshotWorld.Checkout);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
+
+        CommitState after = await Commits.ReadStateAsync(thread, Token);
+
+        (after.Push.SomethingToPush, after.PullRequest.TouchesActions).ShouldBe((true, touched));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_colleagues_workflow_file_that_a_pull_brought_is_a_fact_and_one_of_the_users_own_is_the_warning(bool pulled)
+    {
+        // Second code review of feature 0057: the remote had it first, by its record.
+        ThreadId thread = await DoneAsync(folder => File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nTWO\n"), placement: SnapshotWorld.Checkout);
+        _world.PlainGit(_world.Repository, "push", "-q", "-u", "origin", "main");
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
+        string by = _world.Repository;
+        if (pulled)
+        {
+            by = Path.Combine(_world.Root, "colleague");
+            _world.PlainGit(_world.Root, "-c", "protocol.file.allow=always", "clone", "-q", Remote, by);
+        }
+
+        WriteWorkflowFile(by);
+        _world.PlainGit(by, "add", "-A");
+        _world.PlainGit(by, "-c", RealGitWorld.Identity, "-c", RealGitWorld.Email, "commit", "-q", "-m", "CI");
+        if (pulled)
+        {
+            _world.PlainGit(by, "push", "-q", "origin", "main");
+            _world.PlainGit(_world.Repository, "-c", "protocol.file.allow=always", "-c", RealGitWorld.Identity, "-c", RealGitWorld.Email, "pull", "-q", "--no-rebase", "--no-edit");
+        }
+
+        CommitState after = await Commits.ReadStateAsync(thread, Token);
+
+        (after.Push.SomethingToPush, after.PullRequest.TouchesActions, after.PullRequest.ActionsAlreadyThere).ShouldBe((true, !pulled, pulled));
+    }
+
+    [Theory]
+    [InlineData("the first commit")]
+    [InlineData("a later one")]
+    public async Task A_workflow_file_from_before_the_thread_that_the_push_sends_shows_the_warning(string where)
+    {
+        ThreadId thread = await DoneAsync(
+            folder => File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nTWO\n"), placement: SnapshotWorld.Checkout,
+            before: () =>
+            {
+                WriteWorkflowFile(_world.Repository);
+                _world.PlainGit(_world.Repository, "add", "-A");
+                _world.PlainGit(_world.Repository, ["-c", RealGitWorld.Identity, "-c", RealGitWorld.Email, "commit", "-q", .. where == "the first commit" ? (string[])["--amend"] : [], "-m", "CI"]);
+            });
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
+
+        CommitState after = await Commits.ReadStateAsync(thread, Token);
+        (after.Push.Outside?.Earlier, after.PullRequest.TouchesActions).ShouldBe((where == "the first commit" ? 1 : 2, true));
+
+        // And not once the remote has them.
+        _world.PlainGit(_world.Repository, "push", "-q", "origin", "HEAD~1:refs/heads/main");
+        CommitState there = await Commits.ReadStateAsync(thread, Token);
+        (there.Push.SomethingToPush, there.PullRequest.TouchesActions, there.PullRequest.ActionsAlreadyThere).ShouldBe((true, false, false));
     }
 
     // AC-14: the link.
@@ -1408,7 +1522,7 @@ public sealed class PullRequestTests : IAsyncDisposable
             .ShouldBeOfType<ThreadStarted>().Id;
         await WaitForStateAsync(thread, ThreadState.Done);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
-        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>();
         return (thread, committed.Commit.Commit, committed.Commit.Branch);
     }
 
@@ -1480,9 +1594,10 @@ public sealed class PullRequestTests : IAsyncDisposable
     private static bool IsAbout(TimeSpan wait, TimeSpan interval) => wait <= interval && wait > interval - TimeSpan.FromSeconds(5);
 
     /// <summary>A one-agent New worktree thread that made its change with <paramref name="act"/>; the repository has its bare remote.</summary>
-    private async Task<ThreadId> DoneAsync(Action<string> act, string? workflow = null)
+    private async Task<ThreadId> DoneAsync(Action<string> act, string? workflow = null, Placement? placement = null, Action? before = null)
     {
         _world.MakeRepository();
+        before?.Invoke();
         _world.PlainGit(_world.Root, "init", "-q", "--bare", "-b", "main", Remote);
         _world.PlainGit(_world.Repository, "remote", "add", "origin", Remote);
         await _world.StartAsync();
@@ -1492,7 +1607,7 @@ public sealed class PullRequestTests : IAsyncDisposable
             Fixture.Provider.Enqueue(FakeTurn.Returning("""{"verdict":"pass","summary":"Fine."}"""));
         }
 
-        ThreadId thread = (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Change it", SnapshotWorld.Worktree, workflow ?? "developer", AgentOrigin.EveryProject, Token))
+        ThreadId thread = (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Change it", placement ?? SnapshotWorld.Worktree, workflow ?? "developer", AgentOrigin.EveryProject, Token))
             .ShouldBeOfType<ThreadStarted>().Id;
         await WaitForStateAsync(thread, ThreadState.Done);
         return thread;
@@ -1513,7 +1628,7 @@ public sealed class PullRequestTests : IAsyncDisposable
             .ShouldBeOfType<ThreadStarted>().Id;
         await WaitForStateAsync(thread, ThreadState.Done);
         CommitState state = await Commits.ReadStateAsync(thread, Token);
-        string commit = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>().Commit.Commit;
+        string commit = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Listed = state.Listed }, Token)).ShouldBeOfType<Committed>().Commit.Commit;
         (await Commits.PushAsync(new PushRequest(thread, commit), Token)).ShouldBeOfType<BranchPushed>();
         _world.PlainGit(_world.Repository, "remote", "set-url", "--push", "origin", $"https://github.com/{Owner}/{Name}.git");
         (await PullRequests.SetRemoveWhenMergedAsync(thread, removeOn: true, Token)).ShouldBeTrue();

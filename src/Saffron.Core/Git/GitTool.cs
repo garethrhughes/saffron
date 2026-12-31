@@ -91,6 +91,12 @@ public static class WorktreeCodes
 
     /// <summary>As <see cref="CommitCodes.ProgramLeftOut"/>.</summary>
     public const string ProgramLeftOut = CommitCodes.ProgramLeftOut;
+
+    /// <summary>
+    /// The worktree's <c>HEAD</c> is not on its branch and has commits the branch lacks, or that couldn't be told (feature 0057, AC-3): a removal after a merge, which looks at the
+    /// branch alone, keeps everything.
+    /// </summary>
+    public const string HeadElsewhere = "head_elsewhere";
 }
 
 /// <summary>What the delete prompt needs to know about a worktree (feature 0004, section 4.5).</summary>
@@ -106,6 +112,12 @@ public sealed record WorktreeFacts(bool Present, int UncommittedChanges, int Com
 
     /// <summary><see cref="WorktreeCodes.SettingsInProject"/>: the changes were not checked, and a removal deletes the folder without git and leaves the branch.</summary>
     public bool SettingsInProject { get; init; }
+
+    /// <summary>Commits at a detached <c>HEAD</c> that no branch, tag or remote-tracking branch has (feature 0057, AC-3): they are lost with the worktree.</summary>
+    public int CommitsOnNoBranch { get; init; }
+
+    /// <summary>The branch's commits couldn't be counted: <see cref="CommitsAhead"/> is not known (feature 0057, AC-3).</summary>
+    public bool CommitsAheadUnknown { get; init; }
 
     /// <summary>With <see cref="RemovalRefused"/>, the hook's setting, as <see cref="GitOperationException.Setting"/>.</summary>
     public string? RefusedSetting { get; init; }
@@ -170,7 +182,8 @@ public interface IGitTool
     /// <summary>
     /// The removal after a pull request's merge (feature 0036, AC-12; infosec M-1): never forced and never a direct deletion. Git removes
     /// the worktree only if it finds it clean itself (ignored files go with it); a worktree with changes, untracked files or a submodule,
-    /// a configuration Saffron refuses, a rewritten link or a repository that cannot be reached keeps everything, its lock put back. Once
+    /// a configuration Saffron refuses, a rewritten link, a repository that cannot be reached or a <c>HEAD</c> with commits its branch lacks
+    /// (<see cref="WorktreeCodes.HeadElsewhere"/>) keeps everything, its lock put back. Once
     /// removed, the branch is deleted only at <see cref="WorktreeRecord.BranchTip"/>.
     /// </summary>
     Task<GitOutcome> RemoveCleanAsync(WorktreeRecord worktree, CancellationToken cancellationToken);
@@ -293,10 +306,51 @@ public interface IGitTool
 
     /// <summary>
     /// Every name the commits from <paramref name="fromCommit"/> to <paramref name="toCommit"/> change, a rename by both its names (feature 0036,
-    /// AC-17): read locally, so the panel can warn when the commits waiting to be pushed touch GitHub Actions. Both must be object ids.
+    /// AC-17): read locally, so the panel can warn when the commits waiting to be pushed touch GitHub Actions. Both must be object ids; from none, every name
+    /// of <paramref name="toCommit"/>.
     /// Null when they are not, or the names cannot be read. Never logged.
     /// </summary>
-    Task<IReadOnlyList<ReadOnlyMemory<byte>>?> ReadNamesChangedAsync(CommitPlace place, string fromCommit, string toCommit, CancellationToken cancellationToken);
+    Task<IReadOnlyList<ReadOnlyMemory<byte>>?> ReadNamesChangedAsync(CommitPlace place, string? fromCommit, string toCommit, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The paths of those of <paramref name="changes"/> in which git itself finds nothing that a commit could take (feature 0057, AC-1), though a snapshot differs from <c>HEAD</c> there:
+    /// git may keep a file in another form than the disk's (git-lfs, line ends); a snapshot leaves out a file that is ignored or large, and doesn't look into a submodule; and a file outside a
+    /// sparse checkout isn't there. A file that is there and that git was told not to look at is never among them. No program of a filter is run: a file only that program could tell is
+    /// left out. Empty when it can't be told, or the configuration is one Saffron refuses.
+    /// </summary>
+    /// <param name="changes">Each of one path: a rename is asked about as the two files it is.</param>
+    Task<IReadOnlyList<ReadOnlyMemory<byte>>> ListSameAsHeadAsync(CommitPlace place, IReadOnlyList<ChangedEntry> changes, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The paths of those of <paramref name="changes"/> whose file is there while the thread's private index doesn't hold it as it is (feature 0057, AC-1): the snapshots passed it over, as
+    /// one that is ignored, too large, unreadable, or that git was told not to look at. Nobody was shown what is in it, so it is not Saffron's to commit. A submodule that is said to go and
+    /// is there is one too. Behind the thread's snapshot gate, after a capture.
+    /// </summary>
+    /// <param name="changes">Each of one path, as for <see cref="ListSameAsHeadAsync"/>.</param>
+    /// <exception cref="GitOperationException">It can't be told.</exception>
+    Task<IReadOnlyList<ReadOnlyMemory<byte>>> ListNotHeldAsync(SnapshotPlace place, IReadOnlyList<ChangedEntry> changes, CancellationToken cancellationToken);
+
+    /// <summary>The whole name of the ref that <c>HEAD</c> names; null when it names none, or it can't be told. Reads only. Never logged.</summary>
+    Task<string?> ReadHeadRefAsync(CommitPlace place, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The commits of the branch since the thread started, and those a push to <paramref name="destination"/> would send (feature 0057, AC-2). Null when they can't be read. Reads only, no network.
+    /// </summary>
+    /// <param name="start">The commit the thread started from; null when there was none.</param>
+    /// <param name="pushed">Commits that Saffron itself pushed before: they, and all that they have, are left out of the count from the start. One git no longer has is passed over.</param>
+    Task<CommitsToSend?> ListCommitsToSendAsync(CommitPlace place, PushDestination destination, string? start, IReadOnlyList<string> pushed, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// What each of <paramref name="commits"/> says and changes, in their order, beside <paramref name="tip"/>'s files (feature 0057, AC-2). All are object ids. Null when they can't be
+    /// read. Reads only: no signature is checked, and no external diff or text conversion runs.
+    /// </summary>
+    Task<IReadOnlyList<CommitDetails>?> DescribeCommitsAsync(CommitPlace place, string tip, IReadOnlyList<string> commits, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The files that are there and that git was told not to look at (<c>assume-unchanged</c>, <c>skip-worktree</c>), by the place's own index or the thread's private one (feature 0057,
+    /// AC-2). Null when it can't be told. Behind the thread's snapshot gate.
+    /// </summary>
+    Task<IReadOnlyList<ReadOnlyMemory<byte>>?> ListNotLookedAtAsync(CommitPlace place, SnapshotPlace snapshots, CancellationToken cancellationToken);
 }
 
 /// <summary>

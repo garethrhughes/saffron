@@ -203,6 +203,7 @@ public sealed class CommitPanelAnswersTests : IDisposable
     [InlineData(MergeWatchStatus.KeptBranchMoved, StatusMarkKind.Caution)]
     [InlineData(MergeWatchStatus.KeptRemovalFailed, StatusMarkKind.Caution)]
     [InlineData(MergeWatchStatus.KeptHooksReachTree, StatusMarkKind.Caution)]
+    [InlineData(MergeWatchStatus.KeptHeadElsewhere, StatusMarkKind.Caution)]
     [InlineData(MergeWatchStatus.CouldNotCheck, StatusMarkKind.Caution)]
     [InlineData(MergeWatchStatus.KeptClosedUnmerged, StatusMarkKind.Waiting)]
     [InlineData(MergeWatchStatus.KeptWatchExpired, StatusMarkKind.Waiting)]

@@ -78,6 +78,35 @@ public sealed class GitCommandsTests
             "status", [.. GitCommands.Status(Admin, Worktree)],
             ["--no-pager", "--no-optional-locks", "--git-dir=" + Admin, "--work-tree=" + Worktree, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=all"]
         },
+        { "commits on no branch", [.. GitCommands.CommitsOnNoBranch(Common, Sha)], ["--no-pager", "--git-dir=" + Common, "rev-list", "--count", "HEAD", "--not", Sha, "--glob=refs/heads/*", "--glob=refs/tags/*", "--remotes"] },
+        {
+            "commits not of", [.. GitCommands.CommitsNotOf(Common, 10)],
+            ["--no-pager", "--git-dir=" + Common, "rev-list", "--topo-order", "--max-count=10", "--ignore-missing", "--stdin"]
+        },
+        {
+            "commits not of a remote", [.. GitCommands.CommitsNotOfRemote(Common, Sha, "origin", 10)],
+            ["--no-pager", "--git-dir=" + Common, "rev-list", "--topo-order", "--max-count=10", Sha, "--not", "--remotes=origin"]
+        },
+        {
+            "subjects", [.. GitCommands.Subjects(Common)],
+            ["--no-pager", "--git-dir=" + Common, "log", "--no-walk=unsorted", "--stdin", "-z", "-s", "--no-show-signature", "--no-notes", "--no-mailmap", "--no-color", "--encoding=UTF-8", "--format=%H%x1f%P%x1f%s"]
+        },
+        {
+            "changes of pairs", [.. GitCommands.ChangesOfPairs(Common)],
+            ["--no-pager", "--git-dir=" + Common, "diff-tree", "--stdin", "--root", "-r", "--raw", "-z", "--no-renames", "--no-abbrev", "--no-ext-diff", "--no-textconv"]
+        },
+        {
+            "changed from head", [.. GitCommands.ChangedFromHead(Common, Top)],
+            ["--no-pager", "--no-optional-locks", "-C", Top, "--git-dir=" + Common, "--work-tree=" + Top, "diff-index", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "HEAD", "--"]
+        },
+        {
+            "staged from head", [.. GitCommands.StagedFromHead(Common, Top)],
+            ["--no-pager", "--no-optional-locks", "-C", Top, "--git-dir=" + Common, "--work-tree=" + Top, "diff-index", "--cached", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "HEAD", "--"]
+        },
+        {
+            "ignored", [.. GitCommands.Ignored(Common, Top)],
+            ["--no-pager", "--no-optional-locks", "-C", Top, "--git-dir=" + Common, "--work-tree=" + Top, "check-ignore", "-z", "--stdin"]
+        },
         { "commits ahead", [.. GitCommands.CommitsAhead(Common, Sha, "saffron/x-000000")], ["--no-pager", "--git-dir=" + Common, "rev-list", "--count", "--end-of-options", Sha + "..saffron/x-000000"] },
         { "unlock", [.. GitCommands.Unlock(Common, Worktree)], ["--no-pager", "--git-dir=" + Common, "worktree", "unlock", Worktree] },
         { "remove", [.. GitCommands.Remove(Common, Worktree)], ["--no-pager", "--git-dir=" + Common, "worktree", "remove", "--force", Worktree] },
