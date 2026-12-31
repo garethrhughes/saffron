@@ -134,6 +134,9 @@ internal sealed class CheckerWorld : IAsyncDisposable
         Enqueue(new FakeTurn().Session());
         (await Fixture.Engine.Threads.SendAsync(Thread, message, Token)).ShouldBe(SendBlock.None);
         await _working.Task.WaitAsync(Patience.Limit, Token);
+
+        // The view hears of the turn after the engine does. Until then it shows the last turn's end, which a wait for a card would take for this one's.
+        await View.WaitForAsync(view => view.Header?.State is ThreadState.Working);
     }
 
     /// <param name="working">Waits first until the turn has come to where the test asks for commands.</param>

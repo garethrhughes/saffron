@@ -763,7 +763,7 @@ public sealed class UnaskedTests : IAsyncDisposable
         _world.Answers(CheckerWorld.Said("allow"));
         await _world.StartAsync();
         await IsLookedAtAsync("ls");
-        _world.View.Composer!.Checker!.LooksAtEverything.ShouldBeTrue();
+        await _world.View.WaitForAsync(view => view.Composer?.Checker is { IsOn: true, LooksAtEverything: true });
 
         await _world.TurnOnAsync(explained: true);
 
