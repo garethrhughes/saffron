@@ -330,6 +330,45 @@ public sealed class GitToolTests : IDisposable
         (await tool.InspectAsync(made, Token)).CommitsOnNoBranch.ShouldBe(2);
     }
 
+    [Theory]
+    [InlineData(HistoryForgery.Grafts)]
+    [InlineData(HistoryForgery.Shallow)]
+    [InlineData(HistoryForgery.CommitGraph)]
+    public async Task A_commit_of_the_branch_that_a_file_of_the_repository_hides_from_git_is_counted_before_a_deletion(string by)
+    {
+        (GitTool tool, RepositoryFacts facts) = await ProbedAsync();
+        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000000", "refs/heads/main", Token);
+        _sandbox.Commit(made.Path, "one");
+        _sandbox.Commit(made.Path, "two");
+        HistoryForgery.Forge(_sandbox, facts.TopLevel, by, _sandbox.Git(made.Path, "rev-parse", "HEAD").Trim(), made.BaseCommit);
+
+        WorktreeFacts looked = await tool.InspectAsync(made, Token);
+
+        (looked.CommitsAhead, looked.CommitsAheadUnknown).ShouldBe((2, false));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Commits_that_cannot_be_counted_before_a_deletion_are_not_known_rather_than_none(bool onBranch)
+    {
+        (GitTool tool, RepositoryFacts facts) = await ProbedAsync();
+        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000000", "refs/heads/main", Token);
+        if (!onBranch)
+        {
+            _sandbox.Git(made.Path, "checkout", "-q", "--detach");
+        }
+
+        _sandbox.Commit(made.Path, "one");
+        string lost = _sandbox.Git(made.Path, "rev-parse", "HEAD").Trim();
+        _sandbox.Commit(made.Path, "two");
+        File.Delete(Path.Combine(facts.CommonDirectory, "objects", lost[..2], lost[2..]));
+
+        WorktreeFacts looked = await tool.InspectAsync(made, Token);
+
+        (looked.CommitsAheadUnknown, looked.ChangesChecked).ShouldBe((onBranch, onBranch));
+    }
+
     [Fact]
     public async Task Removing_a_dirty_worktree_with_force_and_deleting_its_branch()
     {

@@ -57,16 +57,18 @@ public sealed class OutsideCommitsPanelTests : IDisposable
         await _harness.Ui.Until(() => _panel.HasArrived && !_panel.IsDrafting);
     }
 
+    private static OutsideCommit[] Several(int count) => [.. Enumerable.Repeat(ByHand, count)];
+
     public static TheoryData<OutsideCommits, string> Lines => new()
     {
         { new OutsideCommits(1, 1, [ByHand]), "The commit to push wasn't made by Saffron, and no review looked at it." },
         { new OutsideCommits(1, 5, [ByHand]), "1 of the 5 commits to push wasn't made by Saffron, and no review looked at it." },
-        { new OutsideCommits(3, 5, [ByHand]), "3 of the 5 commits to push weren't made by Saffron, and no review looked at them." },
-        { new OutsideCommits(2, 2, [ByHand]), "The 2 commits to push weren't made by Saffron, and no review looked at them." },
-        { new OutsideCommits(1, null, [ByHand]), "1 commit since the thread started wasn't made by Saffron, and no review looked at it." },
-        { new OutsideCommits(2, null, [ByHand]), "2 commits since the thread started weren't made by Saffron, and no review looked at them." },
-        { new OutsideCommits(3, 10_000, [ByHand]) { OfIsAtLeast = true }, "3 of the 10,000 or more commits to push weren't made by Saffron, and no review looked at them." },
-        { new OutsideCommits(10_000, 10_000, [ByHand]) { IsAtLeast = true }, "At least 10,000 of the commits to push weren't made by Saffron, and no review looked at them." },
+        { new OutsideCommits(3, 5, Several(3)), "3 of the 5 commits to push weren't made by Saffron, and no review looked at them." },
+        { new OutsideCommits(2, 2, Several(2)), "The 2 commits to push weren't made by Saffron, and no review looked at them." },
+        { new OutsideCommits(1, null, [ByHand]), "1 commit new to this branch since the thread started wasn't made by Saffron, and no review looked at it." },
+        { new OutsideCommits(2, null, Several(2)), "2 commits new to this branch since the thread started weren't made by Saffron, and no review looked at them." },
+        { new OutsideCommits(3, 10_000, Several(3)) { OfIsAtLeast = true }, "3 of the 10,000 or more commits to push weren't made by Saffron, and no review looked at them." },
+        { new OutsideCommits(10_000, 10_000, Several(OutsideCommits.MostListed)) { IsAtLeast = true }, "At least 10,000 of the commits to push weren't made by Saffron, and no review looked at them. Only the newest 50 were checked for things that the final files don't hold." },
         {
             new OutsideCommits(2, 5, [ByHand with { NotInTheEnd = 1 }, ByHand]),
             "2 of the 5 commits to push weren't made by Saffron, and no review looked at them. 1 of them holds something that the final files don't."
@@ -76,6 +78,18 @@ public sealed class OutsideCommitsPanelTests : IDisposable
         {
             new OutsideCommits(1, 1, [ByHand]) { NotLookedAt = ["a.txt"], MoreNotLookedAt = 3 },
             "The commit to push wasn't made by Saffron, and no review looked at it. 4 files weren't checked: git was told not to look at them."
+        },
+        { new OutsideCommits(3, 7, Several(3)) { Earlier = 4 }, "3 of the 7 commits to push weren't made by Saffron, and no review looked at them. 4 more commits are from before this thread." },
+        { new OutsideCommits(1, null, [ByHand]) { Earlier = 1 }, "1 commit new to this branch since the thread started wasn't made by Saffron, and no review looked at it. 1 more commit is from before this thread." },
+        { new OutsideCommits(1, 10_000, [ByHand]) { OfIsAtLeast = true, Earlier = 9_998, EarlierIsAtLeast = true }, "1 of the 10,000 or more commits to push wasn't made by Saffron, and no review looked at it. 9,998 or more commits are from before this thread." },
+        { new OutsideCommits(0, 6, []) { Earlier = 4 }, "4 of the 6 commits to push are from before this thread, and Saffron didn't make them." },
+        { new OutsideCommits(0, 6, []) { Earlier = 1 }, "1 of the 6 commits to push is from before this thread, and Saffron didn't make it." },
+        { new OutsideCommits(0, 1, []) { Earlier = 1 }, "The commit to push is from before this thread, and Saffron didn't make it." },
+        { new OutsideCommits(0, 4, []) { Earlier = 4 }, "The 4 commits to push are from before this thread, and Saffron didn't make them." },
+        { new OutsideCommits(0, 10_000, []) { OfIsAtLeast = true, Earlier = 10_000, EarlierIsAtLeast = true }, "At least 10,000 of the commits to push are from before this thread, and Saffron didn't make them." },
+        {
+            new OutsideCommits(52, 60, Several(OutsideCommits.MostListed)),
+            "52 of the 60 commits to push weren't made by Saffron, and no review looked at them. Only the newest 50 were checked for things that the final files don't hold."
         },
         { OutsideCommits.Unread, "Saffron couldn't check which of the commits to push it made. Look at them before you push." },
     };
@@ -124,6 +138,26 @@ public sealed class OutsideCommitsPanelTests : IDisposable
     }
 
     [Fact]
+    public async Task With_only_earlier_ones_the_line_is_a_fact_and_commit_and_push_stays_one_press()
+    {
+        await ShowAsync(State(new OutsideCommits(0, 2, []) { Earlier = 2 }, changes: true, pushOn: true));
+
+        _harness.Ui.Run(() => (_panel.OutsideLine, _panel.ShowsOutsideList, _panel.ShowsPushToggle, _panel.CommitButtonText)).ShouldBe(
+            ("The 2 commits to push are from before this thread, and Saffron didn't make them.", false, true, CommitSentences.CommitAndPush));
+    }
+
+    [Fact]
+    public async Task What_was_read_goes_back_with_the_commit()
+    {
+        await ShowAsync(State(null, changes: true) with { Listed = "listed-1" });
+
+        _harness.Ui.Run(() => _panel.Message = "Change it");
+        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        _harness.World.Commits.Requests.Single().Request.Listed.ShouldBe("listed-1");
+    }
+
+    [Fact]
     public async Task While_there_is_one_a_pull_request_waits_for_the_push_too()
     {
         await ShowAsync(State(new OutsideCommits(1, 2, [ByHand]), changes: true, pushOn: true) with { PullRequest = OnGitHub with { On = true } });
@@ -167,7 +201,10 @@ public sealed class OutsideCommitsPanelTests : IDisposable
         (dialog.Title, dialog.Caption, dialog.IsAskedFor, dialog.Buttons.Single().Text, dialog.CancelButton).ShouldBe(("Commits not made by Saffron", "52 of the 60 commits to push", true, "Close", 0));
         string.Concat(dialog.Body.Select(run => run.Text)).ShouldBe("Saffron has no record of making these, and it can't tell who did. No review looked at them.");
         dialog.Warnings.Select(warning => string.Concat(warning.Select(run => run.Text))).ShouldBe(
-            ["1 of them holds something that the final files don't. A push sends that too, and it stays in the history."]);
+        [
+            "1 of them holds something that the final files don't. A push sends that too, and it stays in the history.",
+            "Only the newest 4 were checked for things that the final files don't hold.",
+        ]);
         string.Join('\n', dialog.Text!.Rows.Select(row => row.Text)).ShouldBe("""
             abc1234  takes it out
                 Deleted   secret.txt

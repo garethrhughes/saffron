@@ -280,7 +280,7 @@ public sealed class RetriedReviewTests : IAsyncDisposable
         (state.Review.Reviewers.Single().Status, state.Review.Met).ShouldBe((status, status == ReviewerStatus.Passed));
         if (status != ReviewerStatus.Passed)
         {
-            (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, "Change a"), Token)).ShouldBeOfType<CommitRefused>().Reason.ShouldBe(CommitRefusal.ReviewRequired);
+            (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, "Change a") { Listed = state.Listed }, Token)).ShouldBeOfType<CommitRefused>().Reason.ShouldBe(CommitRefusal.ReviewRequired);
         }
     }
 

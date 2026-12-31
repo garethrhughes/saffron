@@ -99,6 +99,14 @@ public sealed class GitCommandsTests
             "changed from head", [.. GitCommands.ChangedFromHead(Common, Top)],
             ["--no-pager", "--no-optional-locks", "-C", Top, "--git-dir=" + Common, "--work-tree=" + Top, "diff-index", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "HEAD", "--"]
         },
+        {
+            "staged from head", [.. GitCommands.StagedFromHead(Common, Top)],
+            ["--no-pager", "--no-optional-locks", "-C", Top, "--git-dir=" + Common, "--work-tree=" + Top, "diff-index", "--cached", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "HEAD", "--"]
+        },
+        {
+            "ignored", [.. GitCommands.Ignored(Common, Top)],
+            ["--no-pager", "--no-optional-locks", "-C", Top, "--git-dir=" + Common, "--work-tree=" + Top, "check-ignore", "-z", "--stdin"]
+        },
         { "commits ahead", [.. GitCommands.CommitsAhead(Common, Sha, "saffron/x-000000")], ["--no-pager", "--git-dir=" + Common, "rev-list", "--count", "--end-of-options", Sha + "..saffron/x-000000"] },
         { "unlock", [.. GitCommands.Unlock(Common, Worktree)], ["--no-pager", "--git-dir=" + Common, "worktree", "unlock", Worktree] },
         { "remove", [.. GitCommands.Remove(Common, Worktree)], ["--no-pager", "--git-dir=" + Common, "worktree", "remove", "--force", Worktree] },

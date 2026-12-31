@@ -40,6 +40,9 @@ public sealed record DeletionPrompt(bool HasWorktree, string? Branch, int Uncomm
     /// <summary>Commits in the worktree that are on no branch (feature 0057, AC-3): removing it loses them.</summary>
     public int CommitsOnNoBranch { get; init; }
 
+    /// <summary>The branch's commits couldn't be counted (feature 0057, AC-3): <see cref="CommitsAhead"/> is not known.</summary>
+    public bool CommitsAheadUnknown { get; init; }
+
     /// <summary>With <see cref="RemovalRefused"/>, the hook's setting, as <see cref="ThreadRefused.Setting"/>.</summary>
     public string? RefusedSetting { get; init; }
 }

@@ -116,6 +116,9 @@ public sealed record WorktreeFacts(bool Present, int UncommittedChanges, int Com
     /// <summary>Commits at a detached <c>HEAD</c> that no branch, tag or remote-tracking branch has (feature 0057, AC-3): they are lost with the worktree.</summary>
     public int CommitsOnNoBranch { get; init; }
 
+    /// <summary>The branch's commits couldn't be counted: <see cref="CommitsAhead"/> is not known (feature 0057, AC-3).</summary>
+    public bool CommitsAheadUnknown { get; init; }
+
     /// <summary>With <see cref="RemovalRefused"/>, the hook's setting, as <see cref="GitOperationException.Setting"/>.</summary>
     public string? RefusedSetting { get; init; }
 }
@@ -303,17 +306,20 @@ public interface IGitTool
 
     /// <summary>
     /// Every name the commits from <paramref name="fromCommit"/> to <paramref name="toCommit"/> change, a rename by both its names (feature 0036,
-    /// AC-17): read locally, so the panel can warn when the commits waiting to be pushed touch GitHub Actions. Both must be object ids.
+    /// AC-17): read locally, so the panel can warn when the commits waiting to be pushed touch GitHub Actions. Both must be object ids; from none, every name
+    /// of <paramref name="toCommit"/>.
     /// Null when they are not, or the names cannot be read. Never logged.
     /// </summary>
-    Task<IReadOnlyList<ReadOnlyMemory<byte>>?> ReadNamesChangedAsync(CommitPlace place, string fromCommit, string toCommit, CancellationToken cancellationToken);
+    Task<IReadOnlyList<ReadOnlyMemory<byte>>?> ReadNamesChangedAsync(CommitPlace place, string? fromCommit, string toCommit, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Those of <paramref name="paths"/> that git itself finds in the work tree as <c>HEAD</c> has them (feature 0057, AC-1): git may keep a file in another form than the disk's
-    /// (git-lfs, line ends), which a snapshot can't tell. A file git was told not to look at is never among them. No program of a filter is run: a file only that program could
-    /// tell is left out. Empty when it can't be told, or the configuration is one Saffron refuses.
+    /// The paths of those of <paramref name="changes"/> in which git itself finds nothing that a commit could take (feature 0057, AC-1), though a snapshot differs from <c>HEAD</c> there:
+    /// git may keep a file in another form than the disk's (git-lfs, line ends); a snapshot leaves out a file that is ignored or large, and doesn't look into a submodule; and a file outside a
+    /// sparse checkout isn't there. A file that is there and that git was told not to look at is never among them. No program of a filter is run: a file only that program could tell is
+    /// left out. Empty when it can't be told, or the configuration is one Saffron refuses.
     /// </summary>
-    Task<IReadOnlyList<ReadOnlyMemory<byte>>> ListSameAsHeadAsync(CommitPlace place, IReadOnlyList<ReadOnlyMemory<byte>> paths, CancellationToken cancellationToken);
+    /// <param name="changes">Each of one path: a rename is asked about as the two files it is.</param>
+    Task<IReadOnlyList<ReadOnlyMemory<byte>>> ListSameAsHeadAsync(CommitPlace place, IReadOnlyList<ChangedEntry> changes, CancellationToken cancellationToken);
 
     /// <summary>
     /// The commits of the branch since the thread started, and those a push to <paramref name="destination"/> would send (feature 0057, AC-2). Null when they can't be read. Reads only, no network.

@@ -565,7 +565,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// The commit or push refused for hooks that changed, which the user may press through without them (ADR 0075, amendment 8). It lives as long as its refusal does and is
     /// kept nowhere else: whatever is asked for next is judged afresh.
     /// </summary>
-    private sealed record Refused(string Tree, bool WithoutReview, string? PushHead);
+    private sealed record Refused(string Tree, string? Listed, bool WithoutReview, string? PushHead);
 
     private Refused? _refusedForHooks;
 
@@ -792,7 +792,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     public bool ShowsOutsideLine => OutsideLine.Length > 0;
 
-    /// <summary>The line opens the list of them: not when Saffron couldn't tell which they are.</summary>
+    /// <summary>The line opens the list of those since the thread started: not when there is none, or Saffron couldn't tell which they are.</summary>
     [ObservableProperty]
     public partial bool ShowsOutsideList { get; private set; }
 
@@ -806,8 +806,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>Feature 0057, AC-2: while a commit to be sent isn't Saffron's, Commit and Push are two presses, whatever the switches say.</summary>
-    private bool PushIsItsOwnPress => _state?.Push.Outside is not null;
+    /// <summary>Feature 0057, AC-2: while a commit since the thread started isn't Saffron's, Commit and Push are two presses, whatever the switches say.</summary>
+    private bool PushIsItsOwnPress => _state?.Push.Outside is { NeedsItsOwnPress: true };
 
     /// <summary>The primary button pushes what it commits.</summary>
     private bool PushesWithCommit => HasChanges && PushOn && ShowsPushSwitch && !PushIsItsOwnPress;
@@ -1362,7 +1362,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         IsPublishStop = state.PublishStep is not null;
         bool pushes = CanOfferPush || (state.HasChanges && ShowsPushSwitch);
         OutsideLine = pushes && state.Push.Outside is { } outside ? OutsideCommitSentences.Line(outside, commitsFirst: state.HasChanges) : string.Empty;
-        ShowsOutsideList = OutsideLine.Length > 0 && state.Push.Outside is { IsUnread: false };
+        ShowsOutsideList = OutsideLine.Length > 0 && state.Push.Outside is { IsUnread: false, Count: > 0 };
         OnPropertyChanged(nameof(ShowsPushToggle));
         OnPropertyChanged(nameof(CommitButtonText));
         ShowPrePushLine();
@@ -1517,6 +1517,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
         // Only the tree that was refused goes without hooks: the engine refuses it when the folder holds another by now.
         tree = withoutHooks?.Tree ?? tree;
+        string? listed = withoutHooks is null ? state.Listed : withoutHooks.Listed;
         string message = Message;
         // Decided on record (review of stream C, Major 2): Commit without review never pushes; the Push offer follows the commit.
         bool push = !withoutReview && PushOn && ShowsPushSwitch && !PushIsItsOwnPress;
@@ -1544,14 +1545,14 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             // Commit and push (AC-9): the push's progress and Cancel show from the start, as the call is one; Cancel kills git.
             cancel = pushesNow ? StartPushing(state.Push.Remote, opens: pullRequest is not null) : null;
             CancellationToken token = cancel?.Token ?? CancellationToken.None;
-            CommitRequest request = new(_thread, tree, message) { Push = push, PushShown = shown, PullRequest = pullRequest, WithoutHooks = withoutHooks is not null };
+            CommitRequest request = new(_thread, tree, message) { Listed = listed, Push = push, PushShown = shown, PullRequest = pullRequest, WithoutHooks = withoutHooks is not null };
             CommitResult result = await Task.Run(() => withoutReview
                 ? _commits.CommitWithoutReviewAsync(request, token)
                 : _commits.CommitAsync(request, token)).ConfigureAwait(false);
 
             // Counted here and not in the post, which may run after the read that follows has begun.
             int begun = Volatile.Read(ref _reads);
-            _ui.Post(() => ApplyResult(result, begun, tree, withoutReview));
+            _ui.Post(() => ApplyResult(result, begun, tree, listed, withoutReview));
             refused = (result as Committed)?.PullRequest as PullRequestRefused;
         }
         finally
@@ -1939,7 +1940,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 FollowRefusedHooks();
                 if (refused is { Reason: PushRefusal.HooksChanged, OffersWithoutHooks: true })
                 {
-                    OfferWithoutHooks(new Refused(string.Empty, WithoutReview: false, head));
+                    OfferWithoutHooks(new Refused(string.Empty, Listed: null, WithoutReview: false, head));
                 }
 
                 RefusalDetail = refused.GitReason ?? string.Empty;
@@ -1951,7 +1952,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>What a commit came to (on the UI thread); <paramref name="begun"/>: the reads begun before it was known, which may not know of it.</summary>
-    private void ApplyResult(CommitResult result, int begun, string tree, bool withoutReview)
+    private void ApplyResult(CommitResult result, int begun, string tree, string? listed, bool withoutReview)
     {
         switch (result)
         {
@@ -1995,7 +1996,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 FollowRefusedHooks();
                 if (refused is { Reason: CommitRefusal.HooksChanged, OffersWithoutHooks: true })
                 {
-                    OfferWithoutHooks(new Refused(tree, withoutReview, PushHead: null));
+                    OfferWithoutHooks(new Refused(tree, listed, withoutReview, PushHead: null));
                 }
 
                 Announced?.Invoke(RefusalLine);

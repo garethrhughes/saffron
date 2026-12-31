@@ -6,7 +6,7 @@ namespace Saffron.Contracts.Commits;
 /// The commits made since the thread started, in the branch a push would send, that Saffron has no record of making (feature 0057, AC-2): the user's own, an agent's, or other people's that a merge brought in. Saffron can't tell which,
 /// so nothing here says who made one. They were made without Saffron's review rule, so none counts as reviewed.
 /// </summary>
-/// <param name="Count">How many; at least 1, or 0 when <paramref name="IsUnread"/>.</param>
+/// <param name="Count">How many; 0 when there are only <see cref="Earlier"/> ones, or when <see cref="IsUnread"/>.</param>
 /// <param name="OfCommits">
 /// Out of how many that a push sends. Null when not all of them are among those, as the repository says: a commit that was pulled in and the remote has, or a changed record of the remote.
 /// </param>
@@ -30,6 +30,18 @@ public sealed record OutsideCommits(int Count, int? OfCommits, IReadOnlyList<Out
 
     /// <summary>A push sends more than <see cref="MostCounted"/>, as a first one of a long history does: <see cref="OfCommits"/> is the least.</summary>
     public bool OfIsAtLeast { get; init; }
+
+    /// <summary>
+    /// Commits the same push sends that Saffron didn't make either and that are from before the thread: a fact, with no press of its own. As the repository says what the remote has. Saffron's
+    /// own, for any thread, aren't counted.
+    /// </summary>
+    public int Earlier { get; init; }
+
+    /// <summary>There are more than <see cref="Earlier"/>, which is the least there are.</summary>
+    public bool EarlierIsAtLeast { get; init; }
+
+    /// <summary>Commit and Push are two presses: there is one since the start, or it can't be told.</summary>
+    public bool NeedsItsOwnPress => IsUnread || Count > 0;
 
     /// <summary>Saffron couldn't tell which commits would be sent, so there may be some that it didn't make.</summary>
     public bool IsUnread { get; init; }

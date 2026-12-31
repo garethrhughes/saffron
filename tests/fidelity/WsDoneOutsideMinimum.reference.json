@@ -13,29 +13,29 @@
    "x": 541,
    "y": 196,
    "w": 419,
-   "h": 296
+   "h": 278
   },
   {
    "tag": "div",
    "label": "outside commits",
    "x": 557,
-   "y": 503,
+   "y": 485,
    "w": 387,
-   "h": 73
+   "h": 91
   },
   {
    "tag": "span",
    "label": "outside commits line",
    "x": 557,
-   "y": 503,
+   "y": 485,
    "w": 325,
-   "h": 73
+   "h": 91
   },
   {
    "tag": "button",
    "label": "See them",
    "x": 890,
-   "y": 503,
+   "y": 485,
    "w": 54,
    "h": 17
   },

@@ -260,6 +260,7 @@ public static partial class Fixtures
                 ])
                 {
                     NotLookedAt = ["config/local.json"],
+                    Earlier = 2,
                 },
             },
         });

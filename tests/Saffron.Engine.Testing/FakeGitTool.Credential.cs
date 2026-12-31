@@ -43,7 +43,7 @@ public sealed partial class FakeGitTool
     /// <summary>What <see cref="ReadNamesChangedAsync"/> answers: by default no name.</summary>
     public IReadOnlyList<string> NamesChanged { get; set; } = [];
 
-    public Task<IReadOnlyList<ReadOnlyMemory<byte>>?> ReadNamesChangedAsync(CommitPlace place, string fromCommit, string toCommit, CancellationToken cancellationToken) =>
+    public Task<IReadOnlyList<ReadOnlyMemory<byte>>?> ReadNamesChangedAsync(CommitPlace place, string? fromCommit, string toCommit, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ReadOnlyMemory<byte>>?>(Locked(() => NamesChanged.Select(name => (ReadOnlyMemory<byte>)System.Text.Encoding.UTF8.GetBytes(name)).ToList()));
 
     /// <summary>The fake makes no commit but Saffron's.</summary>
@@ -57,7 +57,7 @@ public sealed partial class FakeGitTool
         Task.FromResult<IReadOnlyList<ReadOnlyMemory<byte>>?>([]);
 
     /// <summary>The fake has one form of a file: a snapshot tells all there is.</summary>
-    public Task<IReadOnlyList<ReadOnlyMemory<byte>>> ListSameAsHeadAsync(CommitPlace place, IReadOnlyList<ReadOnlyMemory<byte>> paths, CancellationToken cancellationToken) =>
+    public Task<IReadOnlyList<ReadOnlyMemory<byte>>> ListSameAsHeadAsync(CommitPlace place, IReadOnlyList<ChangedEntry> changes, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ReadOnlyMemory<byte>>>([]);
 }
 

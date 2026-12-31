@@ -312,7 +312,12 @@ public static class PlaceSentences
             rows.Add([new DialogRun($"The worktree has {lost}.")]);
         }
 
-        if (!prompt.SettingsInProject && prompt.CommitsAhead > 0 && prompt.Branch is { } branch)
+        if (!prompt.SettingsInProject && prompt.CommitsAheadUnknown && prompt.Branch is { } uncounted)
+        {
+            // Provisional (DQ-608).
+            rows.Add([new DialogRun("Saffron couldn't count the commits on branch "), new DialogRun(uncounted, DialogRunStyle.Mono), new DialogRun("; deleting it may lose some.")]);
+        }
+        else if (!prompt.SettingsInProject && prompt.CommitsAhead > 0 && prompt.Branch is { } branch)
         {
             string commits = prompt.CommitsAhead == 1
                 ? " has 1 commit that isn't on any other branch."

@@ -6,8 +6,9 @@ namespace Saffron.Git;
 
 /// <summary>
 /// What Saffron reads of commits that it didn't make (feature 0057, AC-1 and AC-2). Everything here reads: no program of a filter, an external diff or a text conversion runs, a configuration
-/// with an include or a folder elsewhere is refused, and git runs in a worktree only while its link is the one git made. Commit ids, subjects and names are never logged; codes and
-/// counts are.
+/// with an include or a folder elsewhere is refused, and git runs in a worktree only while its link is the one git made. The calls that read commits, trees and the index alone look at no
+/// configuration first: they come after <see cref="ReadPushDestinationAsync"/> of the same look, whose scan (<c>ScanUserConfigurationAsync</c>) refuses such a repository, and with no
+/// destination nothing here is asked. <see cref="ListSameAsHeadAsync"/>, which looks at the work tree, scans it itself. Commit ids, subjects and names are never logged; codes and counts are.
 /// </summary>
 public sealed partial class GitTool
 {
@@ -17,38 +18,100 @@ public sealed partial class GitTool
     /// <summary>The letter for one git was told to leave out of the work tree; a small letter is one it was told to take as unchanged.</summary>
     private const byte SkipWorktree = (byte)'S';
 
-    public async Task<IReadOnlyList<ReadOnlyMemory<byte>>> ListSameAsHeadAsync(CommitPlace place, IReadOnlyList<ReadOnlyMemory<byte>> paths, CancellationToken cancellationToken)
+    /// <summary>Both at once.</summary>
+    private const byte SkipAndUnchanged = (byte)'s';
+
+    /// <summary>The mode of a submodule's entry.</summary>
+    private const string LinkMode = "160000";
+
+    public async Task<IReadOnlyList<ReadOnlyMemory<byte>>> ListSameAsHeadAsync(CommitPlace place, IReadOnlyList<ChangedEntry> changes, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(place);
-        ArgumentNullException.ThrowIfNull(paths);
+        ArgumentNullException.ThrowIfNull(changes);
         (string? git, _) = _runtime.Current();
-        if (git is null || paths.Count == 0 || await DriversAtAsync(git, place, cancellationToken).ConfigureAwait(false) is not IReadOnlyList<string> drivers)
+        if (git is null || changes.Count == 0 || await DriversAtAsync(git, place, cancellationToken).ConfigureAwait(false) is not IReadOnlyList<string> drivers)
         {
             return [];
         }
 
-        GitRun changed = await _runner.RunAsync(
-            git, "changed_from_head", GitCommands.ChangedFromHead(place.GitDirectory, place.WorkTree), readOnly: true, drivers, _options.SnapshotListTimeout, cancellationToken,
-            new GitCall(MostOutputBytes: _options.MostListOutputBytes, Trees: AgentTrees.Of(place))).ConfigureAwait(false);
+        Task<GitRun> RunAsync(string verb, IReadOnlyList<string> arguments, byte[]? input = null) => _runner.RunAsync(
+            git, verb, arguments, readOnly: true, drivers, _options.SnapshotListTimeout, cancellationToken,
+            new GitCall(Input: input, MostOutputBytes: _options.MostListOutputBytes, Trees: AgentTrees.Of(place), WholeStat: true));
+
+        GitRun changed = await RunAsync("changed_from_head", GitCommands.ChangedFromHead(place.GitDirectory, place.WorkTree)).ConfigureAwait(false);
         GitRun entries = await EntriesOfAsync(git, place, cancellationToken).ConfigureAwait(false);
-        if (!changed.Succeeded || !entries.Succeeded)
+
+        // Of a submodule only what the index holds is asked: git isn't sent into it, and a snapshot never looked there either.
+        GitRun? links = changes.Any(IsLink) ? await RunAsync("links_from_head", GitCommands.StagedFromHead(place.GitDirectory, place.WorkTree)).ConfigureAwait(false) : null;
+        if (!changed.Succeeded || !entries.Succeeded || links is { Succeeded: false })
         {
-            OutsideCommitsNotRead(_logger, Code(changed.Succeeded ? entries : changed));
+            OutsideCommitsNotRead(_logger, Code(!changed.Succeeded ? changed : !entries.Succeeded ? entries : links!));
             return [];
         }
 
-        // What git was told not to look at it calls unchanged: only a file it does look at may be left out of the list.
-        HashSet<string> looked = new(StringComparer.Ordinal);
+        HashSet<string> differing = KeysOf(changed.Output);
+        HashSet<string> linked = links is null ? [] : KeysOf(links.Output);
+        Dictionary<string, byte> letters = new(StringComparer.Ordinal);
         foreach ((byte letter, ReadOnlyMemory<byte> path) in EntriesIn(entries.Output))
         {
-            if (letter == LookedAt)
+            letters[KeyOf(path)] = letter;
+        }
+
+        List<ReadOnlyMemory<byte>> same = [];
+        List<ReadOnlyMemory<byte>> untracked = [];
+        foreach (ChangedEntry change in changes)
+        {
+            string key = KeyOf(change.Path);
+            bool indexed = letters.TryGetValue(key, out byte letter);
+            bool absent = IsAbsent(place.WorkTree, change.Path);
+            if (IsLink(change))
             {
-                looked.Add(Convert.ToBase64String(path.Span));
+                if (!linked.Contains(key) && !(indexed && absent && letter == LookedAt))
+                {
+                    same.Add(change.Path);
+                }
+            }
+            else if (!differing.Contains(key))
+            {
+                // What git was told not to look at it calls unchanged: that holds only for a file outside a sparse checkout, which isn't there.
+                if (indexed ? letter == LookedAt || (absent && (letter is SkipWorktree or SkipAndUnchanged)) : change.Change == RawChange.Added && absent)
+                {
+                    same.Add(change.Path);
+                }
+                else if (!indexed && change.Change == RawChange.Added)
+                {
+                    untracked.Add(change.Path);
+                }
             }
         }
 
-        looked.ExceptWith(NulSeparated(changed.Output).Select(path => Convert.ToBase64String(path.Span)));
-        return [.. paths.Where(path => looked.Contains(Convert.ToBase64String(path.Span)))];
+        if (untracked.Count > 0)
+        {
+            // A file git no longer tracks, and ignores, stays in the snapshots, which began with it. Exit 1: none is.
+            byte[] asked = [.. untracked.SelectMany(path => (byte[])[.. GitCommands.Here, .. path.Span, 0])];
+            GitRun ignored = await RunAsync("ignored", GitCommands.Ignored(place.GitDirectory, place.WorkTree), asked).ConfigureAwait(false);
+            if (ignored.Succeeded)
+            {
+                HashSet<string> found = [.. NulSeparated(ignored.Output).Select(path => KeyOf(path[GitCommands.Here.Length..]))];
+                same.AddRange(untracked.Where(path => found.Contains(KeyOf(path))));
+            }
+        }
+
+        return same;
+
+        static bool IsLink(ChangedEntry change) => change.OldMode == LinkMode || change.NewMode == LinkMode;
+    }
+
+    /// <summary>Paths by their bytes.</summary>
+    private static string KeyOf(ReadOnlyMemory<byte> path) => Convert.ToBase64String(path.Span);
+
+    private static HashSet<string> KeysOf(byte[] output) => NulSeparated(output).Select(KeyOf).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>Nothing is at the path. False when that can't be told, or its name is no text.</summary>
+    private bool IsAbsent(string workTree, ReadOnlyMemory<byte> path)
+    {
+        string name = Encoding.UTF8.GetString(path.Span);
+        return !name.Contains('\ufffd', StringComparison.Ordinal) && _files.Lookup(Path.Combine(workTree, name)).IsAbsent;
     }
 
     public async Task<CommitsToSend?> ListCommitsToSendAsync(CommitPlace place, PushDestination destination, string? start, IReadOnlyList<string> pushed, CancellationToken cancellationToken)
@@ -57,22 +120,25 @@ public sealed partial class GitTool
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(pushed);
         (string? git, _) = _runtime.Current();
-        string?[] ids = [destination.Commit, start, destination.KnownCommit, .. pushed];
+        string?[] ids = [destination.Commit, start, .. pushed];
         if (git is null || !IsUsable(place) || ids.Any(id => id is not null && !IsObjectId(id)))
         {
             OutsideCommitsNotRead(_logger, git is null ? PushUnavailableCodes.GitUnavailable : FailedCode);
             return null;
         }
 
-        // From the start, with nothing of the repository's own that could hide a commit. What the remote has is only as the repository says: with no branch of it known, a push sends all of
-        // the history.
-        IReadOnlyList<string>? fromStart = await CommitsAsync(
-            git, GitCommands.CommitsNotOf(place.GitDirectory, CommitsToSend.Most), [destination.Commit, .. Without([start, .. pushed])], wholeHistory: true, cancellationToken).ConfigureAwait(false);
-        IReadOnlyList<string>? fromRemote = fromStart is null ? null
-            : destination.KnownCommit is string known
-                ? await CommitsAsync(git, GitCommands.CommitsNotOf(place.GitDirectory, CommitsToSend.Most), [destination.Commit, .. Without([known])], wholeHistory: false, cancellationToken).ConfigureAwait(false)
-                : await CommitsAsync(git, GitCommands.CommitsNotOfRemote(place.GitDirectory, destination.Commit, destination.Remote, CommitsToSend.Most), [], wholeHistory: false, cancellationToken).ConfigureAwait(false);
-        return fromRemote is null ? null : new CommitsToSend(fromStart!, fromRemote);
+        Task<IReadOnlyList<string>?> SinceAsync(IEnumerable<string?> without) => CommitsAsync(
+            git, GitCommands.CommitsNotOf(place.GitDirectory, CommitsToSend.Most), [destination.Commit, .. Without(without)], wholeHistory: true, cancellationToken);
+        Task<IReadOnlyList<string>?> FromRemoteAsync(bool wholeHistory) => CommitsAsync(
+            git, GitCommands.CommitsNotOfRemote(place.GitDirectory, destination.Commit, destination.Remote, CommitsToSend.Most), [], wholeHistory, cancellationToken);
+
+        // From the start, with nothing of the repository's own that could hide a commit. What the remote has is only as its remote-tracking refs say: with none, a push sends all of the
+        // history. In a shallow clone that has none, all of the history is what is here.
+        IReadOnlyList<string>? fromStart = await SinceAsync([start, .. pushed]).ConfigureAwait(false);
+        IReadOnlyList<string>? since = fromStart is null || pushed.Count == 0 ? fromStart : await SinceAsync([start]).ConfigureAwait(false);
+        IReadOnlyList<string>? fromRemote = since is null ? null : await FromRemoteAsync(wholeHistory: true).ConfigureAwait(false) ?? await FromRemoteAsync(wholeHistory: false).ConfigureAwait(false);
+        return fromRemote is null ? null
+            : new CommitsToSend(fromStart!, fromRemote) { Earlier = since!.Count >= CommitsToSend.Most ? [] : [.. fromRemote.Except(since, StringComparer.Ordinal)] };
     }
 
     public async Task<IReadOnlyList<CommitDetails>?> DescribeCommitsAsync(CommitPlace place, string tip, IReadOnlyList<string> commits, CancellationToken cancellationToken)

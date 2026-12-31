@@ -193,7 +193,7 @@ public static class GitEnvironment
     internal static Dictionary<string, string> Build(
         IReadOnlyDictionary<string, string> passThrough, bool readOnly, IReadOnlyList<string> localFilterDrivers, StoreCall? store = null, string? isolatedHome = null,
         bool userHooks = false, bool network = false, bool credential = false, bool quiet = false, bool staging = false, AgentTrees? trees = null,
-        bool userConfiguration = true, bool wholeHistory = false)
+        bool userConfiguration = true, bool wholeHistory = false, bool wholeStat = false)
     {
         ArgumentNullException.ThrowIfNull(passThrough);
         ArgumentNullException.ThrowIfNull(localFilterDrivers);
@@ -238,11 +238,12 @@ public static class GitEnvironment
         environment["LC_ALL"] = "C";
         environment["GIT_TERMINAL_PROMPT"] = "0";
         environment["GIT_NO_REPLACE_OBJECTS"] = "1";
-
-        // Feature 0057, AC-2: a line in .git/info/grafts gives a commit other parents, and so hides one from every count. Git warns of a file it can open, and says nothing of one that can't be.
-        environment["GIT_GRAFT_FILE"] = "/dev/null/none";
         if (wholeHistory)
         {
+            // Feature 0057, AC-2: a line in .git/info/grafts gives a commit other parents, and so hides one from a count. Git warns of a file it can open, and says nothing of one that can't be.
+            // Only here: whoever really uses grafts pushes and commits with them.
+            environment["GIT_GRAFT_FILE"] = "/dev/null/none";
+
             // Empty: git takes the repository for a whole one, whatever .git/shallow says.
             environment["GIT_SHALLOW_FILE"] = string.Empty;
         }
@@ -286,6 +287,11 @@ public static class GitEnvironment
         if (wholeHistory)
         {
             pairs.Add(new("core.commitGraph", "false"));
+        }
+
+        if (wholeStat)
+        {
+            pairs.AddRange([new("core.checkStat", "default"), new("core.trustctime", "true"), new("core.ignoreStat", "false")]);
         }
 
         if (trees is not null && UserSettings.Outside(environment, trees) is string settings)

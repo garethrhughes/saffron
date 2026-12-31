@@ -382,16 +382,16 @@ public sealed partial class GitTool : IGitTool
             changesChecked &= counted is not null;
         }
 
-        int commits = 0;
+        int? commits = 0;
         if (drivers is not null)
         {
             GitRun ahead = await _runner.RunAsync(
                 git!, "commits_ahead", GitCommands.CommitsAhead(worktree.CommonDirectory, worktree.BaseCommit, worktree.Branch), readOnly: true, drivers,
-                _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
-            commits = ahead.Succeeded && int.TryParse(ahead.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int counted) ? counted : 0;
+                _options.CommandTimeout, cancellationToken, new GitCall(WholeHistory: true)).ConfigureAwait(false);
+            commits = CountOf(ahead);
         }
 
-        return new WorktreeFacts(present, count, commits, RepositoryReachable: true, changesChecked, removalRefused) { CommitsOnNoBranch = onNoBranch, FiltersReachTree = present && filtersReach, SettingsInProject = settingsInProject, RefusedSetting = refusedSetting };
+        return new WorktreeFacts(present, count, commits ?? 0, RepositoryReachable: true, changesChecked, removalRefused) { CommitsAheadUnknown = commits is null, CommitsOnNoBranch = onNoBranch, FiltersReachTree = present && filtersReach, SettingsInProject = settingsInProject, RefusedSetting = refusedSetting };
     }
 
     /// <summary>

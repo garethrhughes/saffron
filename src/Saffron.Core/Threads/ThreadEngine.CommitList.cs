@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Commits;
 using Saffron.Core.Git;
@@ -18,6 +20,25 @@ internal sealed partial class ThreadEngine
 
     /// <param name="From">The commit or tree <paramref name="Change"/> is a change from: <c>HEAD</c> where a commit Saffron didn't make has the file, and otherwise where the list starts.</param>
     private sealed record ToCommit(ChangedEntry Change, string From);
+
+    /// <summary>
+    /// What <see cref="CommitState.Listed"/> is: the commit the branch is at, and each change with its paths and how it would be taken. Not the tree, which is asked about on its own.
+    /// </summary>
+    private static string FingerprintOf(string? head, IReadOnlyList<ToCommit> list)
+    {
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(Encoding.UTF8.GetBytes((head ?? string.Empty) + "\0"));
+        foreach (ToCommit file in list)
+        {
+            hash.AppendData([(byte)file.Change.Change]);
+            hash.AppendData(file.Change.Path.Span);
+            hash.AppendData([0]);
+            hash.AppendData(file.Change.OldPath.Span);
+            hash.AppendData([0]);
+        }
+
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
 
     /// <summary>
     /// The list, or null when there is more than Saffron compares. Behind the snapshot gate. A comparison with <c>HEAD</c> that can't be made leaves the list as it is from its start:
@@ -82,24 +103,35 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
-    /// A snapshot holds a file as it is on the disk, and git's own copy may have another form (git-lfs, line ends), so such a file differs from <c>HEAD</c> for ever. Only git can say that
-    /// it doesn't. A file that is new or gone is never asked about.
+    /// A snapshot isn't what git sees: it holds a file as it is on the disk where git may keep another form (git-lfs, line ends), and it leaves out what is ignored, large, in a submodule
+    /// or outside a sparse checkout. Such a file differs from <c>HEAD</c> for ever, so git is asked about each. A rename is asked about as the two files it is, as git may find only one of
+    /// them changed.
     /// </summary>
     private async Task<IReadOnlyList<ToCommit>> WithoutWhatGitFindsUnchangedAsync(CommitPlace place, List<ToCommit> offered, CancellationToken cancellationToken)
     {
-        ReadOnlyMemory<byte>[] asked = [.. offered.Where(file => file.Change.Change == RawChange.Modified).Select(file => file.Change.Path)];
-        if (asked.Length == 0)
+        if (offered.Count == 0)
         {
             return offered;
         }
 
         PathSet same = new([]);
-        foreach (ReadOnlyMemory<byte> path in await git.ListSameAsHeadAsync(place, asked, cancellationToken).ConfigureAwait(false))
+        foreach (ReadOnlyMemory<byte> path in await git.ListSameAsHeadAsync(place, [.. offered.SelectMany(file => HalvesOf(file.Change))], cancellationToken).ConfigureAwait(false))
         {
             same.Add(path);
         }
 
-        return [.. offered.Where(file => file.Change.Change != RawChange.Modified || !same.Holds(file.Change.Path))];
+        return [.. offered.SelectMany(file => HalvesOf(file.Change).Any(half => same.Holds(half.Path)) ? HalvesOf(file.Change).Where(half => !same.Holds(half.Path)).Select(half => file with { Change = half }) : [file])];
+    }
+
+    /// <summary>A rename as the file that went and the one that came; any other change as it is.</summary>
+    private static ChangedEntry[] HalvesOf(ChangedEntry change)
+    {
+        const string noMode = "000000";
+        return change.Change != RawChange.Renamed ? [change] :
+        [
+            new ChangedEntry(RawChange.Deleted, change.OldMode, noMode, change.OldId, new string('0', change.OldId.Length), change.OldPath),
+            new ChangedEntry(RawChange.Added, noMode, change.NewMode, new string('0', change.NewId.Length), change.NewId, change.Path),
+        ];
     }
 
     /// <summary>Paths by their bytes, a rename's both.</summary>

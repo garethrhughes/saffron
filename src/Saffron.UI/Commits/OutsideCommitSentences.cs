@@ -38,8 +38,10 @@ internal static class OutsideCommitSentences
     public static string Line(OutsideCommits outside, bool commitsFirst)
     {
         ArgumentNullException.ThrowIfNull(outside);
-        string said = outside.IsUnread ? Unread : $"{Made(outside)}{InTheEndOnly(outside, " ")}{NotChecked(outside)}";
-        return commitsFirst ? said + CommitFirst : said;
+        string said = outside.IsUnread ? Unread
+            : outside.Count == 0 ? EarlierOnly(outside)
+            : $"{Made(outside)}{InTheEndOnly(outside, " ")}{NewestOnly(outside, " ")}{NotChecked(outside)}{EarlierToo(outside)}";
+        return commitsFirst && outside.NeedsItsOwnPress ? said + CommitFirst : said;
     }
 
     /// <summary>The list the line opens: each commit with its files, and how each file ends up.</summary>
@@ -52,6 +54,11 @@ internal static class OutsideCommitSentences
             warnings.Add([new DialogRun(only + " A push sends that too, and it stays in the history.")]);
         }
 
+        if (NewestOnly(outside, string.Empty) is { Length: > 0 } newest)
+        {
+            warnings.Add([new DialogRun(newest)]);
+        }
+
         if (outside.NotLookedAtUnread)
         {
             warnings.Add([new DialogRun(NotCheckedUnread)]);
@@ -60,26 +67,41 @@ internal static class OutsideCommitSentences
         return new DialogRequest(Title, [new DialogRun(Body)], warnings, [new DialogButton(FileViewSentences.Close, DialogButtonKind.Raised)], FocusedButton: 0, CancelButton: 0, DialogWidth.Wide, Text: DialogText.Of(Listed(outside)))
         {
             IsAskedFor = true,
-            Caption = Which(outside),
+            Caption = Which(outside, outside.Count, outside.IsAtLeast),
         };
     }
 
     private static string Made(OutsideCommits outside)
     {
         bool one = outside.Count == 1;
-        return $"{Which(outside)} {(one ? "wasn't" : "weren't")} made by Saffron, and no review looked at {(one ? "it" : "them")}.";
+        return $"{Which(outside, outside.Count, outside.IsAtLeast)} {(one ? "wasn't" : "weren't")} made by Saffron, and no review looked at {(one ? "it" : "them")}.";
     }
 
     /// <summary>Out of the commits to push only when that is known to be true of all of them.</summary>
-    private static string Which(OutsideCommits outside) => (outside.OfCommits, outside.IsAtLeast) switch
+    private static string Which(OutsideCommits outside, int count, bool atLeast) => outside.OfCommits switch
     {
-        (null, bool atLeast) => $"{(atLeast ? "At least " : string.Empty)}{Number(outside.Count)} {(outside.Count == 1 ? "commit" : "commits")} since the thread started",
-        (_, true) => $"At least {Number(outside.Count)} of the commits to push",
-        (int of, _) when outside.OfIsAtLeast => $"{Number(outside.Count)} of the {Number(of)} or more commits to push",
-        (1, _) => "The commit to push",
-        (int of, _) when of == outside.Count => $"The {Number(outside.Count)} commits to push",
-        (int of, _) => $"{Number(outside.Count)} of the {Number(of)} commits to push",
+        null => $"{(atLeast ? "At least " : string.Empty)}{Number(count)} {(count == 1 ? "commit" : "commits")} new to this branch since the thread started",
+        _ when atLeast => $"At least {Number(count)} of the commits to push",
+        int of when outside.OfIsAtLeast => $"{Number(count)} of the {Number(of)} or more commits to push",
+        1 => "The commit to push",
+        int of when of == count => $"The {Number(count)} commits to push",
+        int of => $"{Number(count)} of the {Number(of)} commits to push",
     };
+
+    /// <summary>Only commits from before the thread: a fact, with no press of its own.</summary>
+    private static string EarlierOnly(OutsideCommits outside)
+    {
+        bool one = outside.Earlier == 1;
+        return $"{Which(outside, outside.Earlier, outside.EarlierIsAtLeast)} {(one ? "is" : "are")} from before this thread, and Saffron didn't make {(one ? "it" : "them")}.";
+    }
+
+    private static string EarlierToo(OutsideCommits outside) =>
+        outside.Earlier == 0 ? string.Empty
+        : $" {Number(outside.Earlier)} {(outside.EarlierIsAtLeast ? "or more commits are" : outside.Earlier == 1 ? "more commit is" : "more commits are")} from before this thread.";
+
+    /// <summary>With more commits than are listed, the others weren't looked into.</summary>
+    private static string NewestOnly(OutsideCommits outside, string before) =>
+        outside.MoreCommits == 0 ? string.Empty : $"{before}Only the newest {Number(outside.Listed.Count)} were checked for things that the final files don't hold.";
 
     /// <summary>Of the commits that are listed: of the others Saffron didn't look.</summary>
     private static string InTheEndOnly(OutsideCommits outside, string before)

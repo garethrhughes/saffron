@@ -37,10 +37,21 @@ public sealed class GitEnvironmentAndScanTests
         write["LC_ALL"].ShouldBe("C");
         write["GIT_TERMINAL_PROMPT"].ShouldBe("0");
         write["GIT_NO_REPLACE_OBJECTS"].ShouldBe("1");
-        write["GIT_GRAFT_FILE"].ShouldBe("/dev/null/none", "a file that can't be: git reads no grafts, and doesn't warn of any");
+        write.Keys.ShouldNotContain("GIT_GRAFT_FILE");
         write["GIT_EDITOR"].ShouldBe("true");
         write.Keys.ShouldNotContain("GIT_OPTIONAL_LOCKS");
         read["GIT_OPTIONAL_LOCKS"].ShouldBe("0");
+    }
+
+    [Fact]
+    public void Only_a_call_that_reads_commits_reads_no_grafts_no_shallow_file_and_no_commit_graph()
+    {
+        // Someone who really uses grafts pushes and commits with them.
+        Dictionary<string, string> reads = GitEnvironment.Build(Captured, readOnly: true, [], wholeHistory: true);
+
+        reads["GIT_GRAFT_FILE"].ShouldBe("/dev/null/none", "a file that can't be: git reads no grafts, and doesn't warn of any");
+        reads["GIT_SHALLOW_FILE"].ShouldBeEmpty();
+        Pairs(reads).ShouldContain(("core.commitGraph", "false"));
     }
 
     [Fact]

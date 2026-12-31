@@ -5,6 +5,9 @@ namespace Saffron.Core.Git;
 /// <param name="FromRemote">What a push sends: those the remote doesn't have, as the repository says, which a command can change; all of them when it says nothing of the remote.</param>
 public sealed record CommitsToSend(IReadOnlyList<string> FromStart, IReadOnlyList<string> FromRemote)
 {
+    /// <summary>Those of <see cref="FromRemote"/> that the start has already: from before the thread. None when there is more since the start than is counted, as they can't be told apart then.</summary>
+    public IReadOnlyList<string> Earlier { get; init; } = [];
+
     /// <summary>The most ids of each: one over it, and there are more.</summary>
     public const int Most = Contracts.Commits.OutsideCommits.MostCounted + 1;
 }

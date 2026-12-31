@@ -253,7 +253,8 @@ request and, once it merges, removes the worktree and local branch if neither ch
   - `LogEventIdTests` requires `Saffron.Hosts.GitHub`, and its reader test finds 8000.
 - **AC-17. The GitHub Actions warning** (ADR 0076 point 16). When the commit or the commits to push touch `.github/workflows/` or
   `.github/actions/`, the panel shows one warning line beside the hooks line (DQ-258). It stays in view, as every warning does
-  (decision (b)).
+  (decision (b)). The commits to push are compared from the remote's copy of the branch, and from what Saffron itself last
+  pushed there or else the thread's start, as a command can move that copy; either is enough (feature 0057).
 - **AC-18. Agents never.** `GitGuard` is unchanged. A test proves an agent's `gh pr create`, `git credential fill` and
   `curl api.github.com` are refused under every allowance. The token never reaches a step's message, the preamble, a command's
   environment or the provider; a test with a canary token searches all four.

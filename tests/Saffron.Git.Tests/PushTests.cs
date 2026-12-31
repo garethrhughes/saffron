@@ -65,6 +65,34 @@ public sealed class PushTests : IDisposable
         (await UnavailableAsync(tool, Checkout(repository))).ShouldBe(PushUnavailableCodes.NoRemote);
     }
 
+    [Theory]
+    [InlineData(HistoryForgery.Grafts)]
+    [InlineData(HistoryForgery.Shallow)]
+    public async Task What_there_is_to_push_is_counted_past_a_file_that_hides_it_and_the_push_itself_reads_the_users_grafts(string by)
+    {
+        // Feature 0057: whoever really uses grafts may not have the commits they leave out, and a push that goes by the true parents then fails.
+        string repository = _sandbox.Repository();
+        _sandbox.Git(repository, "remote", "add", "backup", Bare("backup"));
+        _sandbox.Git(repository, "push", "-q", "backup", "main");
+        string known = Head(repository);
+        _sandbox.Commit(repository, "one");
+        _sandbox.Commit(repository, "two");
+        HistoryForgery.Forge(_sandbox, repository, by, Head(repository), known);
+        List<(string Command, bool Grafts)> started = [];
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with
+        {
+            Starting = (arguments, environment) => started.Add((GitCommands.Subcommand(arguments) ?? string.Empty, !environment.ContainsKey("GIT_GRAFT_FILE"))),
+        });
+
+        PushDestination destination = await DestinationAsync(tool, Checkout(repository));
+        await tool.PushAsync(Checkout(repository), destination, NoHooks, Token);
+
+        destination.CommitsAhead.ShouldBe(2);
+        started.Where(call => call.Command == "push").ShouldNotBeEmpty();
+        started.ShouldAllBe(call => call.Command != "push" || call.Grafts);
+        started.ShouldContain(("rev-list", false));
+    }
+
     [Fact]
     public async Task The_only_remote_is_chosen_with_a_branch_of_the_same_name_not_yet_known_there()
     {

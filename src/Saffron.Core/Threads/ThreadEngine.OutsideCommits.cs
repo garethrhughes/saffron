@@ -20,8 +20,12 @@ internal sealed partial class ThreadEngine
     private static readonly IReadOnlyList<string> CommitMadeKind = [EventKinds.CommitMade];
 
     /// <summary>The ids of the commits since the start not made by Saffron, newest first, out of how many a push sends; null when it wouldn't send all of them.</summary>
+    /// <param name="Earlier">How many more of those a push sends aren't Saffron's and were there before the thread.</param>
     /// <param name="IsAtLeast">There are more commits since the start than are counted.</param>
-    private sealed record OutsideIds(IReadOnlyList<string> Commits, int? Of, bool IsAtLeast);
+    private sealed record OutsideIds(IReadOnlyList<string> Commits, int? Of, bool IsAtLeast, int Earlier)
+    {
+        public bool EarlierIsAtLeast { get; init; }
+    }
 
     /// <summary>What the panel says of them, or null when there are none or no destination. Behind the snapshot gate, for the private index.</summary>
     private async Task<OutsideCommits?> OutsideCommitsAsync(
@@ -32,25 +36,30 @@ internal sealed partial class ThreadEngine
             return null;
         }
 
-        if (await OutsideIdsAsync(entry, looked.Workspace!, commitPlace, first.HeadCommit, history, destination, cancellationToken).ConfigureAwait(false) is not OutsideIds outside)
+        if (await OutsideIdsAsync(entry, looked.Workspace!, commitPlace, first, history, destination, cancellationToken).ConfigureAwait(false) is not OutsideIds outside)
         {
             return OutsideCommits.Unread;
         }
 
+        int earlier = Math.Min(outside.Earlier, OutsideCommits.MostCounted);
+        bool ofIsAtLeast = outside.Of > OutsideCommits.MostCounted;
+        int? of = outside.Of is int counted ? Math.Min(counted, OutsideCommits.MostCounted) : null;
         if (outside.Commits.Count == 0)
         {
-            return null;
+            return earlier == 0 ? null : new OutsideCommits(0, of, []) { Earlier = earlier, EarlierIsAtLeast = outside.EarlierIsAtLeast, OfIsAtLeast = ofIsAtLeast };
         }
 
         string[] listed = [.. outside.Commits.Take(OutsideCommits.MostListed)];
         IReadOnlyList<CommitDetails>? details = await git.DescribeCommitsAsync(commitPlace, destination.Commit, listed, cancellationToken).ConfigureAwait(false);
         IReadOnlyList<ReadOnlyMemory<byte>>? notLookedAt = await git.ListNotLookedAtAsync(commitPlace, looked.Place!, cancellationToken).ConfigureAwait(false);
         return new OutsideCommits(
-            Math.Min(outside.Commits.Count, OutsideCommits.MostCounted), outside.Of is int of ? Math.Min(of, OutsideCommits.MostCounted) : null,
+            Math.Min(outside.Commits.Count, OutsideCommits.MostCounted), of,
             details is null ? [.. listed.Select(commit => new OutsideCommit(Short(commit), string.Empty, [], 0) { IsUnread = true })] : [.. details.Select(DrawnOf)])
         {
             IsAtLeast = outside.IsAtLeast,
-            OfIsAtLeast = outside.Of > OutsideCommits.MostCounted,
+            OfIsAtLeast = ofIsAtLeast,
+            Earlier = earlier,
+            EarlierIsAtLeast = outside.EarlierIsAtLeast,
             NotLookedAt = [.. (notLookedAt ?? []).Take(OutsideCommits.MostNotLookedAt).Select(path => DiffText.Path(path.Span, changes.MostLineCharacters))],
             MoreNotLookedAt = Math.Max(0, (notLookedAt?.Count ?? 0) - OutsideCommits.MostNotLookedAt),
             NotLookedAtUnread = notLookedAt is null,
@@ -80,7 +89,7 @@ internal sealed partial class ThreadEngine
         }
 
         CommitHistory history = await ReadCommitHistoryAsync(entry, cancellationToken).ConfigureAwait(false);
-        return await OutsideIdsAsync(entry, workspace, commitPlace, first.HeadCommit, history, destination, cancellationToken).ConfigureAwait(false) is not { Commits.Count: 0 };
+        return await OutsideIdsAsync(entry, workspace, commitPlace, first, history, destination, cancellationToken).ConfigureAwait(false) is not { Commits.Count: 0 };
     }
 
     private static bool IsHeldAtPublish(ThreadEntry entry)
@@ -97,30 +106,48 @@ internal sealed partial class ThreadEngine
     /// Null when it can't be told.
     /// </summary>
     private async Task<OutsideIds?> OutsideIdsAsync(
-        ThreadEntry entry, WorkspaceRecord workspace, CommitPlace place, string? firstHead, CommitHistory history, PushDestination destination, CancellationToken cancellationToken)
+        ThreadEntry entry, WorkspaceRecord workspace, CommitPlace place, SnapshotRecord first, CommitHistory history, PushDestination destination, CancellationToken cancellationToken)
     {
-        string? start = workspace.Kind == WorkspaceKind.Worktree ? workspace.BaseCommit : firstHead;
-        string[] pushed =
-        [
-            .. history.Pushes
-                .Where(push => string.Equals(push.Remote, destination.Remote, StringComparison.Ordinal) && string.Equals(push.Destination, destination.DestinationBranch, StringComparison.Ordinal))
-                .Select(push => push.Commit).Distinct(StringComparer.Ordinal),
-        ];
+        if (!StartIsKnown(workspace, first, out string? start))
+        {
+            return null;
+        }
+
+        string[] pushed = [.. PushesTo(history, destination).Distinct(StringComparer.Ordinal)];
         if (await git.ListCommitsToSendAsync(place, destination, start, pushed, cancellationToken).ConfigureAwait(false) is not CommitsToSend sent)
         {
             return null;
         }
 
         IReadOnlySet<string> made = history.Made;
-        if (sent.FromStart.Any(commit => !made.Contains(commit)))
+        if (sent.FromStart.Concat(sent.Earlier).Any(commit => !made.Contains(commit)))
         {
             made = await MadeForTheProjectAsync(entry, made, cancellationToken).ConfigureAwait(false);
         }
 
         // "N of the M to push" only when all N are among the M: what the remote has is only as the repository says, and a pulled commit is there already.
         string[] outside = [.. sent.FromStart.Where(commit => !made.Contains(commit))];
-        return new OutsideIds(outside, outside.All(sent.FromRemote.ToHashSet(StringComparer.Ordinal).Contains) ? sent.FromRemote.Count : null, sent.FromStart.Count >= CommitsToSend.Most);
+        return new OutsideIds(outside, outside.All(sent.FromRemote.ToHashSet(StringComparer.Ordinal).Contains) ? sent.FromRemote.Count : null, sent.FromStart.Count >= CommitsToSend.Most, sent.Earlier.Count(commit => !made.Contains(commit)))
+        {
+            EarlierIsAtLeast = sent.FromRemote.Count >= CommitsToSend.Most,
+        };
     }
+
+    /// <summary>
+    /// The commit the thread started from, as Saffron recorded it: none for a repository that had no commit. A first snapshot taken late, after a turn, says nothing of the start, and a
+    /// commit made in that turn would go unseen.
+    /// </summary>
+    private static bool StartIsKnown(WorkspaceRecord workspace, SnapshotRecord first, out string? start)
+    {
+        bool worktree = workspace.Kind == WorkspaceKind.Worktree;
+        start = worktree ? workspace.BaseCommit : first.HeadCommit;
+        return worktree || first.Kind == SnapshotKinds.Baseline;
+    }
+
+    /// <summary>The commits Saffron pushed for the thread to <paramref name="destination"/>, oldest first.</summary>
+    private static IEnumerable<string> PushesTo(CommitHistory history, PushDestination destination) => history.Pushes
+        .Where(push => string.Equals(push.Remote, destination.Remote, StringComparison.Ordinal) && string.Equals(push.Destination, destination.DestinationBranch, StringComparison.Ordinal))
+        .Select(push => push.Commit);
 
     /// <summary><paramref name="own"/> and the ids of the commits Saffron made for the project's other threads: they may share a folder, or a branch that was merged.</summary>
     private async Task<IReadOnlySet<string>> MadeForTheProjectAsync(ThreadEntry entry, IReadOnlySet<string> own, CancellationToken cancellationToken)

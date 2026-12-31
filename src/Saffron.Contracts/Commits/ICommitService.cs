@@ -88,6 +88,12 @@ public enum HooksAnswer
 public sealed record CommitRequest(ThreadId Thread, string Tree, string Message)
 {
     /// <summary>
+    /// The <see cref="CommitState.Listed"/> of the state the user looked at (feature 0057, AC-1): a commit is refused with <see cref="CommitRefusal.TreeChanged"/> when the same files would
+    /// now be committed otherwise, as after a <c>git reset</c> in a terminal. Never left out: a request without it is refused.
+    /// </summary>
+    public string? Listed { get; init; }
+
+    /// <summary>
     /// "Commit and push" (feature 0035, AC-9): once the commit is made, the branch is pushed as <see cref="ICommitService.PushAsync"/>
     /// pushes it. A push refused after the commit leaves the commit made: <see cref="Committed.Push"/> says why.
     /// </summary>
@@ -155,6 +161,9 @@ public enum CommitUnavailable
 public sealed record CommitState(
     ThreadId Thread, CommitUnavailable Unavailable, string? Tree, IReadOnlyList<ChangedFile> Files, int MoreFiles, ReviewCheck Review, CommitMade? LastCommit)
 {
+    /// <summary>Opaque: the commit the branch was at and the files that would be committed on it. Handed back in <see cref="CommitRequest.Listed"/>. Null with no commit to offer.</summary>
+    public string? Listed { get; init; }
+
     /// <summary>
     /// Committing with hooks would run one of the user's (a <c>pre-commit</c>, <c>prepare-commit-msg</c>, <c>commit-msg</c>,
     /// <c>post-commit</c>, <c>reference-transaction</c> or <c>post-index-change</c>), outside Saffron's sandbox (ADR 0063, point 9). The panel always says so.

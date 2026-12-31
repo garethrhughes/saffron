@@ -924,6 +924,15 @@ public sealed class ThreadPlaceTests
     }
 
     [Fact]
+    public void A_branch_whose_commits_could_not_be_counted_says_so()
+    {
+        // Feature 0057, AC-3: not known, never none.
+        DeletionPrompt prompt = new(HasWorktree: true, "saffron/readme-1a2b3c", UncommittedChanges: 0, CommitsAhead: 0, RepositoryReachable: true, "main") { CommitsAheadUnknown = true };
+
+        PlaceSentences.DeleteWarnings(prompt).Select(Words).ShouldBe(["Saffron couldn't count the commits on branch [saffron/readme-1a2b3c]; deleting it may lose some."]);
+    }
+
+    [Fact]
     public void A_worktree_a_hook_keeps_from_being_removed_says_what_to_change_and_offers_only_to_keep_it()
     {
         // Issue #48: whatever else there is to warn of, the worktree stays.

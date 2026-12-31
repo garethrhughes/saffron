@@ -162,7 +162,7 @@ public sealed class FakeCommitService : ICommitService
                 return Task.FromResult<CommitResult>(new CommitRefused(CommitRefusal.EmptyMessage));
             }
 
-            if (state.Tree != request.Tree)
+            if (state.Tree != request.Tree || state.Listed != request.Listed)
             {
                 return Task.FromResult<CommitResult>(new CommitRefused(CommitRefusal.TreeChanged));
             }
@@ -194,7 +194,7 @@ public sealed class FakeCommitService : ICommitService
             if (!request.Push)
             {
                 // As the engine: a commit at a publish stop ends the step, but not with a commit there that Saffron didn't make (feature 0057, AC-2).
-                _states[request.Thread] = _states[request.Thread] with { PublishStep = state.Push.Outside is null || withoutReview ? null : state.PublishStep };
+                _states[request.Thread] = _states[request.Thread] with { PublishStep = state.Push.Outside is not { NeedsItsOwnPress: true } || withoutReview ? null : state.PublishStep };
                 return Task.FromResult<CommitResult>(new Committed(made));
             }
 
@@ -205,7 +205,7 @@ public sealed class FakeCommitService : ICommitService
                 return Task.FromResult<CommitResult>(new Committed(made));
             }
 
-            if (state.Push.Outside is not null)
+            if (state.Push.Outside is { NeedsItsOwnPress: true })
             {
                 return Task.FromResult<CommitResult>(new Committed(made) { Push = new PushRefused(PushRefusal.CommitsNotMadeBySaffron) });
             }

@@ -236,21 +236,34 @@ internal sealed partial class ThreadEngine : IPullRequestService
     }
 
     /// <summary>
-    /// Whether the commits waiting to be pushed touch GitHub Actions (AC-17): the names they change, from the remote's copy of the
-    /// destination branch (else the worktree's base) to the branch's tip. Names that cannot be read warn, as a touch would; with neither
-    /// a copy nor a base, there is nothing to compare from.
+    /// Whether the commits waiting to be pushed touch GitHub Actions (AC-17): the names they change up to the branch's tip, from the remote's copy of the destination branch, and from what
+    /// Saffron itself last pushed there or else the thread's start, as a command could have moved that copy (feature 0057). Either is enough. Names that cannot be read, or a start that
+    /// isn't known, warn as a touch would.
     /// </summary>
-    private async Task<bool> PushTouchesActionsAsync(Looked looked, PushDestinationRead? read, CancellationToken cancellationToken)
+    private async Task<bool> PushTouchesActionsAsync(Looked looked, Prepared prepared, CancellationToken cancellationToken)
     {
-        if (read is not PushDestinationFound { Destination: { SomethingToPush: true } destination } || looked is not { Workspace: not null, Place: not null }
-            || (destination.KnownCommit ?? looked.Workspace.BaseCommit) is not string from)
+        if (prepared is not { Destination: PushDestinationFound { Destination: { SomethingToPush: true } destination }, First: SnapshotRecord first } || looked is not { Workspace: not null, Place: not null })
         {
             return false;
         }
 
-        IReadOnlyList<ReadOnlyMemory<byte>>? names = await git.ReadNamesChangedAsync(CommitPlaceOf(looked.Workspace, looked.Place), from, destination.Commit, cancellationToken)
-            .ConfigureAwait(false);
-        return names is null || TouchesActions(names);
+        string? own = looked.History is null ? null : PushesTo(looked.History, destination).LastOrDefault();
+        if (own is null && !StartIsKnown(looked.Workspace, first, out own))
+        {
+            return true;
+        }
+
+        foreach (string? from in destination.KnownCommit is string known && known != own ? (string?[])[known, own] : [own])
+        {
+            IReadOnlyList<ReadOnlyMemory<byte>>? names = await git.ReadNamesChangedAsync(CommitPlaceOf(looked.Workspace, looked.Place), from, destination.Commit, cancellationToken)
+                .ConfigureAwait(false);
+            if (names is null || TouchesActions(names))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Whether any path touches <c>.github/workflows/</c> or <c>.github/actions/</c> (AC-17).</summary>
