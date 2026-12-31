@@ -91,6 +91,9 @@ public sealed class ThreadAllowanceCardTests : IDisposable
     {
         RunSentences.ToolStatus(ToolCallStatus.Succeeded, ToolCallDecision.RanUnasked).ShouldBe("ran without asking · done");
         RunSentences.ToolStatus(ToolCallStatus.Failed, ToolCallDecision.RanUnasked).ShouldBe("ran without asking · failed");
+
+        // It hasn't run yet.
+        RunSentences.ToolStatus(ToolCallStatus.Running, ToolCallDecision.RanUnasked).ShouldBe("without asking · running");
     }
 
     // AC-6

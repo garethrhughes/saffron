@@ -90,12 +90,13 @@ public sealed class CheckerSwitchViewModel(Func<CheckerChoice?, CancellationToke
             yield return PopoverItem.Note(problem);
         }
 
-        if (answers && state.LooksAtEverything)
+        bool isOfBefore = answers && state.LooksAtEverything;
+        if (isOfBefore)
         {
             yield return PopoverItem.Note(AnswerSentences.LooksAtEverything);
         }
 
-        yield return PopoverItem.Note(AnswerSentences.Explanation(state.Provider, state.Registries));
+        yield return PopoverItem.Note(AnswerSentences.Explanation(state.Provider, state.Registries, onceChosenAgain: isOfBefore));
     }
 
     /// <summary>Never held back: it goes to the engine at once, and a yes on its way is taken back. Also where the list says that it is off: a yes can have counted since that was drawn.</summary>

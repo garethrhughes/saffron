@@ -588,7 +588,7 @@ internal sealed partial class ThreadEngine
         bool namesSkill;
         lock (entry.Gate)
         {
-            namesSkill = AskFolders(entry) is { } skills && skills.Any(folder => PermissionEngine.Names(command, folder));
+            namesSkill = NamesAskingSkill(entry, command);
         }
 
         return ApprovalRouting.Of(
@@ -599,12 +599,18 @@ internal sealed partial class ThreadEngine
                 RunOf = runStep?.Owner,
                 AllowedThisTextBefore = history.UserAllowed(KeyOf(request, folders)),
                 NamesAskingSkill = namesSkill,
-                StartFolderIsAltered = folders.Below is string below && !CommandRules.ShowsWhole(below),
+                StartFolderIsAltered = IsShownAltered(folders),
                 StartsInWorkingFolder = string.Equals(folders.Start, folders.Working, StringComparison.Ordinal),
                 MessageCut = messageCut,
             },
             ProgramLookup.Resolves);
     }
+
+    /// <summary>The folder it starts in is shown to the user with codes. One outside the working folder has another reason to be theirs.</summary>
+    private static bool IsShownAltered(CommandFolders folders) => folders.Below is string below && !CommandRules.ShowsWhole(below);
+
+    /// <summary>Under the thread's lock.</summary>
+    private bool NamesAskingSkill(ThreadEntry entry, string command) => AskFolders(entry) is { } skills && skills.Any(folder => PermissionEngine.Names(command, folder));
 
     /// <summary>
     /// What is known of a line that is a project command's, whoever asks to run it: it counts as accepted when one of that text in the folder it

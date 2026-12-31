@@ -132,19 +132,23 @@ internal static class ApprovalRouting
             : new ApprovalRoute(UserAskReason.NetworkFormNotListed, []);
     }
 
-    /// <summary>Feature 0056, AC-9: what makes a command the user's whatever else is known of it, for what never comes here as nobody would be asked.</summary>
-    public static bool IsTheUsersByItsText(string command) =>
-        command.Length > LongestCommand || CommandRules.ForDisplay(command) != command || PublishForms.Matches(command) || SendForms.Matches(command);
+    /// <summary>
+    /// What makes a command the user's by itself and the folder it starts in, whoever asks and whatever rule asked. Feature 0056, AC-9: such a one never runs without anyone being
+    /// asked either, so this is the one list for both.
+    /// </summary>
+    public static UserAskReason? ReasonInItself(string command, bool startFolderIsAltered, bool namesAskingSkill) =>
+        command.Length > LongestCommand ? UserAskReason.TooLong
+        : CommandRules.ForDisplay(command) != command ? UserAskReason.HiddenCharacters
+        : startFolderIsAltered ? UserAskReason.StartFolderIsAltered
+        : namesAskingSkill ? UserAskReason.AskingSkill
+        : PublishForms.Matches(command) ? UserAskReason.Publishes
+        : SendForms.Matches(command) ? UserAskReason.Sends
+        : null;
 
     /// <summary>What makes it the user's, the network aside; null when nothing does.</summary>
     private static UserAskReason? UsersReason(ApprovalAsk ask) =>
         PlaceOf(ask.Rule) != Place.Checker ? UserAskReason.NotTheCheckers
-        : ask.Command.Length > LongestCommand ? UserAskReason.TooLong
-        : CommandRules.ForDisplay(ask.Command) != ask.Command ? UserAskReason.HiddenCharacters
-        : ask.StartFolderIsAltered ? UserAskReason.StartFolderIsAltered
-        : ask.NamesAskingSkill ? UserAskReason.AskingSkill
-        : PublishForms.Matches(ask.Command) ? UserAskReason.Publishes
-        : SendForms.Matches(ask.Command) ? UserAskReason.Sends
+        : ReasonInItself(ask.Command, ask.StartFolderIsAltered, ask.NamesAskingSkill) is UserAskReason itself ? itself
         : ask.Rule == PermissionRules.WorkflowRun || ask.RunOf is not null ? RunStepsReason(ask)
         : ask.Line == ListedLine.Accepted || (ask.Line == ListedLine.None && ask.Rule != PermissionRules.ProjectCommand) ? null
         : UserAskReason.LineNotAccepted;

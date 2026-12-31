@@ -1,4 +1,3 @@
-using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Commands;
 using Saffron.Core.Permissions;
@@ -211,6 +210,45 @@ public sealed class UnaskedTests : IAsyncDisposable
         await RunsUnaskedAsync(Listed, Project);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_line_an_agent_named_runs_once_the_user_accepted_it(bool accepted)
+    {
+        ProjectCommandLine[] named = [new("check", Listed)];
+        await _world.StartAsync(
+            waits: accepted,
+            on: false,
+            project: async () =>
+            {
+                string project = await _world.ProjectAsync();
+                await Fixture.Store.WriteAsync(new Core.Storage.WriteCommand([new Core.Storage.SetAgentProjectCommands(project, named)], Flush: true), Token);
+                if (accepted)
+                {
+                    await Fixture.Store.WriteAsync(new Core.Storage.WriteCommand([new Core.Storage.AcceptAgentProjectCommands(project, ProjectCommandSets.AgentSetSha256(named))], Flush: true), Token);
+                }
+
+                return project;
+            });
+        if (!accepted)
+        {
+            await _world.View.WaitForAsync(view => view.Gate is not null);
+            await Fixture.Engine.Threads.AnswerGateAsync(_world.Thread, _world.View.Gate!.RequestSeq, new GateAnswer(GateAnswers.NotNow), Token);
+        }
+
+        await _world.TurnOnAsync(explained: true);
+
+        if (accepted)
+        {
+            await RunsUnaskedAsync(Listed, Project);
+        }
+        else
+        {
+            await _world.CardAsync(Listed);
+            (Checks, _world.Codes()[^1]).ShouldBe((0, "user_line_not_accepted"));
+        }
+    }
+
     // AC-9
 
     [Theory]
@@ -225,7 +263,7 @@ public sealed class UnaskedTests : IAsyncDisposable
         (Checks, _world.Codes().Single()).ShouldBe((0, code));
     }
 
-    /// <summary>The reader takes these for reading; what they hold is shown to the user as codes.</summary>
+    /// <summary>What they hold is shown to the user as codes.</summary>
     [Theory]
     [InlineData("echo \u202E")]
     [InlineData("cat a\u200Bb")]
@@ -242,14 +280,12 @@ public sealed class UnaskedTests : IAsyncDisposable
     [Fact]
     public async Task What_names_a_skill_that_asks_is_the_users()
     {
-        Fixture.HomeDirectory = Path.Combine(Fixture.Root, "home");
-        string root = Path.Combine(Fixture.HomeDirectory, AppIdentity.GlobalFolderName);
-        WorkflowFiles.Write(Path.Combine(root, "agents", "runner.md"), "---\nname: runner\ndescription: Runs it.\ntools: [Read, Bash]\nskills: [kit]\n---\n\nRun it.\n");
-        WorkflowFiles.Write(Path.Combine(root, "skills", "kit", "SKILL.md"), "---\nname: kit\ndescription: Talk less.\n---\n\nFew words.\n");
-        WorkflowFiles.Write(Path.Combine(root, "skills", "kit", "scripts", "tidy.sh"), "#!/bin/sh\n");
-        await _world.StartAsync(explained: true, agent: "runner");
+        string line = "ls " + _world.AskingSkill();
 
-        await _world.CardAsync("ls " + Path.Combine(Fixture.Provider.Requests[^1].SkillsDirectory!, "kit"));
+        // The project lists it too, so nothing but the skill makes it the user's.
+        await _world.StartAsync(explained: true, project: () => ProjectWithFileAsync("check: " + line + "\n", accepted: true, committed: true), agent: "runner");
+
+        await _world.CardAsync(line);
 
         _world.View.Approval!.RuleSentence.ShouldBe(PermissionRules.SkillScriptsSentence);
         (Checks, _world.Codes().Single()).ShouldBe((0, "user_not_the_checkers"));
@@ -281,11 +317,33 @@ public sealed class UnaskedTests : IAsyncDisposable
     [Fact]
     public async Task One_that_asks_for_the_network_doesnt_run_unasked()
     {
-        await _world.StartAsync(explained: true);
+        await _world.StartAsync(explained: true, project: AcceptedAsync);
 
         await _world.CardAsync(Test, network: true);
 
         _world.Codes().ShouldBe(["user_network_form_not_listed"]);
+    }
+
+    [Fact]
+    public async Task Nor_does_a_line_the_project_lists_that_asks_for_the_network()
+    {
+        await _world.StartAsync(explained: true, project: AcceptedAsync);
+
+        await _world.CardAsync(Listed, network: true);
+
+        _world.Codes().ShouldBe(["user_network_form_not_listed"]);
+    }
+
+    /// <summary>A thread is of the provider it was made with, and the model that answers is this one's.</summary>
+    [Fact]
+    public async Task In_a_thread_of_another_provider_nothing_runs_unasked()
+    {
+        await _world.StartAsync(explained: true);
+        await _world.NextTurnAfterARestartAsync("Go on", () => Fixture.Execute("UPDATE thread SET provider_id = 'another'"));
+
+        await _world.CardAsync("ls");
+
+        (Checks, _world.Codes()).ShouldSatisfyAllConditions(seen => seen.Checks.ShouldBe(0), seen => seen.Item2.ShouldBe(["no_model"]));
     }
 
     // AC-10 and AC-10a
@@ -426,7 +484,65 @@ public sealed class UnaskedTests : IAsyncDisposable
         _world.Codes().ShouldBeEmpty();
     }
 
+    /// <summary>Code review of d05a2809, M1: another build allowed says nothing of the one that was refused, which goes where it went before: to the user.</summary>
+    [Fact]
+    public async Task What_the_model_refused_doesnt_run_once_it_allows_another_build()
+    {
+        const string evil = Test + " evil";
+        _world.Answers(CheckerWorld.Said("deny", "No."));
+        await _world.StartAsync(explained: true);
+        (await _world.RunAsync("rm a")).Allowed.ShouldBeFalse();
+        (await _world.RunAsync(evil)).Allowed.ShouldBeFalse();
+        _world.Answers(CheckerWorld.Said("allow"));
+        await IsLookedAtAsync("dotnet build");
+        await RunsUnaskedAsync(Test, Building);
+
+        (_, ApprovalCard card) = await _world.CardAsync(evil);
+
+        card.Checker!.Why.ShouldBe(CheckerCardReason.RefusedBefore);
+    }
+
+    /// <summary>Code review of d05a2809, m4.</summary>
+    [Theory]
+    [InlineData("runs", false)]
+    [InlineData("changes", true)]
+    public async Task A_no_stored_before_answers_said_what_they_were_to_counts_when_its_call_was_a_command(string effect, bool runs)
+    {
+        await _world.StartAsync(on: false);
+        await DenyAsync(Test);
+        await _world.EndAsync();
+        await Fixture.Store.FlushAsync(Token);
+        Fixture.Execute("UPDATE event SET payload_json = json_remove(payload_json, '$.command', '$.command_key') WHERE kind = 'decision'");
+        Fixture.Execute($"UPDATE event SET payload_json = json_set(payload_json, '$.effect', '{effect}') WHERE kind = 'tool_call'");
+        await Fixture.RestartAsync();
+
+        UnaskedHistory history = await _world.Threads.UnaskedHistoryAsync(_world.Thread, Token);
+
+        history.LetsRun("dotnet build", CheckerHistory.KeyOf("dotnet build", "/"), UnaskedKind.BuildsAndTests).ShouldBe(runs);
+    }
+
     // AC-12
+
+    /// <summary>Code review of d05a2809, M3: what the approving agent was asked about is its to answer, whatever the user allows meanwhile.</summary>
+    [Fact]
+    public async Task What_the_model_was_asked_about_doesnt_run_unasked_when_it_refuses_it()
+    {
+        _world.Answers(CheckerWorld.Said("deny", "No."));
+        await _world.StartAsync(on: false);
+        await DenyAsync(Test);
+        await _world.TurnOnAsync(explained: true);
+        (Task<CommandReply> first, ApprovalCard card) = await _world.CardAsync(Test);
+        Fixture.Signals.BeforeCheck = async () =>
+        {
+            Fixture.Signals.BeforeCheck = null;
+            await _world.AnswerAsync(card, ApprovalAnswer.AllowOnce);
+            (await first.WaitAsync(Patience.Limit, Token)).Allowed.ShouldBeTrue();
+        };
+
+        CommandReply reply = await _world.RunAsync(Test + " --no-build").WaitAsync(Patience.Limit, Token);
+
+        (reply.Allowed, _world.Decisions()[^1].Split(' ')[0]).ShouldBe((false, PermissionBy.Checker));
+    }
 
     [Theory]
     [InlineData(false)]
@@ -513,8 +629,26 @@ public sealed class UnaskedTests : IAsyncDisposable
 
         await _world.TurnOnAsync(explained: true);
 
+        // The switch was turned on, and what waited settled, before a later command is decided.
+        await RunsUnaskedAsync("pwd", Reading);
+        _world.Decisions().ShouldBe([Reading]);
         (_world.View.Approval?.Input, reply.IsCompleted, _world.Codes().Single()).ShouldBe(("ls", false, "left_to_user"));
         await RunsUnaskedAsync("ls", Reading);
+    }
+
+    [Fact]
+    public async Task So_does_one_for_what_the_model_refused_before()
+    {
+        _world.Answers(CheckerWorld.Said("deny", "No."));
+        await _world.StartAsync();
+        (await _world.RunAsync("ls")).Allowed.ShouldBeFalse();
+        (Task<CommandReply> reply, _) = await _world.CardAsync("ls");
+
+        await _world.TurnOnAsync(explained: true);
+
+        await RunsUnaskedAsync("pwd", Reading);
+        _world.Decisions().Select(decision => decision.Split(' ')[0]).ShouldBe([PermissionBy.Checker, PermissionBy.Unasked]);
+        (reply.IsCompleted, _world.Codes().Single()).ShouldBe((false, "refused_before"));
     }
 
     [Fact]

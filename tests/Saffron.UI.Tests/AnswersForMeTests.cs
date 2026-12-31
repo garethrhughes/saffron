@@ -235,7 +235,11 @@ public sealed class AnswersForMeTests : IDisposable
         composer.Chips.Single().Label.ShouldBe("Answered for you");
         Open(composer);
         Row(composer, Answer).IsCurrent.ShouldBeTrue();
-        composer.AllowanceList.Shown.ShouldContain(item => item.IsNote && item.Label == AnswerSentences.LooksAtEverything);
+        string[] notes = [.. composer.AllowanceList.Shown.Where(item => item.IsNote).Select(item => item.Label)];
+        notes[0].ShouldBe(AnswerSentences.LooksAtEverything);
+
+        // The words the press agrees to are there, and don't say that it is so already.
+        notes[1].ShouldStartWith("Once you choose it again, reading, known builds and tests, and this project's commands (those you accepted, now or earlier, those Saffron found and your own) run without anyone looking, even if a message says not to. Commands that would ask you, and your messages");
 
         await PressAsync(composer, Answer);
 

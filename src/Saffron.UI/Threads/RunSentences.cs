@@ -424,7 +424,7 @@ public static class RunSentences
     public static string ToolStatus(ToolCallStatus status, ToolCallDecision decision) => decision switch
     {
         ToolCallDecision.DeniedByYou when status == ToolCallStatus.Denied => "denied by you",
-        _ => LedBy(decision) + ToolStatus(status),
+        _ => LedBy(decision, runs: status == ToolCallStatus.Running) + ToolStatus(status),
     };
 
     /// <summary>DQ-270 (CommandRows): the word of a command that ran and whose end couldn't be read: neither a failure nor a pass. Who decided leads it as any other's.</summary>
@@ -462,7 +462,7 @@ public static class RunSentences
     };
 
     /// <summary>Who let a call through, before how it went; empty when that isn't recorded, or nobody did.</summary>
-    private static string LedBy(ToolCallDecision decision) => decision switch
+    private static string LedBy(ToolCallDecision decision, bool runs = false) => decision switch
     {
         ToolCallDecision.AllowedOnce => "allowed once · ",
         ToolCallDecision.AlwaysAllowed => "always allowed · ",
@@ -471,7 +471,7 @@ public static class RunSentences
         ToolCallDecision.AllowedForThread or ToolCallDecision.AllowedByThreadAllowance => "allowed for this thread · ",
 
         // PLACEHOLDER (DQ-588): nobody was asked, so it doesn't say that anybody allowed it (feature 0056, AC-11).
-        ToolCallDecision.RanUnasked => "ran without asking · ",
+        ToolCallDecision.RanUnasked => runs ? "without asking · " : "ran without asking · ",
         _ => string.Empty,
     };
 

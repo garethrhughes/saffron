@@ -114,9 +114,10 @@ internal static class AnswerSentences
     /// <summary>What it can do and what is sent, under the switch's two choices.</summary>
     /// <param name="provider">Whom it is sent to.</param>
     /// <param name="registries">Whether commands reach the user's package registries.</param>
-    public static string Explanation(string provider, bool registries) =>
-        RunsUnasked
-        + $" Other commands that would ask you, and your messages in this thread, are sent to {provider} once more, to the model set for approvals. "
+    /// <param name="onceChosenAgain">Over it stands <see cref="LooksAtEverything"/>: what it says of now isn't so yet, and is what the next press agrees to.</param>
+    public static string Explanation(string provider, bool registries, bool onceChosenAgain = false) =>
+        (onceChosenAgain ? "Once you choose it again, " + char.ToLowerInvariant(RunsUnasked[0]) + RunsUnasked[1..] + " Commands" : RunsUnasked + " Other commands")
+        + $" that would ask you, and your messages in this thread, are sent to {provider} once more, to the model set for approvals. "
         + "It allows a command once, refuses it, or leaves it to you. Some requests always come to you. "
         + $"It never gives Always allow or anything outside the sandbox, and a command that needs the network gets only the sites it names{(registries ? ", " + BesidesRegistries : string.Empty)}. "
         + "It can be wrong. What a command sends out can't be taken back, and files git ignores can't be restored.";

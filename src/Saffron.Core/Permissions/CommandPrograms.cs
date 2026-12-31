@@ -16,15 +16,15 @@ internal static partial class CommandPrograms
     private static readonly HashSet<string> Launchers = new(StringComparer.Ordinal)
     {
         // Shells, and what runs a text.
-        "sh", "bash", "dash", "zsh", "ksh", "fish", "ash", "busybox", "toybox", "eval", "source", ".", "exec", "command", "builtin", "alias", "hash", "enable", "trap",
+        "sh", "bash", "dash", "zsh", "ksh", "csh", "tcsh", "fish", "ash", "pwsh", "powershell", "busybox", "toybox", "eval", "source", ".", "exec", "command", "builtin", "alias", "hash", "enable", "trap",
         "awk", "gawk", "mawk", "nawk",
 
         // What runs the program named after it.
         "env", "xargs", "parallel", "nice", "ionice", "nohup", "sudo", "doas", "su", "runuser", "time", "stdbuf", "unbuffer", "setsid", "script", "flock", "watch", "entr", "chroot", "unshare", "nsenter",
-        "bwrap", "cross-env", "dotenv", "rtk", "strace", "ltrace", "valgrind", "gdb", "taskset", "chrt", "setarch", "systemd-run", "tini", "dumb-init", "ssh", "docker", "podman",
+        "bwrap", "cross-env", "dotenv", "rtk", "strace", "ltrace", "valgrind", "gdb", "taskset", "chrt", "setarch", "systemd-run", "tini", "dumb-init", "xvfb-run", "dbus-run-session", "fakeroot", "dotnet-coverage", "coverage", "ssh", "docker", "podman",
 
         // What fetches a package and runs a program of it, or runs one of a project's.
-        "npx", "corepack", "bunx", "pnpx", "uvx", "uv", "pipx", "poetry", "pipenv", "rye", "hatch", "mise", "asdf", "direnv", "nix", "nix-shell",
+        "npx", "corepack", "bunx", "pnpx", "uvx", "uv", "pipx", "poetry", "pipenv", "rye", "hatch", "conda", "mise", "asdf", "direnv", "nix", "nix-shell",
 
         // The shell's own words.
         "if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done", "case", "esac", "select", "function", "coproc", "in",
@@ -45,9 +45,11 @@ internal static partial class CommandPrograms
     {
         ["pytest"] = "python",
         ["py.test"] = "python",
+        ["pytest-3"] = "python",
         ["nodejs"] = "node",
         ["pnpm"] = "npm",
         ["yarn"] = "npm",
+        ["yarnpkg"] = "npm",
         ["bun"] = "npm",
         ["egrep"] = "grep",
         ["fgrep"] = "grep",
@@ -56,6 +58,12 @@ internal static partial class CommandPrograms
         ["mvnw"] = "mvn",
         ["pip3"] = "pip",
     };
+
+    /// <summary>The programs whose builds and tests Saffron knows, by their family: named anywhere in a command the user denied, they count as started by it.</summary>
+    private static readonly HashSet<string> BuildsAndTests = new(StringComparer.Ordinal) { "dotnet", "cargo", "go", "npm", "python", "make", "gradle", "mvn" };
+
+    /// <summary>What runs the program or the text it is given only under one of its commands.</summary>
+    private static readonly Dictionary<string, string> RunsUnder = new(StringComparer.Ordinal) { ["rustup"] = "run", ["deno"] = "eval" };
 
     /// <summary>With npm and its like, what runs a program of a package rather than a script of the project.</summary>
     private static readonly string[] PackageRuns = ["exec", "x", "dlx"];
@@ -80,6 +88,15 @@ internal static partial class CommandPrograms
 
         return found;
     }
+
+    /// <summary>
+    /// As <see cref="Of"/>, for a command the user said no to: a later word that names a known build or test counts too, as a program no list here holds may start it. It keeps more
+    /// back than it needs to, never less.
+    /// </summary>
+    public static IReadOnlySet<string>? OfDenied(string command) =>
+        Of(command) is { } programs && ShellWords.Parts(command) is { } parts
+            ? programs.Union(parts.SelectMany(part => part.Skip(1)).Select(NameOf).OfType<string>().Select(FamilyOf).Where(BuildsAndTests.Contains)).ToHashSet(StringComparer.Ordinal)
+            : null;
 
     private static bool AddTo(HashSet<string> found, IReadOnlyList<ShellWord> words)
     {
@@ -117,6 +134,11 @@ internal static partial class CommandPrograms
             return false;
         }
 
+        if (RunsUnder.TryGetValue(name, out string? under) && arguments.Contains(under))
+        {
+            return false;
+        }
+
         if ((family == "npm" && arguments.Intersect(PackageRuns).Any()) || (name == "find" && Array.Exists(arguments, argument => argument.StartsWith("-exec", StringComparison.Ordinal) || argument.StartsWith("-ok", StringComparison.Ordinal))))
         {
             return false;
@@ -130,7 +152,7 @@ internal static partial class CommandPrograms
         // python -m names the program it is.
         if (family == "python" && Array.IndexOf(arguments, "-m") is >= 0 and int module && module + 1 < arguments.Length)
         {
-            found.Add(FamilyOf(arguments[module + 1].Split('.')[0]));
+            found.Add(FamilyOf(arguments[module + 1].Split('.')[0].ToLowerInvariant()));
         }
 
         return true;
@@ -147,11 +169,11 @@ internal static partial class CommandPrograms
         return word.HasGlob || name.Length == 0 ? null : name;
     }
 
-    private static string FamilyOf(string name) => PythonVersion().IsMatch(name) ? "python" : Families.GetValueOrDefault(name, name);
+    private static string FamilyOf(string name) => Versioned().Match(name) is { Success: true } found ? found.Groups[1].Value : Families.GetValueOrDefault(name, name);
 
     [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]*\+?=", RegexOptions.CultureInvariant)]
     private static partial Regex Assignment();
 
-    [GeneratedRegex(@"^python[0-9.]*$", RegexOptions.CultureInvariant)]
-    private static partial Regex PythonVersion();
+    [GeneratedRegex(@"^(python|node|perl|ruby|php)[0-9.]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex Versioned();
 }

@@ -27,6 +27,15 @@ internal sealed class UnaskedHistory
 
     private readonly HashSet<string> _steps;
 
+    /// <summary>By its key, what the approving agent refused since the user's last message, and they haven't allowed: another command it allows says nothing of these.</summary>
+    private readonly HashSet<string> _refusedKeys;
+
+    /// <summary>As <see cref="_refusedKeys"/>, by the text alone, for a workflow's step: its request keeps no key.</summary>
+    private readonly HashSet<string> _refusedTexts;
+
+    /// <summary>As <see cref="_denied"/>, by the text alone, for a no stored before 2026-12-28, which kept no key.</summary>
+    private readonly HashSet<string> _deniedTexts;
+
     /// <summary>The approving agent refused a command, and has allowed no build, test or listed command since, nor has the user sent a message.</summary>
     private bool _refused;
 
@@ -35,6 +44,9 @@ internal sealed class UnaskedHistory
         _denied = new(from?._denied ?? [], StringComparer.Ordinal);
         _programs = new(from?._programs ?? [], StringComparer.Ordinal);
         _steps = new(from?._steps ?? [], StringComparer.Ordinal);
+        _refusedKeys = new(from?._refusedKeys ?? [], StringComparer.Ordinal);
+        _refusedTexts = new(from?._refusedTexts ?? [], StringComparer.Ordinal);
+        _deniedTexts = new(from?._deniedTexts ?? [], StringComparer.Ordinal);
         _refused = from?._refused == true;
     }
 
@@ -56,7 +68,7 @@ internal sealed class UnaskedHistory
 
     /// <param name="events">Those of <see cref="Kinds"/> after <see cref="UpTo"/>, oldest first.</param>
     /// <param name="upTo">How far they go.</param>
-    /// <param name="commandsOf">What the call of a seq was to run: a line, or each of a check's; null when it isn't to hand.</param>
+    /// <param name="commandsOf">What the call of a seq was to run: a line, or each of a check's; none for a call that isn't a command's, and null when it isn't to hand.</param>
     /// <param name="systemProgram">Whether a program is found in the system's own folders (<see cref="SystemPrograms"/>).</param>
     public async Task<UnaskedHistory> AfterAsync(IReadOnlyList<StoredEvent> events, long upTo, Func<long, Task<IReadOnlyList<string>?>> commandsOf, Func<string, bool> systemProgram)
     {
@@ -65,25 +77,33 @@ internal sealed class UnaskedHistory
         UnaskedHistory next = new(this) { UpTo = upTo };
         foreach (StoredEvent stored in events)
         {
+            Task<IReadOnlyList<string>?> Commands() => stored.RefSeq is long call ? commandsOf(call) : Task.FromResult<IReadOnlyList<string>?>(null);
             if (stored.Kind == EventKinds.Message && Counts(stored))
             {
                 next._programs.Clear();
                 next._refused = false;
+                next._refusedKeys.Clear();
+                next._refusedTexts.Clear();
             }
             else if (stored.Kind == EventKinds.Request && IsARefusedStep(stored))
             {
                 next._refused = true;
+                next._refusedTexts.UnionWith(await Commands().ConfigureAwait(false) ?? []);
             }
             else if (stored.Kind == EventKinds.Decision && Read(stored, EventJson.Default.DecisionPayload) is { Kind: null } decision)
             {
-                Task<IReadOnlyList<string>?> Commands() => stored.RefSeq is long call ? commandsOf(call) : Task.FromResult<IReadOnlyList<string>?>(null);
                 if (IsTheUsers(decision))
                 {
                     await next.AddUsersAsync(stored.Seq, decision, Commands).ConfigureAwait(false);
                 }
                 else if (IsTheCheckers(decision))
                 {
-                    next._refused = !decision.Checker!.Allowed || (next._refused && !await IsOfABuildAsync(decision, Commands, systemProgram).ConfigureAwait(false));
+                    if (!decision.Checker!.Allowed && decision.CommandKey is string refused)
+                    {
+                        next._refusedKeys.Add(refused);
+                    }
+
+                    next._refused = !decision.Checker.Allowed || (next._refused && !await IsOfABuildAsync(decision, Commands, systemProgram).ConfigureAwait(false));
                 }
             }
         }
@@ -97,7 +117,8 @@ internal sealed class UnaskedHistory
     /// <summary>Whether none of it speaks against the command.</summary>
     /// <param name="key">What <paramref name="command"/> is known by in the folder it starts in.</param>
     public bool LetsRun(string command, string key, UnaskedKind kind) =>
-        !_denied.Contains(key) && (kind == UnaskedKind.Reading || !_refused) && StartsNothingDenied(command);
+        !_denied.Contains(key) && !_deniedTexts.Contains(command) && !_refusedKeys.Contains(key) && !_refusedTexts.Contains(command)
+        && (kind == UnaskedKind.Reading || !_refused) && StartsNothingDenied(command);
 
     private bool StartsNothingDenied(string command) =>
         _programs.Count == 0
@@ -105,14 +126,36 @@ internal sealed class UnaskedHistory
 
     private async Task AddUsersAsync(long seq, DecisionPayload decision, Func<Task<IReadOnlyList<string>?>> commands)
     {
+        // A call that isn't a command's is only read where the decision doesn't say what it was to.
+        IReadOnlyList<string>? texts = null;
+        if (decision.Command is null)
+        {
+            texts = await commands().ConfigureAwait(false);
+            if (texts is { Count: 0 })
+            {
+                return;
+            }
+        }
+
         // Running it without the network it asked for is a no to it as it was asked.
         bool allowed = decision is { Outcome: ThreadEngine.Allow, Network: not false };
         IReadOnlyList<string> keys = decision.CommandKey is string one ? [one] : decision.CommandKeys ?? [];
         if (allowed)
         {
+            if (_deniedTexts.Count + _refusedTexts.Count > 0 && (texts ?? await commands().ConfigureAwait(false)) is { } allowedTexts)
+            {
+                _deniedTexts.ExceptWith(allowedTexts);
+                _refusedTexts.ExceptWith(allowedTexts);
+                foreach (string text in allowedTexts)
+                {
+                    _programs.Remove(TextKey(text));
+                }
+            }
+
             foreach (string key in keys)
             {
                 _denied.Remove(key);
+                _refusedKeys.Remove(key);
                 _programs.Remove(key);
                 if (decision.Step == true)
                 {
@@ -125,7 +168,14 @@ internal sealed class UnaskedHistory
 
         _denied.UnionWith(keys);
         _steps.ExceptWith(keys);
-        IReadOnlySet<string>? programs = ProgramsOf(await commands().ConfigureAwait(false));
+        texts ??= await commands().ConfigureAwait(false);
+        if (keys.Count == 0 && texts is not null)
+        {
+            _deniedTexts.UnionWith(texts);
+            keys = [.. texts.Select(TextKey)];
+        }
+
+        IReadOnlySet<string>? programs = ProgramsOf(texts);
         if (programs is { Count: 0 })
         {
             return;
@@ -138,6 +188,9 @@ internal sealed class UnaskedHistory
         }
     }
 
+    /// <summary>Stands in <see cref="_programs"/> for a command that has no key, which is hexadecimal.</summary>
+    private static string TextKey(string command) => "text " + command;
+
     private static HashSet<string>? ProgramsOf(IReadOnlyList<string>? commands)
     {
         if (commands is not { Count: > 0 })
@@ -148,7 +201,7 @@ internal sealed class UnaskedHistory
         HashSet<string> all = new(StringComparer.Ordinal);
         foreach (string command in commands)
         {
-            if (CommandPrograms.Of(command) is not { } programs)
+            if (CommandPrograms.OfDenied(command) is not { } programs)
             {
                 return null;
             }
@@ -165,7 +218,8 @@ internal sealed class UnaskedHistory
         && (decision.Rule == PermissionRules.ProjectCommand
             || (await commands().ConfigureAwait(false) is [var only] && CommandAllowances.Classify(only, systemProgram) == ThreadAllowance.BuildsAndTests));
 
-    private static bool IsTheUsers(DecisionPayload decision) => decision is { By: PermissionBy.User, Command: true };
+    /// <summary>One stored before 2026-12-28 doesn't say whether it was a command's, and neither does one to anything else since.</summary>
+    private static bool IsTheUsers(DecisionPayload decision) => decision is { By: PermissionBy.User, Command: not false };
 
     private static bool IsTheCheckers(DecisionPayload decision) => decision is { By: PermissionBy.Checker, Checker: not null };
 

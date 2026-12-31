@@ -10,6 +10,9 @@ public static partial class Fixtures
     /// <summary>The permission chip's list drawn open, on with a model that isn't tested: the chip's longest words.</summary>
     public const string AnswersList = "answers-list";
 
+    /// <summary>The same list in a thread that was turned on before some commands ran without anyone looking (feature 0056, AC-14): the note, and the words the next press agrees to.</summary>
+    public const string AnswersBefore = "answers-before";
+
     /// <summary>A command allowed for the user with its sites and output, one refused, and one being judged.</summary>
     public const string AnswersRows = "answers-rows";
 
@@ -33,6 +36,8 @@ public static partial class Fixtures
     {
         AnswersList => AnswersThread(
             time, ThreadState.Done, ThreadStateReason.None, SendBlock.None, new CheckerSwitch(ProviderName, UntestedModel) { Registries = true, IsOn = true, IsUntested = true }, [], []),
+        AnswersBefore => AnswersThread(
+            time, ThreadState.Done, ThreadStateReason.None, SendBlock.None, new CheckerSwitch(ProviderName, TestedModel) { Registries = true, IsOn = true, LooksAtEverything = true }, [], []),
         AnswersWarning => AnswersThread(time, ThreadState.Done, ThreadStateReason.None, SendBlock.None, new CheckerSwitch(ProviderName, UntestedModel) { Registries = true }, [], []),
         AnswersRows => AnswersThread(
             time, ThreadState.Working, ThreadStateReason.None, SendBlock.ThreadBusy, new CheckerSwitch(ProviderName, TestedModel) { Registries = true, IsOn = true },

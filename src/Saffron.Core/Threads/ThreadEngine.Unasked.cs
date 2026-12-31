@@ -89,16 +89,19 @@ internal sealed partial class ThreadEngine
         return new Ruling(KindOf(entry, evaluation, request.Command, runStep, folders, look.Unasked) is UnaskedKind kind ? UnaskedAs(kind) : evaluation);
     }
 
+    /// <summary>How a stored call says that it runs a command.</summary>
+    private static readonly string RunsEffect = Snake(nameof(ToolEffect.Runs));
+
     private static PermissionEvaluation UnaskedAs(UnaskedKind kind) => PermissionEvaluation.Allow(PermissionBy.Unasked, PermissionRules.Unasked(kind));
 
     /// <summary>
-    /// What one command runs unasked as; null when it doesn't: never in a folder that can't be shown to the user as it is (AC-9). Only what the rules
+    /// What one command runs unasked as; null when it doesn't: never what is the user's by itself (AC-9). Only what the rules
     /// would ask about for being a command at all: never one that asks for the network, or for a skill's scripts. Under the thread's lock.
     /// </summary>
     private UnaskedKind? KindOf(ThreadEntry entry, PermissionEvaluation evaluation, string? command, RunStepAsk? runStep, CommandFolders? folders, UnaskedLook? look)
     {
-        if (look is null || folders?.Below is not string below || !CommandRules.ShowsWhole(below) || command is null
-            || !IsAskedForBeingACommand(evaluation) || ApprovalRouting.IsTheUsersByItsText(command) || !MayRunUnasked(entry, look))
+        if (look is null || folders?.Below is null || command is null || !IsAskedForBeingACommand(evaluation)
+            || ApprovalRouting.ReasonInItself(command, IsShownAltered(folders), NamesAskingSkill(entry, command)) is not null || !MayRunUnasked(entry, look))
         {
             return null;
         }
@@ -169,13 +172,16 @@ internal sealed partial class ThreadEngine
         return next;
     }
 
-    /// <summary>What a stored call was to run, each line of a check of several projects; null when that isn't in its event, as for a very long one.</summary>
+    /// <summary>What a stored call was to run, each line of a check of several projects; none when it was no command's, and null when that isn't in its event, as for a very long one.</summary>
     private async Task<IReadOnlyList<string>?> CommandsOfAsync(string threadId, long callSeq, CancellationToken cancellationToken)
     {
         IReadOnlyList<StoredEvent> found = await store.ReadEventsAsync(threadId, callSeq + 1, 1, [EventKinds.ToolCall], cancellationToken).ConfigureAwait(false);
-        return found is [var call] && call.Seq == callSeq && ReadPayload(call.PayloadJson, EventJson.Default.ToolCallPayload) is { Input: string input, InputTruncated: false }
-            ? CommandRuns.CommandIn(input) is string one ? [one] : LinesIn(input)
-            : null;
+        ToolCallPayload? called = found is [var call] && call.Seq == callSeq ? ReadPayload(call.PayloadJson, EventJson.Default.ToolCallPayload) : null;
+        return called is null ? null
+            : called.Effect != RunsEffect ? []
+            : called is not { Input: string input, InputTruncated: false } ? null
+            : CommandRuns.CommandIn(input) is string one ? [one]
+            : LinesIn(input);
     }
 
     /// <summary>

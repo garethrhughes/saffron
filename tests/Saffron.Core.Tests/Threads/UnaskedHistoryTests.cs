@@ -42,8 +42,12 @@ public sealed class UnaskedHistoryTests
     private void Message(string role = MessageRoles.User, string? origin = null) =>
         Add(EventKinds.Message, JsonSerializer.Serialize(new MessagePayload(role, "Go on", Origin: origin), EventJson.Default.MessagePayload));
 
-    private void Asked(string outcome) =>
-        Add(EventKinds.Request, JsonSerializer.Serialize(new RequestPayload("run-1", "run", "approval", PermissionRules.WorkflowRun, "none", null) { Checker = outcome }, EventJson.Default.RequestPayload));
+    private void Asked(string outcome, string step = "make check") =>
+        Add(EventKinds.Request, JsonSerializer.Serialize(new RequestPayload("run-1", "run", "approval", PermissionRules.WorkflowRun, "none", null) { Checker = outcome }, EventJson.Default.RequestPayload), Call(step));
+
+    /// <summary>The user's answer as it was stored before 2026-12-28: it doesn't say that it was a command's.</summary>
+    private void Old(bool allowed, params string[] commands) =>
+        Add(EventKinds.Decision, JsonSerializer.Serialize(new DecisionPayload("c1", 1, allowed ? "allow" : "deny", PermissionBy.User, null, null, 0, null), EventJson.Default.DecisionPayload), Call(commands));
 
     private Task<UnaskedHistory> FoldAsync(UnaskedHistory? from = null)
     {
@@ -177,6 +181,82 @@ public sealed class UnaskedHistoryTests
         (await RunsAsync(Test)).ShouldBeTrue();
     }
 
+    /// <summary>Code review of d05a2809, M1: what the model refused stays looked at itself, whatever else it allows, until the user allows that or sends a message.</summary>
+    [Theory]
+    [InlineData("dotnet test evil", nameof(UnaskedKind.BuildsAndTests), false)]
+    [InlineData("make check", nameof(UnaskedKind.ProjectCommand), false)]
+    [InlineData("cat evil", nameof(UnaskedKind.Reading), false)]
+    [InlineData("make check", nameof(UnaskedKind.ProjectCommand), true)]
+    public async Task A_refused_command_doesnt_run_once_the_model_allows_another(string refused, string of, bool asStep)
+    {
+        UnaskedKind kind = Enum.Parse<UnaskedKind>(of);
+
+        void Refuse()
+        {
+            if (asStep)
+            {
+                Asked(CheckerOutcomes.RefusedStep, refused);
+            }
+            else
+            {
+                Checker(allowed: false, refused);
+            }
+        }
+
+        Refuse();
+        Checker(allowed: true, "dotnet build");
+        (await RunsAsync(refused, kind)).ShouldBeFalse();
+        (await RunsAsync(Test)).ShouldBeTrue();
+        User(allowed: true, "npm test");
+        (await RunsAsync(refused, kind)).ShouldBeFalse();
+        User(allowed: true, refused);
+        (await RunsAsync(refused, kind)).ShouldBeTrue();
+
+        Refuse();
+        Checker(allowed: true, "dotnet build");
+        (await RunsAsync(refused, kind)).ShouldBeFalse();
+        Message();
+        (await RunsAsync(refused, kind)).ShouldBeTrue();
+    }
+
+    /// <summary>Code review of d05a2809, m4: it kept no folder either, so it is known by its text wherever it starts.</summary>
+    [Fact]
+    public async Task A_no_from_before_answers_said_whose_they_are_counts_when_it_was_to_a_command()
+    {
+        Old(allowed: false, Test);
+        _events.Last().ShouldSatisfyAllConditions(stored => UnaskedHistory.Counts(stored).ShouldBeTrue());
+        (await RunsAsync("dotnet build")).ShouldBeFalse();
+        (await RunsAsync("npm test")).ShouldBeTrue();
+
+        Message();
+        (await RunsAsync("dotnet build")).ShouldBeTrue();
+        (await RunsAsync(Test)).ShouldBeFalse();
+        (await RunsAsync(Test, folder: "/w/web")).ShouldBeFalse();
+
+        User(allowed: true, Test);
+        (await RunsAsync(Test)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task One_that_the_user_allowed_later_in_the_same_old_way_doesnt_nor_one_to_what_isnt_a_command()
+    {
+        Old(allowed: false, Test);
+        Old(allowed: true, Test);
+        Old(allowed: false);
+
+        (await RunsAsync(Test)).ShouldBeTrue();
+        (await RunsAsync("ls", UnaskedKind.Reading)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task An_old_no_whose_command_isnt_to_hand_keeps_everything_back()
+    {
+        Old(allowed: false, Test);
+        _commands[1] = null;
+
+        (await RunsAsync("ls", UnaskedKind.Reading)).ShouldBeFalse();
+    }
+
     [Theory]
     [InlineData(MessageRoles.User, null, true)]
     [InlineData(MessageRoles.User, MessageOrigins.Retry, true)]
@@ -210,15 +290,25 @@ public sealed class UnaskedHistoryTests
     [Fact]
     public async Task Going_on_from_an_earlier_fold_changes_neither_it_nor_the_answer()
     {
+        User(allowed: true, "make check", step: true);
+        Checker(allowed: false, "cat evil");
+        Old(allowed: false, "npm test");
         User(allowed: false);
         UnaskedHistory before = await FoldAsync();
+        Checker(allowed: true, "make lint", PermissionRules.ProjectCommand);
+        UnaskedHistory between = await FoldAsync(before);
         Message();
-        UnaskedHistory after = await FoldAsync(before);
+        UnaskedHistory after = await FoldAsync(between);
 
         before.LetsRun("dotnet build", Key("dotnet build"), UnaskedKind.BuildsAndTests).ShouldBeFalse();
         after.LetsRun("dotnet build", Key("dotnet build"), UnaskedKind.BuildsAndTests).ShouldBeTrue();
         after.LetsRun(Test, Key(Test), UnaskedKind.BuildsAndTests).ShouldBeFalse();
         after.UpTo.ShouldBe(_events.Count);
+
+        // What each reading takes over from the one before it.
+        (before.AllowedAsAStep(Key("make check")), after.AllowedAsAStep(Key("make check"))).ShouldBe((true, true));
+        after.LetsRun("npm test", Key("npm test"), UnaskedKind.BuildsAndTests).ShouldBeFalse();
+        (between.LetsRun("cat evil", Key("cat evil"), UnaskedKind.Reading), after.LetsRun("cat evil", Key("cat evil"), UnaskedKind.Reading)).ShouldBe((false, true));
     }
 
     /// <summary>What the engine goes by to know that the fold is out of date: every event that can change it, and not what an unasked command writes itself.</summary>

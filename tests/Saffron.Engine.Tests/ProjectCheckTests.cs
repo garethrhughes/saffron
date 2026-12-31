@@ -503,6 +503,92 @@ public sealed class ProjectCheckTests : IAsyncDisposable
         _world.Codes().ShouldBe([several ? "several_projects" : "user_start_folder_is_altered"]);
     }
 
+    /// <summary>Code review of d05a2809, M3. The step has the agent's skills whose step it is before or after.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_line_that_names_a_skill_that_asks_brings_the_card(bool several)
+    {
+        _explained = true;
+        Part("api", PartKinds.Node, "ls " + _world.AskingSkill("developer", "returns:\n  summary: { type: text }\n"));
+        if (several)
+        {
+            Part("web", PartKinds.Node, "exit 0");
+        }
+
+        await using ThreadView view = await StartAsync(checker: true);
+        ApprovalCard card = await CardAsync(view);
+
+        card.RuleSentence.ShouldBe(PermissionRules.SkillScriptsSentence);
+        (Decisions().Count, Fixture.Provider.CheckRequests.Count).ShouldBe((0, 0));
+    }
+
+    /// <summary>
+    /// Code review of d05a2809, M3: what the thread knows of a line now is looked at, for a step's own and for each line of a check. Only the top folder's line can be one that needs
+    /// a yes (the store refuses any other), and the repository's file's is the project's one check, so that one is alone.
+    /// </summary>
+    [Theory]
+    [InlineData("source = 'agent', accepted = 0", 2)]
+    [InlineData("source = 'repository', accepted = 1", 0)]
+    public async Task A_line_that_isnt_accepted_or_isnt_in_the_last_commit_brings_the_card(string set, int lines)
+    {
+        _explained = true;
+        Part("", PartKinds.Dotnet, "exit 0");
+        Part("web", PartKinds.Node, "true");
+        await using (ThreadView before = await StartAsync())
+        {
+            await CardAsync(before);
+        }
+
+        await Fixture.Store.FlushAsync(Token);
+        Fixture.Execute($"UPDATE thread_project_command SET {set} WHERE folder = ''");
+        await Fixture.RestartAsync();
+        await using ThreadView view = Fixture.Observe(_thread);
+        await view.WaitForStateAsync(ThreadState.Failed);
+        (await Threads.SetCheckerAsync(_thread, CheckerWorld.Explained, Token)).ShouldBe(CheckerSwitchResult.Done);
+        (await Threads.RetryAsync(_thread, null, Token)).ShouldBe(SendBlock.None);
+
+        ApprovalCard card = await CardAsync(view);
+
+        (card.Lines.Count, Decisions().Count(decision => decision.StartsWith(PermissionBy.Unasked, StringComparison.Ordinal))).ShouldBe((lines, 0));
+    }
+
+    /// <summary>The second folder leads somewhere no line was listed for, so its line isn't that folder's.</summary>
+    [Fact]
+    public async Task A_later_line_that_would_start_in_a_folder_it_wasnt_listed_for_brings_the_card_for_all()
+    {
+        _explained = true;
+        Part("api", PartKinds.Node, "exit 0");
+        Part("web", PartKinds.Node, "true");
+        Directory.Delete(Path.Combine(Project, "web"));
+        Directory.CreateDirectory(Path.Combine(Project, "other"));
+        Directory.CreateSymbolicLink(Path.Combine(Project, "web"), "other");
+
+        await using ThreadView view = await StartAsync(checker: true);
+        ApprovalCard card = await CardAsync(view);
+
+        (card.Lines.Count, Decisions().Count).ShouldBe((2, 0));
+    }
+
+    /// <summary>What the model refused of a step is the user's, also as they turn the switch on once more.</summary>
+    [Fact]
+    public async Task A_step_the_model_refused_stays_theirs_as_the_switch_is_turned_on()
+    {
+        _world.Answers(CheckerWorld.Said("deny", "No."));
+        Part("", PartKinds.Dotnet, "exit 0");
+        await using ThreadView view = await StartAsync(checker: true);
+        ApprovalCard card = await CardAsync(view);
+        _world.Codes().ShouldBe(["refused_step"]);
+
+        (await Threads.SetCheckerAsync(_thread, CheckerWorld.Explained, Token)).ShouldBe(CheckerSwitchResult.Done);
+
+        // What it settles is stored before it says that it is on.
+        Decisions().ShouldBeEmpty();
+        await AnswerAsync(card, ApprovalAnswer.AllowOnce);
+        await view.WaitForStateAsync(ThreadState.Done);
+        Decisions().ShouldBe(["user "]);
+    }
+
     /// <summary>Infosec L-5 of d05a2809: a no the store couldn't keep still holds after a Retry.</summary>
     [Fact]
     public async Task A_no_to_a_check_that_couldnt_be_saved_still_holds_after_a_retry()

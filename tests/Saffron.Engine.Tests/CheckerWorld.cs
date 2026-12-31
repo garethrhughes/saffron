@@ -107,9 +107,12 @@ internal sealed class CheckerWorld : IAsyncDisposable
     }
 
     /// <summary>Ends the turn, starts Saffron again and sends a message, whose turn is at work when this returns.</summary>
-    public async Task NextTurnAfterARestartAsync(string message)
+    /// <param name="before">Changes what is stored, once the turn is over.</param>
+    public async Task NextTurnAfterARestartAsync(string message, Action? before = null)
     {
         await EndAsync();
+        await Fixture.Store.FlushAsync(Token);
+        before?.Invoke();
         await View.DisposeAsync();
         await Fixture.RestartAsync();
         View = Fixture.Observe(Thread);
@@ -166,6 +169,19 @@ internal sealed class CheckerWorld : IAsyncDisposable
         }
 
         Fixture.CommandSandbox.Programs = folder;
+    }
+
+    /// <summary>Gives the user an agent, <c>runner</c>, with a skill that asks before its scripts run. Before the engine is started.</summary>
+    /// <returns>The skill's folder in the thread's run folder, which is known before there is a thread.</returns>
+    public string AskingSkill(string agent = "runner", string? returns = null)
+    {
+        Fixture.HomeDirectory = Path.Combine(Fixture.Root, "home");
+        Fixture.Paths.OnlyRunFolder = "run";
+        string root = Path.Combine(Fixture.HomeDirectory, Saffron.Contracts.Hosting.AppIdentity.GlobalFolderName);
+        WorkflowFiles.Write(Path.Combine(root, "agents", agent + ".md"), $"---\nname: {agent}\ndescription: Runs it.\ntools: [Read, Bash]\nskills: [kit]\n{returns}---\n\nRun it.\n");
+        WorkflowFiles.Write(Path.Combine(root, "skills", "kit", "SKILL.md"), "---\nname: kit\ndescription: Talk less.\n---\n\nFew words.\n");
+        WorkflowFiles.Write(Path.Combine(root, "skills", "kit", "scripts", "tidy.sh"), "#!/bin/sh\n");
+        return Path.Combine(Fixture.Paths.RunDirectory(string.Empty), "skills", "kit");
     }
 
     /// <summary>Who decided each command and by which rule, in order.</summary>
