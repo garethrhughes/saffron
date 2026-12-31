@@ -12,6 +12,9 @@ public enum SiteRefusalReason
     /// <summary><c>sites</c> or <c>network</c> is there more than once.</summary>
     RepeatedKey,
 
+    /// <summary>A key that is no text (half a surrogate pair), so it can't be told from <c>sites</c>.</summary>
+    UnreadableKey,
+
     /// <summary><c>sites</c> isn't a list of strings.</summary>
     NotAList,
 
@@ -79,6 +82,19 @@ public static class SiteNames
     /// agent can't know them.
     /// </summary>
     public static SiteCheck Read(JsonElement arguments)
+    {
+        try
+        {
+            return ReadKeys(arguments);
+        }
+        catch (InvalidOperationException)
+        {
+            // A key holds half a surrogate pair: the values are read apart, below.
+            return Refused(SiteRefusalReason.UnreadableKey);
+        }
+    }
+
+    private static SiteCheck ReadKeys(JsonElement arguments)
     {
         JsonElement? sites = null;
         JsonElement? network = null;
@@ -199,6 +215,7 @@ public static class SiteNames
     {
         SiteRefusalReason.WithoutNetwork => "it names sites without asking for the network. Set network to true with sites, or leave sites out.",
         SiteRefusalReason.RepeatedKey => "sites or network is in its arguments more than once. Give each once.",
+        SiteRefusalReason.UnreadableKey => "the name of one of its arguments can't be read. Give only the arguments this tool has.",
         SiteRefusalReason.NotAList => "sites must be a list of host names, such as [\"nodejs.org\"].",
         SiteRefusalReason.TooMany => string.Create(CultureInfo.InvariantCulture, $"sites holds {count} names, and at most {Most} can be named. Name only those this command needs."),
         SiteRefusalReason.TooLongTogether => string.Create(

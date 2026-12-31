@@ -75,6 +75,26 @@ public sealed class SandboxReasonTests
         LinuxCommandSandbox.CoverIn("bwrap: Can't find source path /work/run/a: No such file or directory\n", places).ShouldBe("/work/run/a");
     }
 
+    /// <summary>Feature 0056, AC-20a: bwrap names the user's file, not the place it is laid over.</summary>
+    [Fact]
+    public void A_hidden_file_may_go_by_its_place_and_by_its_path_on_the_host()
+    {
+        ToolchainMounts mounts = new([], [], [], []);
+
+        LinuxCommandSandbox.PlacesThatMayGo(mounts, [new SandboxFile("/home/u/.sdk/.env", "") { Over = "/opt/sdk/.env" }], []).ShouldBe(["/home/u/.sdk/.env", "/opt/sdk/.env"]);
+    }
+
+    [Fact]
+    public void A_hidden_file_seen_at_two_places_is_laid_over_at_both_and_counted_once()
+    {
+        IReadOnlyList<string> mounts = ["--ro-bind", "/", "/", "--tmpfs", "/home/u", "--ro-bind", "/opt/sdk", "/home/u/.sdk", "--chdir", "/w"];
+
+        (IReadOnlyList<SandboxFile> places, int files) = LinuxCommandSandbox.Hidden(["/opt/sdk/.env", "/w/.env", "/home/u/.env"], mounts);
+
+        places.Select(place => (place.Path, place.Over)).ShouldBe([("/opt/sdk/.env", "/opt/sdk/.env"), ("/home/u/.sdk/.env", "/opt/sdk/.env"), ("/w/.env", "/w/.env")]);
+        files.ShouldBe(2);
+    }
+
     [Fact]
     public void A_descriptor_bwrap_names_is_read_as_the_folder_held_by_it()
     {

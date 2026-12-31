@@ -60,6 +60,47 @@ public sealed class SecretFilesTests : IDisposable
     [InlineData("app.sqlite-journal")]
     [InlineData("App.mdf")]
     [InlineData("App_log.ldf")]
+    [InlineData("prod.auto.tfvars.json")]
+    [InlineData("terraform.tfstate.1700000000.backup")]
+    [InlineData("prod.env")]
+    [InlineData(".env-prod")]
+    [InlineData(".env_prod")]
+    [InlineData(".git-credentials")]
+    [InlineData(".pgpass")]
+    [InlineData(".dev.vars")]
+    [InlineData(".htpasswd")]
+    [InlineData("AuthKey.p8")]
+    [InlineData("vault.kdbx")]
+    [InlineData("secrets.json")]
+    [InlineData("secrets.yml")]
+    [InlineData("Secrets.yaml")]
+    [InlineData("credentials.json")]
+    [InlineData("service-account.json")]
+    [InlineData("gcp-service-account-prod.json")]
+    [InlineData("my_service_account_key.json")]
+    [InlineData("server.key.bak")]
+    [InlineData("prod.env.old")]
+    [InlineData("id_rsa.orig")]
+    [InlineData(".netrc~")]
+    [InlineData("secrets.json.bak~")]
+    [InlineData(".pgpass.bak")]
+    [InlineData("settings.local.toml")]
+    [InlineData("compose.local.yaml")]
+    [InlineData("app.local.ini")]
+    [InlineData("app.local.conf")]
+    [InlineData("web.local.config")]
+    [InlineData("app.local.properties")]
+    [InlineData("app.local.xml")]
+    [InlineData("config.local.js")]
+    [InlineData("config.local.cjs")]
+    [InlineData("settings.local.mjs")]
+    [InlineData("application.local.ts")]
+    [InlineData("appsettings.local.py")]
+    [InlineData("database.local.php")]
+    [InlineData("secrets.local.rb")]
+    [InlineData("credentials.local.ts")]
+    [InlineData("wp-config.local.php")]
+    [InlineData("Config.Local.TS")]
     public void A_name_that_often_holds_a_secret_is_on_the_list(string name) => SecretFiles.IsSecretName(Encoding.UTF8.GetBytes(name)).ShouldBeTrue();
 
     [Theory]
@@ -86,6 +127,30 @@ public sealed class SecretFilesTests : IDisposable
     [InlineData("local.ts")]
     [InlineData("db.ts")]
     [InlineData("package-lock.json")]
+    [InlineData("environment.ts")]
+    [InlineData("credentials.ts")]
+    [InlineData("secrets.ts")]
+    [InlineData("user.local.ts")]
+    [InlineData("storage.local.js")]
+    [InlineData("my-config.local.ts")]
+    [InlineData("date.local.py")]
+    [InlineData("readme.local.md")]
+    [InlineData("local.yml")]
+    [InlineData("en.locale.json")]
+    [InlineData("my-secrets.json")]
+    [InlineData("credentials.yml")]
+    [InlineData("service-account.ts")]
+    [InlineData("service-accounts.md")]
+    [InlineData(".env2")]
+    [InlineData(".environment.json")]
+    [InlineData("main.tf")]
+    [InlineData("tfvars.json")]
+    [InlineData("notes.bak")]
+    [InlineData("package.json.bak")]
+    [InlineData("environment.ts~")]
+    [InlineData("old")]
+    [InlineData("htpasswd")]
+    [InlineData("a.p8x")]
     public void Another_name_isnt(string name) => SecretFiles.IsSecretName(Encoding.UTF8.GetBytes(name)).ShouldBeFalse();
 
     private const string Certificate = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
@@ -112,12 +177,17 @@ public sealed class SecretFilesTests : IDisposable
 
     private RepositoryFacts Facts => new(Work, Path.Combine(Work, ".git"), Path.Combine(Work, ".git"), "sub", "main", null);
 
-    private async Task<CommandResult> RunAsync(SecretFiles? secrets)
+    private async Task<CommandResult> RunAsync(SecretFiles? secrets, string command = "echo ran")
     {
         Directory.CreateDirectory(Work);
         CommandRunner runner = new(_sandbox, NullLogger.Instance);
-        SandboxPolicy policy = CommandPolicy.For(Work, [], "/home/u", Path.Combine(_root, "data"), null, null) with { SecretFiles = secrets };
-        return await runner.RunAsync(policy, "echo ran", Work, TimeSpan.FromSeconds(30), live: null, Token);
+        SandboxPolicy policy = CommandPolicy.For(Work, [], "/home/u", Path.Combine(_root, "data"), null, null) with
+        {
+            SecretFiles = secrets,
+            AllowedBy = secrets is null ? null : NamedHostsAllowedBy.ApprovingAgent,
+            MostSentToNamedSite = secrets is null ? null : 1,
+        };
+        return await runner.RunAsync(policy, command, Work, TimeSpan.FromSeconds(30), live: null, Token);
     }
 
     [Fact]
@@ -152,7 +222,8 @@ public sealed class SecretFilesTests : IDisposable
         CommandResult result = await RunAsync(new SecretFiles(_git, Facts));
 
         (result.SandboxFailure, result.IsError, _sandbox.Started.Count).ShouldBe((SandboxReasons.SecretFilesUnlisted, true, 0));
-        result.ForModel.ShouldStartWith("Saffron didn't run this command: it couldn't list");
+        result.ForModel.ShouldBe(
+            "Saffron didn't run this command: it couldn't list this folder's files that may hold secrets, which a command the approving agent allows isn't shown. The same command without sites can run.");
     }
 
     [Fact]
@@ -176,14 +247,90 @@ public sealed class SecretFilesTests : IDisposable
         (result.ExitCode, _sandbox.Started.ShouldHaveSingleItem().CommittedFiles).ShouldBe((0, null));
     }
 
-    [Fact]
-    public async Task How_many_were_hidden_is_returned_beside_the_output()
+    [Theory]
+    [InlineData(0, "echo ran", "ran")]
+    [InlineData(1, "echo ran", "1 file that may hold secrets was empty for this command. It was read-only, and couldn't be replaced or removed in this run.\nran")]
+    [InlineData(3, "echo ran", "3 files that may hold secrets were empty for this command. They were read-only, and couldn't be replaced or removed in this run.\nran")]
+    [InlineData(3, "true", "3 files that may hold secrets were empty for this command. They were read-only, and couldn't be replaced or removed in this run.\n(no output)")]
+    public async Task The_agent_is_told_how_many_were_hidden_before_the_output(int hidden, string command, string told)
     {
-        _sandbox.SecretFilesHidden = 3;
+        _sandbox.SecretFilesHidden = hidden;
 
-        CommandResult result = await RunAsync(new SecretFiles(_git, Facts));
+        CommandResult result = await RunAsync(new SecretFiles(_git, Facts), command);
 
-        (result.SecretFilesHidden, result.ForModel).ShouldBe((3, "ran"));
+        (result.SecretFilesHidden, result.ForModel).ShouldBe((hidden, told));
+        result.Kept.ShouldBe(command == "true" ? "" : "ran\n");
+    }
+
+    /// <summary>A worktree has none of the files kept out of the commit; the main checkout does, with a commit of its own.</summary>
+    [Fact]
+    public async Task The_main_checkouts_files_are_asked_of_its_own_commit()
+    {
+        string main = Path.Combine(_root, "main");
+        Directory.CreateDirectory(main);
+        RepositoryFacts worktree = Facts with { GitDirectory = Path.Combine(main, ".git", "worktrees", "t"), CommonDirectory = Path.Combine(main, ".git") };
+        _git.CommittedPaths = new CommittedPaths(CommittedPathsState.Listed, [".env.example"], NotText: 0);
+        SecretFiles secrets = new(_git, worktree);
+
+        await RunAsync(secrets);
+
+        secrets.MainWorkTree.ShouldBe(main);
+        _sandbox.Started.ShouldHaveSingleItem().CommittedFiles!.Order(StringComparer.Ordinal).ShouldBe([Path.Combine(main, ".env.example"), Path.Combine(Work, ".env.example")]);
+    }
+
+    [Fact]
+    public void The_main_checkout_itself_and_one_whose_git_folder_is_elsewhere_have_no_other()
+    {
+        new SecretFiles(_git, Facts).MainWorkTree.ShouldBeNull();
+        new SecretFiles(_git, Facts with { CommonDirectory = "/srv/store/repo.git" }).MainWorkTree.ShouldBeNull();
+        new SecretFiles(_git, null).MainWorkTree.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(NamedHostsAllowedBy.ApprovingAgent, true)]
+    [InlineData(NamedHostsAllowedBy.User, false)]
+    public void Who_allowed_the_sites_gives_both_limits_or_neither(NamedHostsAllowedBy by, bool limited)
+    {
+        SecretFiles secrets = new(_git, null);
+
+        SandboxPolicy policy = CommandPolicy.ReachingNamedHosts(CommandPolicy.For(Work, [], "/home/u", "/data", null, null), ["a.example.com"], by, secrets);
+
+        (string.Join(",", policy.NamedHosts), policy.AllowedBy).ShouldBe(("a.example.com", by));
+        (policy.MostSentToNamedSite, policy.SecretFiles).ShouldBe(limited ? (Saffron.Core.Commands.Registry.RegistryLimits.MostSentToNamedSite, secrets) : (null, null));
+    }
+
+    [Fact]
+    public void Without_sites_there_is_nothing_to_limit()
+    {
+        SandboxPolicy policy = CommandPolicy.For(Work, [], "/home/u", "/data", null, null);
+
+        CommandPolicy.ReachingNamedHosts(policy, [], NamedHostsAllowedBy.ApprovingAgent, new SecretFiles(_git, null)).ShouldBe(policy);
+    }
+
+    /// <summary>A policy that says it another way than <see cref="CommandPolicy.ReachingNamedHosts"/> is a mistake of Saffron's: nothing starts.</summary>
+    [Theory]
+    [InlineData(null, false, false, false)]
+    [InlineData(NamedHostsAllowedBy.ApprovingAgent, false, false, false)]
+    [InlineData(NamedHostsAllowedBy.ApprovingAgent, true, false, false)]
+    [InlineData(NamedHostsAllowedBy.ApprovingAgent, false, true, false)]
+    [InlineData(NamedHostsAllowedBy.ApprovingAgent, true, true, true)]
+    [InlineData(NamedHostsAllowedBy.User, true, false, false)]
+    [InlineData(NamedHostsAllowedBy.User, false, true, false)]
+    [InlineData(NamedHostsAllowedBy.User, false, false, true)]
+    public async Task Named_sites_run_only_with_who_allowed_them_and_with_both_limits_or_neither(NamedHostsAllowedBy? by, bool most, bool hides, bool runs)
+    {
+        Directory.CreateDirectory(Work);
+        SandboxPolicy policy = CommandPolicy.For(Work, [], "/home/u", Path.Combine(_root, "data"), null, null) with
+        {
+            NamedHosts = ["a.example.com"],
+            AllowedBy = by,
+            MostSentToNamedSite = most ? 1 : null,
+            SecretFiles = hides ? new SecretFiles(_git, null) : null,
+        };
+
+        CommandResult result = await new CommandRunner(_sandbox, NullLogger.Instance).RunAsync(policy, "echo ran", Work, TimeSpan.FromSeconds(30), live: null, Token);
+
+        (result.SandboxFailure, _sandbox.Started.Count).ShouldBe(runs ? (null, 1) : (SandboxReasons.StartFailed, 0));
     }
 
     /// <summary>The self-test isn't the run: it lists nothing, and fails for nothing of it.</summary>

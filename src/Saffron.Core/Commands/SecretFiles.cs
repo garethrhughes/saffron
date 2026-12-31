@@ -17,13 +17,31 @@ public sealed class SecretFiles
     /// <summary>Far longer than git takes for as many.</summary>
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
 
-    /// <summary>Settings kept on one computer: <c>config.local.yml</c>, <c>settings.local.json</c>.</summary>
-    private static readonly string[] SettingsEndings = [".json", ".yml", ".yaml", ".toml", ".ini", ".conf", ".config", ".xml", ".php"];
+    /// <summary>Whole names: what programs call the file they read a password, a token or a key from.</summary>
+    private static readonly string[] SecretNames =
+    [
+        ".env", ".envrc", ".dev.vars", ".netrc", ".pgpass", ".htpasswd", ".git-credentials", "secrets.json", "secrets.yml", "secrets.yaml", "credentials.json",
+        "local.settings.json", "local_settings.py",
+    ];
+
+    private static readonly string[] SecretStarts = [".env.", ".env-", ".env_"];
+
+    /// <summary>What a copy of a file is called; a copy of one on the list is on it too.</summary>
+    private static readonly string[] CopyEndings = [".bak", ".old", ".orig", "~"];
+
+    /// <summary>Settings kept on one computer: <c>config.local.yml</c>, <c>settings.local.json</c>. In a file that is only data, whatever it is called.</summary>
+    private static readonly string[] SettingsEndings = [".json", ".yml", ".yaml", ".toml", ".ini", ".conf", ".config", ".env", ".properties", ".xml"];
+
+    /// <summary>In source code <c>.local.</c> is as often part of a module's name, so there only a name that begins with one of <see cref="SettingsStarts"/>.</summary>
+    private static readonly string[] SourceEndings = [".js", ".cjs", ".mjs", ".ts", ".py", ".php", ".rb"];
+
+    /// <summary>The last is WordPress's own.</summary>
+    private static readonly string[] SettingsStarts = ["config", "settings", "application", "appsettings", "database", "secrets", "credentials", "wp-config"];
 
     /// <summary>
     /// Keys and key stores, and what Terraform keeps of its secrets. Not <c>.npmrc</c>, <c>.pypirc</c> or <c>local.properties</c>, which can hold one too: an install needs them.
     /// </summary>
-    private static readonly string[] SecretEndings = [".pem", ".key", ".pfx", ".p12", ".jks", ".keystore", ".ppk", ".tfvars", ".tfstate", ".tfstate.backup"];
+    private static readonly string[] SecretEndings = [".pem", ".key", ".pfx", ".p12", ".jks", ".keystore", ".ppk", ".p8", ".kdbx", ".env", ".tfvars", ".tfvars.json", ".tfstate"];
 
     /// <summary>The keys ssh makes, by its own names; <c>id_ecdsa_sk</c> and <c>id_ed25519_sk</c> are two of these with a suffix.</summary>
     private static readonly string[] SshKeys = ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"];
@@ -43,11 +61,19 @@ public sealed class SecretFiles
     public SecretFiles(IGitTool git, RepositoryFacts? repository)
     {
         ArgumentNullException.ThrowIfNull(git);
-        _committed = cancellationToken => ListedAsync(git, repository, cancellationToken);
+        MainWorkTree = MainOf(repository);
+        RepositoryFacts[] shown = repository is null ? [] : MainWorkTree is string main ? [repository, repository with { TopLevel = main, GitDirectory = repository.CommonDirectory }] : [repository];
+        _committed = cancellationToken => ListedAsync(git, shown, cancellationToken);
     }
 
     /// <summary>With the committed files' paths listed another way: a test's.</summary>
-    internal SecretFiles(Func<CancellationToken, Task<IReadOnlySet<string>?>> committed) => _committed = committed;
+    internal SecretFiles(Func<CancellationToken, Task<IReadOnlySet<string>?>> committed, string? mainWorkTree = null) => (_committed, MainWorkTree) = (committed, mainWorkTree);
+
+    /// <summary>
+    /// The repository's main work tree, when the thread's folder is another one of it: searched too where the command is shown it, as the files kept out of the commit are there,
+    /// and a worktree has none of them. Null when there is none, or its git folder isn't in it.
+    /// </summary>
+    public string? MainWorkTree { get; }
 
     /// <summary>The path on the host of every file the last commit holds; null when they couldn't all be listed, and no command may then start.</summary>
     internal Task<IReadOnlySet<string>?> CommittedAsync(CancellationToken cancellationToken) => _committed(cancellationToken);
@@ -70,9 +96,10 @@ public sealed class SecretFiles
             text[index] = (char)name[index];
         }
 
-        ReadOnlySpan<char> file = text;
-        return Is(file, ".env") || Starts(file, ".env.") || Is(file, ".envrc") || Is(file, ".netrc")
-            || EndsInOne(file, SecretEndings)
+        ReadOnlySpan<char> file = WithoutCopyEndings(text);
+        return IsOne(file, SecretNames) || StartsWithOne(file, SecretStarts) || EndsInOne(file, SecretEndings)
+            || (file.Contains(".tfstate.", StringComparison.OrdinalIgnoreCase) && Ends(file, ".backup"))
+            || IsServiceAccount(file)
             || IsSshKey(file)
             || IsLocalSettings(file)
             || IsDatabase(file);
@@ -126,10 +153,14 @@ public sealed class SecretFiles
         return false;
     }
 
+    /// <summary>The key file of a cloud's service account, as its console and people name it.</summary>
+    private static bool IsServiceAccount(ReadOnlySpan<char> file) =>
+        Ends(file, ".json") && (file.Contains("service-account", StringComparison.OrdinalIgnoreCase) || file.Contains("service_account", StringComparison.OrdinalIgnoreCase));
+
     private static bool IsLocalSettings(ReadOnlySpan<char> file) =>
-        Is(file, "local.settings.json") || Is(file, "local_settings.py")
-        || (Starts(file, "appsettings.") && Ends(file, ".json") && file.Length > "appsettings.json".Length)
-        || (file.Contains(".local.", StringComparison.OrdinalIgnoreCase) && EndsInOne(file, SettingsEndings));
+        (Starts(file, "appsettings.") && Ends(file, ".json") && file.Length > "appsettings.json".Length)
+        || (file.Contains(".local.", StringComparison.OrdinalIgnoreCase)
+            && (EndsInOne(file, SettingsEndings) || (EndsInOne(file, SourceEndings) && StartsWithOne(file, SettingsStarts))));
 
     private static bool IsDatabase(ReadOnlySpan<char> file)
     {
@@ -144,7 +175,45 @@ public sealed class SecretFiles
         return EndsInOne(file, DatabaseEndings);
     }
 
-    private static bool Is(ReadOnlySpan<char> file, string name) => file.Equals(name, StringComparison.OrdinalIgnoreCase);
+    private static ReadOnlySpan<char> WithoutCopyEndings(ReadOnlySpan<char> file)
+    {
+        for (int at = 0; at < CopyEndings.Length; at++)
+        {
+            if (Ends(file, CopyEndings[at]))
+            {
+                file = file[..^CopyEndings[at].Length];
+                at = -1;
+            }
+        }
+
+        return file;
+    }
+
+    private static bool IsOne(ReadOnlySpan<char> file, string[] names)
+    {
+        foreach (string name in names)
+        {
+            if (file.Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool StartsWithOne(ReadOnlySpan<char> file, string[] starts)
+    {
+        foreach (string start in starts)
+        {
+            if (Starts(file, start))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static bool Starts(ReadOnlySpan<char> file, string start) => file.StartsWith(start, StringComparison.OrdinalIgnoreCase);
 
@@ -163,25 +232,40 @@ public sealed class SecretFiles
         return false;
     }
 
-    private static async Task<IReadOnlySet<string>?> ListedAsync(IGitTool git, RepositoryFacts? repository, CancellationToken cancellationToken)
+    /// <summary>The folder the repository's git folder is in, when that is another than the thread's work tree.</summary>
+    private static string? MainOf(RepositoryFacts? repository) =>
+        repository is not null && Path.GetFileName(repository.CommonDirectory) == ".git" && Path.GetDirectoryName(repository.CommonDirectory) is string main && main != repository.TopLevel
+            ? main
+            : null;
+
+    /// <summary>The files of the last commit of each of <paramref name="workTrees"/>, the thread's first.</summary>
+    private static async Task<IReadOnlySet<string>?> ListedAsync(IGitTool git, RepositoryFacts[] workTrees, CancellationToken cancellationToken)
     {
         HashSet<string> committed = new(StringComparer.Ordinal);
-        if (repository is null)
+        foreach (RepositoryFacts workTree in workTrees)
         {
-            return committed;
+            if (!await AddedAsync(git, workTree, committed, cancellationToken).ConfigureAwait(false))
+            {
+                return null;
+            }
         }
 
+        return committed;
+    }
+
+    private static async Task<bool> AddedAsync(IGitTool git, RepositoryFacts repository, HashSet<string> committed, CancellationToken cancellationToken)
+    {
         // The whole repository: a project in a subfolder of it is shown the rest too.
         CommittedPaths listed = await git.ListCommittedPathsAsync(repository with { RelativeFolder = string.Empty }, MostBytes, Limit, cancellationToken).ConfigureAwait(false);
         if (listed.State == CommittedPathsState.NoCommit)
         {
-            return committed;
+            return true;
         }
 
         // As the sandbox names what it finds: links on the way to the folder followed.
         if (listed.State != CommittedPathsState.Listed || FolderPaths.Resolved(repository.TopLevel) is not string top)
         {
-            return null;
+            return false;
         }
 
         foreach (string path in listed.Paths)
@@ -189,6 +273,6 @@ public sealed class SecretFiles
             committed.Add(top.TrimEnd('/') + "/" + path);
         }
 
-        return committed;
+        return true;
     }
 }

@@ -139,13 +139,21 @@ public static class RegistryHosts
         "co", "com", "net", "org", "ac", "gov", "edu", "ne", "or", "go", "ltd", "plc", "me", "gob", "mil", "nom", "sch",
     };
 
+    /// <summary>One whose label is common under no other country: <c>id.me</c> is a site of its own.</summary>
+    private const string AustralianPersons = "id.au";
+
     private const int CountryCodeLength = 2;
 
     /// <summary>Whether unrelated people have names under <paramref name="name"/>, canonical, or it is itself under such a name.</summary>
-    internal static bool IsSharedSuffix(string name)
+    internal static bool IsSharedSuffix(string name) => IsSharedHosting(name) || IsCountrySecondLevel(name);
+
+    /// <summary>Whether <paramref name="name"/> itself is one that unrelated people have names under, and not one further down.</summary>
+    internal static bool IsSuffixItself(string name) => SharedHosting.Contains(name) || IsCountrySecondLevel(name);
+
+    private static bool IsCountrySecondLevel(string name)
     {
         string[] labels = name.Split('.');
-        return IsSharedHosting(name) || (labels.Length == 2 && labels[1].Length == CountryCodeLength && CountrySecondLevels.Contains(labels[0]));
+        return name == AustralianPersons || (labels.Length == 2 && labels[1].Length == CountryCodeLength && CountrySecondLevels.Contains(labels[0]));
     }
 
     /// <summary>Infosec round 2, R2-3: whether <paramref name="name"/> is a shared host's, or any name under one (each user's or region's name there is shared too).</summary>

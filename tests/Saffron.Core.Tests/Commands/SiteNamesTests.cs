@@ -105,6 +105,18 @@ public sealed class SiteNamesTests
         (SiteNames.Check(names).Refusal?.Reason, SiteNames.Check([.. names, "a.io"]).Refusal?.Reason).ShouldBe(((SiteRefusalReason?)null, SiteRefusalReason.TooLongTogether));
     }
 
+    /// <summary>One character more than that is one too many.</summary>
+    [Theory]
+    [InlineData("a.com", null)]
+    [InlineData("a1.com", SiteRefusalReason.TooLongTogether)]
+    public void Four_hundred_and_one_characters_together_are_not_taken(string last, SiteRefusalReason? reason)
+    {
+        string[] names = [.. Enumerable.Range(0, 3).Select(number => number + new string('a', 43) + "." + new string('b', 43) + ".example.com"), new string('a', 43) + "." + new string('b', 39) + ".example.com", last];
+        names.Sum(name => name.Length).ShouldBe(reason is null ? 400 : 401);
+
+        (SiteNames.Check(names).Refusal?.Reason).ShouldBe(reason);
+    }
+
     [Theory]
     [InlineData("""{"sites":["a.example.com"]}""", SiteRefusalReason.WithoutNetwork)]
     [InlineData("""{"network":false,"sites":["a.example.com"]}""", SiteRefusalReason.WithoutNetwork)]
@@ -117,7 +129,9 @@ public sealed class SiteNamesTests
     [InlineData("""{"network":true,"sites":["a.example.com",1]}""", SiteRefusalReason.NotAList)]
     [InlineData("""{"network":true,"sites":[["a.example.com"]]}""", SiteRefusalReason.NotAList)]
     [InlineData("""{"network":true,"sites":["\ud800.example.com"]}""", SiteRefusalReason.NotAList)]
-    public void A_field_that_cant_be_read_one_way_is_refused(string json, SiteRefusalReason reason) => Read(json).Refusal?.Reason.ShouldBe(reason);
+    [InlineData("""{"\ud800":1}""", SiteRefusalReason.UnreadableKey)]
+    [InlineData("""{"network":true,"sites":["a.example.com"],"site\udc00":[]}""", SiteRefusalReason.UnreadableKey)]
+    public void A_field_that_cant_be_read_one_way_is_refused(string json, SiteRefusalReason reason) => Read(json).Refusal.ShouldNotBeNull().Reason.ShouldBe(reason);
 
     [Fact]
     public void A_refusal_names_the_name_and_says_why()
@@ -145,7 +159,7 @@ public sealed class SiteNamesTests
     {
         string[] messages = [.. Enum.GetValues<SiteRefusalReason>().Select(reason => SiteNames.MessageFor(reason, "bad.name", 12))];
 
-        messages.Distinct(StringComparer.Ordinal).Count().ShouldBe(15);
+        messages.Distinct(StringComparer.Ordinal).Count().ShouldBe(16);
         messages.ShouldAllBe(message => message.StartsWith("Saffron didn't run this command: ", StringComparison.Ordinal) && message.EndsWith('.') && !message.Contains('\n', StringComparison.Ordinal));
     }
 }

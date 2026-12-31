@@ -93,7 +93,10 @@ internal sealed partial class ThreadEngine
         // Issue #2: the runtime's stubs still empty now are kept out of this command's git.
         // Feature 0025, AC-9: a network run has no proxy, so no list.
         // Review round 1, item 8: the list as it is now, so access turned off or a host removed while this waited applies to it.
-        policy = Commands.CommandPolicy.IgnoringRuntimeStubs(policy!, stubs) with { Network = network, Registries = network ? [] : WithCurrentRegistries(policy)!.Registries, NamedHosts = hosts };
+        policy = Commands.CommandPolicy.IgnoringRuntimeStubs(policy!, stubs) with { Network = network, Registries = network ? [] : WithCurrentRegistries(policy)!.Registries };
+
+        // Feature 0056, AC-20a: today only the approving agent lets a run name sites, so it has both limits.
+        policy = Commands.CommandPolicy.ReachingNamedHosts(policy, hosts, NamedHostsAllowedBy.ApprovingAgent, SecretFilesOf(entry));
 
         // Feature 0055, AC-17: the one place that asks for the /tmp the thread's agents share. A run with the network has an empty one, so it sends nothing left there;
         // so has one the checker let reach the hosts it names. A check and a run step never come here.
@@ -459,6 +462,13 @@ internal sealed partial class ThreadEngine
         TemporaryNote? without = reachesOut ? TemporaryNote.Network : temporary.Without;
         return string.Concat(new[] { temporary.TakeReplaced(), without }.OfType<TemporaryNote>().Select(note => TemporaryNotes.For(note) + "\n"));
     }
+
+    /// <summary>What finds the files that may hold secrets in the thread's folder, by the repository found when the thread began (feature 0056, AC-20a).</summary>
+    private SecretFiles SecretFilesOf(ThreadEntry entry) => new(
+        git,
+        entry.Workspace is Storage.WorkspaceRecord { GitDirectory: string own, CommonDirectory: string common, RepositoryRoot: string root } workspace
+            ? new Git.RepositoryFacts(workspace.Kind == WorkspaceKind.Worktree ? WorktreeRoot(workspace) : root, own, common, string.Empty, CurrentBranch: null, HooksInsideTree: null)
+            : null);
 
     private ThreadRepositories? RepositoriesOf(ThreadEntry entry)
     {

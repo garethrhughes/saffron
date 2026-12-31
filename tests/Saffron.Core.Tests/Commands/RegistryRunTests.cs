@@ -106,7 +106,7 @@ public sealed class RegistryRunTests : IDisposable
     [Fact]
     public async Task A_run_with_named_hosts_alone_gets_a_proxy()
     {
-        await RunAsync(Policy() with { NamedHosts = ["docs.example.com"] });
+        await RunAsync(CommandPolicy.ReachingNamedHosts(Policy(), ["docs.example.com"], NamedHostsAllowedBy.User, new SecretFiles(new FakeGitTool(), null)));
 
         (Started.RegistrySocket is not null, Started.Registries.Count, Started.Network).ShouldBe((true, 0, false));
     }
@@ -122,7 +122,13 @@ public sealed class RegistryRunTests : IDisposable
         upstream.Bind(new UnixDomainSocketEndPoint(place));
         upstream.Listen(8);
         CommandRunner runner = new(_sandbox, NullLogger.Instance) { Registries = new RegistryRoutes(Path.Combine(_root, "run"), new OneUpstream(place), TimeProvider.System) };
-        SandboxPolicy policy = Policy() with { NamedHosts = ["docs.example.com"], MostSentToNamedSite = most };
+        SandboxPolicy policy = Policy() with
+        {
+            NamedHosts = ["docs.example.com"],
+            AllowedBy = most is null ? NamedHostsAllowedBy.User : NamedHostsAllowedBy.ApprovingAgent,
+            MostSentToNamedSite = most,
+            SecretFiles = most is null ? null : new SecretFiles(new FakeGitTool(), null),
+        };
         await runner.CheckedAsync(() => (policy, []), registries: true);
         _sandbox.OnStart = started => Ask(started.RegistrySocket!, "CONNECT docs.example.com:443 HTTP/1.1\r\n\r\nEARLY", toItsEnd: true);
 

@@ -1,3 +1,4 @@
+using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
 using Saffron.Core.Commands;
 using Saffron.Testing;
@@ -31,8 +32,13 @@ public sealed class SecretFileProbeTests : IDisposable
         return path;
     }
 
-    private SandboxPolicy Hiding(SandboxPolicy policy) =>
-        policy with { SecretFiles = new SecretFiles(_ => Task.FromResult<IReadOnlySet<string>?>(_committed.ToHashSet(StringComparer.Ordinal))) };
+    /// <summary>As a run that the approving agent allowed, but with no site: nothing here reaches out.</summary>
+    private SandboxPolicy Hiding(SandboxPolicy policy, string? mainWorkTree = null) => policy with
+    {
+        SecretFiles = new SecretFiles(_ => Task.FromResult<IReadOnlySet<string>?>(_committed.ToHashSet(StringComparer.Ordinal)), mainWorkTree),
+        MostSentToNamedSite = 1,
+        AllowedBy = NamedHostsAllowedBy.ApprovingAgent,
+    };
 
     private Task<CommandResult> RunAsync(string command) => RunAsync(Hiding(_rig.Policy), command);
 
@@ -129,6 +135,148 @@ public sealed class SecretFileProbeTests : IDisposable
         (result.Kept, result.SecretFilesHidden).ShouldBe(("same\n", 0));
     }
 
+    /// <summary>In a folder it looks in, whoever owns a file: root's there (a container made it, say) is the project's.</summary>
+    [Fact]
+    public void A_link_to_roots_file_in_a_searched_folder_hides_it()
+    {
+        File.CreateSymbolicLink(Path.Combine(_rig.Work, ".env"), "/etc/passwd");
+
+        Searched([_rig.Work], [_rig.Work, "/etc"]).ShouldBe(["/etc/passwd"]);
+        Searched([_rig.Work], [_rig.Work]).ShouldBeEmpty();
+    }
+
+    /// <summary>What the search finds with <paramref name="walked"/> walked and <paramref name="looked"/> the folders it looks in.</summary>
+    private static IReadOnlyCollection<string> Searched(string[] walked, string[] looked)
+    {
+        SecretFileSearch search = new(new HashSet<string>(StringComparer.Ordinal), looked);
+        SocketWalk.Walk(walked, secrets: search, cancellationToken: TestContext.Current.CancellationToken);
+        return search.Found;
+    }
+
+    /// <summary>A read-only mount in the folder can hold no socket a command made, so the walk for sockets alone leaves it out; it can hold a secret.</summary>
+    [Fact]
+    public void A_read_only_mount_in_a_folder_is_looked_in_for_secrets()
+    {
+        // /dev/shm: a mount of its own in /dev, where this user may write, said to be read-only.
+        string folder = Directory.CreateDirectory(Path.Combine("/dev/shm", "saffron-secret-" + Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            string secret = Path.Combine(folder, ".env");
+            File.WriteAllText(secret, "canary\n");
+            string[] lines = File.ReadAllLines("/proc/self/mountinfo");
+            MountTable table = MountTable.Parse(string.Concat(lines.Select(line => line.Replace(" rw,", " ro,", StringComparison.Ordinal) + "\n")));
+            SecretFileSearch search = new(new HashSet<string>(StringComparer.Ordinal), [folder]);
+
+            int entered = SocketWalk.Walk(["/dev"], mounts: table, secrets: search, cancellationToken: TestContext.Current.CancellationToken).Entries;
+
+            search.Found.ShouldBe([secret]);
+            SocketWalk.Walk(["/dev"], mounts: table, cancellationToken: TestContext.Current.CancellationToken).Entries.ShouldBeLessThan(entered);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private static readonly string[] UnknownNames = ["a.key", "b.key", ".env.folder", "s.key", "gone.key"];
+
+    /// <summary>A file system that doesn't say what an entry is: each is asked for.</summary>
+    [Fact]
+    public void An_entry_of_unknown_type_is_looked_at()
+    {
+        string file = Made("a.key");
+        string target = Made("plain.txt");
+        Made(".env.folder/x.txt");
+        File.CreateSymbolicLink(Path.Combine(_rig.Work, "b.key"), "plain.txt");
+        using System.Net.Sockets.Socket socket = new(System.Net.Sockets.AddressFamily.Unix, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Unspecified);
+        socket.Bind(new System.Net.Sockets.UnixDomainSocketEndPoint(Path.Combine(_rig.Work, "s.key")));
+        SecretFileSearch search = new(new HashSet<string>(StringComparer.Ordinal), [_rig.Work]);
+        int folder = Posix.OpenFolder(Posix.FromRoot, Encoding.UTF8.GetBytes(_rig.Work));
+        try
+        {
+            search.Look(folder, Encoding.UTF8.GetBytes(_rig.Work), [.. UnknownNames.Select(name => (Encoding.UTF8.GetBytes(name), (byte)0))]);
+        }
+        finally
+        {
+            Posix.Close(folder);
+        }
+
+        search.Found.Order(StringComparer.Ordinal).ShouldBe([file, target]);
+    }
+
+    [Fact]
+    public void Past_as_many_pems_as_are_read_each_is_hidden()
+    {
+        for (int number = 0; number <= SecretFileSearch.MostPemsRead; number++)
+        {
+            Made($"many/{number}.pem", Certificate);
+        }
+
+        SecretFileSearch.MostPemsRead.ShouldBe(500);
+        Searched([_rig.Work], [_rig.Work]).Count.ShouldBe(1);
+    }
+
+    /// <summary>A worktree has none of the files kept out of the commit: they are in the main checkout, which is shown where it isn't in a hidden folder.</summary>
+    [Fact]
+    public async Task In_the_main_checkout_of_a_worktree_they_are_hidden_too()
+    {
+        // /var/tmp, where the rig lives, is shown by this one.
+        using SandboxRig rig = new(hideSharedFolders: false);
+        string main = Path.Combine(rig.Root, "main");
+        Directory.CreateDirectory(Path.Combine(main, "sub"));
+        Directory.CreateDirectory(Path.Combine(main, ".git", "refs"));
+        foreach (string file in (string[])[".env", "sub/x.key", ".git/refs/x.key", "a.txt", ".env.example"])
+        {
+            await File.WriteAllTextAsync(Path.Combine(main, file), file + "\n", TestContext.Current.CancellationToken);
+        }
+
+        _committed.Add(Path.Combine(main, ".env.example"));
+
+        CommandResult result = await rig.Runner.RunAsync(
+            Hiding(rig.Policy, main), $"cd '{main}' && cat .env sub/x.key .git/refs/x.key a.txt .env.example", rig.Work, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
+
+        (result.Kept, result.SecretFilesHidden).ShouldBe((".git/refs/x.key\na.txt\n.env.example\n", 2));
+    }
+
+    /// <summary>One the command isn't shown, as in the home folder, is not looked in, nor one that is gone.</summary>
+    [Theory]
+    [InlineData("data/main")]
+    [InlineData("gone")]
+    public async Task A_main_checkout_that_isnt_shown_is_left_alone(string relative)
+    {
+        using SandboxRig rig = new(hideSharedFolders: false);
+        string main = Path.Combine(rig.Root, relative);
+        if (relative != "gone")
+        {
+            Directory.CreateDirectory(main);
+            await File.WriteAllTextAsync(Path.Combine(main, ".env"), "canary\n", TestContext.Current.CancellationToken);
+        }
+
+        CommandResult result = await rig.Runner.RunAsync(
+            Hiding(rig.Policy, main), $"ls '{main}' 2>/dev/null; echo end", rig.Work, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
+
+        (result.Kept, result.SecretFilesHidden).ShouldBe(("end\n", 0));
+    }
+
+    /// <summary>Git's mounts and these are together what bwrap is given: past the limit nothing starts, for the reason that put it past.</summary>
+    [Theory]
+    [InlineData(7, null)]
+    [InlineData(6, SandboxReasons.TooManySecretFiles)]
+    [InlineData(4, SandboxReasons.TooManyGitFolders)]
+    public async Task More_mounts_with_gits_than_there_may_be_start_nothing(int most, string? reason)
+    {
+        // Five for git: in/one's .git and the two folders above it, its settings and those of the rig's own. Two for the file.
+        Directory.CreateDirectory(Path.Combine(_rig.Work, "in/one"));
+        SandboxRig.Git(Path.Combine(_rig.Work, "in/one"), "init", "-q");
+        Made(".env");
+        CommandRunner runner = new(
+            new LinuxCommandSandbox(NullLogger<LinuxCommandSandbox>.Instance, TestRunner.Sources(HostSocketSources.System)) { GitLimits = new GitFolderLimits { MostMounts = most } }, NullLogger.Instance);
+
+        CommandResult result = await runner.RunAsync(Hiding(_rig.Policy), "cat .env; echo ran", _rig.Work, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
+
+        (result.SandboxFailure, result.Kept).ShouldBe(reason is null ? (null, "ran\n") : (reason, string.Empty));
+    }
+
     [Fact]
     public async Task A_folder_of_such_a_name_is_looked_in_and_not_hidden()
     {
@@ -147,7 +295,7 @@ public sealed class SecretFileProbeTests : IDisposable
         Made("inner/.env");
         Made("inner/a.txt", "a\n");
         string inner = Path.Combine(_rig.Work, "inner");
-        SandboxRig.Git(inner, "init", "-q", "-b", "id_branch");
+        SandboxRig.Git(inner, "init", "-q", "-b", "x.key");
         SandboxRig.Git(inner, "add", ".");
         SandboxRig.Git(inner, "-c", "user.name=p", "-c", "user.email=p@invalid", "commit", "-qm", "one");
 

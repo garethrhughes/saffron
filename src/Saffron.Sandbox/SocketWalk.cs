@@ -166,7 +166,8 @@ internal static class SocketWalk
         try
         {
             ulong inside = Posix.Fstat(child).MountId;
-            if (Enters(mount, inside, limits.Mounts))
+            // A read-only mount can hold no socket a command made, but it can hold a secret.
+            if (Enters(mount, inside, limits.Secrets is null ? limits.Mounts : null))
             {
                 Walk(child, path, inside, depth, ref seen, limits, found);
             }

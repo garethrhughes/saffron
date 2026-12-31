@@ -19,6 +19,11 @@ public sealed class KnownSitesTests
     [InlineData("hooks.slack.com", ReceivingKind.ChatWebhook)]
     [InlineData("discord.com", ReceivingKind.ChatWebhook)]
     [InlineData("contoso.webhook.office.com", ReceivingKind.ChatWebhook)]
+    [InlineData("name-8080.app.github.dev", ReceivingKind.Tunnel)]
+    [InlineData("x.interactsh.com", ReceivingKind.RequestCatcher)]
+    [InlineData("requestrepo.com", ReceivingKind.RequestCatcher)]
+    [InlineData("webhook-test.com", ReceivingKind.RequestCatcher)]
+    [InlineData("paste.debian.net", ReceivingKind.PasteOrFileDrop)]
     public void A_site_made_to_receive_data_is_known_with_every_name_under_it(string site, ReceivingKind kind) => KnownSites.Receiving(site).ShouldBe(kind);
 
     [Theory]
@@ -35,6 +40,8 @@ public sealed class KnownSitesTests
     [InlineData("drive.google.com")]
     [InlineData("mega.nz")]
     [InlineData("ngrok.com")]
+    [InlineData("github.dev")]
+    [InlineData("debian.net")]
     [InlineData("nodejs.org")]
     [InlineData("example.com")]
     public void Another_site_isnt(string site) => KnownSites.Receiving(site).ShouldBeNull();
@@ -50,12 +57,19 @@ public sealed class KnownSitesTests
     [InlineData("dl.dropboxusercontent.com")]
     [InlineData("cdn.jsdelivr.net")]
     [InlineData("huggingface.co")]
+    [InlineData("registry-1.docker.io")]
+    [InlineData("eu.gcr.io")]
+    [InlineData("europe-docker.pkg.dev")]
+    [InlineData("public.ecr.aws")]
+    [InlineData("gitea.com")]
     public void A_shared_host_is_known_with_every_name_under_it(string site) => KnownSites.IsShared(site).ShouldBeTrue();
 
     [Theory]
     [InlineData("nodejs.org")]
     [InlineData("notgithub.com")]
     [InlineData("github.com.example.org")]
+    [InlineData("download.docker.com")]
+    [InlineData("ecr.aws")]
 
     // A country's second level is no host: a site under it is its owner's.
     [InlineData("example.co.uk")]
@@ -90,9 +104,28 @@ public sealed class KnownSitesTests
     [InlineData("x.someone.github.io", "someone.github.io")]
     [InlineData("other.github.io", "other.github.io")]
     [InlineData("app.someone.workers.dev", "someone.workers.dev")]
-    [InlineData("bucket.s3.eu-west-1.amazonaws.com", "eu-west-1.amazonaws.com")]
+    [InlineData("proj.supabase.co", "proj.supabase.co")]
+    [InlineData("db.proj.supabase.co", "proj.supabase.co")]
+    [InlineData("supabase.co", "supabase.co")]
+    [InlineData("acct.blob.core.windows.net", "acct.blob.core.windows.net")]
+    [InlineData("other.blob.core.windows.net", "other.blob.core.windows.net")]
+    [InlineData("x.acct.blob.core.windows.net", "acct.blob.core.windows.net")]
+    [InlineData("blob.core.windows.net", "blob.core.windows.net")]
+    [InlineData("bucket.s3.amazonaws.com", "bucket.s3.amazonaws.com")]
+    [InlineData("my.bucket.s3.amazonaws.com", "bucket.s3.amazonaws.com")]
+    [InlineData("s3.amazonaws.com", "s3.amazonaws.com")]
+    [InlineData("bucket.s3.eu-west-1.amazonaws.com", "bucket.s3.eu-west-1.amazonaws.com")]
+    [InlineData("my.bucket.s3.eu-west-1.amazonaws.com", "bucket.s3.eu-west-1.amazonaws.com")]
+    [InlineData("s3.eu-west-1.amazonaws.com", "s3.eu-west-1.amazonaws.com")]
+    [InlineData("x.execute-api.eu-west-1.amazonaws.com", "eu-west-1.amazonaws.com")]
+    [InlineData("bucket.nyc3.digitaloceanspaces.com", "bucket.nyc3.digitaloceanspaces.com")]
+    [InlineData("x.bucket.nyc3.digitaloceanspaces.com", "bucket.nyc3.digitaloceanspaces.com")]
+    [InlineData("nyc3.digitaloceanspaces.com", "nyc3.digitaloceanspaces.com")]
+    [InlineData("someone.id.au", "someone.id.au")]
+    [InlineData("www.someone.id.au", "someone.id.au")]
+    [InlineData("api.id.me", "id.me")]
     [InlineData("github.io", "github.io")]
     [InlineData("co.uk", "co.uk")]
     [InlineData("example", "example")]
-    public void Names_count_as_one_site_by_their_last_two_labels_or_three_under_a_shared_suffix(string site, string group) => KnownSites.GroupOf(site).ShouldBe(group);
+    public void Names_count_as_one_site_by_a_shared_suffix_and_one_label_or_else_their_last_two_labels(string site, string group) => KnownSites.GroupOf(site).ShouldBe(group);
 }

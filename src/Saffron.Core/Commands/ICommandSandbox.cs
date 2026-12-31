@@ -69,20 +69,26 @@ public sealed record SandboxPolicy(
     public IReadOnlyList<string> NamedHosts { get; init; } = [];
 
     /// <summary>
-    /// Feature 0056, AC-20a: how many bytes the command may send to each of <see cref="NamedHosts"/> that isn't on the user's list; past it the site is closed to it. Null for no limit. Set by
-    /// the caller for a run that the approving agent allowed (<see cref="Registry.RegistryLimits.MostSentToNamedSite"/>), never for one the user allowed.
+    /// Feature 0056, AC-20a: who allowed <see cref="NamedHosts"/>. Set with them, and with both limits or neither, by <see cref="CommandPolicy.ReachingNamedHosts"/> alone; the
+    /// command runner refuses a run with any of them set another way.
+    /// </summary>
+    public NamedHostsAllowedBy? AllowedBy { get; init; }
+
+    /// <summary>
+    /// Feature 0056, AC-20a: how many bytes the command may send to each of <see cref="NamedHosts"/> that isn't on the user's list; past it the site is closed to it. Null for no limit. See
+    /// <see cref="AllowedBy"/>.
     /// </summary>
     public long? MostSentToNamedSite { get; init; }
 
     /// <summary>
     /// Feature 0056, AC-20a: which files the command is shown empty and read-only, wherever they are in a folder it is shown of its work tree; what it writes to one doesn't reach the
-    /// file. Null shows them all. Set by the caller for a run that the approving agent allowed, never for one the user allowed. When they can't be found, nothing starts
+    /// file. Null shows them all. See <see cref="AllowedBy"/>. When they can't be found, nothing starts
     /// (<see cref="SandboxReasons.SecretFilesUnlisted"/>, <see cref="SandboxReasons.TooManySecretFiles"/>).
     /// </summary>
     public SecretFiles? SecretFiles { get; init; }
 
     /// <summary>What <see cref="SecretFiles"/> found committed, each its path on the host: shown as it is. Set only by the command runner, for each command anew.</summary>
-    public IReadOnlySet<string>? CommittedFiles { get; init; }
+    public IReadOnlySet<string>? CommittedFiles { get; internal init; }
 
     /// <summary>Whether the run gets a proxy where it can.</summary>
     internal bool WantsProxy => !Network && (Registries.Count > 0 || NamedHosts.Count > 0);
@@ -108,6 +114,16 @@ public sealed record SandboxPolicy(
 
     /// <summary>One of <see cref="SandboxReasons"/> when no command of the thread may run, for what its repository is; null otherwise.</summary>
     public string? Refusal { get; init; }
+}
+
+/// <summary>Who let a command reach the sites it names (feature 0056, AC-20a).</summary>
+public enum NamedHostsAllowedBy
+{
+    /// <summary>The user: the run has no limits of its own.</summary>
+    User,
+
+    /// <summary>The approving agent: at most <see cref="Registry.RegistryLimits.MostSentToNamedSite"/> to each site, and the files that may hold secrets shown empty.</summary>
+    ApprovingAgent,
 }
 
 /// <summary>
@@ -446,11 +462,11 @@ public static class SandboxMessages
 
     /// <summary>PLACEHOLDER wording (feature 0056, AC-20a). The row and the agent read the same sentence.</summary>
     private const string SecretFilesUnlistedText =
-        "Saffron didn't run this command: it couldn't list this folder's files that may hold secrets, which a command the approving agent allows isn't shown. The file tools still work.";
+        "Saffron didn't run this command: it couldn't list this folder's files that may hold secrets, which a command the approving agent allows isn't shown. The same command without sites can run.";
 
     /// <summary>PLACEHOLDER wording (feature 0056, AC-20a). The row and the agent read the same sentence.</summary>
     private const string TooManySecretFilesText =
-        "Saffron didn't run this command: this folder has more files that may hold secrets than Saffron can keep from a command the approving agent allows. The file tools still work.";
+        "Saffron didn't run this command: this folder has more files that may hold secrets than Saffron can keep from a command the approving agent allows. The same command without sites can run.";
 
     /// <summary>PLACEHOLDER wording (ADR 0081, point 11). The row's alone goes on with <see cref="ReferencesElsewhereAtText"/> and the place, when it is another repository than the thread's.</summary>
     private const string ReferencesElsewhereText =

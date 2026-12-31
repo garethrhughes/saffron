@@ -33,10 +33,10 @@ public static class KnownSites
         (ReceivingKind.RequestCatcher,
         [
             "webhook.site", "requestbin.com", "requestbin.net", "requestcatcher.com", "requestinspector.com", "pipedream.net", "beeceptor.com", "hookbin.com", "putsreq.com",
-            "ptsv2.com", "ptsv3.com", "postb.in", "rbaskets.in", "typedwebhook.tools", "webhook.cool", "hkdk.events", "smee.io", "play.svix.com",
+            "ptsv2.com", "ptsv3.com", "postb.in", "rbaskets.in", "typedwebhook.tools", "webhook.cool", "hkdk.events", "smee.io", "play.svix.com", "webhook-test.com",
 
             // Security testers' own: they record every request and every name looked up.
-            "interact.sh", "oast.pro", "oast.live", "oast.site", "oast.online", "oast.fun", "oast.me", "oastify.com", "burpcollaborator.net", "canarytokens.com", "dnslog.cn",
+            "interact.sh", "interactsh.com", "requestrepo.com", "oast.pro", "oast.live", "oast.site", "oast.online", "oast.fun", "oast.me", "oastify.com", "burpcollaborator.net", "canarytokens.com", "dnslog.cn",
             "ceye.io", "pingb.in", "bxss.me", "xss.ht",
         ]),
         (ReceivingKind.PasteOrFileDrop,
@@ -44,12 +44,13 @@ public static class KnownSites
             "pastebin.com", "paste.ee", "paste.rs", "pastes.dev", "hastebin.com", "dpaste.com", "dpaste.org", "ix.io", "sprunge.us", "termbin.com", "clbin.com", "bpa.st",
             "rentry.co", "rentry.org", "ghostbin.com", "privatebin.net", "controlc.com", "justpaste.it", "0x0.st", "transfer.sh", "file.io", "temp.sh", "tmpfiles.org",
             "gofile.io", "catbox.moe", "bashupload.com", "oshi.at", "uguu.se", "pixeldrain.com", "filebin.net", "keep.sh", "ufile.io", "sendspace.com", "wetransfer.com", "we.tl",
+            "paste.debian.net",
         ]),
         (ReceivingKind.Tunnel,
         [
             "ngrok.io", "ngrok.app", "ngrok.dev", "ngrok-free.app", "ngrok-free.dev", "trycloudflare.com", "cfargotunnel.com", "loca.lt", "localtunnel.me", "serveo.net",
             "localhost.run", "lhr.life", "lhr.rocks", "pagekite.me", "bore.pub", "tunnelmole.net", "pinggy.link", "share.zrok.io", "devtunnels.ms", "loclx.io",
-            "sharedwithexpose.com", "ts.net",
+            "sharedwithexpose.com", "ts.net", "app.github.dev",
         ]),
         (ReceivingKind.ChatWebhook,
         [
@@ -66,8 +67,8 @@ public static class KnownSites
     /// <summary>One name for everybody's files, told apart only by the path, which Saffron can't see.</summary>
     private static readonly string[] OneNameForAll =
     [
-        "github.com", "ghcr.io", "gitlab.com", "bitbucket.org", "codeberg.org", "git.sr.ht", "sourceforge.net", "huggingface.co", "hf.co", "archive.org", "docker.io", "docker.com",
-        "quay.io", "jsdelivr.net", "unpkg.com", "dropbox.com", "dropboxusercontent.com", "drive.google.com", "docs.google.com", "mega.nz", "mega.co.nz", "mediafire.com",
+        "github.com", "ghcr.io", "gitlab.com", "bitbucket.org", "codeberg.org", "git.sr.ht", "sourceforge.net", "huggingface.co", "hf.co", "archive.org", "docker.io",
+        "gitea.com", "quay.io", "gcr.io", "pkg.dev", "public.ecr.aws", "jsdelivr.net", "unpkg.com", "dropbox.com", "dropboxusercontent.com", "drive.google.com", "docs.google.com", "mega.nz", "mega.co.nz", "mediafire.com",
         "onedrive.live.com", "1drv.ms", "sharepoint.com",
     ];
 
@@ -77,6 +78,9 @@ public static class KnownSites
         "core.windows.net", "azurecontainerapps.io", "digitaloceanspaces.com", "ondigitalocean.app", "backblazeb2.com", "supabase.co", "railway.app", "deno.dev", "surge.sh",
         "glitch.me", "replit.dev", "replit.app", "repl.co", "pythonanywhere.com", "hf.space", "val.run", "codeberg.page", "bitbucket.io",
     ];
+
+    /// <summary>Where a region stands between the shared name and a customer's: <c>*</c> is any one label (<c>bucket.s3.eu-west-1.amazonaws.com</c>).</summary>
+    private static readonly string[][] Regional = [["s3", "*", "amazonaws", "com"], ["*", "digitaloceanspaces", "com"]];
 
     private static readonly FrozenSet<string> Shared = OneNameForAll.Concat(OneNameEach).ToFrozenSet(StringComparer.Ordinal);
 
@@ -108,15 +112,30 @@ public static class KnownSites
     }
 
     /// <summary>
-    /// AC-23a: the name that <paramref name="site"/>, canonical, counts under: its last two labels, or three where unrelated people have names under those two or under a
-    /// longer suffix it ends in (<c>co.uk</c>, <c>github.io</c>). So a refused site isn't a new one under another first label.
+    /// AC-23a: the name that <paramref name="site"/>, canonical, counts under: the longest suffix it ends in that unrelated people have names under (<c>co.uk</c>,
+    /// <c>github.io</c>, <c>s3.eu-west-1.amazonaws.com</c>) with the one label before it, or else its last two labels. So a refused site isn't a new one under another first label.
     /// </summary>
     public static string GroupOf(string site)
     {
         ArgumentNullException.ThrowIfNull(site);
-        string[] labels = site.Split('.');
-        string two = string.Join('.', labels.TakeLast(2));
-        return RegistryHosts.IsSharedSuffix(two) || RegistryHosts.IsSharedHosting(site) || SelfAndParents(site).Any(Customers.Contains) ? string.Join('.', labels.TakeLast(3)) : two;
+        string under = site;
+        foreach (string name in SelfAndParents(site))
+        {
+            if (RegistryHosts.IsSuffixItself(name) || Customers.Contains(name) || IsRegional(name))
+            {
+                return under;
+            }
+
+            under = name;
+        }
+
+        return string.Join('.', site.Split('.').TakeLast(2));
+    }
+
+    private static bool IsRegional(string name)
+    {
+        string[] labels = name.Split('.');
+        return Regional.Any(suffix => suffix.Length == labels.Length && suffix.Zip(labels).All(pair => pair.First == "*" || pair.First == pair.Second));
     }
 
     /// <summary>The name, then each name it is under: <c>a.b.c</c>, <c>b.c</c>, <c>c</c>.</summary>

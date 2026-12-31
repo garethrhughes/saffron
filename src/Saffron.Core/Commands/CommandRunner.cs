@@ -48,7 +48,7 @@ public sealed record CommandResult(string ForModel, string Kept, bool KeptTrunca
     /// </summary>
     public RegistryTally? Registry { get; init; }
 
-    /// <summary>Feature 0056, AC-20a: how many files it was shown empty (<see cref="SandboxPolicy.SecretFiles"/>). The caller tells the agent; it isn't in <see cref="ForModel"/>.</summary>
+    /// <summary>Feature 0056, AC-20a: how many files it was shown empty (<see cref="SandboxPolicy.SecretFiles"/>). The agent is told in <see cref="ForModel"/>.</summary>
     public int SecretFilesHidden { get; init; }
 
     /// <summary>Feature 0051, AC-26: what Saffron's row and a run step's summary say of a program that seems not to have started; never in <see cref="ForModel"/>.</summary>
@@ -609,6 +609,13 @@ public sealed partial class CommandRunner
             return Refused(refusal);
         }
 
+        if (!CommandPolicy.SaysWhoAllowedItsHosts(policy))
+        {
+            // Feature 0056, AC-20a: a mistake of Saffron's own. A self-test, which sends nothing and is shown nothing of the user's, doesn't come here.
+            CommandFailedToStart(_logger, SandboxReasons.StartFailed, milliseconds: 0);
+            return Refused(SandboxReasons.StartFailed);
+        }
+
         // One command at a time in a folder (infosec F-3): no other command can change a protected path between the
         // sandbox's check of it and bwrap's mount, because only a command in an overlapping folder can write there.
         // The wait has no limit of its own (a held turn's Stop or Pause cancels it); the command's timeout starts after it.
@@ -730,6 +737,12 @@ public sealed partial class CommandRunner
             model.Append(StartedOverNote).Append('\n');
         }
 
+        if (control.SecretFilesHidden > 0)
+        {
+            model.Append(FilesHiddenNote(control.SecretFilesHidden)).Append('\n');
+        }
+
+        int notes = model.Length;
         if (exit is int code && code != 0)
         {
             model.Append("Exit code ").Append(code.ToString(CultureInfo.InvariantCulture)).Append('\n');
@@ -752,7 +765,7 @@ public sealed partial class CommandRunner
             model.Append("\nCommand timed out after ").Append(((long)timeout.TotalMilliseconds).ToString(CultureInfo.InvariantCulture)).Append(" ms");
         }
 
-        if (model.Length == 0 || (startedOver && model.Length == StartedOverNote.Length + 1))
+        if (model.Length == notes)
         {
             model.Append("(no output)");
         }
@@ -767,6 +780,11 @@ public sealed partial class CommandRunner
 
         return new CommandResult(text, output.Kept(), output.Truncated, exit, timedOut, directory) { TotalCharacters = output.TotalCharacters, Registry = registry, SecretFilesHidden = control.SecretFilesHidden };
     }
+
+    /// <summary>PLACEHOLDER wording (feature 0056, AC-20a): why a file read as empty, and why it couldn't be changed. Never which.</summary>
+    internal static string FilesHiddenNote(int files) => files == 1
+        ? "1 file that may hold secrets was empty for this command. It was read-only, and couldn't be replaced or removed in this run."
+        : files.ToString(CultureInfo.InvariantCulture) + " files that may hold secrets were empty for this command. They were read-only, and couldn't be replaced or removed in this run.";
 
     /// <summary>Whether a command, as written, asks git for a reflog or a stash.</summary>
     private static bool AsksForReflog(string command) =>
