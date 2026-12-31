@@ -154,6 +154,9 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
     private ThreadTemporaries? _temporaries;
 
+    /// <summary>How many places are bound onto themselves first (<see cref="ToolchainMounts.FoundFirst"/>); a test sets less.</summary>
+    internal int FoundFirst { get; init; } = ToolchainMounts.MostFoundFirst;
+
     /// <summary>How much of git a command's folders may hold; a test sets less.</summary>
     internal GitFolderLimits GitLimits { get; init; } = new();
 
@@ -629,6 +632,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             Held = found.Held,
             MaskedFiles = [.. plan.MaskedFiles.Select((path, index) => new MaskedFile(path, descriptors.Masks[index]))],
             ReadOnlyMasks = plan.ReadOnlyMasks,
+            FoundFirst = FoundFirst,
             CoveredSockets = [.. found.Sockets.Select((path, index) => new MaskedFile(path, descriptors.Masks[plan.MaskedFiles.Count + index]))],
 
             // Feature 0025, AC-6: the run's own socket, bound after everything the cover was worked out from.

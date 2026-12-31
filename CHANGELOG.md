@@ -123,7 +123,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
-- **No empty files left in your project.** If a socket, or a credential file in a project that is your home folder, went away just as an agent's command started, an empty file or folder could be left in its place. The command now looks again and starts without it.
+- **No empty files left in your project.** If a socket, or a credential file in a project that is your home folder, went away just as an agent's command started, an empty file or folder could be left in its place. For the first 100 such places, the command now looks again and starts without it.
 - **A workflow's own changes are no longer called someone else's.** Changes, Whole thread said "Includes changes made outside this thread." when only the workflow's own steps had changed files. It now says it only when the folder changed while none of them ran.
 - **Long lists scroll to their end.** The changed files, the side panel, the agents, a skill's files, the terminal's tabs and the workflow steps stopped at what first fitted. The wheel and the keys now reach all of them, and the grey bars over the ends of lines are fades.
 - **A review that says no has a cross.** A step whose answer went against its workflow, such as Changes requested, had a tick. It now has a cross, and the same words in the thread, in Stages and in the workflow strip. What a workflow does hasn't changed.

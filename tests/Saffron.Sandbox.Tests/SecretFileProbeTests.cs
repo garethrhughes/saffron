@@ -365,8 +365,11 @@ public sealed class SecretFileProbeTests : IDisposable
         (result.SandboxFailure, result.Kept, result.WorktreesHidden).ShouldBe((null, "ran\n", 2));
     }
 
-    [Fact]
-    public async Task A_worktree_that_goes_just_before_the_start_leaves_nothing_behind()
+    /// <summary>Past the first places (<see cref="ToolchainMounts.FoundFirst"/>) bwrap may leave an empty folder there.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_worktree_that_goes_just_before_the_start_leaves_nothing_behind(bool foundFirst)
     {
         string gone = Worktree("trees/one");
         int looks = 0;
@@ -376,11 +379,19 @@ public sealed class SecretFileProbeTests : IDisposable
             {
                 Directory.Delete(Path.GetDirectoryName(gone)!, recursive: true);
             }
-        });
+        }, foundFirst);
 
         CommandResult result = await runner.RunAsync(HidingWorktrees(), "echo ran", _rig.Work, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
 
-        (result.Kept, looks, Directory.Exists(Path.GetDirectoryName(gone))).ShouldBe(("ran\n", 2, false));
+        result.Kept.ShouldBe("ran\n");
+        if (foundFirst)
+        {
+            (looks, Directory.Exists(Path.GetDirectoryName(gone))).ShouldBe((2, false));
+        }
+        else if (Directory.Exists(gone))
+        {
+            Directory.EnumerateFileSystemEntries(gone).ShouldBeEmpty();
+        }
     }
 
     /// <summary>Git's mounts and these are together what bwrap is given: past the limit nothing starts, for the reason that put it past.</summary>
@@ -523,9 +534,11 @@ public sealed class SecretFileProbeTests : IDisposable
     /// from a new look.
     /// </summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_file_that_goes_just_before_the_start_leaves_nothing_behind(bool withItsFolder)
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public async Task A_file_that_goes_just_before_the_start_leaves_nothing_behind(bool withItsFolder, bool foundFirst)
     {
         string secret = Made("conf/.env");
         string stays = Made("other/.env");
@@ -542,34 +555,78 @@ public sealed class SecretFileProbeTests : IDisposable
             {
                 Directory.Delete(Path.GetDirectoryName(secret)!);
             }
-        });
+        }, foundFirst);
 
         CommandResult result = await runner.RunAsync(
             Hiding(_rig.Policy), "cat other/.env; echo ran", _rig.Work, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
+
+        if (!foundFirst)
+        {
+            // bwrap may leave an empty file.
+            (result.Kept, File.ReadAllText(stays), File.Exists(secret) ? new FileInfo(secret).Length : 0).ShouldBe(("ran\n", "canary\n", 0));
+            return;
+        }
 
         (File.Exists(secret), Directory.Exists(Path.GetDirectoryName(secret)), File.ReadAllText(stays)).ShouldBe((false, !withItsFolder, "canary\n"));
         (result.Kept, result.SecretFilesHidden, looks).ShouldBe(("ran\n", 1, 2));
     }
 
     /// <summary>One replaced meanwhile, as an editor saves, is covered as the one that was there.</summary>
-    [Fact]
-    public async Task A_file_replaced_just_before_the_start_is_hidden()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_file_replaced_just_before_the_start_is_hidden(bool foundFirst)
     {
         string secret = Made(".env");
         CommandRunner runner = Runner(() =>
         {
             File.WriteAllText(secret + ".new", "canary2\n");
             File.Move(secret + ".new", secret, overwrite: true);
-        });
+        }, foundFirst);
 
         CommandResult result = await runner.RunAsync(Hiding(_rig.Policy), "cat .env; echo ran", _rig.Work, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
 
         (result.Kept, File.ReadAllText(secret)).ShouldBe(("ran\n", "canary2\n"));
     }
 
+    /// <summary>One that is a link to another secret by then, in the project or outside it: neither is read through it.</summary>
+    [Theory]
+    [InlineData("work/conf/prod.key", true)]
+    [InlineData("work/conf/prod.key", false)]
+    [InlineData("shown/prod.key", true)]
+    [InlineData("shown/prod.key", false)]
+    public async Task A_file_that_becomes_a_link_to_another_secret_just_before_the_start_shows_neither(string target, bool foundFirst)
+    {
+        using SandboxRig rig = new(hideSharedFolders: false);
+        string secret = Path.Combine(rig.Work, ".env");
+        string other = Path.Combine(rig.Root, target);
+        Directory.CreateDirectory(Path.GetDirectoryName(other)!);
+        await File.WriteAllTextAsync(secret, "canary\n", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(other, "canary2\n", TestContext.Current.CancellationToken);
+        int looks = 0;
+        LinuxCommandSandbox sandbox = new(NullLogger<LinuxCommandSandbox>.Instance, TestRunner.Sources(HostSocketSources.System with { SharedFolderCandidates = [] }))
+        {
+            FoundFirst = foundFirst ? ToolchainMounts.MostFoundFirst : 0,
+            GitFoldersHeld = () =>
+            {
+                if (looks++ == 0)
+                {
+                    File.Delete(secret);
+                    File.CreateSymbolicLink(secret, other);
+                }
+            },
+        };
+
+        CommandResult result = await new CommandRunner(sandbox, NullLogger.Instance).RunAsync(
+            Hiding(rig.Policy), "cat .env conf/prod.key 2>/dev/null; echo ran", rig.Work, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
+
+        (result.SandboxFailure, result.Kept).ShouldBe((null, "ran\n"), result.ForUserOnly ?? result.ForModel);
+        (File.ReadAllText(other), new FileInfo(secret).LinkTarget).ShouldBe(("canary2\n", other));
+    }
+
     /// <summary>With <paramref name="looked"/> called after each look at the host and before the sandbox it is for.</summary>
-    private static CommandRunner Runner(Action looked) =>
-        new(new LinuxCommandSandbox(NullLogger<LinuxCommandSandbox>.Instance, TestRunner.Sources(HostSocketSources.System)) { GitFoldersHeld = looked }, NullLogger.Instance);
+    private static CommandRunner Runner(Action looked, bool foundFirst = true) =>
+        new(new LinuxCommandSandbox(NullLogger<LinuxCommandSandbox>.Instance, TestRunner.Sources(HostSocketSources.System)) { GitFoldersHeld = looked, FoundFirst = foundFirst ? ToolchainMounts.MostFoundFirst : 0 }, NullLogger.Instance);
 
     /// <summary>A policy that asks and was given no list, which only the command runner makes, is never run with the files shown.</summary>
     [Fact]
