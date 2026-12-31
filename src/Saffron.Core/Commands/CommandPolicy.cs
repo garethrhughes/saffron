@@ -136,6 +136,38 @@ public static class CommandPolicy
     }
 
     /// <summary>
+    /// Feature 0056, AC-20a: <paramref name="policy"/> reaching <paramref name="hosts"/> too, with both limits when the approving agent allowed them and neither when the user did.
+    /// The one place that decides it. Without hosts, as it is.
+    /// </summary>
+    /// <param name="secrets">What finds the files that may hold secrets in the thread's folder.</param>
+    public static SandboxPolicy ReachingNamedHosts(SandboxPolicy policy, IReadOnlyList<string> hosts, NamedHostsAllowedBy allowedBy, SecretFiles secrets)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(hosts);
+        ArgumentNullException.ThrowIfNull(secrets);
+        if (hosts.Count == 0)
+        {
+            return policy;
+        }
+
+        bool limited = allowedBy == NamedHostsAllowedBy.ApprovingAgent;
+        return policy with
+        {
+            NamedHosts = hosts,
+            AllowedBy = allowedBy,
+            MostSentToNamedSite = limited ? Registry.RegistryLimits.MostSentToNamedSite : null,
+            SecretFiles = limited ? secrets : null,
+        };
+    }
+
+    /// <summary>Whether <paramref name="policy"/> says of its named sites what <see cref="ReachingNamedHosts"/> does: who allowed them, and both limits or neither.</summary>
+    internal static bool SaysWhoAllowedItsHosts(SandboxPolicy policy)
+    {
+        bool limited = policy.AllowedBy == NamedHostsAllowedBy.ApprovingAgent;
+        return (policy.NamedHosts.Count == 0 || policy.AllowedBy is not null) && policy.MostSentToNamedSite is not null == limited && policy.SecretFiles is not null == limited;
+    }
+
+    /// <summary>
     /// Folders the rest of a work tree may not be, nor hold: a home folder kept as a git work tree (a dotfiles repository)
     /// with a project inside it that has no repository of its own would otherwise show all of home to every command. A
     /// worktree inside the data folder may still be shown around its project.

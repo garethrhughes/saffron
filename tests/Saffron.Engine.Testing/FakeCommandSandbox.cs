@@ -21,6 +21,20 @@ public sealed class FakeCommandSandbox : ICommandSandbox
     /// <summary>What a network run is told of abstract sockets (ADR 0068, point 10): scoped, unless a test says the kernel cannot.</summary>
     public bool NetworkRunsScopeAbstractSockets { get; set; } = true;
 
+    /// <summary>Whether it says that it can show files empty (feature 0056, AC-20a); it doesn't, and says it did <see cref="SecretFilesHidden"/> of them.</summary>
+    public bool HidesSecretFiles { get; set; } = true;
+
+    /// <summary>What each program's process says of the files shown empty.</summary>
+    public int SecretFilesHidden { get; set; }
+
+    /// <summary>What each program's process says of the other worktrees shown empty.</summary>
+    public int WorktreesHidden { get; set; }
+
+    /// <summary>What <see cref="ICommandSandbox.WorktreesAround"/> answers, by the repository's git folder, the working folder and the folder the command starts in.</summary>
+    public Func<string, string, string, IReadOnlyList<LinkedWorktree>> Worktrees { get; set; } = (_, _, _) => [];
+
+    public IReadOnlyList<LinkedWorktree> WorktreesAround(string commonDirectory, string workingDirectory, string folder) => Worktrees(commonDirectory, workingDirectory, folder);
+
     /// <summary>What <see cref="Unavailable"/> answers: null, commands can run.</summary>
     public string? Missing { get; set; }
 
@@ -291,7 +305,7 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         OnStart?.Invoke(policy);
         Process process = Process.Start(info)!;
         process.StandardInput.Close();
-        Running running = new(process, selfTest ? (SelfTestDiesReportedAsZero ? 0 : null) : ReportsExit, selfTest ? null : Control, StoppedAtCover);
+        Running running = new(process, selfTest ? (SelfTestDiesReportedAsZero ? 0 : null) : ReportsExit, selfTest ? null : Control, StoppedAtCover) { SecretFilesHidden = SecretFilesHidden, WorktreesHidden = WorktreesHidden };
         if (!selfTest && NextProgram is { } next)
         {
             NextProgram = null;
@@ -382,6 +396,10 @@ public sealed class FakeCommandSandbox : ICommandSandbox
 
     private sealed class Running(Process process, int? reportsExit, Func<Stream, Stream>? control, Func<string, string?>? stoppedAtCover) : ISandboxProcess
     {
+        public int SecretFilesHidden { get; init; }
+
+        public int WorktreesHidden { get; init; }
+
         public string? StoppedAtCover(string controlText) => stoppedAtCover?.Invoke(controlText);
 
         /// <summary>The exit code once the process has ended and been reaped.</summary>

@@ -199,4 +199,15 @@ public sealed class RegistryHostsTests
     {
         new RegistryList(["pypi.org", "PYPI.org.", "crates.io"]).Entries.ShouldBe(["pypi.org", "crates.io"]);
     }
+
+    /// <summary>Feature 0046, AC-6.3, and feature 0056, AC-15: a name of the local network, which the user may list and a command may not name.</summary>
+    [Theory]
+    [InlineData("nas.local", true)]
+    [InlineData("a.b.home.arpa", true)]
+    [InlineData("home.arpa", true)]
+    [InlineData("example.test", true)]
+    [InlineData("local.example.com", false)]
+    [InlineData("thelocal.se", false)]
+    [InlineData("notlocal", false)]
+    public void A_name_of_the_local_network_is_known(string name, bool local) => RegistryHosts.IsLocalName(name).ShouldBe(local);
 }

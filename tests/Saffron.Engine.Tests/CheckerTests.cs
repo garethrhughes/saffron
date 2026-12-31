@@ -2,7 +2,10 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
 using Saffron.Core.Commands;
+using Saffron.Core.Commands.Registry;
+using Saffron.Core.Git;
 using Saffron.Core.Permissions;
 using Saffron.Core.Projects;
 using Saffron.Core.Providers;
@@ -888,6 +891,7 @@ public sealed class CheckerTests : IAsyncDisposable
         reply.Text.ShouldNotContain(CommandRunner.RanWithoutNetworkNote);
         SandboxPolicy run = Fixture.CommandSandbox.Started[^1];
         (run.Network, run.RegistrySocket is not null, string.Join(",", run.NamedHosts), run.Registries.Contains("docs.example.com")).ShouldBe((false, true, "docs.example.com", false));
+        (run.AllowedBy, run.MostSentToNamedSite, run.SecretFiles is not null, run.CommittedFiles?.Count).ShouldBe((NamedHostsAllowedBy.ApprovingAgent, RegistryLimits.MostSentToNamedSite, true, 0));
         (await Fixture.Engine.Registries.ReadAsync(Token)).Entries.ShouldNotContain("docs.example.com");
         Fixture.Provider.CheckRequests.ShouldHaveSingleItem().Message.ShouldContain("Besides the package registries it would reach only: docs.example.com");
         await _world.EndAsync();
@@ -896,6 +900,38 @@ public sealed class CheckerTests : IAsyncDisposable
         _world.Log().ShouldNotContain("docs.example.com");
         Fixture.Column("SELECT json_extract(payload_json, '$.checker') FROM event WHERE kind = 'decision'").ShouldBe(["""{"allowed":true,"reason":"The user asked for this page.","network":true,"registries":true,"model":"fake-1-default","sites":["docs.example.com"]}"""]);
         Fixture.CommandSandbox.OnStart = null;
+    }
+
+    /// <summary>Feature 0056, AC-20a: the files its sandbox may show are those of the last commit of the folder it works in, and of the main checkout beside it.</summary>
+    [Theory]
+    [InlineData(WorkspaceKind.Checkout)]
+    [InlineData(WorkspaceKind.Worktree)]
+    public async Task An_allowed_download_in_a_project_is_shown_only_what_its_commit_holds(WorkspaceKind kind)
+    {
+        _world.Answers(CheckerWorld.Said("allow", "The user asked for this page."));
+        Fixture.Git.MakesFolders = true;
+        Fixture.Git.CommittedPaths = new CommittedPaths(CommittedPathsState.Listed, [".env.example"], NotText: 0);
+        await _world.StartAsync(project: () => _world.ProjectAsync(), kind: kind);
+        Fixture.CommandSandbox.OnStart = policy =>
+        {
+            if (policy.NamedHosts.Count > 0
+                && (policy.WorkingDirectory.EndsWith("/plain", StringComparison.Ordinal) || policy.WorkingDirectory.Contains(_world.Thread.Value, StringComparison.Ordinal)))
+            {
+                // No test reaches out: the run, unlike its self-test, stops as it would start.
+                throw new SandboxStartException(SandboxReasons.StartFailed);
+            }
+        };
+
+        await _world.RunAsync(Download, network: true);
+
+        Fixture.CommandSandbox.OnStart = null;
+        SandboxPolicy run = Fixture.CommandSandbox.Started[^1];
+        string main = Path.Combine(Fixture.Root, "projects", "plain");
+        run.SecretFiles.ShouldNotBeNull().MainWorkTree.ShouldBe(kind == WorkspaceKind.Worktree ? main : null);
+        run.SecretFiles.CommonDirectory.ShouldBe(Path.Combine(main, ".git"));
+        run.CommittedFiles!.Order(StringComparer.Ordinal).ShouldBe(
+            new[] { main, run.WorkingDirectory }.Distinct(StringComparer.Ordinal).Select(folder => Path.Combine(folder, ".env.example")).Order(StringComparer.Ordinal));
+        await _world.EndAsync();
     }
 
     /// <summary>What the row says it could reach is what the run was given, whatever the setting was when it was allowed.</summary>
@@ -944,7 +980,8 @@ public sealed class CheckerTests : IAsyncDisposable
 
         await _world.RunAsync("echo hi");
 
-        Fixture.CommandSandbox.Started[^1].NamedHosts.ShouldBeEmpty();
+        SandboxPolicy run = Fixture.CommandSandbox.Started[^1];
+        (run.NamedHosts.Count, run.AllowedBy, run.MostSentToNamedSite, run.SecretFiles).ShouldBe((0, null, null, null));
     }
 
     [Theory]
@@ -984,7 +1021,8 @@ public sealed class CheckerTests : IAsyncDisposable
         await _world.AnswerAsync(card, ApprovalAnswer.AllowWithNetwork);
 
         (await reply).Text.ShouldBe("fetched");
-        (Fixture.CommandSandbox.Started[^1].Network, Fixture.CommandSandbox.Started[^1].NamedHosts.Count).ShouldBe((true, 0));
+        SandboxPolicy run = Fixture.CommandSandbox.Started[^1];
+        (run.Network, run.NamedHosts.Count, run.AllowedBy, run.MostSentToNamedSite, run.SecretFiles).ShouldBe((true, 0, null, null, null));
     }
 
     // AC-7, AC-7b, infosec's 1 and 3: what it is sent.
