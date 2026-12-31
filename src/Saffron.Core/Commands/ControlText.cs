@@ -27,6 +27,9 @@ internal sealed class ControlText
     /// <summary>How many files the sandbox showed the command empty (<see cref="ISandboxProcess.SecretFilesHidden"/>).</summary>
     public int SecretFilesHidden { get; init; }
 
+    /// <summary>How many other worktrees it showed the command empty (<see cref="ISandboxProcess.WorktreesHidden"/>).</summary>
+    public int WorktreesHidden { get; init; }
+
     /// <summary>The stream's first characters, for <see cref="ICommandSandbox.ReasonFor"/>.</summary>
     public string Start => _start.ToString();
 

@@ -90,6 +90,12 @@ public sealed record SandboxPolicy(
     /// <summary>What <see cref="SecretFiles"/> found committed, each its path on the host: shown as it is. Set only by the command runner, for each command anew.</summary>
     public IReadOnlySet<string>? CommittedFiles { get; internal init; }
 
+    /// <summary>
+    /// The other worktrees of the repository that the command starts in (<see cref="ICommandSandbox.WorktreesAround"/>): shown and searched as the working folder is, each compared with its own
+    /// last commit. With <see cref="SecretFiles"/>, every other one in a searched folder is shown empty. Set with <see cref="CommittedFiles"/>.
+    /// </summary>
+    public IReadOnlyList<string> WorktreesShown { get; internal init; } = [];
+
     /// <summary>Whether the run gets a proxy where it can.</summary>
     internal bool WantsProxy => !Network && (Registries.Count > 0 || NamedHosts.Count > 0);
 
@@ -115,6 +121,11 @@ public sealed record SandboxPolicy(
     /// <summary>One of <see cref="SandboxReasons"/> when no command of the thread may run, for what its repository is; null otherwise.</summary>
     public string? Refusal { get; init; }
 }
+
+/// <summary>A linked worktree of a repository.</summary>
+/// <param name="Folder">Its folder, resolved.</param>
+/// <param name="GitDirectory">Git's record of it, in the repository's git folder.</param>
+public sealed record LinkedWorktree(string Folder, string GitDirectory);
 
 /// <summary>Who let a command reach the sites it names (feature 0056, AC-20a).</summary>
 public enum NamedHostsAllowedBy
@@ -194,6 +205,12 @@ public interface ICommandSandbox
 
     /// <summary>Feature 0056, AC-20a: it can do what <see cref="SandboxPolicy.SecretFiles"/> asks. False: a command whose policy asks for it is refused, never run with the files shown.</summary>
     bool HidesSecretFiles => false;
+
+    /// <summary>
+    /// Feature 0056, AC-20a: the linked worktrees of the repository whose git folder is <paramref name="commonDirectory"/> that are below <paramref name="workingDirectory"/> and are or hold
+    /// <paramref name="folder"/>, both resolved. Only those that git's record in that folder and the worktree itself confirm.
+    /// </summary>
+    IReadOnlyList<LinkedWorktree> WorktreesAround(string commonDirectory, string workingDirectory, string folder) => [];
 
     /// <summary>A thread's memory of the repositories its commands make (<see cref="SandboxPolicy.Repositories"/>); null from a sandbox that keeps none.</summary>
     ThreadRepositories? NewRepositories() => null;
@@ -291,6 +308,9 @@ public interface ISandboxProcess : IAsyncDisposable
 
     /// <summary>Feature 0056, AC-20a: how many files the program is shown empty for <see cref="SandboxPolicy.SecretFiles"/>.</summary>
     int SecretFilesHidden => 0;
+
+    /// <summary>Feature 0056, AC-20a: how many other worktrees of the repository the program is shown as an empty, read-only folder.</summary>
+    int WorktreesHidden => 0;
 
     /// <summary>Ends the sandbox and everything in it at once. Harmless once it has ended.</summary>
     void Kill();

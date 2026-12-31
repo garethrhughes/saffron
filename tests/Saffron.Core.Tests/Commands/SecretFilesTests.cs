@@ -83,6 +83,10 @@ public sealed class SecretFilesTests : IDisposable
     [InlineData("id_rsa.orig")]
     [InlineData(".netrc~")]
     [InlineData("secrets.json.bak~")]
+    [InlineData("server.pem.bak")]
+    [InlineData(".env_local")]
+    [InlineData("app.local.env")]
+    [InlineData("gradle.local.properties")]
     [InlineData(".pgpass.bak")]
     [InlineData("settings.local.toml")]
     [InlineData("compose.local.yaml")]
@@ -177,7 +181,7 @@ public sealed class SecretFilesTests : IDisposable
 
     private RepositoryFacts Facts => new(Work, Path.Combine(Work, ".git"), Path.Combine(Work, ".git"), "sub", "main", null);
 
-    private async Task<CommandResult> RunAsync(SecretFiles? secrets, string command = "echo ran")
+    private async Task<CommandResult> RunAsync(SecretFiles? secrets, string command = "echo ran", string? start = null)
     {
         Directory.CreateDirectory(Work);
         CommandRunner runner = new(_sandbox, NullLogger.Instance);
@@ -187,7 +191,7 @@ public sealed class SecretFilesTests : IDisposable
             AllowedBy = secrets is null ? null : NamedHostsAllowedBy.ApprovingAgent,
             MostSentToNamedSite = secrets is null ? null : 1,
         };
-        return await runner.RunAsync(policy, command, Work, TimeSpan.FromSeconds(30), live: null, Token);
+        return await runner.RunAsync(policy, command, start ?? Work, TimeSpan.FromSeconds(30), live: null, Token);
     }
 
     [Fact]
@@ -262,6 +266,45 @@ public sealed class SecretFilesTests : IDisposable
         result.Kept.ShouldBe(command == "true" ? "" : "ran\n");
     }
 
+    private const string OneFile = "1 file that may hold secrets was empty for this command. It was read-only, and couldn't be replaced or removed in this run.\n";
+
+    [Theory]
+    [InlineData(0, 1, "1 other worktree of this repository in the folder was shown empty and read-only for this command.\nran")]
+    [InlineData(0, 12, "12 other worktrees of this repository in the folder were shown empty and read-only for this command.\nran")]
+    [InlineData(1, 2, OneFile + "2 other worktrees of this repository in the folder were shown empty and read-only for this command.\nran")]
+    public async Task The_agent_is_told_how_many_other_worktrees_were_shown_empty(int files, int worktrees, string told)
+    {
+        (_sandbox.SecretFilesHidden, _sandbox.WorktreesHidden) = (files, worktrees);
+
+        CommandResult result = await RunAsync(new SecretFiles(_git, Facts));
+
+        (result.WorktreesHidden, result.ForModel, result.Kept).ShouldBe((worktrees, told, "ran\n"));
+    }
+
+    /// <summary>The worktree the command starts in is the agent's to work in: shown, and compared with its own commit, not the thread's.</summary>
+    [Fact]
+    public async Task The_worktree_a_command_starts_in_is_shown_and_judged_by_its_own_commit()
+    {
+        string started = Path.Combine(Work, "trees/one");
+        string record = Path.Combine(Work, ".git/worktrees/one");
+        string start = Path.Combine(started, "src");
+        Directory.CreateDirectory(start);
+        List<(string, string, string)> asked = [];
+        _sandbox.Worktrees = (common, work, folder) =>
+        {
+            asked.Add((common, work, folder));
+            return [new LinkedWorktree(started, record)];
+        };
+        _git.CommittedPathsOf = repository => new CommittedPaths(CommittedPathsState.Listed, [repository.GitDirectory == record ? "theirs.env" : "own.env"], NotText: 0);
+
+        await RunAsync(new SecretFiles(_git, Facts), start: start);
+
+        asked.ShouldBe([(Path.Combine(Work, ".git"), Work, start)]);
+        SandboxPolicy policy = _sandbox.Started.ShouldHaveSingleItem();
+        policy.WorktreesShown.ShouldBe([started]);
+        policy.CommittedFiles!.Order(StringComparer.Ordinal).ShouldBe([Path.Combine(Work, "own.env"), Path.Combine(started, "theirs.env")]);
+    }
+
     /// <summary>A worktree has none of the files kept out of the commit; the main checkout does, with a commit of its own.</summary>
     [Fact]
     public async Task The_main_checkouts_files_are_asked_of_its_own_commit()
@@ -269,13 +312,13 @@ public sealed class SecretFilesTests : IDisposable
         string main = Path.Combine(_root, "main");
         Directory.CreateDirectory(main);
         RepositoryFacts worktree = Facts with { GitDirectory = Path.Combine(main, ".git", "worktrees", "t"), CommonDirectory = Path.Combine(main, ".git") };
-        _git.CommittedPaths = new CommittedPaths(CommittedPathsState.Listed, [".env.example"], NotText: 0);
+        _git.CommittedPathsOf = repository => new CommittedPaths(CommittedPathsState.Listed, [repository.GitDirectory == worktree.CommonDirectory ? ".env.main" : ".env.own"], NotText: 0);
         SecretFiles secrets = new(_git, worktree);
 
         await RunAsync(secrets);
 
         secrets.MainWorkTree.ShouldBe(main);
-        _sandbox.Started.ShouldHaveSingleItem().CommittedFiles!.Order(StringComparer.Ordinal).ShouldBe([Path.Combine(main, ".env.example"), Path.Combine(Work, ".env.example")]);
+        _sandbox.Started.ShouldHaveSingleItem().CommittedFiles!.Order(StringComparer.Ordinal).ShouldBe([Path.Combine(main, ".env.main"), Path.Combine(Work, ".env.own")]);
     }
 
     [Fact]

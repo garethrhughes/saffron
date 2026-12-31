@@ -27,7 +27,8 @@ Two self-tests at once share a folder and could. A self-test that met the first 
 1. **The sandbox is started again, from a new listing**, when bwrap's own first line says it stopped at a covered socket (or a folder
    pinned above one). Every socket the new listing finds is covered or refuses the command, as at a first start: starting again loosens nothing. At most 10 starts, and
    none after a stop or the timeout. A socket named at two starts together is there and cannot be covered: `sandbox_start_failed`, as
-   before. The timeout runs from the end of the first start, so the first look at the host (its listings, and a walk limited in entries
+   before. A credential file or key store that Saffron lays an empty one over (0059, point 4) is started again for in the same way when it has
+   gone, or is another kind of thing, by then. The timeout runs from the end of the first start, so the first look at the host (its listings, and a walk limited in entries
    and depth, not in time, as before) is not the command's time; a stop ends that look between dumps and folders. Later looks count.
 2. **Never when the command may have run.** The outer shell's first act is a line on the control stream (`SAFFRON-START`), before
    anything of the command's, which cannot take it back. With it, or any output, nothing is started again, so a command that writes

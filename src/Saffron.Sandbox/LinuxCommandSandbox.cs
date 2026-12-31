@@ -448,7 +448,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         }
 
         // Before anything reads the masked folders: nothing in one of these is looked for, protected or counted.
-        IReadOnlyList<string> worktrees = policy.SecretFiles?.CommonDirectory is string common ? NestedWorktrees.In(common, looked, [work, .. resolved.ReadOnlyInside]) : [];
+        IReadOnlyList<string> worktrees = policy.SecretFiles?.CommonDirectory is string common ? NestedWorktrees.In(common, looked, [work, .. resolved.ReadOnlyInside, .. policy.WorktreesShown]) : [];
         if (worktrees.Count > 0)
         {
             // One the command doesn't see (a main checkout in the home folder) needs no mount, which would make its path there.
@@ -458,7 +458,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         }
 
         maskedFolders = [.. maskedFolders.Concat(worktrees).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
-        plan = plan with { MaskedFolders = maskedFolders };
+        plan = plan with { MaskedFolders = maskedFolders, ReadOnlyMasks = worktrees };
         SecretFileSearch? secrets = policy is { SecretFiles: not null, CommittedFiles: { } committed } ? new(committed, looked, worktrees) : null;
 
         // ADR 0081: the walk for sockets also finds every git folder and every repository's settings; the thread's own need neither.
@@ -488,7 +488,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             throw;
         }
 
-        using HeldGitFolders held = HeldGitFolders.Open(work, [.. git.Folders().Where(folder => !worktrees.Any(worktree => BwrapArguments.IsInside(folder, worktree)))]);
+        using HeldGitFolders held = HeldGitFolders.Open(work, git.Folders());
         IReadOnlyList<SandboxFile> reflogs = git.Reflogs;
         IReadOnlyList<string> emptied = git.EmptiedFolders;
         int gitMounts = held.Folders.Count + held.Above.Count + git.Settings.Count + reflogs.Count + emptied.Count;
@@ -497,7 +497,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             throw new SandboxStartException(SandboxReasons.TooManyGitFolders);
         }
 
-        // Two for each: the file or folder bound onto its place first, then the empty one.
+        // Two for each at most: the file or folder bound onto its place first, then the empty one.
         if (gitMounts + (2 * (secretPlaces.Count + worktrees.Count)) > GitLimits.MostMounts)
         {
             throw new SandboxStartException(SandboxReasons.TooManySecretFiles);
@@ -562,7 +562,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             }
 
             own?.Begin(() => PlacesIn(work, readOnly, unseen, covered));
-            return Started(run, filter, nothing, files, [.. masks, .. BindsDescriptors ? held.Handles : []], scoped, emptied, kept, secretFiles);
+            return Started(run, filter, nothing, files, [.. masks, .. BindsDescriptors ? held.Handles : []], scoped, emptied, kept, secretFiles, worktrees.Count);
         }
         finally
         {
@@ -574,6 +574,9 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     }
 
     public bool HidesSecretFiles => true;
+
+    public IReadOnlyList<LinkedWorktree> WorktreesAround(string commonDirectory, string workingDirectory, string folder) =>
+        NestedWorktrees.Around(commonDirectory, workingDirectory, folder);
 
     public ThreadTemporary NewTemporary(string folder) => new KeptTemporary(folder, Temporaries, TemporaryLimits, Time, logger);
 
@@ -625,11 +628,13 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             MaskedFolders = [.. mounts.MaskedFolders, .. found.Emptied],
             Held = found.Held,
             MaskedFiles = [.. plan.MaskedFiles.Select((path, index) => new MaskedFile(path, descriptors.Masks[index]))],
+            ReadOnlyMasks = plan.ReadOnlyMasks,
             CoveredSockets = [.. found.Sockets.Select((path, index) => new MaskedFile(path, descriptors.Masks[plan.MaskedFiles.Count + index]))],
 
             // Feature 0025, AC-6: the run's own socket, bound after everything the cover was worked out from.
             Registry = policy.RegistrySocket is string socket ? new RegistryMount(socket, _forwarder!) : null,
         };
+        mounts = BwrapArguments.WithinLimit(policy, descriptors.Filter, descriptors.Files, mounts, program, arguments);
         return new ComposedRun(policy, mounts, BwrapArguments.For(policy, descriptors.Filter, descriptors.Files, mounts, program, arguments));
     }
 
@@ -956,7 +961,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
     private BwrapProcess Started(
         ComposedRun run, SafeFileHandle filter, SafeFileHandle nothing, List<SafeFileHandle> files, List<SafeFileHandle> masks, ScopeWrapper? scoped, IReadOnlyList<string> emptied,
-        KeptTemporary? kept, int secretFiles)
+        KeptTemporary? kept, int secretFiles, int worktrees)
     {
         SandboxInit init;
         try
@@ -1018,6 +1023,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         {
             Kept = run.Mounts.Temporary is string folder && kept is not null ? (kept, [folder, BwrapArguments.Temporary]) : null,
             SecretFilesHidden = secretFiles,
+            WorktreesHidden = worktrees,
             HidesReflogs = emptied.Count > 0 || run.Policy.Files.Any(file => file.Bytes is { IsEmpty: true }),
         };
     }
@@ -1457,6 +1463,8 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
         public int SecretFilesHidden { get; init; }
 
+        public int WorktreesHidden { get; init; }
+
         public Stream Output => process.StandardOutput.BaseStream;
 
         public Stream Control => process.StandardError.BaseStream;
@@ -1519,7 +1527,11 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 }
 
 /// <summary>A run before the host is looked at: the policy resolved, the toolchain folders planned, and every mask.</summary>
-internal sealed record PlannedRun(SandboxPolicy Policy, ToolchainPlan Toolchains, List<string> MaskedFolders, List<string> MaskedFiles, int OutsideHidden);
+internal sealed record PlannedRun(SandboxPolicy Policy, ToolchainPlan Toolchains, List<string> MaskedFolders, List<string> MaskedFiles, int OutsideHidden)
+{
+    /// <summary>Those of <paramref name="MaskedFolders"/> that a command can't write to either: other worktrees of the repository.</summary>
+    public IReadOnlyList<string> ReadOnlyMasks { get; init; } = [];
+}
 
 /// <summary>What the look at the host adds to a run: the sockets to cover, the git folders held, those above them, and the reflog folders shown empty.</summary>
 internal sealed record HostFindings(

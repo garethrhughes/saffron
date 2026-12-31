@@ -35,7 +35,7 @@ public sealed class SecretFileProbeTests : IDisposable
     /// <summary>As a run that the approving agent allowed, but with no site: nothing here reaches out.</summary>
     private SandboxPolicy Hiding(SandboxPolicy policy, string? mainWorkTree = null, string? commonDirectory = null) => policy with
     {
-        SecretFiles = new SecretFiles(_ => Task.FromResult<IReadOnlySet<string>?>(_committed.ToHashSet(StringComparer.Ordinal)), mainWorkTree, commonDirectory),
+        SecretFiles = new SecretFiles((_, _) => Task.FromResult<IReadOnlySet<string>?>(_committed.ToHashSet(StringComparer.Ordinal)), mainWorkTree, commonDirectory),
         MostSentToNamedSite = 1,
         AllowedBy = NamedHostsAllowedBy.ApprovingAgent,
     };
@@ -284,9 +284,10 @@ public sealed class SecretFileProbeTests : IDisposable
 
         Made(".env");
 
-        CommandResult result = await RunAsync(HidingWorktrees(), "ls -A .claude/worktrees/one .claude/worktrees/two three; cat .env hello.txt; echo x > three/new; mv .claude moved 2>/dev/null; git status --short -uno; echo end");
+        CommandResult result = await RunAsync(HidingWorktrees(), "ls -A .claude/worktrees/one .claude/worktrees/two three; cat .env hello.txt; (echo x > three/new) 2>/dev/null || echo refused; mkdir .claude/worktrees/one/sub 2>/dev/null || echo refused; mv .claude moved 2>/dev/null; git status --short -uno; echo end");
 
-        (result.SandboxFailure, result.Kept, result.SecretFilesHidden).ShouldBe((null, ".claude/worktrees/one:\n\n.claude/worktrees/two:\n\nthree:\nhello\nend\n", 1));
+        (result.SandboxFailure, result.Kept, result.SecretFilesHidden).ShouldBe((null, ".claude/worktrees/one:\n\n.claude/worktrees/two:\n\nthree:\nhello\nrefused\nrefused\nend\n", 1));
+        result.WorktreesHidden.ShouldBe(3);
         worktrees.ShouldAllBe(path => File.ReadAllText(Path.Combine(path, ".env")) == "canary\n" && File.Exists(Path.Combine(path, ".git")) && !File.Exists(Path.Combine(path, "new")));
     }
 
@@ -327,6 +328,41 @@ public sealed class SecretFileProbeTests : IDisposable
             Hiding(policy, rig.Work, common), "cat hello.txt ../hello.txt; ls -A ../../other; git status --short; echo end", own, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
 
         (result.SandboxFailure, result.Kept).ShouldBe((null, "hello\nhello\nend\n"));
+    }
+
+    /// <summary>An agent may work in another worktree in the folder: a command that starts in one, or below it, sees it as it sees its own folder, and what it writes there stays.</summary>
+    [Theory]
+    [InlineData("one")]
+    [InlineData("one/src")]
+    public async Task The_worktree_a_command_starts_in_is_shown_without_its_uncommitted_secrets(string start)
+    {
+        string one = Worktree("one");
+        string other = Worktree("one/inner");
+        Worktree("two");
+        Directory.CreateDirectory(Path.Combine(one, "src"));
+        Made("one/.env.example", "example\n", committed: true);
+
+        CommandResult result = await _rig.Runner.RunAsync(
+            HidingWorktrees(), $"cat '{one}/.env.example' '{one}/.env' '{one}/hello.txt'; ls -A '{other}' '{_rig.Work}/two'; echo x > '{one}/new'; echo end",
+            Path.Combine(_rig.Work, start), TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
+
+        (result.SandboxFailure, result.Kept).ShouldBe((null, $"example\nhello\n{other}:\n\n{_rig.Work}/two:\nend\n"), result.ForModel);
+        (result.SecretFilesHidden, result.WorktreesHidden).ShouldBe((1, 2));
+        File.ReadAllText(Path.Combine(one, "new")).ShouldBe("x\n");
+    }
+
+    /// <summary>Nothing in a worktree that is shown empty needs a mount of git's: two for each worktree, and one for the rig's settings.</summary>
+    [Fact]
+    public async Task The_git_folders_of_worktrees_shown_empty_take_none_of_gits_mounts()
+    {
+        Worktree("trees/one");
+        Worktree("trees/two");
+        CommandRunner runner = new(
+            new LinuxCommandSandbox(NullLogger<LinuxCommandSandbox>.Instance, TestRunner.Sources(HostSocketSources.System)) { GitLimits = new GitFolderLimits { MostMounts = 5 } }, NullLogger.Instance);
+
+        CommandResult result = await runner.RunAsync(HidingWorktrees(), "echo ran", _rig.Work, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
+
+        (result.SandboxFailure, result.Kept, result.WorktreesHidden).ShouldBe((null, "ran\n", 2));
     }
 
     [Fact]

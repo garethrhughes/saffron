@@ -51,7 +51,7 @@ public sealed class SecretFiles
     /// <summary>What SQLite puts beside a database, with some of its rows.</summary>
     private static readonly string[] BesideADatabase = ["-wal", "-shm", "-journal"];
 
-    private readonly Func<CancellationToken, Task<IReadOnlySet<string>?>> _committed;
+    private readonly Func<IReadOnlyList<LinkedWorktree>, CancellationToken, Task<IReadOnlySet<string>?>> _committed;
 
     /// <param name="git">Lists the commit's files.</param>
     /// <param name="repository">
@@ -64,11 +64,12 @@ public sealed class SecretFiles
         MainWorkTree = MainOf(repository);
         CommonDirectory = repository?.CommonDirectory;
         RepositoryFacts[] shown = repository is null ? [] : MainWorkTree is string main ? [repository, repository with { TopLevel = main, GitDirectory = repository.CommonDirectory }] : [repository];
-        _committed = cancellationToken => ListedAsync(git, shown, cancellationToken);
+        _committed = (startedIn, cancellationToken) => ListedAsync(
+            git, repository is null ? [] : [.. shown, .. startedIn.Select(worktree => repository with { TopLevel = worktree.Folder, GitDirectory = worktree.GitDirectory })], cancellationToken);
     }
 
     /// <summary>With the committed files' paths listed another way: a test's.</summary>
-    internal SecretFiles(Func<CancellationToken, Task<IReadOnlySet<string>?>> committed, string? mainWorkTree = null, string? commonDirectory = null) =>
+    internal SecretFiles(Func<IReadOnlyList<LinkedWorktree>, CancellationToken, Task<IReadOnlySet<string>?>> committed, string? mainWorkTree = null, string? commonDirectory = null) =>
         (_committed, MainWorkTree, CommonDirectory) = (committed, mainWorkTree, commonDirectory);
 
     /// <summary>
@@ -81,7 +82,8 @@ public sealed class SecretFiles
     public string? CommonDirectory { get; }
 
     /// <summary>The path on the host of every file the last commit holds; null when they couldn't all be listed, and no command may then start.</summary>
-    internal Task<IReadOnlySet<string>?> CommittedAsync(CancellationToken cancellationToken) => _committed(cancellationToken);
+    /// <param name="startedIn">The other worktrees the command starts in, each with a last commit of its own (<see cref="ICommandSandbox.WorktreesAround"/>).</param>
+    internal Task<IReadOnlySet<string>?> CommittedAsync(IReadOnlyList<LinkedWorktree> startedIn, CancellationToken cancellationToken) => _committed(startedIn, cancellationToken);
 
     /// <summary>
     /// Whether a file called <paramref name="name"/>, as its bytes are on the disk, is one that often holds a secret: <c>.env</c> and its kin, keys and certificates, this

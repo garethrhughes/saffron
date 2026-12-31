@@ -51,6 +51,9 @@ public sealed record CommandResult(string ForModel, string Kept, bool KeptTrunca
     /// <summary>Feature 0056, AC-20a: how many files it was shown empty (<see cref="SandboxPolicy.SecretFiles"/>). The agent is told in <see cref="ForModel"/>.</summary>
     public int SecretFilesHidden { get; init; }
 
+    /// <summary>Feature 0056, AC-20a: how many other worktrees of the repository it was shown as an empty folder; told likewise.</summary>
+    public int WorktreesHidden { get; init; }
+
     /// <summary>Feature 0051, AC-26: what Saffron's row and a run step's summary say of a program that seems not to have started; never in <see cref="ForModel"/>.</summary>
     public string? Note { get; init; }
 
@@ -654,14 +657,15 @@ public sealed partial class CommandRunner
         if (policy.SecretFiles is SecretFiles secrets)
         {
             // Feature 0056, AC-20a: with the folder held, and before anything of the run is made. No list, or a sandbox that can't use one, is no run.
-            IReadOnlySet<string>? committed = _sandbox.HidesSecretFiles ? await secrets.CommittedAsync(cancellationToken).ConfigureAwait(false) : null;
+            IReadOnlyList<LinkedWorktree> startedIn = secrets.CommonDirectory is string common ? _sandbox.WorktreesAround(common, fallback, start) : [];
+            IReadOnlySet<string>? committed = _sandbox.HidesSecretFiles ? await secrets.CommittedAsync(startedIn, cancellationToken).ConfigureAwait(false) : null;
             if (committed is null)
             {
                 CommandFailedToStart(_logger, SandboxReasons.SecretFilesUnlisted, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
                 return Refused(SandboxReasons.SecretFilesUnlisted);
             }
 
-            policy = policy with { CommittedFiles = committed };
+            policy = policy with { CommittedFiles = committed, WorktreesShown = [.. startedIn.Select(worktree => worktree.Folder)] };
         }
 
         // Feature 0025, AC-2 and AC-5: the run's own proxy, closed with every tunnel when the run ends or is cancelled.
@@ -742,6 +746,11 @@ public sealed partial class CommandRunner
             model.Append(FilesHiddenNote(control.SecretFilesHidden)).Append('\n');
         }
 
+        if (control.WorktreesHidden > 0)
+        {
+            model.Append(WorktreesHiddenNote(control.WorktreesHidden)).Append('\n');
+        }
+
         int notes = model.Length;
         if (exit is int code && code != 0)
         {
@@ -778,13 +787,18 @@ public sealed partial class CommandRunner
             CommandHadNetwork(_logger);
         }
 
-        return new CommandResult(text, output.Kept(), output.Truncated, exit, timedOut, directory) { TotalCharacters = output.TotalCharacters, Registry = registry, SecretFilesHidden = control.SecretFilesHidden };
+        return new CommandResult(text, output.Kept(), output.Truncated, exit, timedOut, directory) { TotalCharacters = output.TotalCharacters, Registry = registry, SecretFilesHidden = control.SecretFilesHidden, WorktreesHidden = control.WorktreesHidden };
     }
 
     /// <summary>PLACEHOLDER wording (feature 0056, AC-20a): why a file read as empty, and why it couldn't be changed. Never which.</summary>
     internal static string FilesHiddenNote(int files) => files == 1
         ? "1 file that may hold secrets was empty for this command. It was read-only, and couldn't be replaced or removed in this run."
         : files.ToString(CultureInfo.InvariantCulture) + " files that may hold secrets were empty for this command. They were read-only, and couldn't be replaced or removed in this run.";
+
+    /// <summary>PLACEHOLDER wording (feature 0056, AC-20a), as <see cref="FilesHiddenNote"/>: why a folder read as empty, and why a write to it failed. Never which.</summary>
+    internal static string WorktreesHiddenNote(int worktrees) => worktrees == 1
+        ? "1 other worktree of this repository in the folder was shown empty and read-only for this command."
+        : worktrees.ToString(CultureInfo.InvariantCulture) + " other worktrees of this repository in the folder were shown empty and read-only for this command.";
 
     /// <summary>Whether a command, as written, asks git for a reflog or a stash.</summary>
     private static bool AsksForReflog(string command) =>
@@ -955,7 +969,7 @@ public sealed partial class CommandRunner
                 Began();
                 (live ?? (text => collected.Append(text)))(chunk);
             });
-            ControlText controlText = new() { HidesReflogs = process.HidesReflogs, SecretFilesHidden = process.SecretFilesHidden };
+            ControlText controlText = new() { HidesReflogs = process.HidesReflogs, SecretFilesHidden = process.SecretFilesHidden, WorktreesHidden = process.WorktreesHidden };
             Task control = ReadTextAsync(process.Control, chunk =>
             {
                 controlText.Append(chunk);
