@@ -18,6 +18,7 @@ Some work can't be done in the sandbox: tests that need Docker or a database, to
 6. **The approving agent may answer, and is told that there is no sandbox** and what that means. Builds, tests and listed commands go to it; only plain reading inside the project runs unasked.
 7. **One warning each time it is turned off.** After that the chip is amber, and nothing else nags.
 8. **The wording for the approving agent goes in with feature 0056's piece 5,** so that the owner runs the full live test once. The switch is built after part 5 and before part 6.
+9. **Commits Saffron didn't make are named before a push, in every thread, sandbox or not,** whoever made them, and while there are any, Commit and Push are two presses. Only commits since the thread's recorded start count: what came before can't be its agents'. On record (0042), 2026-12-31.
 
 ## Not chosen
 
